@@ -3,6 +3,7 @@
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
+#include "client/DeveloperConsole.hpp"
 #include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
@@ -680,6 +681,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.interactPressed = frame.interact && before && c.controls.Captured();
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
+    c.consolePressed = keys->JustPressed(I::KeyCode::F1);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
     if (request.Read().cursorVisible == captured || (request.Read().cursorGrab == W::CursorGrab::Locked) != captured) {
@@ -2056,6 +2058,38 @@ bool GameShowsNow(K::Res<GameReadiness> readiness, K::Res<ClientView> sim) { ret
 // and its cutscene is over, the departure's ("departing": no way out, the departure is not taken back).
 std::string_view LoadingCanvas(const DeparturePhase& departure) { return departure.over ? "departing" : "loading"; }
 
+// Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
+// layer; nothing while none is asked for.
+K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<ClientCharacters> characters, K::Res<ShownReachables> reachables,
+                             K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::ComputedCamera>> cameras,
+                             K::Query<K::Read<T::GlobalTransform>> views, K::Query<K::Write<R::Shape2d>> shapes) {
+    constexpr float kThickness = 1.5F;
+    auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
+    if (!shape) return {};
+    R::Shape2d drawn;
+    const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
+    const C::ComputedCamera* flat = cameras.Get<C::ComputedCamera>(kHudCamera);
+    const T::GlobalTransform* eye = views.Get<T::GlobalTransform>(kCamera);
+    const T::GlobalTransform* flatEye = views.Get<T::GlobalTransform>(kHudCamera);
+    if ((ShowsHitShapes(*settings) || ShowsReachables(*settings)) && world != nullptr && flat != nullptr && eye != nullptr && flatEye != nullptr) {
+        std::vector<OccluderBox> boxes;
+        targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) {
+            const T::Transform pose = PW::TargetPose(target);
+            boxes.push_back(OccluderBox{PW::TargetBox(target), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
+        });
+        for (const Outline& outline : OutlinesOf(*settings, characters->shapes, boxes, reachables->things, card->target)) {
+            for (const WorldLine& line : outline.lines) {
+                if (const auto placed = PlaceLine(*world, *eye, kNear, *flat, *flatEye, line)) {
+                    Stroke(drawn.vertices, drawn.indices, placed->first, placed->second, kThickness, outline.color);
+                }
+            }
+        }
+    }
+    if (drawn.vertices.empty() && shape.Read().vertices.empty()) return {};
+    shape.Get() = std::move(drawn);
+    return {};
+}
+
 // ---- The game screen's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
@@ -2424,7 +2458,8 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     return held;
 }
 
-WorldSnapshot SnapshotOf(K::World& world) {
+// reachables: with the things the interaction key can use (the developer console shows them).
+WorldSnapshot SnapshotOf(K::World& world, const bool reachables) {
     WorldSnapshot snapshot;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
         PlayerSnapshot player;
@@ -2451,6 +2486,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.inventory = InventoryOf(world);
     snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
+    if (reachables) snapshot.reachables = ReachablesOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
         snapshot.wallsDigest = rules->wallsDigest;
@@ -2586,6 +2622,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyFixtures(world, *snapshot);
     if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
     ApplyCorpses(world, *snapshot);
+    if (auto* shown = world.ResourceMut<ShownReachables>()) shown->things = snapshot->reachables;
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -2721,7 +2758,7 @@ void BuildSim(O::WorldSetup& setup) {
         return {};
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-        exchange->PutSnapshot(SnapshotOf(world));
+        exchange->PutSnapshot(SnapshotOf(world, exchange->ShowsReachables()));
         return {};
     });
 }
@@ -2759,7 +2796,7 @@ void BuildSolo(O::WorldSetup& setup) {
         return {};
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-        exchange->PutSnapshot(SnapshotOf(world));
+        exchange->PutSnapshot(SnapshotOf(world, exchange->ShowsReachables()));
         return {};
     });
 }
@@ -2895,6 +2932,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     };
     r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
     r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
+    r.AddSystem<&ShowOutlines>(afterCameras("object_fps_pvp.ShowOutlines", {}));
     r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}}));
     r.AddSystem<&RevealUnderCover>(InUpdate(std::string(RevealUnderCoverSystem::kName), {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
@@ -2930,6 +2968,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildRoundPage(setup);
+    BuildDeveloperConsole(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
@@ -3054,6 +3093,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kFlash, R::Shape2d{});
         hudThing(kCrosshair, {0, 0, 1});
         world.Insert(kCrosshair, Crosshair());
+        // Under the rest of the HUD.
+        hudThing(kOutlines, {0, 0, 0.25F});
+        world.Insert(kOutlines, R::Shape2d{});
         hudThing(kHitDirection, {0, 0, 1});
         world.Insert(kHitDirection, R::Shape2d{});
         hudThing(kHitMarker, {0, 0, 1});
@@ -3103,6 +3145,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
+        exchange->SetShowsReachables(ShowsReachables(*world.Resource<ClientSettings>()));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();

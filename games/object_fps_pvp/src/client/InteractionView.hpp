@@ -33,6 +33,8 @@ void BuildInteractionFocus(O::WorldSetup& setup);
 // Of the Sim (or Solo) World, for its picture: every entity with a DoorShape, by ascending id; the focus.
 [[nodiscard]] std::vector<DoorSnapshot> DoorsOf(K::World& world);
 [[nodiscard]] std::optional<K::EntityId> FocusOf(const K::World& world);
+// ... and every Interactable with a collider not under a parent (what FindInteraction's ray can meet).
+[[nodiscard]] std::vector<ReachableSnapshot> ReachablesOf(K::World& world);
 
 // Frame World: the resources (in every screen, with the other Frame types; the focus card and the interface's texts
 // too), and the Systems (the game screen).

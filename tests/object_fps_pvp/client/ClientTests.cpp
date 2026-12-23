@@ -5785,6 +5785,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
     setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
+    setup.Press(I::KeyCode::Tab);  // the developer mode, left as it is
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -5821,7 +5822,7 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 7; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 戻る
     setup.Load();
     setup.Press(I::KeyCode::Tab);
@@ -5882,6 +5883,7 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
     setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);  // past the developer mode
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
@@ -6108,6 +6110,128 @@ K::EntityId RivalBefore(Setup& setup, const float metres) {
     return rival;
 }
 } // namespace
+
+TEST_CASE("client: settings: the developer mode and its checks are saved, a file without them reads off, and the page's switch applies") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.developerMode = true;
+    chosen.showReachables = true;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
+    PC::ClientSettings hits;
+    hits.showHitShapes = true;
+    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits), error);
+    REQUIRE_MESSAGE(kept.has_value(), error);
+    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits));
+    const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
+    const auto without = PC::DecodeSettings(old + "}", error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE((!without->developerMode && !without->showHitShapes && !without->showReachables), "[pvp-settings-developer-old]");
+    for (const std::string_view key : {"developerMode", "showHitShapes", "showReachables"}) {
+        CAPTURE(key);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + ",\"" + std::string(key) + "\":1}", error).has_value(), "[pvp-settings-developer-type]");
+    }
+
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    CHECK(setup.Binding("developer_mode") == "開発者モード: オフ");
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（ゲーム中に F1）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+namespace {
+
+// How many vertices of each color the developer console's outlines have this frame.
+struct OutlineCount final {
+    std::size_t hit = 0;
+    std::size_t reachable = 0;
+    std::size_t focus = 0;
+};
+OutlineCount Outlines(Setup& setup) {
+    OutlineCount count;
+    const auto* shape = setup.Client().Get<R::Shape2d>(3'000'029);
+    REQUIRE(shape != nullptr);
+    for (const R::Vertex2D& vertex : shape->vertices) {
+        if (vertex.color == R::Color8{255, 90, 90, 255}) ++count.hit;
+        if (vertex.color == R::Color8{255, 210, 74, 255}) ++count.reachable;
+        if (vertex.color == R::Color8{90, 255, 125, 255}) ++count.focus;
+    }
+    return count;
+}
+
+void TapF1(Setup& setup) {
+    setup.Press(I::KeyCode::F1);
+    setup.Next().keys.push_back(Key(I::KeyCode::F1, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+} // namespace
+
+TEST_CASE("client: the developer console: F1 opens it only in the developer mode; its hit shapes stay on after it closes") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    setup.Shown();
+    RivalBefore(setup, 4.0F);
+    // The mode off: no console, and a check left on shows nothing.
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = true;
+    TapF1(setup);
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-console-mode-off] no console");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-mode-off] nothing drawn");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = false;
+    setup.Client().ResourceMut<PC::ClientSettings>()->developerMode = true;
+    TapF1(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-console-pointer] the pointer is the player's");
+    CHECK(setup.Binding("hit_shapes") == "当たり判定の枠: オフ");
+    CHECK(Outlines(setup).hit == 0);
+    ClickAt(setup, ElementCentre(setup, "hit_shapes"));
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("hit_shapes") == "当たり判定の枠: オン", "[pvp-console-switch] " << setup.Binding("hit_shapes"));
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
+    CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-hit-shapes] the other player's shapes are drawn");
+    CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-one-each] the other check stays off");
+    TapF1(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
+    CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-stays-on] drawn in the game");
+}
+
+TEST_CASE("client: the developer console: the things E can use are outlined, the one it would use now in its own color") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showReachables = true;
+    });
+    setup.Shown();
+    const K::EntityId box = LookAtGroundBox(setup);
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
+    REQUIRE(FramesUntil(setup, [&] { return focus() == std::optional<K::EntityId>{box}; }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus > 0, "[pvp-console-focus] the box under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-one-each]");
+    // The view turned a little off it: still outlined, no longer as the focus.
+    setup.Next().motions.push_back(I::MouseMotion{{0.35F / 0.0025F, 0.0F}, {}});
+    REQUIRE(FramesUntil(setup, [&] { return !focus(); }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus == 0, "[pvp-console-focus] nothing under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).reachable > 0, "[pvp-console-reachables] the box is still outlined");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showReachables = false;
+    setup.Frames(3);
+    CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-reachables] off: nothing");
+}
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
     Setup setup;

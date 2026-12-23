@@ -9,6 +9,7 @@
 #include "engine/base/Result.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
@@ -137,6 +138,17 @@ std::optional<K::EntityId> FocusOf(const K::World& world) {
     if (!world.Types().ResourceIdOf<InteractionFocus>()) return std::nullopt;
     const InteractionFocus* focus = world.Resource<InteractionFocus>();
     return focus != nullptr ? focus->target : std::nullopt;
+}
+
+std::vector<ReachableSnapshot> ReachablesOf(K::World& world) {
+    std::vector<ReachableSnapshot> reachables;
+    for (const K::EntityId id : world.Keys<PW::Interactable>()) {
+        const auto* collider = world.Get<GYO::Engine::Physics3d::Collider>(id);
+        const auto* at = world.Get<T::Transform>(id);
+        if (collider == nullptr || at == nullptr || world.Get<K::ChildOf>(id) != nullptr) continue;
+        reachables.push_back(ReachableSnapshot{id, collider->shape, GYO::Engine::Physics3d::Pose{at->translation, at->rotation}});
+    }
+    return reachables;
 }
 
 void RegisterDoorViewTypes(O::WorldSetup& setup) {

@@ -22,6 +22,8 @@ struct ClientControls final {
     bool interactPressed = false;
     bool escapePressed = false;
     bool tabPressed = false;
+    // This frame's F1 (the developer console's: DeveloperConsole.hpp).
+    bool consolePressed = false;
     bool focused = true;  // the window had the focus last frame
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;

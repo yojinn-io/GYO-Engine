@@ -1,0 +1,359 @@
+{
+  "schema": "gyo.ui",
+  "version": 5,
+  "design_canvas": {
+    "size": [
+      1280,
+      720
+    ],
+    "scale_mode": "fit"
+  },
+  "fonts": {
+    "ui": "object_fps_pvp.font.ui"
+  },
+  "default_font": "ui",
+  "colors": {
+    "clear": "#00000000",
+    "panel": "#1D2A3AF0",
+    "accent": "#66D9EFFF",
+    "text": "#EAF1FAFF",
+    "button": "#2B4159FF",
+    "focused": "#285F84FF",
+    "pressed": "#307EA2FF",
+    "hit": "#FF5A5AFF",
+    "reachable": "#FFD24AFF",
+    "focus": "#5AFF7DFF"
+  },
+  "actions": [
+    {
+      "id": "pvp.console_hit_shapes",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.console_reachables",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.console_close",
+      "payload": "none"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "hit_shapes",
+      "type": "string",
+      "preview": "当たり判定の枠: オフ"
+    },
+    {
+      "id": "reachables",
+      "type": "string",
+      "preview": "操作できる物の枠: オフ"
+    }
+  ],
+  "canvases": [
+    {
+      "id": "console",
+      "backdrop_color": "clear",
+      "default_focus": "hit_shapes",
+      "focus_order": [
+        "hit_shapes",
+        "reachables",
+        "console_close"
+      ],
+      "children": [
+        {
+          "type": "panel",
+          "id": "console_panel",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              24,
+              136
+            ],
+            "size_delta": [
+              392,
+              384
+            ]
+          },
+          "color": {
+            "color": "panel"
+          }
+        },
+        {
+          "type": "text",
+          "id": "console_title",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              148
+            ],
+            "size_delta": [
+              360,
+              40
+            ]
+          },
+          "text": {
+            "literal": "開発者コンソール"
+          },
+          "point_size": 24,
+          "text_color": {
+            "color": "accent"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "button",
+          "id": "hit_shapes",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              200
+            ],
+            "size_delta": [
+              360,
+              48
+            ]
+          },
+          "text": {
+            "binding": "hit_shapes"
+          },
+          "point_size": 20,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.console_hit_shapes",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        },
+        {
+          "type": "text",
+          "id": "hit_legend",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              250
+            ],
+            "size_delta": [
+              360,
+              26
+            ]
+          },
+          "text": {
+            "literal": "赤: 弾が当たる形"
+          },
+          "point_size": 15,
+          "text_color": {
+            "color": "hit"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "button",
+          "id": "reachables",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              292
+            ],
+            "size_delta": [
+              360,
+              48
+            ]
+          },
+          "text": {
+            "binding": "reachables"
+          },
+          "point_size": 20,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.console_reachables",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        },
+        {
+          "type": "text",
+          "id": "focus_legend",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              342
+            ],
+            "size_delta": [
+              360,
+              26
+            ]
+          },
+          "text": {
+            "literal": "緑: いま E で使える物"
+          },
+          "point_size": 15,
+          "text_color": {
+            "color": "focus"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "text",
+          "id": "reachable_legend",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              368
+            ],
+            "size_delta": [
+              360,
+              26
+            ]
+          },
+          "text": {
+            "literal": "黄: 近づいて照準を合わせると使える物"
+          },
+          "point_size": 15,
+          "text_color": {
+            "color": "reachable"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "button",
+          "id": "console_close",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              40,
+              456
+            ],
+            "size_delta": [
+              360,
+              48
+            ]
+          },
+          "text": {
+            "literal": "閉じる（F1）"
+          },
+          "point_size": 20,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.console_close",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        }
+      ]
+    }
+  ]
+}

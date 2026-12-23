@@ -28,14 +28,20 @@ using OverlayRoots = GYO::Kernel::CommandsFor<
     GYO::Kernel::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
     GYO::Kernel::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
 
-inline void PutOverlay(OverlayRoots& roots, const OverlayDocument& overlay, std::string canvas, GYO::Engine::Ui::UiBindings bindings) {
+// A page whose canvas is in a document of its own.
+inline void PutOverlay(OverlayRoots& roots, const GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset>& document, std::string canvas,
+                       GYO::Engine::Ui::UiBindings bindings) {
     GYO::Engine::Ui::UiRoot root;
-    root.document = overlay.document;
+    root.document = document;
     root.canvas = std::move(canvas);
     root.camera = kHudCamera;
     roots.Insert(kOverlay, std::move(root));
     roots.Insert(kOverlay, GYO::Engine::Ui::UiRootState{});
     roots.Insert(kOverlay, std::move(bindings));
+}
+
+inline void PutOverlay(OverlayRoots& roots, const OverlayDocument& overlay, std::string canvas, GYO::Engine::Ui::UiBindings bindings) {
+    PutOverlay(roots, overlay.document, std::move(canvas), std::move(bindings));
 }
 
 inline GYO::Kernel::SystemResult TakeOverlay(OverlayRoots roots) {

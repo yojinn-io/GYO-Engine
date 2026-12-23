@@ -12115,8 +12115,8 @@
     "cutscene product-deploy-shot declaration J9"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
-   "replace": "    return page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
+   "replace": "    return page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-pages-close"
@@ -12330,8 +12330,8 @@
     "revision 3 consistency: the stash as the merchant's pages"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
-   "replace": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Inventory;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
+   "replace": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Inventory ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the stash page*",
    "expect": "pvp-depart-stash-closes"
@@ -16635,6 +16635,136 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
+  },
+  {
+   "id": "pvp-console-without-mode",
+   "what": "F1 opens the console with the developer mode off",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "if (controls->consolePressed && settings->developerMode)",
+   "replace": "if (controls->consolePressed)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: F1 opens it*",
+   "expect": "pvp-console-mode-off"
+  },
+  {
+   "id": "pvp-console-hits-without-mode",
+   "what": "the hit shapes are drawn with the developer mode off",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Settings.hpp",
+   "find": "return settings.developerMode && settings.showHitShapes;",
+   "replace": "return settings.showHitShapes;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: F1 opens it*",
+   "expect": "pvp-console-mode-off"
+  },
+  {
+   "id": "pvp-console-not-saved",
+   "what": "a check turned on in the console is not saved",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "SaveSettingsFile(*file, settings.Read())",
+   "replace": "SaveSettingsFile(SettingsFile{}, settings.Read())",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: F1 opens it*",
+   "expect": "pvp-console-saved"
+  },
+  {
+   "id": "pvp-console-focus-as-others",
+   "what": "what the interaction key would use now is outlined as the others",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "AddOutline(focus == thing.id ? focused.lines : others.lines,",
+   "replace": "AddOutline(others.lines,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the things E can use*",
+   "expect": "pvp-console-focus"
+  },
+  {
+   "id": "pvp-console-reachables-not-sent",
+   "what": "the picture never carries the things the interaction key can use",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (reachables) snapshot.reachables = ReachablesOf(world);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the things E can use*",
+   "expect": "pvp-console-(focus|reachables)"
+  },
+  {
+   "id": "pvp-settings-developer-not-written",
+   "what": "the settings file does not keep the developer mode",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "    writer.Key(\"developerMode\");\n    writer.Bool(settings.developerMode);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-roundtrip"
+  },
+  {
+   "id": "pvp-settings-developer-row-dead",
+   "what": "the settings page's developer mode changes nothing",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "            edited.developerMode = !edited.developerMode;\n",
+   "replace": "            edited.developerMode = edited.developerMode;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-switch"
+  },
+  {
+   "id": "pvp-outline-not-cut",
+   "what": "a line through the near plane is not cut at its far end",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "    if (b < 0.0F) line.b = line.b + (line.a - line.b) * (b / (b - a));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a line is cut*",
+   "expect": "pvp-outline-cut"
+  },
+  {
+   "id": "pvp-outline-box-not-turned",
+   "what": "a box's outline ignores its turn",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "pose.translation + Math::Rotate(pose.rotation, local)",
+   "replace": "pose.translation + local",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a turned box*",
+   "expect": "pvp-outline-box-turned"
+  },
+  {
+   "id": "pvp-outline-no-domes",
+   "what": "a capsule's outline has no ends over its circles",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "        AddArc(lines, b, radial, over, kCircleLines / 2);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a capsule*",
+   "expect": "pvp-outline-capsule-ends"
   }
  ]
 }
