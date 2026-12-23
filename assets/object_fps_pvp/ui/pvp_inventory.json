@@ -31,7 +31,8 @@
     "accent_text": "#FFFFFFFF",
     "waiting": "#5B728880",
     "bar": "#1A2B42FF",
-    "bar_text": "#EAF1FAFF"
+    "bar_text": "#EAF1FAFF",
+    "refused": "#B3261EFF"
   },
   "actions": [
     {
@@ -607,6 +608,11 @@
       "preview": true
     },
     {
+      "id": "inv_own_shown",
+      "type": "boolean",
+      "preview": true
+    },
+    {
       "id": "inv_no_pack",
       "type": "boolean",
       "preview": false
@@ -618,6 +624,11 @@
     },
     {
       "id": "inv_detail_text",
+      "type": "string",
+      "preview": ""
+    },
+    {
+      "id": "inv_refused",
       "type": "string",
       "preview": ""
     },
@@ -912,7 +923,7 @@
               "cases": {
                 "worn": "装備",
                 "searched": "身につけている物",
-                "stash": "身につけている物"
+                "stash": "バックパック"
               }
             }
           },
@@ -2128,6 +2139,9 @@
               160
             ]
           },
+          "visible": {
+            "binding": "inv_own_shown"
+          },
           "binding": "inv_weapon",
           "max_items": 4,
           "item_step": [
@@ -2959,6 +2973,9 @@
               44
             ]
           },
+          "visible": {
+            "binding": "inv_own_shown"
+          },
           "text": {
             "literal": "所持品"
           },
@@ -3069,6 +3086,9 @@
               752,
               112
             ]
+          },
+          "visible": {
+            "binding": "inv_own_shown"
           },
           "binding": "inv_pocket",
           "max_items": 12,
@@ -3766,7 +3786,14 @@
             "binding": "inv_no_pack"
           },
           "text": {
-            "literal": "バックパックを背負っていない（商人がくれる）"
+            "select": {
+              "binding": "inv_page",
+              "cases": {
+                "worn": "バックパックを背負っていない（商人がくれる）",
+                "searched": "バックパックを背負っていない（商人がくれる）",
+                "stash": "バックパックを上の枠に装備すると入れられます（商人がくれる）"
+              }
+            }
           },
           "point_size": 20,
           "text_color": {
@@ -3899,6 +3926,43 @@
           "point_size": 20,
           "text_color": {
             "color": "muted"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center",
+          "text_overflow": "ellipsis",
+          "line_break": "word_boundary"
+        },
+        {
+          "type": "text",
+          "id": "inv_refused",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              1040,
+              862
+            ],
+            "size_delta": [
+              590,
+              66
+            ]
+          },
+          "text": {
+            "binding": "inv_refused"
+          },
+          "point_size": 22,
+          "text_color": {
+            "color": "refused"
           },
           "horizontal_align": "left",
           "vertical_align": "center",

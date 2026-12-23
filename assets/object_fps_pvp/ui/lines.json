@@ -14,6 +14,7 @@
     { "line": "item.count", "text": "{name} ×{count}" },
     { "line": "item.rounds", "text": "{name}（{rounds}）" },
     { "line": "item.left", "text": "{count} 個残り" },
+    { "line": "item.missed", "text": "枠の上で離してください" },
     { "line": "refusal.item.no_player", "text": "プレイヤーがいない" },
     { "line": "refusal.item.not_playing", "text": "まだ始まっていない" },
     { "line": "refusal.item.not_alive", "text": "倒れている" },

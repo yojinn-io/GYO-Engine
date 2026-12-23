@@ -113,7 +113,7 @@ TEST_CASE("inventory settings: where the slots stand: a slot's list and places, 
         }
         return elements + last;
     };
-    const std::string pager = moved(R"("pack_pager": {"at": [8, 9], "at_opened": [10, 11]})");
+    const std::string pager = moved(R"("pack_pager": {"at": [8, 9], "at_opened": [10, 11], "at_stash": [12, 13]})");
     const auto text = [&](const std::string& places, const std::string& pocket, const std::optional<std::string>& others = std::nullopt) {
         const std::string elements = others.value_or(pager);
         const std::string grid = R"({"columns": 6, "rows": 3, "step": [128, 100]})";
@@ -127,11 +127,11 @@ TEST_CASE("inventory settings: where the slots stand: a slot's list and places, 
     REQUIRE(read->layout.has_value());
     const InventoryLayout& layout = *read->layout;
     REQUIRE((layout.PlaceOf("primary") != nullptr && layout.PlaceOf("backpack") != nullptr));
-    CHECK((*layout.PlaceOf("primary") == SlotPlace{"primary", SlotList::Weapon, {1, 2}, {1, 2}}));
-    CHECK((*layout.PlaceOf("backpack") == SlotPlace{"backpack", SlotList::Gear, {3, 4}, {5, 6}}));
+    CHECK((*layout.PlaceOf("primary") == SlotPlace{"primary", SlotList::Weapon, {{{{1, 2}, {1, 2}, {1, 2}}}}}));
+    CHECK((*layout.PlaceOf("backpack") == SlotPlace{"backpack", SlotList::Gear, {{{{3, 4}, {5, 6}, {5, 6}}}}}));
     CHECK(layout.PlaceOf("pocket_1") == nullptr);
-    CHECK_MESSAGE((layout.elements[1] == ElementPlace{{2, 2}, {2, 2}}), "[pvp-stash-elements] at_opened not written: at too");
-    CHECK_MESSAGE((layout.elements.back() == ElementPlace{{8, 9}, {10, 11}}), "[pvp-stash-elements]");
+    CHECK_MESSAGE((layout.elements[1] == PlaceByLook{{{{2, 2}, {2, 2}, {2, 2}}}}), "[pvp-stash-elements] at_opened not written: at too");
+    CHECK_MESSAGE((layout.elements.back() == PlaceByLook{{{{8, 9}, {10, 11}, {12, 13}}}}), "[pvp-stash-elements]");
     CHECK((layout.pocket == SlotGrid{6, 1, {128, 128}}));
     CHECK(PageSize(layout.pack) == 18U);
     CHECK_MESSAGE((PlaceIn(layout.pack, 8) == std::array<float, 2>{256.0F, 100.0F}), "[pvp-invui-grid] the third of the second row");

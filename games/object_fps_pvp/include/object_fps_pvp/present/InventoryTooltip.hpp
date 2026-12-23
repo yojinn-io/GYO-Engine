@@ -42,27 +42,29 @@ struct SlotGrid final {
 
 // Where the inventory page puts the slots (the lists and how a cell looks are the canvas's, ui/pvp_inventory.json). An
 // equipment slot of the character has a place of its own, by its name: in the weapons' list (a wide cell) or the gear's
-// (a square one), at at from that list's corner; atOpened: there instead while the page shows something opened (a
-// search, the stash). The character's other slots, what it wears and what is opened stand in grids.
+// (a square one), from that list's corner. The character's other slots, what it wears and what is opened stand in grids.
 enum class SlotList : std::uint8_t { Weapon, Gear };
+// How the page looks: what is worn on the left and the pockets and the pack on the right; a search (what is opened on the
+// right, all that is carried on the left); the stash (on the right, the pack alone on the left).
+enum class InventoryLook : std::uint8_t { Worn, Searched, Stash };
+// Where something stands in each look.
+struct PlaceByLook final {
+    std::array<std::array<float, 2>, static_cast<std::size_t>(InventoryLook::Stash) + 1> at{};  // InventoryLook's order
+    [[nodiscard]] const std::array<float, 2>& In(const InventoryLook look) const noexcept { return at[static_cast<std::size_t>(look)]; }
+    friend bool operator==(const PlaceByLook&, const PlaceByLook&) = default;
+};
 struct SlotPlace final {
     std::string slot;
     SlotList list = SlotList::Gear;
-    std::array<float, 2> at{};
-    std::array<float, 2> atOpened{};
+    PlaceByLook place;
     friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
 };
-// The canvas's elements that stand elsewhere while something is opened (what is carried goes to the left panel then, what
-// is opened to the right one). The canvas reads each one's place as the bindings inv_at_<name>_x and _y.
+// The canvas's elements that do not stand at one place in every look. The canvas reads each one's place as the bindings
+// inv_at_<name>_x and _y.
 inline constexpr std::array<std::string_view, 7> kMovedElements{"weapon", "pocket_label", "pocket", "pack_rule", "pack_label", "pack", "pack_pager"};
-struct ElementPlace final {
-    std::array<float, 2> at{};
-    std::array<float, 2> atOpened{};
-    friend bool operator==(const ElementPlace&, const ElementPlace&) = default;
-};
 struct InventoryLayout final {
     std::vector<SlotPlace> places;
-    std::array<ElementPlace, kMovedElements.size()> elements{};  // kMovedElements', in its order
+    std::array<PlaceByLook, kMovedElements.size()> elements{};  // kMovedElements', in its order
     SlotGrid pocket;
     SlotGrid pack;
     SlotGrid opened;
@@ -78,8 +80,9 @@ struct InventorySettings final {
     std::optional<InventoryLayout> layout;
 };
 // Reads it (version 3: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
-// "weapon" or "gear", at, and at_opened when it differs; "elements": each of kMovedElements, at and at_opened; "grids":
-// pocket, pack and opened, each columns, rows and step; places, elements and grids come together); none, with error.
+// "weapon" or "gear", at, at_opened (a search) when it differs from at, and at_stash when it differs from at_opened;
+// "elements": each of kMovedElements, the same three; "grids": pocket, pack and opened, each columns, rows and step;
+// places, elements and grids come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);
