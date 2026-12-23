@@ -332,6 +332,10 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
                  PC::StashedItem{"pack_basic", 0, 0, pack.contents});
     const std::vector<std::size_t> nowhere{7};
     CheckRefused(PC::MoveCarried(rules, save, nowhere, character, "pocket_2"), save, PC::StashRefusalCode::NoEntry, "no item there");
+    // Onto an item the game does not know: it goes nowhere, so the two do not change places.
+    const PC::PlayerSave beside = SaveOf({nailer, Carried("mystery", "pocket_2", 0, 3)}, {});
+    CheckRefused(PC::MoveCarried(rules, beside, std::vector<std::size_t>{0}, character, "pocket_2"), beside, PC::StashRefusalCode::SlotTaken, "onto an unknown item",
+                 PC::StashedItem{"nailer_v2", 7, 0});
     // A pouch into its own slot, another pouch beside it in the pack: refused, not put into the other one.
     sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
     pouch.id = "pouch";
@@ -415,20 +419,28 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     // One in another already (a save of before): it comes out, to a pocket or the stash; entering with it, the entry
     // refuses it and it goes to the stash.
     PW::CarriedItem carrying = empty;
-    carrying.contents = {Carried("nail_ammo", "pack_1", 0, 10), Carried("pack_basic", "pack_4")};
+    PW::CarriedItem inner = Carried("pack_basic", "pack_4");
+    inner.contents = {Carried("nail_ammo", "pack_2", 0, 20)};
+    carrying.contents = {Carried("nail_ammo", "pack_1", 0, 10), inner};
     PW::CarriedItem rest = empty;
     rest.contents = {Carried("nail_ammo", "pack_1", 0, 10)};
     const PC::PlayerSave before = SaveOf({carrying}, {});
     const std::vector<std::size_t> nested{0, 1};
-    CHECK_MESSAGE(PC::MoveCarried(rules, before, nested, character, "pocket_1").save == SaveOf({rest, Carried("pack_basic", "pocket_1")}, {}), "[pvp-pack-nested-old] to a pocket");
-    CHECK_MESSAGE(PC::PutAway(rules, before, nested).save == SaveOf({rest}, {{"pack_basic", 0, 0}}), "[pvp-pack-nested-old] to the stash");
+    PW::CarriedItem pocketed = inner;
+    pocketed.slot = "pocket_1";
+    const PC::StashedItem kept{"pack_basic", 0, 0, inner.contents};
+    CHECK_MESSAGE(PC::MoveCarried(rules, before, nested, character, "pocket_1").save == SaveOf({rest, pocketed}, {}), "[pvp-pack-nested-old] to a pocket, what is in it with it");
+    CheckRefused(PC::PutAway(rules, before, nested), before, PC::StashRefusalCode::NotEmpty, "[pvp-pack-nested-old] into the stash only empty", kept);
+    PC::PlayerSave emptied = before;
+    emptied.carried[0].contents[1].contents.clear();
+    CHECK_MESSAGE(PC::PutAway(rules, emptied, nested).save == SaveOf({rest}, {{"pack_basic", 0, 0}}), "[pvp-pack-nested-old] to the stash");
     PC::PlayerSave entered = before;
     PC::StashRefused(entered, before.carried, PW::PlanCarried(rules, 1, before.carried).refused);
-    CHECK_MESSAGE(entered == SaveOf({rest}, {{"pack_basic", 0, 0}}), "[pvp-pack-nested-old] entered with");
+    CHECK_MESSAGE(entered == SaveOf({rest}, {kept}), "[pvp-pack-nested-old] entered with");
     PC::SettleSoloGame(entered, std::vector<PW::CarriedItem>{rest}, 0);
-    CHECK_MESSAGE((entered.carried == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{{"pack_basic", 0, 0}}),
+    CHECK_MESSAGE((entered.carried == std::vector<PW::CarriedItem>{rest} && entered.stash == std::vector<PC::StashedItem>{kept}),
                   "[pvp-pack-nested-old] the game over: in the stash, the rest carried");
-    CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.carried == (std::vector<PW::CarriedItem>{rest, Carried("pack_basic", "pocket_1")}), "[pvp-pack-nested-old] and out of it");
+    CHECK_MESSAGE(PC::TakeOut(rules, entered, 0).save.carried == (std::vector<PW::CarriedItem>{rest, pocketed}), "[pvp-pack-nested-old] and out of it");
     CHECK_MESSAGE(PC::MoveCarried(rules, SaveOf({Carried("pack_basic", "pocket_2")}, {}), first, character, "backpack").save == SaveOf({empty}, {}), "[pvp-pack-pocket] worn");
     // An old save's stash: the pack onto the gun in the pocket, the gun in its place; or wherever it finds a place itself.
     const PC::PlayerSave old = SaveOf({Carried("nailer_v2", "pocket_1", 7)}, {{"nail_ammo", 0, 5}, moved, {"patchwood_ak", 30, 0}});

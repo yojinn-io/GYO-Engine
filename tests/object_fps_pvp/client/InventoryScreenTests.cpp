@@ -468,6 +468,10 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     const auto bindingsAt = [&](const double t) { return PC::InventoryBindings(inventory, PC::CellsOf(inventory, lines, ShippedLayout(), {}), lines, kStep, 0.5, t); };
     GYO::Engine::Ui::UiBindings bindings = bindingsAt(100.0);
     CHECK_MESSAGE(*bindings.Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("worn")}, "[pvp-invui-left-page]");
+    // Its two numbers differ here (opened, the shipped ones are the same): x is not given as y.
+    REQUIRE(ShippedLayout().carried.at[0] != ShippedLayout().carried.at[1]);
+    CHECK_MESSAGE(*bindings.Find("inv_carried_x") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(ShippedLayout().carried.at[0])}, "[pvp-carried-place] nothing opened");
+    CHECK_MESSAGE(*bindings.Find("inv_carried_y") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(ShippedLayout().carried.at[1])}, "[pvp-carried-place] nothing opened");
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string()}, "[pvp-invui-opened-title] nothing opened");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_no_pack") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-binding-tree] no pack worn");

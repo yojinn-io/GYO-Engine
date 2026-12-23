@@ -15633,6 +15633,19 @@
    "expect": "i4u-stash-move"
   },
   {
+   "id": "pvp-i4u-stash-move-erase-first",
+   "what": "a carried item leaves its list before it is put into the holder: the holder after it in that list is missed",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "                                  ContentsOf(into).push_back(std::move(moved));\n                                  Erase(id);\n",
+   "replace": "                                  Erase(id);\n                                  ContentsOf(into).push_back(std::move(moved));\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a carried item moved*",
+   "expect": "i4u-stash-move"
+  },
+  {
    "id": "pvp-i4u-stash-path-top",
    "what": "a carried item inside a container is looked for at the container's own place: nothing it was asked to move moves",
    "guards": [
@@ -18289,13 +18302,13 @@
   },
   {
    "id": "pvp-carried-axis",
-   "what": "the carried part's place turned",
+   "what": "the carried part's x is given as its y",
    "guards": [
     "pvp-pack-rules-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
    "find": "static_cast<double>(carried[1])",
-   "replace": "static_cast<double>(carried[0] + 1.0F)",
+   "replace": "static_cast<double>(carried[0])",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-carried\\-place"

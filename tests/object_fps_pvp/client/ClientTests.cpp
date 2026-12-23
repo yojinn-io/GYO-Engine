@@ -10784,6 +10784,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     drag("inv_gear_cell", 0, "inv_pocket_cell", 1, "pocket_2");
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_no_pack") == true && RowsOf(setup, "inv_pack").empty()), "[pvp-pack-closed] " << RowsOf(setup, "inv_pack"));
     stage.CheckWorn("the pack in a pocket");
+    CHECK_MESSAGE(tip("inv_pocket_cell", 1) == "バックパック", "[pvp-pack-holds-said] not of an empty one in a pocket, others beside it");
     drag("inv_pocket_cell", 1, "inv_gear_cell", 0, "backpack");
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("", ""), "[pvp-pack-pocket] worn again");
     put();

@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/world/ItemPlans.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <span>
 #include <utility>
@@ -141,6 +142,9 @@ TEST_CASE("world: item plans: a pack leaves the back with what is in it, into a 
     const PW::ItemTree shut(p.rules, Plans::kWearer, p.rules.slots, 0, {{10, kPocket1, p.pack, std::nullopt, Plans::kWearer}, {14, 2, p.pouch, std::nullopt, 10}});
     CHECK_MESSAGE((shut.SlotsOf(14).empty() && full.SlotsOf(14).size() == 1U), "[pvp-pack-closed] nor what is in one, a container too");
     CHECK_MESSAGE(bag.SlotsOf(Plans::kLying).size() == 18U, "[pvp-pack-closed] on the ground it holds items");
+    // An item the rules do not know (a save's), and a holder that is not in the tree.
+    const PW::ItemTree odd(p.rules, Plans::kWearer, p.rules.slots, 0, {{30, kPocket1, PW::Item{static_cast<std::uint32_t>(p.rules.items.size())}, std::nullopt, Plans::kWearer}});
+    CHECK_MESSAGE((odd.SlotsOf(30).empty() && odd.SlotsOf(31).empty()), "[pvp-pack-closed] nor has an unknown item, or none, slots");
 }
 
 // The user's answers of 2026-12-23 (pvp-pack-rules declaration 6 and 8): a pack leaves the back whole for the ground or for
@@ -208,6 +212,12 @@ TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the hold
     CHECK_MESSAGE((std::holds_alternative<PW::MovePlan>(fits) && std::holds_alternative<PW::PlaceItem>(std::get<PW::MovePlan>(fits).effect)),
                   "[plan-too-deep] 7 + 1 fits");
     CHECK_MESSAGE(p.Refused(tree, nullptr, Move(101, 106, 1)) == PW::ItemRefusal::Cycle, "[check-place-order] a cycle before too deep");
+    // One at the deepest: nothing goes into it, so it has no places.
+    std::vector<PW::HeldEntry> deepest = held;
+    deepest.push_back({107, 1, p.pouch, std::nullopt, 106});
+    const std::vector<PW::HeldPlace> places = PW::ItemTree(p.rules, Plans::kWearer, p.rules.slots, 0, deepest).Places();
+    CHECK_MESSAGE((std::ranges::count(places, K::EntityId{106}, &PW::HeldPlace::holder) == 1 && std::ranges::count(places, K::EntityId{107}, &PW::HeldPlace::holder) == 0),
+                  "[plan-too-deep] places down to depth 7");
     // The one there would go too deep where the item was, though the item fits: they do not change places.
     held.push_back({107, 1, p.nails, 5, 106});
     const PW::ItemTree full(p.rules, Plans::kWearer, p.rules.slots, 0, held);
