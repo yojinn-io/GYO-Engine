@@ -51,7 +51,8 @@ struct StashMove final {
 [[nodiscard]] StashMove PutAway(const PlayerSave& save, std::span<const std::size_t> item);
 
 // The carried item at item moved whole, what is inside it with it, into the slot named slot of the carried holder at
-// holder (as TakeOutTo's; the indices as the list is before the move). Into itself or what is inside it: no such slot.
+// holder (as TakeOutTo's; the indices as the list is before the move). Onto another item: CarriedPlacer::PutOnto (left:
+// what stays of a stack). Into itself or what is inside it: no such slot.
 [[nodiscard]] StashMove MoveCarried(const world::GameRules& rules, const PlayerSave& save, std::span<const std::size_t> item,
                                     std::span<const std::size_t> holder, std::string_view slot);
 
@@ -59,21 +60,25 @@ struct StashMove final {
 [[nodiscard]] StashMove TakeOut(const world::GameRules& rules, const PlayerSave& save, std::size_t index);
 
 // The stash's item at index taken out whole into the slot named slot of the carried holder at holder (the indices that
-// reach it in the carried list; none: the character).
+// reach it in the carried list; none: the character). Onto another item there: a stack
+// of the same item takes what fits (left: what stays in the stash), else that item is put in its place in the stash.
 [[nodiscard]] StashMove TakeOutTo(const world::GameRules& rules, const PlayerSave& save, std::size_t index, std::span<const std::size_t> holder,
                                   std::string_view slot);
 
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
-// that does not read is not written (its failure); a write that fails, its failure.
+// that does not read is not written (its failure); a write that fails, its failure. shown: the item (its id in the item
+// table) the player was shown at that place; another there now (the file written since) is refused: NoEntry.
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
-[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item,
+                                                                              std::string_view shown);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> MoveCarriedInSave(const std::string& path, const world::GameRules& rules,
                                                                                   std::span<const std::size_t> item,
-                                                                                  std::span<const std::size_t> holder, std::string_view slot);
+                                                                                  std::span<const std::size_t> holder, std::string_view slot,
+                                                                                  std::string_view shown);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutOfSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutToSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index, std::span<const std::size_t> holder,
-                                                                              std::string_view slot);
+                                                                              std::string_view slot, std::string_view shown);
 
 } // namespace object_fps_pvp::client

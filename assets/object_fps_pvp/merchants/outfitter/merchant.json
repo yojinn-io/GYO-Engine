@@ -13,6 +13,13 @@
         {"item": "nail_ammo", "count": 60},
         {"item": "nail_ammo", "count": 60}
       ]
+    },
+    {
+      "id": "backpack",
+      "name": "バックパック（無料）",
+      "items": [
+        {"item": "pack_basic"}
+      ]
     }
   ]
 }
