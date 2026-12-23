@@ -50,8 +50,8 @@
    "id": "hh-gate-trusts-failed-record",
    "what": "the push gate takes any record of the tree, failed or not",
    "file": "build/ci/local/local_check.py",
-   "find": "                if entry.get(\"passed\") and entry.get(\"schema\") == SETTINGS[\"schema\"]]",
-   "replace": "                if entry.get(\"schema\") == SETTINGS[\"schema\"]]",
+   "find": "            elif entry.get(\"passed\"):\n",
+   "replace": "            else:\n",
    "command": [
     "{python}",
     "-B",
@@ -732,8 +732,8 @@
    "id": "lc-data-file-not-reused",
    "what": "the reuse of a build does not know the data files, so a snapshot committed after a passed build builds everything again",
    "file": "build/ci/local/local_check.py",
-   "find": "if builds_nothing(repository.changed(entry[\"tree\"], tree)):",
-   "replace": "if ci_scope.docs_only(repository.changed(entry[\"tree\"], tree)):",
+   "find": "or builds_nothing(repository.changed(entry[\"tree\"], tree)):",
+   "replace": "or ci_scope.docs_only(repository.changed(entry[\"tree\"], tree)):",
    "expect": "(FAIL|ERROR): test_a_tree_differing_only_in_a_data_file_reuses_the_build ",
    "guards": [
     "harness-mutation-tool-2-declaration 1(3)"

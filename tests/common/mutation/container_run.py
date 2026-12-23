@@ -575,21 +575,22 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
 
 
 PLAN_CPUS, PLAN_MEMORY_GIB = 2, 4
+AT = WORK.as_posix()  # as the container writes it, whatever plans
 ONLY_FILE = "only.txt"  # the --only-file's name in the evidence sent to it
 # plan_in_container's container: the evidence comes in on stdin and the plan goes out on stdout, everything else to
 # stderr; "$@" is the plan's own options.
 PLAN_SCRIPT = f"""set -eu
-mkdir -p "$HOME" {WORK}/evidence
-tar -x -C {WORK}/evidence
+mkdir -p "$HOME" {AT}/evidence
+tar -x -C {AT}/evidence
 {{
-git clone --quiet "$REPOSITORY" {WORK}/src
-cd {WORK}/src
+git clone --quiet "$REPOSITORY" {AT}/src
+cd {AT}/src
 git cat-file -e "$HEAD^{{commit}}" 2>/dev/null || git fetch --quiet origin "$HEAD"
 if [ -n "$BRANCH" ]; then git checkout --quiet -B "$BRANCH" "$HEAD"; else git checkout --quiet --detach "$HEAD"; fi
-cmake --preset {DEFAULT_BUILD} -B {build_dir(DEFAULT_BUILD)} > {WORK}/configure.log 2>&1 || {{ tail -40 {WORK}/configure.log; exit 5; }}
-python3 -B tests/common/mutation/container_run.py --evidence {WORK}/evidence plan "$@"
+cmake --preset {DEFAULT_BUILD} -B {build_dir(DEFAULT_BUILD)} > {AT}/configure.log 2>&1 || {{ tail -40 {AT}/configure.log; exit 5; }}
+python3 -B tests/common/mutation/container_run.py --evidence {AT}/evidence plan "$@"
 }} >&2
-cat "{WORK}/evidence/$NAME/plan.json"
+cat "{AT}/evidence/$NAME/plan.json"
 """
 
 
@@ -611,11 +612,11 @@ def plan_in_container(docker, state, head, base, clauses, only_file, repository_
     head, base = (git("rev-parse", "--verify", commit + "^{commit}") for commit in (head, base))
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     image, _ = docker.image(DOCKERFILE.read_bytes())
-    variables = {"HOME": f"{WORK}/home", "REPOSITORY": repository_url, "HEAD": head, "NAME": state.name,
+    variables = {"HOME": f"{AT}/home", "REPOSITORY": repository_url, "HEAD": head, "NAME": state.name,
                  "BRANCH": "" if branch == "HEAD" else branch}
     options = ["--name", state.name, "--head", head, "--base", base, "--scope", "change",
                *(part for clause in clauses for part in ("--clause", clause)),
-               *(["--only-file", f"{WORK}/evidence/{ONLY_FILE}"] if only_file else [])]
+               *(["--only-file", f"{AT}/evidence/{ONLY_FILE}"] if only_file else [])]
     # --init: PID 1 takes the signal that stops the client; the shell would not, and would run on after it.
     done = docker.run("run", "--rm", "-i", "--init",
                       *container_options(state.name, "plan", network=True, cpus=PLAN_CPUS, memory_gib=PLAN_MEMORY_GIB),
@@ -1102,7 +1103,8 @@ def main():
     selection_arguments(plan)
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
     plan.add_argument("--in-container", action="store_true",
-                      help="change: configure and plan the pushed head in a container on the Docker host")
+                      help="change: configure and plan the pushed head in a container on the Docker host "
+                           "(--build-dir and --cmake are not used)")
     limits = argparse.ArgumentParser(add_help=False)
     limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: its --cpus)")
     limits.add_argument("--seed-cpus", type=float,

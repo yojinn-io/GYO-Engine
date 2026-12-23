@@ -14,7 +14,8 @@
   (build/ci/common/ci_scope.py decides what documentation is; the ``data`` files of the settings, which no build and
   no test reads (the root README among them), count as documentation here, and L1 still runs for them).
   ``run --only linux`` is for a Mac that cannot run new programs: the Mac segment is left out, so the record is not a
-  passed one and the exit status is 3, not 0, when the rest passed.
+  passed one and the exit status is 3, not 0, when the rest passed. A change that needs no build, or whose build a
+  full check of the branch passed, passes as with ``run``; a degraded one is not taken for it.
 
 ``gate`` is the PreToolUse hook of the Bash tool: each revision a ``git push`` sends needs a passed record of its
 tree. While ``gate.blocking`` is false the push goes on, Claude is told what the gate would have refused, and it is
@@ -168,15 +169,30 @@ class Records:
                 continue  # A line cut by a crash says nothing; the others still count.
         return entries
 
-    def passed(self) -> list[dict]:
+    def current(self) -> list[dict]:
         # A record written by another schema of this tool says nothing about this one's checks.
-        return [entry for entry in self.read("records")
-                if entry.get("passed") and entry.get("schema") == SETTINGS["schema"]]
+        return [entry for entry in self.read("records") if entry.get("schema") == SETTINGS["schema"]]
+
+    def passed(self) -> list[dict]:
+        """The passed records, without those of a tree whose Linux segment failed later: a degraded check passes, and
+        `run --only linux` then runs the segment the host missed."""
+        passed = []
+        for entry in self.current():
+            if linux_failed(entry):
+                passed = [earlier for earlier in passed if earlier["tree"] != entry["tree"]]
+            elif entry.get("passed"):
+                passed.append(entry)
+        return passed
 
     def built(self, builds=BUILT) -> list[dict]:
-        """Records whose build is one of `builds`, whatever the documents said: fixing a document changes no build."""
-        return [entry for entry in self.read("records")
-                if entry.get("build") in builds and entry.get("schema") == SETTINGS["schema"]]
+        """Records whose build is one of `builds`, whatever the documents said (fixing a document changes no build),
+        and those whose Linux segment failed, which take an earlier one back."""
+        return [entry for entry in self.current() if entry.get("build") in builds or linux_failed(entry)]
+
+
+def linux_failed(entry: dict) -> bool:
+    # Not `build`: that of a --only linux check whose host was not reachable is failed too, and it checked nothing.
+    return (entry.get("linux") or {}).get("result") == "failed"
 
 
 def builds_nothing(paths) -> bool:
@@ -186,14 +202,13 @@ def builds_nothing(paths) -> bool:
 
 
 def build_reusable(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
-    """A recent build (one of `builds`) of the branch whose tree differs from `tree` only in documentation (or is `tree`)."""
+    """The newest build (one of `builds`) of the branch whose tree needs no other build than `tree`; none when the
+    Linux segment failed at such a tree since."""
     candidates = [entry for entry in records.built(builds) if entry.get("branch") == branch]
     for entry in reversed(candidates[-SETTINGS["reuse_window"]:]):
-        if entry["tree"] == tree:
-            return entry
         try:
-            if builds_nothing(repository.changed(entry["tree"], tree)):
-                return entry
+            if entry["tree"] == tree or builds_nothing(repository.changed(entry["tree"], tree)):
+                return None if linux_failed(entry) else entry
         except ci_scope.ScopeError:
             continue
     return None
@@ -304,7 +319,7 @@ def compiler_cache(repository: Repository) -> tuple[list[str], dict | None]:
 def build_jobs(parallel: int) -> str:
     """The jobs of the Mac's build: the settings', or the caller's CMAKE_BUILD_PARALLEL_LEVEL when that is fewer."""
     asked = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "")
-    return str(min(parallel, int(asked)) if asked.isdigit() and int(asked) else parallel)
+    return str(min(parallel, int(asked)) if asked.isdecimal() and int(asked) else parallel)
 
 
 def mac_segment(repository: Repository, logs: Path) -> dict:

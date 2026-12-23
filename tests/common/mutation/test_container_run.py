@@ -704,6 +704,7 @@ class PlanInAContainer(unittest.TestCase):
         self.assertIsNone(option(command, "--network"))  # it clones
         self.assertEqual((option(command, "--cpus"), option(command, "--memory")), ("2.0", "4g"))
         self.assertIn("--rm", command)
+        self.assertFalse([part for part in command if "\\work" in part])  # the container's paths, on Windows too
         with tarfile.open(fileobj=io.BytesIO(options["input"])) as sent:
             self.assertEqual(sorted(sent.getnames()),
                              ["before/summary.json", "mutation-history/claude/b/r.jsonl", "only.txt"])
@@ -718,7 +719,7 @@ class PlanInAContainer(unittest.TestCase):
             (root / "bin/cmake").write_text(f"#!/bin/sh\necho configured\nexit {configures}\n")
             environment = dict(os.environ, PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", HOME=str(work / "home"),
                                REPOSITORY=str(remote), HEAD=head, NAME="n", BRANCH=branch)
-            return subprocess.run(["sh", "-c", container_run.PLAN_SCRIPT.replace(str(container_run.WORK), str(work)), "sh",
+            return subprocess.run(["sh", "-c", container_run.PLAN_SCRIPT.replace(container_run.AT, str(work)), "sh",
                                    "--name", "n", "--clause", "x 1(4)"], env=environment, capture_output=True,
                                   input=container_run.earlier_runs(root))
 

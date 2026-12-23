@@ -325,6 +325,32 @@ class CheckTests(WorkspaceTest):
         status, entry = self.run_without_the_mac({"result": "passed"})
         self.assertEqual((status, entry["build"]), (3, local_check.LINUX_ONLY))
 
+    def test_a_linux_segment_that_fails_later_takes_back_the_degraded_pass(self):
+        self.code_change()
+        branch = self.ws.repository.branch()
+        for later, stands in (("degraded", True), ("failed", False)):
+            for documents_after in (False, True):
+                with self.subTest(later=later, documents_after=documents_after):
+                    self.ws.write("engine/a.cpp", f"int {later}{documents_after};\n")
+                    self.ws.commit("code")
+                    self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": branch,
+                                                       "passed": True, "build": "degraded"})
+                    if documents_after:
+                        self.ws.write("docs/a.md", f"{later}\n")
+                        self.ws.commit("docs")
+                    tree = self.ws.repository.tree()
+                    self.run_without_the_mac({"result": later})
+                    reused = local_check.build_reusable(self.ws.repository, tree, branch, self.ws.records)
+                    self.assertEqual(reused is not None, stands)
+                    if not documents_after:
+                        self.assertEqual(tree in {entry["tree"] for entry in self.ws.records.passed()}, stands)
+                    # Checked again and passed, it stands again.
+                    self.ws.records.append("records", {"tree": tree, "branch": branch, "passed": True,
+                                                       "build": "passed"})
+                    self.assertEqual(local_check.build_reusable(self.ws.repository, tree, branch,
+                                                                self.ws.records)["build"], "passed")
+                    self.assertIn(tree, {entry["tree"] for entry in self.ws.records.passed()})
+
     def test_a_check_without_the_mac_fails_on_its_documents(self):
         self.code_change()
         self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
