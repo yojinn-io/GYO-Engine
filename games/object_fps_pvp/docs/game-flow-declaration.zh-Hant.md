@@ -302,5 +302,5 @@ struct SDLWindowBetweenFrames final {
   - 3.3：單人暫停頁的按鈕依所在的段：有撤離點的地圖是「撤離せずに戻る」（算失敗）、安全屋是「部屋に戻る」、其餘照舊「撤退する」（寫檔、回主菜單）。
 - 修訂 21（安全屋身上 `v8-product-pvp-safehouse-body`，[宣告](../../../docs/architecture/target/v2/pvp-safehouse-body-declaration.zh-Hant.md)；使用者 2026-12-23「開」）：
   - 安全屋的場地規則 `entry` 是 `worn`：進場時 Client 讀存檔的「身上」，送 `WearCarried` 給跑遊戲的 World（多人是 Match，單人是 `Solo`），人物穿上那份副本。商人、倉庫頁、Tab 寫完存檔就再送一次；場上和存檔不同時每 `hand_in.resend_seconds` 重送。場上從不寫回存檔。
-  - 3.7：`GamePage::Inventory` 在安全屋讀存檔，拖動與「装備」改存檔；X 與拖到頁面外是放進倉庫。倉庫頁（`GamePage::Stash`）選中身上的東西按 X 也一樣。其他場地的 Tab 不變。
+  - 3.7：`GamePage::Inventory` 在安全屋讀存檔，拖動與「装備」改存檔；X 是放進倉庫，拖到畫面外不動。倉庫頁（`GamePage::Stash`）選中身上的東西按 X 也一樣。其他場地的 Tab 不變。
   - 取代修訂 16 的「不經 Match」：倉庫頁仍只改存檔，改完 Match 的人物跟著換。

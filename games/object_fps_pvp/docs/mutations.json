@@ -17937,19 +17937,6 @@
    "expect": "pvp\\-wear\\-x"
   },
   {
-   "id": "pvp-wear-off-page-nothing",
-   "what": "a drag off the safehouse's Tab puts nothing away",
-   "guards": [
-    "pvp-safehouse-body-declaration J14"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (!stash.Read().inventory.stash && !released.onPage) {",
-   "replace": "if (false) {",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: worn save: X in the safehouse*",
-   "expect": "pvp\\-wear\\-x"
-  },
-  {
    "id": "pvp-wear-x-label",
    "what": "X in the safehouse says it drops the item",
    "guards": [

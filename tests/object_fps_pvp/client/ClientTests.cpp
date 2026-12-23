@@ -10496,7 +10496,7 @@ TEST_CASE("client: stash: what the merchant gives with no pack worn is in sight 
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_placed") == true, "[pvp-stash-merchant] the pockets show");
 }
 
-TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected into the stash, with no pack too, and so does a drag off the page; a pack goes with what is in it") {
+TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected into the stash, with no pack too, and a drag off the page moves nothing; a pack goes with what is in it") {
     bool overNet = false;
     SUBCASE("single player") {}
     SUBCASE("a Match") { overNet = true; }
@@ -10519,8 +10519,15 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     CHECK_MESSAGE(stage.Save().stash.size() == 2, "[pvp-wear-x] nothing selected any more: X again does nothing");
     stage.CheckWorn("the gun put away");
     CHECK_MESSAGE(stage.Hand() == 0U, "[pvp-wear-x] the fists");
+    const PC::PlayerSave before = stage.Save();
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.Save().stash.size() == 3; }, 30), "[pvp-wear-x] dragged off the page: into the stash");
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "枠の上で離してください", "[pvp-wear-off-page] said");
+    CHECK_MESSAGE(stage.Save() == before, "[pvp-wear-off-page] nothing moves");
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
+    setup.Frames(2);
+    TapKey(setup, I::KeyCode::X);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.Save().stash.size() == 3; }, 30), "[pvp-wear-x] a box into the stash");
     CHECK_MESSAGE((stage.Save().carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_3", 0, 12}}), "[pvp-wear-x] the other box stays");
     stage.CheckWorn("a box put away");
     stage.Leave();

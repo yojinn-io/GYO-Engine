@@ -786,9 +786,10 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
 }
 
 // A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
-// StashDropOf says. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash;
-// so does, on the inventory page, a drag released off the page, as both drop elsewhere. 装備 (the stash page offers none)
-// moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
+// StashDropOf says; one released on no slot, or off the page (there is no ground here to drop on), moves nothing and is
+// said. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash. 装備 (the
+// stash page offers none) moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a
+// list's page.
 K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
                                K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
     StashDrop drop;
@@ -797,13 +798,7 @@ K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<Cl
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
         const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
-        if (drop.kind == StashDropKind::Nothing && !released.to && !back) {
-            if (!stash.Read().inventory.stash && !released.onPage) {
-                drop = StashDrop{StashDropKind::PutAway, released.from, {}};
-            } else {
-                Miss(g, released.from, lines->lines);
-            }
-        }
+        if (drop.kind == StashDropKind::Nothing && !released.to && !back) Miss(g, released.from, lines->lines);
     }
     for (const Ui::UiAction* action : actions.Read()) {
         InventoryGesture& g = gesture.Get();
