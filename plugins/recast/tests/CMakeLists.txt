@@ -1,0 +1,11 @@
+# Tests of the Recast Plugin (docs/architecture/target/v2/navigation.zh-Hant.md). They come and go with the Plugin's row.
+add_executable(gyo_recast_tests WalkableSurfaceTests.cpp)
+target_link_libraries(gyo_recast_tests PRIVATE GYO::Recast doctest::doctest)
+if(MSVC)
+    target_compile_options(gyo_recast_tests PRIVATE /W4 /permissive-)
+    target_compile_definitions(gyo_recast_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_recast_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME recast.surface COMMAND gyo_recast_tests)
+set_tests_properties(recast.surface PROPERTIES LABELS "cpu" TIMEOUT 120)
