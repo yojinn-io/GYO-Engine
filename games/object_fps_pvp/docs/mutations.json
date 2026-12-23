@@ -7046,6 +7046,19 @@
    "expect": "pu-prompt"
   },
   {
+   "id": "pvp-pack-full-prompt",
+   "what": "the prompt says a pack that has no room fits",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
+   "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp\\-pack\\-full\\-prompt"
+  },
+  {
    "id": "sv-save-version-unchecked",
    "what": "the save is read whatever its version",
    "guards": [
@@ -17969,8 +17982,8 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "    if (what.height > 1 && !keeps) return PlaceProblem::NotEmpty;\n",
-   "replace": "    static_cast<void>(keeps);\n",
+   "find": "    if (what.height > 1 && !KeepsContents(into.Rules(), *definition, slots)) return PlaceProblem::NotEmpty;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: the pack worn goes to the ground*",
    "expect": "pvp\\-pack\\-not\\-empty"
@@ -17982,11 +17995,24 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": " ||\n                       std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(*definition, own); });",
-   "replace": " || slots[slot - 1].wear;",
+   "find": "!KeepsContents(into.Rules(), *definition, slots)",
+   "replace": "!HoldsIn(into.Rules(), *definition, &slots[slot - 1])",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: a pack leaves the back*",
    "expect": "pvp\\-pack\\-full\\-pocket"
+  },
+  {
+   "id": "pvp-pack-entry-full",
+   "what": "the entry refuses a pack not worn with items in it",
+   "guards": [
+    "pvp-pack-rules-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "!entry.contents.empty() && definition->container.empty()",
+   "replace": "!entry.contents.empty() && !HoldsIn(rules, *definition, &*slot)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses inside a container*",
+   "expect": "pvp\\-pack\\-full\\-carried"
   },
   {
    "id": "pvp-pack-swap-said-taken",
@@ -18021,8 +18047,21 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
-   "find": "    if (!HoldsIn(*rules_, *definition, slot)) return {};\n",
-   "replace": "    static_cast<void>(slot);\n",
+   "find": "    if (!HoldsIn(*rules_, *definition, &in[entry->slot - 1])) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: a pack leaves the back*",
+   "expect": "pvp\\-pack\\-closed"
+  },
+  {
+   "id": "pvp-pack-open-inside",
+   "what": "a container inside a pack that is not worn is open",
+   "guards": [
+    "pvp-pack-rules-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    if (entry->slot == 0 || entry->slot > in.size()) return {};\n",
+   "replace": "    if (entry->slot == 0 || entry->slot > in.size()) return definition->container;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: a pack leaves the back*",
    "expect": "pvp\\-pack\\-closed"
@@ -18127,6 +18166,19 @@
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
    "find": "item.holds ? present::Say",
    "replace": "false ? present::Say",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: X in the safehouse*",
+   "expect": "pvp\\-pack\\-holds\\-said"
+  },
+  {
+   "id": "pvp-pack-holds-always",
+   "what": "the page says of every item that it has others in it",
+   "guards": [
+    "pvp-pack-rules-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "item.holds ? present::Say",
+   "replace": "true ? present::Say",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: X in the safehouse*",
    "expect": "pvp\\-pack\\-holds\\-said"

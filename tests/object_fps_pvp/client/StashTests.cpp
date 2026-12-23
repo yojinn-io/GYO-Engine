@@ -363,9 +363,9 @@ Totals TotalsOf(const PC::PlayerSave& save) {
 }
 
 // What a save carries, by the slot it is in.
-std::map<std::string, PW::CarriedItem> SlotsOf(const PC::PlayerSave& save) {
+std::map<std::string, PW::CarriedItem> CarriedBySlot(const PC::PlayerSave& save) {
     std::map<std::string, PW::CarriedItem> slots;
-    for (const PW::CarriedItem& item : save.carried) slots.emplace(item.slot, item);
+    for (const PW::CarriedItem& item : save.carried) REQUIRE_MESSAGE(slots.emplace(item.slot, item).second, "two in " << item.slot);
     return slots;
 }
 
@@ -388,10 +388,10 @@ TEST_CASE("client: stash: a pack goes into a pocket with what is in it, into the
     PW::CarriedItem off = full;
     off.slot = "pocket_3";
     const PC::StashMove taken = PC::MoveCarried(rules, worn, first, character, "pocket_3");
-    CHECK_MESSAGE(SlotsOf(taken.save) == SlotsOf(SaveOf({worn.carried[1], worn.carried[2], off}, {})), "[pvp-pack-full-pocket] taken off");
+    CHECK_MESSAGE((CarriedBySlot(taken.save) == CarriedBySlot(SaveOf({worn.carried[1], worn.carried[2], off}, {})) && taken.save.stash == worn.stash), "[pvp-pack-full-pocket] taken off");
     off.slot = "pocket_2";
     const PC::StashMove changed = PC::MoveCarried(rules, worn, third, character, "backpack");
-    CHECK_MESSAGE(SlotsOf(changed.save) == SlotsOf(SaveOf({empty, worn.carried[1], off}, {})), "[pvp-pack-full-pocket] changed for a spare one");
+    CHECK_MESSAGE((CarriedBySlot(changed.save) == CarriedBySlot(SaveOf({empty, worn.carried[1], off}, {})) && changed.save.stash == worn.stash), "[pvp-pack-full-pocket] changed for a spare one");
     const auto at = static_cast<std::size_t>(std::ranges::find(changed.save.carried, "pocket_2", &PW::CarriedItem::slot) - changed.save.carried.begin());
     REQUIRE(at < changed.save.carried.size());
     CheckRefused(PC::PutAway(rules, changed.save, at), changed.save, PC::StashRefusalCode::NotEmpty, "[pvp-pack-not-empty] a pocket's into the stash", moved);

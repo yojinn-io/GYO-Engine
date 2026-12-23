@@ -90,7 +90,7 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
 // Whether a carried item goes into the stash as it is: one that can be worn goes empty.
 bool Stashable(const PW::GameRules& rules, const PW::CarriedItem& item) {
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
-    return item.contents.empty() || !definition || PW::HoldsIn(rules, rules.items[*definition], nullptr);
+    return item.contents.empty() || !definition || PW::KeepsContents(rules, rules.items[*definition], {});
 }
 
 using TakeError = Base::Error<StashRefusalCode>;

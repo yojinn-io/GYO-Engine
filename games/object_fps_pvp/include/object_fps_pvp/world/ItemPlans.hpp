@@ -32,7 +32,7 @@ struct Placing final {
 // Why an item does not go into a holder's slot, checked in this order:
 //   NoSuchSlot  the holder has no such slot (or is no holder in the tree, or a container not worn: ItemTree::SlotsOf)
 //   WrongKind   the slot's kind is none the item goes in (an item the rules do not know goes in none)
-//   NotEmpty    the item can be worn, has others in it, and the holder has no slot to wear it in (a chest)
+//   NotEmpty    the item can be worn, has others in it, and the holder has no slot to wear it in (KeepsContents)
 //   Cycle       the holder is the item or inside it
 //   TooDeep     the item's tree would go deeper than kMaxCarriedDepth from there
 //   Taken       another item is in the slot

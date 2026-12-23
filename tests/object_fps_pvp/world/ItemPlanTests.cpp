@@ -88,7 +88,7 @@ TEST_CASE("world: item plans: PlanMove refuses in ItemRefusal's order, from what
     CHECK_MESSAGE(refusal(Move(11, Plans::kLying, 2)) == PW::ItemRefusal::NotRevealed, "[plan-not-revealed] onto an item not revealed");
     CHECK_MESSAGE(refusal(Move(11, Plans::kWearer, 99)) == PW::ItemRefusal::NoSuchSlot, "[plan-no-such-slot]");
     CHECK_MESSAGE(refusal(Move(11, Plans::kWearer, kBackpack)) == PW::ItemRefusal::WrongKind, "[plan-wrong-kind] nails on the back");
-    CHECK_MESSAGE(refusal(Move(10, Plans::kWearer, kPrimary)) == PW::ItemRefusal::WrongKind, "[plan-wrong-kind] before what is in it");
+    CHECK_MESSAGE(refusal(Move(10, Plans::kWearer, kPrimary)) == PW::ItemRefusal::WrongKind, "[plan-wrong-kind] a pack in the hand");
     CHECK_MESSAGE(refusal(Move(14, 14, 1)) == PW::ItemRefusal::Cycle, "[plan-cycle] into itself");
     CHECK_MESSAGE(refusal(Move(14, 15, 1)) == PW::ItemRefusal::Cycle, "[plan-cycle] into what is inside it");
     CHECK_MESSAGE(refusal(Split(11, Plans::kWearer, kPocket1 + 1, 0)) == PW::ItemRefusal::BadCount, "[plan-bad-count] none");
@@ -138,6 +138,8 @@ TEST_CASE("world: item plans: a pack leaves the back with what is in it, into a 
     CHECK_MESSAGE((spare.SlotsOf(20).empty() && spare.SlotsOf(10).size() == 18U), "[pvp-pack-closed]");
     CHECK_MESSAGE(spare.Places().size() == p.rules.slots.size() + 18U, "[pvp-pack-closed] none of its slots is a place");
     CHECK_MESSAGE(wearing(false, 10, 2).SlotsOf(20).empty(), "[pvp-pack-closed] one in another already (a save of before)");
+    const PW::ItemTree shut(p.rules, Plans::kWearer, p.rules.slots, 0, {{10, kPocket1, p.pack, std::nullopt, Plans::kWearer}, {14, 2, p.pouch, std::nullopt, 10}});
+    CHECK_MESSAGE((shut.SlotsOf(14).empty() && full.SlotsOf(14).size() == 1U), "[pvp-pack-closed] nor what is in one, a container too");
     CHECK_MESSAGE(bag.SlotsOf(Plans::kLying).size() == 18U, "[pvp-pack-closed] on the ground it holds items");
 }
 
