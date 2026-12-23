@@ -75,7 +75,7 @@ void ForEachSpan(const rcCompactHeightfield& compact, const Visit& visit) {
     for (int z = 0; z < compact.height; ++z) {
         for (int x = 0; x < compact.width; ++x) {
             const rcCompactCell& cell = compact.cells[x + z * compact.width];
-            for (std::uint32_t i = cell.index, end = i + cell.count; i < end; ++i) visit(x, z, i);
+            for (std::uint32_t i = cell.index, stop = i + cell.count; i < stop; ++i) visit(x, z, i);
         }
     }
 }
@@ -227,7 +227,7 @@ std::int32_t FloorNear(const rcCompactHeightfield& compact, const int x, const i
     const rcCompactCell& cell = compact.cells[x + z * compact.width];
     std::int32_t nearest = height;
     std::int32_t apart = kMaxSurfaceHeight + 1;
-    for (std::uint32_t i = cell.index, end = i + cell.count; i < end; ++i) {
+    for (std::uint32_t i = cell.index, stop = i + cell.count; i < stop; ++i) {
         const std::int32_t floor = compact.spans[i].y;
         if (std::abs(floor - height) >= apart) continue;
         nearest = floor;
@@ -463,7 +463,7 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
         for (std::int32_t z = 0; z < size.z; ++z) {
             for (std::int32_t x = 0; x < size.x; ++x) {
                 const rcCompactCell& cell = compact->cells[x + z * size.x];
-                for (std::uint32_t i = cell.index, end = i + cell.count; i < end; ++i) {
+                for (std::uint32_t i = cell.index, stop = i + cell.count; i < stop; ++i) {
                     if (compact->areas[i] == RC_NULL_AREA) continue;
                     if (!request.keeps(Math::Vec3i{x, compact->spans[i].y, z} + origin)) compact->areas[i] = RC_NULL_AREA;
                 }

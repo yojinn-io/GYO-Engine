@@ -500,9 +500,9 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
     NavSource source;
     source.solids = settings->solids;
     // The boxes a game collides with, by the Module's own arithmetic.
-    constexpr auto kUnits = static_cast<std::int32_t>(VM::kChunkUnits);
+    constexpr auto kUnitsOfChunk = static_cast<std::int32_t>(VM::kChunkUnits);
     for (const VM::VoxelChunkDocument& chunk : chunks) {
-        const Math::Vec3i corner{chunk.at.x * kUnits, chunk.at.y * kUnits, chunk.at.z * kUnits};
+        const Math::Vec3i corner{chunk.at.x * kUnitsOfChunk, chunk.at.y * kUnitsOfChunk, chunk.at.z * kUnitsOfChunk};
         for (const VM::VoxelBox& box : chunk.colliders) {
             source.solids.push_back(Math::ToAabbd({VM::MapUnitsToWorld(corner + box.minimum, map->index),
                                                    VM::MapUnitsToWorld(corner + box.maximum, map->index)}));
