@@ -76,7 +76,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - 量不到：present delay、GPU 實際花的時間（SDL 3.4 沒有 timestamp query）、Direct／Composited、Game Mode。macOS 上要看這些，用 Metal HUD（`MTL_HUD_ENABLED=1`），GYO 不包它（照 Bevy `fps_overlay.rs:46-52`）。
 - 不做（有人點名再加）：熱鍵、啟動參數、拖曳與收合、一般化的 diagnostics store、draw call 等其他 monitor、把數字寫進 log。
 - 預設文件沒有圓角、格線、外框（gyo.ui 的 `panel` 只有一種填色）；曲線是長條，不是折線。
-- 曲線不是 UI 元素：位置跟著文件，層級仍是 `Overlay` phase（批次表〈後續小事〉的 PO-3 那一項）。
+- 曲線不是 UI 元素：位置跟著文件，層級仍是 `Overlay` phase（要改時見 `feature-lines.zh-Hant.md` 的「PO-3 曲線的層級」）。
 - 曲線只畫在 UI 根所在的那台 camera；兩個 World 都帶 `world_performance_overlay` 時，各量各的。
 - 字和曲線都照文件的設計畫布縮放；視窗很小時字也很小，不另外處理。
 

@@ -5246,13 +5246,14 @@ std::string RowsOf(Setup& setup, const std::string_view list) {
     return text;
 }
 
-// The character's own slots on the page: the weapons', the gear's, then the pockets'.
 // Whether a pocket's item (from 0) is marked as waiting for the Match's answer.
 bool PocketWaits(Setup& setup, const std::size_t row) {
     const auto& fields = ListBinding(setup, "inv_pocket")->items[row].fields;
     const auto found = fields.find("waiting");
     return found != fields.end() && std::get_if<bool>(&found->second) != nullptr && *std::get_if<bool>(&found->second);
 }
+
+// The character's own slots on the page: the weapons', the gear's, then the pockets'.
 std::string OwnRowsOf(Setup& setup) { return RowsOf(setup, "inv_weapon") + RowsOf(setup, "inv_gear") + RowsOf(setup, "inv_pocket"); }
 
 // What OwnRowsOf reads when the slots hold these, the rest free.

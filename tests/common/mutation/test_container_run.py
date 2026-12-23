@@ -86,6 +86,58 @@ class Split(unittest.TestCase):
     def test_more_segments_than_files_leaves_no_empty_segment(self):
         self.assertEqual(len(container_run.split(self.selection, 9, self.files)), 5)
 
+    def test_files_of_no_seconds_leave_no_empty_segment(self):
+        seconds = {c: dict.fromkeys(ids, 0.0) for c, ids in self.selection.items()}
+        self.assertNotIn({}, container_run.split(self.selection, 5, self.files, seconds))
+
+    def test_segments_are_even_in_seconds_not_in_mutants(self):
+        # One file of one slow mutant against three files of many quick ones: by count the slow one gets company.
+        selection = {"c.json": ["slow", "q1", "q2", "r1", "r2", "t1", "t2"]}
+        files = {"c.json": {i: i[0] for i in selection["c.json"]}}
+        seconds = {"c.json": {i: 90.0 if i == "slow" else 10.0 for i in selection["c.json"]}}
+        self.assertEqual(container_run.split(selection, 2, files, seconds),
+                         [{"c.json": ["slow"]}, {"c.json": ["q1", "q2", "r1", "r2", "t1", "t2"]}])
+
+
+class ExpectedSeconds(unittest.TestCase):
+    """How long plan expects each mutant to take, from what earlier runs left under the evidence root."""
+    head = {"c.json": [mutant("m1"), mutant("m2"), mutant("m3"), mutant("n1", file="b.cpp"), mutant("w1")],
+            "d.json": [mutant("d1", file="a.cpp"), mutant("d2", file="new.cpp")]}
+
+    def expected(self, summaries=(), ledger=()):
+        with tempfile.TemporaryDirectory() as root:
+            for name, seconds in enumerate(summaries):
+                container_run.State(root, f"run{name}").save("summary.json", {"seconds": seconds})
+            container_run.State(root, "stopped").save("summary.json", {})
+            path = Path(root) / "mutation-history" / "claude" / "b" / "r.jsonl"
+            path.parent.mkdir(parents=True)
+            path.write_text("".join(json.dumps(record) + "\n" for record in ledger))
+            selection = {c: [m["id"] for m in mutants] for c, mutants in self.head.items()}
+            return container_run.expected_seconds(Path(root), self.head, selection)
+
+    def record(self, identifier, build, test=1.0, time="1", platform="linux-x64", outcome="killed"):
+        return {"catalog": "c.json", "id": identifier, "platform": platform, "outcome": outcome, "time": time,
+                "build_seconds": build, "test_seconds": test}
+
+    def test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all(self):
+        seconds = self.expected([{"c.json": {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0}}])
+        self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 30.0})
+        self.assertEqual(seconds["d.json"], {"d1": 30.0, "d2": 20.0})
+
+    def test_the_newest_ledger_line_wins_over_the_summaries_median(self):
+        summaries = [{"c.json": {"m1": 10.0, "m2": 30.0}}, {"c.json": {"m1": 11.0}}, {"c.json": {"m1": 90.0}}]
+        ledger = [self.record("m2", 6.0, time="2"), self.record("m2", 50.0, time="1")]
+        seconds = self.expected(summaries, ledger)["c.json"]
+        self.assertEqual((seconds["m1"], seconds["m2"]), (11.0, 7.0))
+
+    def test_a_ledger_line_of_another_platform_or_of_a_mutant_not_run_is_no_time(self):
+        ledger = [self.record("m1", 4.0), self.record("m2", 99.0, platform="macos-x64"),
+                  self.record("m3", None, None, outcome="skipped"), self.record("w1", 0.0, 0.0, outcome="stale")]
+        self.assertEqual(self.expected(ledger=ledger)["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 5.0))
+
+    def test_with_nothing_timed_all_take_the_same(self):
+        self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
+
 
 def log(*lines):
     return "".join(f"[2026-12-09T10:00:{n:02d}Z] {line}\n" for n, line in enumerate(lines))
@@ -484,6 +536,12 @@ class StartDealsTheSeedsTree(Starting, unittest.TestCase):
         _, record = self.started(container_run.Limits())
         self.assertEqual(len(record["segments"]), 1)
 
+    def test_the_plans_seconds_even_the_segments(self):
+        ids = Starting.plan["selection"]["c.json"]
+        self.plan = dict(Starting.plan, seconds={"c.json": {i: 50.0 if i == "m0" else 10.0 for i in ids}})
+        _, record = self.started(container_run.Limits(segments=2))
+        self.assertEqual(record["segments"], [{"c.json": ["m0"]}, {"c.json": ids[1:]}])
+
     def test_the_disk_keeps_the_caches_room(self):
         class SmallDisk(RecordingDocker):
             def output(self, *arguments):
@@ -509,6 +567,15 @@ class MakeAPlan(unittest.TestCase):
             state = container_run.State(root, "n")
             container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [m["id"] for m in mutants]})
             self.assertEqual(state.load("plan.json")["files"], {catalog: {m["id"]: m["file"] for m in mutants}})
+
+    def test_the_plan_says_how_long_each_mutant_is_expected_to_take(self):
+        catalog = "tests/common/mutation/runner_mutations.json"
+        ids = [m["id"] for m in json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]]
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            container_run.State(root, "before").save("summary.json", {"seconds": {catalog: {ids[0]: 7.0}}})
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: ids})
+            self.assertEqual(state.load("plan.json")["seconds"], {catalog: dict.fromkeys(ids, 7.0)})
 
 
     def test_the_plan_names_the_branch_it_was_made_on(self):
