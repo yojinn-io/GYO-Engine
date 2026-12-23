@@ -117,6 +117,7 @@ TEST_CASE("client: inventory: the cells: each slot in its list and at its place,
     CHECK_MESSAGE((Flag(pocket.list.items[0], "waiting") && !Flag(pocket.list.items[0], "selected")), "[pvp-i4u-waiting] its request's result not come");
     CHECK_MESSAGE((Number(pocket.list.items[1], "x") == 128.0 && Number(pocket.list.items[1], "y") == 0.0), "[pvp-invui-grid]");
     CHECK_MESSAGE((Field(pocket.list.items[1], "item").empty() && !Flag(pocket.list.items[1], "filled")), "[pvp-i4u-binding-tree] a free pocket");
+    CHECK_MESSAGE(Field(pocket.list.items[1], "count").empty(), "[pvp-invui-cell-name-count] no count in a free pocket");
     CHECK((pocket.rows[0] == PC::InventoryRow{1, 3, Item(11, "釘", 40, 0, true)}));
     CHECK(cells.Of(PC::InventoryList::Gear).rows.size() == 1U);
     const auto& pack = cells.Of(PC::InventoryList::Pack);
@@ -128,6 +129,9 @@ TEST_CASE("client: inventory: the cells: each slot in its list and at its place,
     inventory.searched = {Filled(5, 1)};
     CHECK_MESSAGE(Number(PC::CellsOf(inventory, lines, ShippedLayout(), page).Of(PC::InventoryList::Gear).list.items[0], "y") > worn, "[pvp-invui-at-opened]");
     for (const auto& list : PC::CellsOf(inventory, lines, std::nullopt, page).lists) CHECK(list.rows.empty());
+    // More pockets than their grid has cells (the load warns of it): those past it have no cell.
+    inventory.own = Filled(1, 7);
+    CHECK_MESSAGE(PC::CellsOf(inventory, lines, ShippedLayout(), page).Of(PC::InventoryList::Pocket).rows.size() == 6U, "[pvp-invui-grid]");
 }
 
 TEST_CASE("client: inventory: a list of more slots than its page turns: each slot is on one page, a page past the last is the last") {
@@ -225,6 +229,8 @@ TEST_CASE("client: inventory: 装備 takes the first free slot whose item can be
     PC::InventoryItemSnapshot nails{43, "nail_ammo", "釘", 60U, 0, false};
     CHECK_MESSAGE(PC::EquipOf(rules, inventory, PC::InventoryRow{1, 4, nails}) == PC::InventoryEquip{}, "[pvp-invui-equip] a box is not held");
     CHECK_MESSAGE(PC::EquipOf(rules, inventory, std::nullopt) == PC::InventoryEquip{}, "nothing selected");
+    inventory.own.reset();
+    CHECK_MESSAGE(PC::EquipOf(rules, inventory, pocketed) == PC::InventoryEquip{}, "[pvp-invui-equip] no character of one's own");
 }
 
 TEST_CASE("client: inventory: the item of a row is followed to the slot it went to; gone, or a stashed one of another kind there, none") {
@@ -314,6 +320,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string("バックパック")}, "[pvp-invui-opened-title] the container searched");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_paged") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-pages]");
+    CHECK_MESSAGE(*bindings.Find("inv_pack_paged") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-pages]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_page") == GYO::Engine::Ui::UiBindingValue{std::string("1 / 1")}, "[pvp-invui-pages]");
     inventory.searching.next = 0;
     bindings = bindingsAt(115.0);

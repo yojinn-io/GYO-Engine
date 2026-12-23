@@ -218,6 +218,7 @@ TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whol
     const PC::PlayerSave taken = SaveOf({Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 25}});
     const PC::StashMove joined = PC::TakeOutTo(rules, taken, 0, character, "pocket_1");
     CHECK_MESSAGE((joined.left == 5U && joined.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 60)}, {{"nail_ammo", 0, 5}})), "[pvp-swap-stash-merge]");
+    CHECK_MESSAGE((joined.item == PC::StashedItem{"nail_ammo", 0, 20}), "[pvp-swap-stash-merge] what moved");
     const PC::PlayerSave armed = SaveOf({Carried("nailer_v2", "primary", 7)}, {{"nail_ammo", 0, 25}, {"patchwood_ak", 30, 0}});
     CHECK_MESSAGE(PC::TakeOutTo(rules, armed, 1, character, "primary").save == SaveOf({Carried("patchwood_ak", "primary", 30)}, {{"nail_ammo", 0, 25}, {"nailer_v2", 7, 0}}),
                   "[pvp-swap-stash] a weapon worn replaced from the stash");
@@ -304,6 +305,8 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
                                                std::vector<std::size_t>{1}, character, "pocket_1");
     CHECK_MESSAGE((part.left == 15U && part.item.count == 10U), "[pvp-swap-stash-merge] what fits, the rest where it was");
     CHECK(part.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 60), Carried("nail_ammo", "pocket_2", 0, 15)}, {}));
+    CHECK_MESSAGE(PC::MoveCarried(rules, SaveOf({Carried("nail_ammo", "pocket_1", 0, 50), Carried("nail_ammo", "pocket_2", 0, 5)}, {}), std::vector<std::size_t>{1},
+                                  character, "pocket_1").save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 55)}, {}), "[pvp-swap-stash-merge] the emptied one gone, not another");
     PW::CarriedItem armed = pack;
     armed.contents = {Carried("patchwood_ak", "pack_1", 30)};
     PW::CarriedItem changed = pack;
