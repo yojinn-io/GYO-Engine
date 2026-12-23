@@ -109,8 +109,8 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
 }
 
 TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped file names the character's and the backpack's slots") {
-    const UiLines lines = Read(LinesText({{"slot.pocket_1", "ポケット 1"}, {"slot.armor_2", "鎧 2"}}));
-    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"ポケット 1"}, "[pvp-i4u-slot-line]");
+    const UiLines lines = Read(LinesText({{"slot.pocket_1", "所持品 1"}, {"slot.armor_2", "鎧 2"}}));
+    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"所持品 1"}, "[pvp-i4u-slot-line]");
     CHECK_MESSAGE(SlotLabel(lines, "armor_2") == std::optional<std::string>{"鎧 2"}, "[pvp-i4u-slot-line] a slot the game has no list of");
     CHECK_MESSAGE(!SlotLabel(lines, "pocket_2").has_value(), "[pvp-i4u-slot-line] not written: none");
     const std::vector<std::string> slots{"pocket_1", "pocket_2", "armor_2"};

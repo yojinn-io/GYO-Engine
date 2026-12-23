@@ -45,7 +45,7 @@ struct SlotGrid final {
 // (a square one), from that list's corner. The character's other slots, what it wears and what is opened stand in grids.
 enum class SlotList : std::uint8_t { Weapon, Gear };
 // How the page looks: what is worn on the left and the pockets and the pack on the right; a search (what is opened on the
-// right, all that is carried on the left); the stash (on the right, the pack alone on the left).
+// right, all that is carried on the left); the stash (on the right, the pockets and the pack on the left).
 enum class InventoryLook : std::uint8_t { Worn, Searched, Stash };
 // Where something stands in each look.
 struct PlaceByLook final {

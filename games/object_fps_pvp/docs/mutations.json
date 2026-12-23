@@ -16924,16 +16924,68 @@
   },
   {
    "id": "pvp-stash-own-shown",
-   "what": "the weapons and the pockets show at the stash",
+   "what": "the weapons show at the stash",
    "guards": [
     "pvp-stash-layout-declaration J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_own_shown\", placed && !stash);",
-   "replace": "bindings.Set(\"inv_own_shown\", placed);",
+   "find": "bindings.Set(\"inv_weapon_shown\", placed && !stash);",
+   "replace": "bindings.Set(\"inv_weapon_shown\", placed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
-   "expect": "pvp\\-stash\\-pack\\-only"
+   "expect": "pvp\\-stash\\-no\\-weapons"
+  },
+  {
+   "id": "pvp-stash-pockets-hidden",
+   "what": "the pockets do not show at the stash",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_placed\", placed);",
+   "replace": "bindings.Set(\"inv_placed\", placed && !stash);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-pockets"
+  },
+  {
+   "id": "pvp-stash-grid-unfilled",
+   "what": "the stash's page shows no free cells",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "        while (list.rows.size() < size) {",
+   "replace": "        while (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-stash\\-grid"
+  },
+  {
+   "id": "pvp-stash-grid-searched",
+   "what": "what is searched is filled with free cells too",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "        if (look != present::InventoryLook::Stash || to != InventoryList::Opened || regions.empty()) return;",
+   "replace": "        if (to != InventoryList::Opened || regions.empty()) return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-stash\\-page"
+  },
+  {
+   "id": "pvp-stash-count-page",
+   "what": "the stash's count is of its page's cells, not its items",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "std::to_string(inventory.searched.front().slots.size())",
+   "replace": "std::to_string(opened.rows.size())",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: empty, it shows*",
+   "expect": "pvp\\-stash\\-count"
   },
   {
    "id": "pvp-stash-refused-unsaid",
@@ -17085,8 +17137,8 @@
     "pvp-stash-layout-declaration J2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_pack_placed\", placed);",
-   "replace": "bindings.Set(\"inv_pack_placed\", true);",
+   "find": "bindings.Set(\"inv_placed\", placed);",
+   "replace": "bindings.Set(\"inv_placed\", true);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-stash\\-elements"

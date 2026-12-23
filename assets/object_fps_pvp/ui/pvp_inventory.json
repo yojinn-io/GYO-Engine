@@ -608,12 +608,12 @@
       "preview": true
     },
     {
-      "id": "inv_own_shown",
+      "id": "inv_weapon_shown",
       "type": "boolean",
       "preview": true
     },
     {
-      "id": "inv_pack_placed",
+      "id": "inv_placed",
       "type": "boolean",
       "preview": true
     },
@@ -2150,7 +2150,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_own_shown"
+            "binding": "inv_weapon_shown"
           },
           "binding": "inv_weapon",
           "max_items": 4,
@@ -2984,7 +2984,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_own_shown"
+            "binding": "inv_placed"
           },
           "text": {
             "literal": "所持品"
@@ -3026,7 +3026,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_pack_placed"
+            "binding": "inv_placed"
           },
           "text": {
             "literal": "バックパックの中"
@@ -3068,7 +3068,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_pack_placed"
+            "binding": "inv_placed"
           },
           "color": {
             "color": "edge"
@@ -3104,7 +3104,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_own_shown"
+            "binding": "inv_placed"
           },
           "binding": "inv_pocket",
           "max_items": 12,
@@ -3807,7 +3807,7 @@
               "cases": {
                 "worn": "バックパックを背負っていない（商人がくれる）",
                 "searched": "バックパックを背負っていない（商人がくれる）",
-                "stash": "バックパックを上の枠に装備すると入れられます（商人がくれる）"
+                "stash": "上の枠にバックパックを入れると、ここにも入れられます（商人がくれる）"
               }
             }
           },

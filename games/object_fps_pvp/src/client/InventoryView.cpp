@@ -152,6 +152,11 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         for (std::size_t i = std::size_t{list.page} * size; i < slots.size() && i < (std::size_t{list.page} + 1) * size; ++i) {
             add(to, *slots[i], present::PlaceIn(grid, static_cast<std::uint32_t>(i % size)));
         }
+        // The stash has no slots of its own to show as free: its page is filled with cells of no slot (0).
+        if (look != present::InventoryLook::Stash || to != InventoryList::Opened || regions.empty()) return;
+        while (list.rows.size() < size) {
+            add(to, InventorySlotSnapshot{regions.front().holder, 0, {}, std::nullopt}, present::PlaceIn(grid, static_cast<std::uint32_t>(list.rows.size())));
+        }
     };
     turn(InventoryList::Pack, inventory.worn, layout->pack, page.packPage);
     turn(InventoryList::Opened, inventory.searched, layout->opened, page.openedPage);
@@ -246,12 +251,16 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     }
     bindings.Set("inv_page", std::string(stash ? "stash" : something ? "searched" : "worn"));
     bindings.Set("inv_worn_shown", !something);
-    bindings.Set("inv_own_shown", placed && !stash);
-    bindings.Set("inv_pack_placed", placed);
+    bindings.Set("inv_weapon_shown", placed && !stash);
+    bindings.Set("inv_placed", placed);
     bindings.Set("inv_opened_shown", something);
-    // A corpse or the stash is no item: its title alone says it.
+    // A corpse is no item: its title alone says it. The stash says how many items it has.
     const std::optional<InventoryItemSnapshot> container = !inventory.searched.empty() ? inventory.searched.front().item : std::nullopt;
-    bindings.Set("inv_opened_title", container ? ItemText(lines, *container) : std::string());
+    std::string title = container ? ItemText(lines, *container) : std::string();
+    if (stash && !inventory.searched.empty()) {
+        title = present::Say(lines, present::UiLine::StashCount, {{"count", std::to_string(inventory.searched.front().slots.size())}}).value_or(std::string());
+    }
+    bindings.Set("inv_opened_title", std::move(title));
     bindings.Set("inv_no_pack", placed && inventory.own.has_value() && inventory.worn.empty());
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);
