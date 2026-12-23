@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -164,11 +165,15 @@ struct AuthorWorld final {
             return drain;
         };
     }
-    // The author's file rewritten with bytes (none: removed), told as changed.
+    // The author's file rewritten with bytes (none: removed), told as changed. Each rewrite's modification time is
+    // later than any before: a coarse file system clock would otherwise leave a same-size rewrite looking unchanged to
+    // the store's stamp.
     void Change(const std::optional<std::string>& bytes) {
         const std::filesystem::path path = std::filesystem::path(content.Root()) / kAuthorPath;
         if (bytes) {
             std::ofstream(path, std::ios::binary | std::ios::trunc) << *bytes;
+            std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + advance);
+            advance += std::chrono::seconds{10};
         } else {
             std::filesystem::remove(path);
         }
@@ -199,6 +204,8 @@ struct AuthorWorld final {
     AssetTest::ControlledExecutor executor;
     std::shared_ptr<Changes> changes = std::make_shared<Changes>();
     UiSupport::UiWorldAppearance appearance;
+    // How far the next rewrite's modification time is moved on.
+    std::chrono::seconds advance{10};
 };
 
 // json read as the engine's file (every field must be there).
