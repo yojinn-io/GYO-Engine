@@ -119,6 +119,7 @@ struct InventoryCells final {
         std::uint32_t pages = 1;
     };
     std::array<List, kInventoryLists> lists;
+    std::array<std::array<float, 2>, present::kMovedElements.size()> elements{};  // where each of them stands now
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
 // Without a layout no slot shows.

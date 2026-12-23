@@ -52,8 +52,17 @@ struct SlotPlace final {
     std::array<float, 2> atOpened{};
     friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
 };
+// The canvas's elements that stand elsewhere while something is opened (what is carried goes to the left panel then, what
+// is opened to the right one). The canvas reads each one's place as the bindings inv_at_<name>_x and _y.
+inline constexpr std::array<std::string_view, 7> kMovedElements{"weapon", "pocket_label", "pocket", "pack_rule", "pack_label", "pack", "pack_pager"};
+struct ElementPlace final {
+    std::array<float, 2> at{};
+    std::array<float, 2> atOpened{};
+    friend bool operator==(const ElementPlace&, const ElementPlace&) = default;
+};
 struct InventoryLayout final {
     std::vector<SlotPlace> places;
+    std::array<ElementPlace, kMovedElements.size()> elements{};  // kMovedElements', in its order
     SlotGrid pocket;
     SlotGrid pack;
     SlotGrid opened;
@@ -68,9 +77,9 @@ struct InventorySettings final {
     std::optional<TooltipSettings> tooltip;
     std::optional<InventoryLayout> layout;
 };
-// Reads it (version 2: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
-// "weapon" or "gear", at, and at_opened when it differs; "grids": pocket, pack and opened, each columns, rows and step;
-// places and grids come together); none, with error.
+// Reads it (version 3: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
+// "weapon" or "gear", at, and at_opened when it differs; "elements": each of kMovedElements, at and at_opened; "grids":
+// pocket, pack and opened, each columns, rows and step; places, elements and grids come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);

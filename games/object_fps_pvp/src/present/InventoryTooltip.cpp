@@ -43,7 +43,13 @@ SlotGrid GridOf(const Json::ObjectView& grids, const std::string& name) {
     return SlotGrid{side("columns"), side("rows"), Pair(data::Member(json, "step"), what + ".step")};
 }
 
-InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& grids) {
+// Where something stands: at, and at_opened (not written: at too).
+ElementPlace PlaceAt(const Json::ObjectView& json, const std::string& what) {
+    const std::array<float, 2> at = Pair(data::Member(json, "at"), what + ".at");
+    return {at, data::HasMember(json, "at_opened") ? Pair(data::Member(json, "at_opened"), what + ".at_opened") : at};
+}
+
+InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& elements, const Json::Value& grids) {
     InventoryLayout layout;
     for (const auto member : data::AsObject(places, "places")) {
         const std::string what = "places." + std::string(member.key);
@@ -54,9 +60,22 @@ InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& grids) {
         const std::string list = data::String(data::Member(json, "list"), what + ".list");
         if (list != "weapon" && list != "gear") throw std::runtime_error(what + ".list is not weapon or gear");
         place.list = list == "weapon" ? SlotList::Weapon : SlotList::Gear;
-        place.at = Pair(data::Member(json, "at"), what + ".at");
-        place.atOpened = data::HasMember(json, "at_opened") ? Pair(data::Member(json, "at_opened"), what + ".at_opened") : place.at;
+        const ElementPlace at = PlaceAt(json, what);
+        place.at = at.at;
+        place.atOpened = at.atOpened;
         layout.places.push_back(std::move(place));
+    }
+    const auto moved = data::AsObject(elements, "elements");
+    for (const auto member : moved) {
+        if (std::ranges::find(kMovedElements, member.key) == kMovedElements.end()) {
+            throw std::runtime_error("elements." + std::string(member.key) + " is no element that moves");
+        }
+    }
+    for (std::size_t i = 0; i < kMovedElements.size(); ++i) {
+        const std::string what = "elements." + std::string(kMovedElements[i]);
+        const auto json = data::AsObject(data::Member(moved, kMovedElements[i]), what);
+        data::OnlyMembers(json, {"at", "at_opened"}, what);
+        layout.elements[i] = PlaceAt(json, what);
     }
     const auto each = data::AsObject(grids, "grids");
     data::OnlyMembers(each, {"pocket", "pack", "opened"}, "grids");
@@ -82,11 +101,11 @@ std::optional<InventorySettings> ParseInventorySettings(const std::string& text,
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "tooltip", "places", "grids"}, "the settings");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "tooltip", "places", "elements", "grids"}, "the settings");
         InventorySettings settings;
-        if (data::HasMember(json, "places") || data::HasMember(json, "grids")) {
-            settings.layout = LayoutOf(data::Member(json, "places"), data::Member(json, "grids"));
+        if (data::HasMember(json, "places") || data::HasMember(json, "elements") || data::HasMember(json, "grids")) {
+            settings.layout = LayoutOf(data::Member(json, "places"), data::Member(json, "elements"), data::Member(json, "grids"));
         }
         if (!data::HasMember(json, "tooltip")) return settings;
         const auto tooltip = data::AsObject(data::Member(json, "tooltip"), "tooltip");

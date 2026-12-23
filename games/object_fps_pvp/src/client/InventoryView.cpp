@@ -119,12 +119,14 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         list.list.items.push_back(std::move(item));
         list.rows.push_back(InventoryRow{slot.holder, slot.slot, in});
     };
+    const bool opened = !inventory.searched.empty();
+    for (std::size_t i = 0; i < cells.elements.size(); ++i) cells.elements[i] = opened ? layout->elements[i].atOpened : layout->elements[i].at;
     if (inventory.own) {
         std::uint32_t pocket = 0;
         for (const InventorySlotSnapshot& slot : inventory.own->slots) {
             if (const present::SlotPlace* place = layout->PlaceOf(slot.name)) {
                 add(place->list == present::SlotList::Weapon ? InventoryList::Weapon : InventoryList::Gear, slot,
-                    inventory.searched.empty() ? place->at : place->atOpened);
+                    opened ? place->atOpened : place->at);
             } else if (pocket < present::PageSize(layout->pocket)) {
                 add(InventoryList::Pocket, slot, present::PlaceIn(layout->pocket, pocket++));
             }
@@ -218,7 +220,12 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    bindings.Set("inv_left_page", std::string(something ? "searched" : "worn"));
+    for (std::size_t i = 0; i < cells.elements.size(); ++i) {
+        const std::string name = "inv_at_" + std::string(present::kMovedElements[i]);
+        bindings.Set(name + "_x", static_cast<double>(cells.elements[i][0]));
+        bindings.Set(name + "_y", static_cast<double>(cells.elements[i][1]));
+    }
+    bindings.Set("inv_page", std::string(something ? "searched" : "worn"));
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_opened_shown", something);
     // A corpse or the stash is no item: its title alone says it.

@@ -9632,7 +9632,7 @@ PC::PlayerSave StashStart() {
 }
 
 // Whether the stash page shows: the inventory's screen, its titles the stash's.
-bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBinding<std::string>(setup, "inv_left_page") == std::optional<std::string>("stash"); }
+bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("stash"); }
 
 // The single player at the stash chest on the safehouse, the save as given, the page open.
 struct StashPageStage {
@@ -9947,18 +9947,18 @@ TEST_CASE("client: stash: a carried item dragged to another slot, into the worn 
 }
 
 // J6: a stash of more than a page.
-TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 25th taken out from there; 装備 takes a stashed gun to its slot; X drops nothing") {
+TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 32nd taken out from there; 装備 takes a stashed gun to its slot; X drops nothing") {
     PC::PlayerSave start;
-    for (std::uint32_t i = 1; i <= 24; ++i) start.stash.push_back({"nail_ammo", 0, i});
+    for (std::uint32_t i = 1; i <= 30; ++i) start.stash.push_back({"nail_ammo", 0, i});
     start.stash.push_back({"nailer_v2", 9, 0});
-    start.stash.push_back({"nail_ammo", 0, 26});
+    start.stash.push_back({"nail_ammo", 0, 32});
     StashPageStage stage(start);
     Setup& setup = *stage.setup;
-    REQUIRE_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 24U, "[pvp-invui-pages]");
+    REQUIRE_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 30U, "[pvp-invui-pages]");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_opened_page") == std::optional<std::string>("1 / 2"), "[pvp-invui-pages]");
     setup.Frames(2);
     ClickAt(setup, ElementCentre(setup, "inv_opened_next"));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|ネイラー（9）][|釘 ×26]"; }), "[pvp-invui-pages] " << RowsOf(setup, "inv_opened"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|ネイラー（9）][|釘 ×32]"; }), "[pvp-invui-pages] " << RowsOf(setup, "inv_opened"));
     // ◀ goes back, and at the first page stays there.
     const auto turnedTo = [&](const std::string& button, const std::string& page) {
         setup.Frames(2);
@@ -9969,8 +9969,8 @@ TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 25th taken o
     for (int i = 0; i < 2; ++i) turnedTo("inv_opened_prev", "1 / 2");
     turnedTo("inv_opened_next", "2 / 2");
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value().carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 26}}; }),
-                  "[pvp-invui-pages] the 26th taken out");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value().carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 32}}; }),
+                  "[pvp-invui-pages] the 32nd taken out");
     setup.Frames(3);
     const std::string before = FileText(stage.path);
     ClickAt(setup, RowCentre(setup, "inv_opened_cell", 0));
@@ -9984,7 +9984,7 @@ TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 25th taken o
     CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-invui-discard] X does nothing");
     ClickAt(setup, ElementCentre(setup, "inv_equip"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_weapon")->items[0], "item") == "ネイラー（9）"; }), "[pvp-invui-stash-equip] " << OwnRowsOf(setup));
-    CHECK_MESSAGE(PC::ReadSave(stage.path).value().stash.size() == 24U, "[pvp-invui-stash-equip] out of the stash");
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value().stash.size() == 30U, "[pvp-invui-stash-equip] out of the stash");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_opened_page") == std::optional<std::string>("1 / 1"), "[pvp-invui-pages] the last page gone, the one before shows");
 }
 

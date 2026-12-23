@@ -16851,11 +16851,63 @@
     "pvp-inventory-ui-layout-declaration 6.1 J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "inventory.searched.empty() ? place->at : place->atOpened",
+   "find": "opened ? place->atOpened : place->at",
    "replace": "place->at",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page*",
    "expect": "pvp\\-invui\\-canvas"
+  },
+  {
+   "id": "pvp-stash-elements-stay",
+   "what": "what is carried stays on the right while something is opened there",
+   "guards": [
+    "pvp-stash-layout-declaration J1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "opened ? layout->elements[i].atOpened : layout->elements[i].at;",
+   "replace": "layout->elements[i].at;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page*",
+   "expect": "pvp\\-stash\\-sides"
+  },
+  {
+   "id": "pvp-stash-elements-axis",
+   "what": "an element's x is given as its y",
+   "guards": [
+    "pvp-stash-layout-declaration J1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "static_cast<double>(cells.elements[i][1])",
+   "replace": "static_cast<double>(cells.elements[i][0])",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-elements"
+  },
+  {
+   "id": "pvp-stash-elements-unknown-silent",
+   "what": "a place written for an element that does not move is not told",
+   "guards": [
+    "pvp-stash-layout-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "if (std::ranges::find(kMovedElements, member.key) == kMovedElements.end()) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory settings: where the slots stand*",
+   "expect": "pvp\\-stash\\-elements"
+  },
+  {
+   "id": "pvp-stash-data-page-24",
+   "what": "a page of what is opened is four rows, a corpse takes two",
+   "guards": [
+    "pvp-stash-layout-declaration J3"
+   ],
+   "file": "assets/object_fps_pvp/ui/inventory.json",
+   "find": "\"opened\": { \"columns\": 6, \"rows\": 5",
+   "replace": "\"opened\": { \"columns\": 6, \"rows\": 4",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots than its page turns*",
+   "expect": "pvp\\-stash\\-page"
   },
   {
    "id": "pvp-invui-data-gun-no-pocket",

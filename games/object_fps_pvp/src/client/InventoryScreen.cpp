@@ -453,7 +453,7 @@ Ui::UiBindings StashPageBindings(const InventoryGesture& gesture, const std::str
                                  const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_left_page", std::string("stash"));
+    bindings.Set("inv_page", std::string("stash"));
     bindings.Set("inv_drop_shown", false);
     bindings.Set("inv_result", result);
     return bindings;
