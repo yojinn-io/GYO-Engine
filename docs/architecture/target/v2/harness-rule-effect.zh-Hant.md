@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness -->
 # 規則對照的整理（`v8-arch-gyo2-harness` 的 `harness-rule-log-review`）
 
 2026-12-17，「任務卡」harness 調整。這是 HANDOFF `v8-arch-gyo2-rule-effectiveness-log`（11-30）約定的「累積一兩週後整理」：哪些規則抓到東西、哪些存在但沒被用上、哪些地方沒有規則。也當作 harness 檢查文檔第 9 步（逐條規則量效果）的觀察版。
