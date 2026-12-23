@@ -69,6 +69,10 @@ void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::ve
     };
     for (std::size_t i = 0; i <= portals.size(); ++i) {
         const Portal next = portal(i);
+        // Standing on the first side is being through it: its ends lie both ways from there, which is no funnel.
+        constexpr double kOnSide = 1.0e-12;  // a micrometre, squared
+        if (i == 0 && !portals.empty() &&
+            Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < kOnSide) continue;
         if (Detail::Turn(apex, funnel.right, next.right) >= 0.0) {
             if (Same(apex, funnel.right) || Detail::Turn(apex, funnel.left, next.right) < 0.0) {
                 funnel.right = next.right;

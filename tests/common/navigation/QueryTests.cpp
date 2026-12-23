@@ -122,6 +122,13 @@ TEST_CASE("nearest point: a sloping polygon answers with its height there") {
     CHECK(Nearest(mesh, {1.5F, 2, 0.25F}, {1, 0}) == "1,2,0.25");
 }
 
+TEST_CASE("nearest point: a side straight up is only a point from above") {
+    Surface surface = Draw({"0"});
+    surface.tile.polygons[0].insert(surface.tile.polygons[0].begin(), 4);
+    surface.tile.vertices.push_back({0, 2, 0});
+    CHECK(Nearest(Build(surface), {2, 0, 0.5F}, {1, 0}) == "1,0,0.5");
+}
+
 TEST_CASE("nearest point: a question that is not one") {
     const NavMesh mesh = Build(Draw({"0"}));
     CHECK(Nearest(mesh, {kNan, 0, 0}, {1, 1}) == "InvalidQuery");
@@ -155,6 +162,11 @@ TEST_CASE("path: turns at the inner corner of an L, both ways, and its length is
     CHECK(Find(Build(Draw({".00", ".0.", "00."})), {0.25F, 0, 0.5F}, {2.75F, 0, 2.5F}) == "Goal 0.25,0,0.5 1,0,1 2,0,2 2.75,0,2.5");
 }
 
+TEST_CASE("path: along the line of a side straight, not to a farther corner and back") {
+    CHECK(Find(Build(Draw({"0..", ".00", "..0"})), {2, 0, 1.5F}, {2, 0, 0}) == "Goal 2,0,1.5 2,0,0");
+    CHECK(Find(Build(Draw({"0.", "00"})), {2, 0, 1}, {0.5F, 0, 1}) == "Goal 2,0,1 1,0,1 0.5,0,1");
+}
+
 TEST_CASE("path: goes round a hole by the shorter side") {
     const NavMesh mesh = Build(Draw({"00000", "0...0", "0...0", "00000"}));
     CHECK(Find(mesh, {0.5F, 0, 1.25F}, {4.5F, 0, 1.25F}) == "Goal 0.5,0,1.25 1,0,1 4,0,1 4.5,0,1.25");
@@ -165,6 +177,8 @@ TEST_CASE("path: a goal that cannot be reached ends at the nearest point that ca
     const NavMesh mesh = Build(Draw({"000", "...", "0.0"}));
     CHECK(Find(mesh, {0.5F, 0, 0.5F}, {2.5F, 0, 0.25F}) == "NearestReachable 0.5,0,0.5 1,0,0.25");
     CHECK(Find(mesh, {2.5F, 0, 2.5F}, {0.5F, 0, 0.5F}) == "NearestReachable 2.5,0,2.5 0.5,0,2");
+    // Of two points as near, the one found first: it stays where it is instead of going round to the other.
+    CHECK(Find(Build(Draw({"0.0", "00."})), {1, 0, 2}, {2, 0, 2}) == "NearestReachable 1,0,2");
     // Squares that meet at a corner only are not neighbours.
     CHECK(Find(Build(Draw({".0", "0."})), {0.5F, 0, 0.5F}, {1.5F, 0, 1.5F}) == "NearestReachable 0.5,0,0.5 1,0,1");
 }
