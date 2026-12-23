@@ -6,6 +6,11 @@
    "commit": "59df6e32c",
    "date": "2026-12-19",
    "note": "#539 gyo2 moved to master (the first milestone, main session 12-20)"
+  },
+  {
+   "commit": "a9fc8e5f7",
+   "date": "2026-12-23",
+   "note": "milestone-1: the commit the full mutation run checked (#594); #595, #597 and #598, merged while it ran, count for the next one"
   }
  ]
 }
