@@ -16984,7 +16984,7 @@
    "find": "std::to_string(inventory.searched.front().slots.size())",
    "replace": "std::to_string(opened.rows.size())",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: empty, it shows*",
+   "cases": "client: stash: empty? it shows*",
    "expect": "pvp\\-stash\\-count"
   },
   {
