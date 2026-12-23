@@ -16,6 +16,7 @@
     { "line": "item.left", "text": "{count} 個残り" },
     { "line": "item.missed", "text": "枠の上で離してください" },
     { "line": "item.drop", "text": "捨てる" },
+    { "line": "item.wear", "text": "{item} → 背負う" },
     { "line": "item.put_away", "text": "倉庫へ" },
     { "line": "refusal.item.no_player", "text": "プレイヤーがいない" },
     { "line": "refusal.item.not_playing", "text": "まだ始まっていない" },

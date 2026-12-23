@@ -1355,6 +1355,11 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     CHECK(plan.active.slot == 1U);
     CHECK_MESSAGE(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("pack_basic", "pack_2", 0, 0)}), Entry("pack_basic", "pocket_1", 0, 0)}).refused.empty(),
                   "[pvp-pack-refused-entry] empty ones are carried");
+    // Refused for its kind, before what it holds is looked at: nothing inside made either.
+    const PW::CarriedPlan kind = PW::PlanCarried(rules, 7, List{Entry("pack_basic", "primary", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60)})});
+    REQUIRE(kind.refused.size() == 1U);
+    CHECK_MESSAGE(kind.refused[0].reason.starts_with("the item does not go in a slot of kind"), "[pvp-i4d-plan-refused] " << kind.refused[0].reason);
+    CHECK_MESSAGE(kind.items.empty(), "[pvp-i4d-plan-keep-children] nothing inside one of the wrong kind is made");
     // A flat list numbers as before (save-loadout's lists keep their meaning).
     const PW::CarriedPlan flat = PW::PlanCarried(rules, 7, List{{"nail_ammo", "pocket_1", 0, 60}, {"ghost", "pocket_2", 0, 0}, {"nail_ammo", "pocket_9", 0, 1}});
     REQUIRE(flat.refused.size() == 2);

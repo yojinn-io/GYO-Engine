@@ -123,14 +123,14 @@ struct InventoryCells final {
         std::uint32_t pages = 1;
     };
     std::array<List, kInventoryLists> lists;
-    std::optional<std::array<std::array<float, 2>, present::kMovedElements.size()>> elements;  // where each of them stands now (none: no layout)
+    std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the canvas (none: no layout)
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
-// Without a layout no slot shows, and none of the elements it places.
+// Without a layout no slot shows, nor the pockets' and the pack's titles.
 [[nodiscard]] InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines,
                                      const std::optional<present::InventoryLayout>& layout, const InventoryPageState& page);
 
-// What 装備 does with the item selected: whether it is offered (the item goes in a slot whose item can be held in the
+// What 装備 does with the item selected: whether it is offered (nothing is opened, the item goes in a slot whose item can be held in the
 // hand, sim::EquipmentSlot::wield, and is not in one already) and the first free one of them (none: all taken; nothing
 // is swapped).
 struct InventoryEquip final {
@@ -153,6 +153,11 @@ struct InventoryDrop final {
 // or more with split: the count asked, then Split); off the page: Drop; back onto its own slot or anywhere else on the
 // page: nothing. Whether it may move is the authority's (a refusal comes back as the result).
 [[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onPage, bool split);
+
+// The slot of one's own in which what a body searched wears is worn (its slot of the same name; what is in it now): that
+// of a row of a corpse's worn slot, which the page takes a drag of it to anywhere on the left panel to mean, showing no
+// such slot while something is opened. None: from is not such a row (a container's and a chest's slots are not worn).
+[[nodiscard]] std::optional<InventoryRow> WearSlotOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its
 // rows' holder is stash, their slot the stashed item's place in it plus one. A carried item onto the stash (a row of it
@@ -204,9 +209,11 @@ struct SplitCount final {
 
 // The lists of a page's cells set in its bindings (BindingOf).
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
-// The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged, inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_left_page,
-// inv_worn_shown and inv_opened_shown (the left panel: the equipment, or the holder searched), inv_equipment_shown
-// (not at the stash), inv_placed (there is a layout), inv_no_pack (no container worn), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
+// The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged,
+// inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_page,
+// inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_placed (there is
+// a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
+// inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
 // step); t: SearchClock.
 [[nodiscard]] GYO::Engine::Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const InventoryCells& cells, const present::UiLines& lines,

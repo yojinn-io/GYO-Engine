@@ -5187,6 +5187,19 @@ GYO::Engine::Math::Vec2 RowCentre(Setup& setup, const std::string_view id, const
     return {};
 }
 
+// Where the middle of a list's first cell is on the inventory page's canvas (1920 x 1080), to the pixel.
+std::array<long, 2> FirstCellAt(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    REQUIRE(state != nullptr);
+    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, {1920.0F, 1080.0F}, RowCentre(setup, id, 0));
+    return {std::lround(at.x), std::lround(at.y)};
+}
+// The first cells of the pockets and of the pack worn: whatever is opened; nothing opened (pvp-pack-rules declaration 7).
+constexpr std::array<long, 2> kPocketOpened{168, 264};
+constexpr std::array<long, 2> kPackOpened{168, 456};
+constexpr std::array<long, 2> kPocketAlone{1112, 264};
+constexpr std::array<long, 2> kPackAlone{1112, 456};
+
 // A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
 // Shift held through it when split.
 // A point off the inventory page: its bottom bar, which the pointer does not find.
@@ -5719,6 +5732,7 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-column] shown while searching");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_worn_shown") == false, "[pvp-open-no-equipment] a pack on the ground");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_opened_title") == std::optional<std::string>("バックパック"), "[pvp-invui-opened-title]");
     // Only the revealed: slot 1's 25, not slot 2's 35.
     const std::string searched = RowsOf(setup, "inv_opened");
@@ -5734,16 +5748,19 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_opened_cell", 2));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(pocket1)->holder == pack; }),
                   "[pvp-i4u-search-move] into the pack searched: " << match.Get<PW::ItemIn>(pocket1)->holder << " " << RowsOf(setup, "inv_opened"));
-    // The search stopped (the player steps away): the column goes, though the items are still known.
+    // The search stopped (the player steps away): the column goes, though the items are still known. The pockets go right.
+    CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened, "[pvp-pack-still] a pack on the ground");
     match.GetMut<PW::PlayerBody>(own)->feet = {0.0F, 0.0F, 0.0F};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_opened_shown") == false; }, 400),
                   "[pvp-i4u-search-column] gone once the search stops");
+    setup.Frames(3);
+    CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone, "[pvp-pack-still] nothing opened");
 }
 
 // A corpse searched (inventory-i4-ui declaration 4.4; its slots CorpseSlots, inventory-i4-corpse-search declaration 2): the
 // search's column shows the corpse's slots, its character's, each by its slot line, and what was revealed in them; no
 // head, a corpse being no item.
-TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them") {
+TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them; the pack it wears dragged to the left is worn, or changed for one's own, with all in it") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
@@ -5787,9 +5804,75 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
     const std::string searched = RowsOf(setup, "inv_opened");
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_worn_shown") == false, "[pvp-open-no-equipment] a corpse");
+    CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened, "[pvp-pack-still] a corpse");
     CHECK_MESSAGE((searched.find("[武器 1|]") != std::string::npos && searched.find("[所持品 1|釘 ×25]") != std::string::npos &&
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
+    // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 7.3).
+    const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin()) + 1;
+    const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
+        match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
+        match.Insert(pack, PW::ItemIn{corpse, wear});
+        match.Insert(pack + 1, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+        match.Insert(pack + 1, PW::ItemIn{pack, 1});
+        match.Insert(pack + 1, PW::Stack{count});
+        REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, pack); }, 400));
+        REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("[バックパック|バックパック]") != std::string::npos; }, 400));
+        setup.Frames(3);
+    };
+    const auto wornBy = [&](const K::EntityId pack, const K::EntityId who) {
+        const auto* in = match.Get<PW::ItemIn>(pack);
+        return in != nullptr && in->holder == who && in->slot == wear;
+    };
+    const auto whole = [&](const K::EntityId pack, const std::uint32_t count) {
+        const auto* in = match.Get<PW::ItemIn>(pack + 1);
+        return in != nullptr && in->holder == pack && match.Get<PW::Stack>(pack + 1)->count == count;
+    };
+    const K::EntityId first = 7'300'010;
+    const K::EntityId second = 7'300'020;
+    const auto theirs = [&] { return RowCentre(setup, "inv_opened_cell", wear - 1); };
+    putOn(first, 25);
+    // Onto the corpse's own free pocket it is an item like any other: with something in it, refused.
+    DragFromTo(setup, theirs(), RowCentre(setup, "inv_opened_cell", 3));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !PageBinding<std::string>(setup, "inv_refused").value_or("").empty(); }), "[pvp-corpse-pack-only] said why");
+    CHECK_MESSAGE(wornBy(first, corpse), "[pvp-corpse-pack-only] let go on the right, it stays");
+    // Held over the left panel, the drag says it will be worn; let go where the page, no pack worn, has no cell.
+    const GYO::Engine::Math::Vec2 left = ElementCentre(setup, "inv_left");
+    const GYO::Engine::Math::Vec2 from = theirs();
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
+    button.state = I::ButtonState::Pressed;
+    button.position = from;
+    setup.Next().moves.push_back(I::CursorMoved{from, {}});
+    setup.Frame();
+    setup.Next().buttons.push_back(button);
+    setup.Frame();
+    setup.Next().moves.push_back(I::CursorMoved{{from.x - 20.0F, from.y}, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("バックパック"), "[pvp-corpse-pack-said] not over the left panel yet");
+    setup.Next().moves.push_back(I::CursorMoved{left, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("バックパック → 背負う"), "[pvp-corpse-pack-said]");
+    button.state = I::ButtonState::Released;
+    button.position = left;
+    setup.Next().buttons.push_back(button);
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(first, own); }) && whole(first, 25)), "[pvp-corpse-pack-worn] none worn: put on, what is in it with it");
+    // One worn: the two change places, let go on a cell or between them.
+    putOn(second, 7);
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack").find("釘 ×25") != std::string::npos; }, 400));
+    DragFromTo(setup, theirs(), RowCentre(setup, "inv_pocket_cell", 5));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return wornBy(second, own) && wornBy(first, corpse); }), "[pvp-corpse-pack-swapped] on a cell");
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack").find("釘 ×7") != std::string::npos; }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, theirs(), left);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return wornBy(first, own) && wornBy(second, corpse); }), "[pvp-corpse-pack-swapped] between them");
+    CHECK_MESSAGE((whole(first, 25) && whole(second, 7)), "[pvp-corpse-pack-swapped] what is in each with it");
+    // Off the page it goes to the ground, as anything of a corpse.
+    setup.Frames(3);
+    DragFromTo(setup, theirs(), OffPage(setup));
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(second) != nullptr; }) && whole(second, 7)), "[pvp-corpse-pack-ground] whole");
+    CHECK_MESSAGE(wornBy(first, own), "[pvp-corpse-pack-ground] the one worn stays");
 }
 
 TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does not open it") {
@@ -9993,7 +10076,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     // on the right; the world goes on.
     CHECK_MESSAGE(RowsOf(setup, "inv_gear") == "[バックパック|バックパック]", "[st-page-open] " << RowsOf(setup, "inv_gear"));
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << RowsOf(setup, "inv_pack"));
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_equipment_shown") == false, "[pvp-pack-stash-page] neither the weapons nor the worn pack's slot");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_worn_shown") == false, "[pvp-pack-stash-page] neither the weapons nor the worn pack's slot");
     CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30]", "[st-page-open] " << RowsOf(setup, "inv_opened"));
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[st-page-open] the stash's list shows");
     const std::uint64_t openAt = TickOf(solo);
@@ -10108,11 +10191,11 @@ TEST_CASE("client: stash: a carried item dragged to another slot of the worn pac
 }
 
 // J4: the pockets, with no pack worn.
-TEST_CASE("client: stash: with no pack worn, the pockets put away and take out; the page says what a pack would add") {
+TEST_CASE("client: stash: with no pack worn, the pockets put away and take out; the page shows nothing of a pack") {
     StashPageStage stage(StashStart());
     Setup& setup = *stage.setup;
     CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×40"), "[pvp-stash-pockets] " << OwnRowsOf(setup));
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_no_pack") == true, "[pvp-stash-no-pack]");
+    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_no_pack") == false && PageBinding<bool>(setup, "inv_pack_shown") == false), "[pvp-stash-no-pack]");
     PC::PlayerSave expected = StashStart();
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), ElementCentre(setup, "inv_opened_list"));
     expected.carried.pop_back();
@@ -10523,6 +10606,9 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     setup.Frames(3);
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "枠の上で離してください", "[pvp-wear-off-page] said");
     CHECK_MESSAGE(stage.Save() == before, "[pvp-wear-off-page] nothing moves");
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_weapon_cell", 1));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "その枠には入らない"; }, 30), "[pvp-wear-wrong-kind] said");
+    CHECK_MESSAGE(stage.Save() == before, "[pvp-wear-wrong-kind] nothing moves");
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
     setup.Frames(2);
     TapKey(setup, I::KeyCode::X);
@@ -10542,6 +10628,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return std::ranges::any_of(stage.Save().carried, [&](const PW::CarriedItem& each) { return each.slot == slot; }); }, 30), slot);
         setup.Frames(3);
     };
+    CHECK_MESSAGE((FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone && FirstCellAt(setup, "inv_pack_cell") == kPackAlone), "[pvp-pack-still] nothing opened");
     const auto put = [&] {
         ClickAt(setup, RowCentre(setup, "inv_gear_cell", 0));
         REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
@@ -10570,11 +10657,14 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     // From the stash into a pocket; worn in Tab.
     stage.OpenStash();
     drag("inv_opened_cell", 1, "inv_pocket_cell", 3, "pocket_4");
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_no_pack") == true, "[pvp-pack-stash-page] carried, not worn");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_pack_shown") == false, "[pvp-pack-stash-page] carried, not worn");
     stage.Leave();
     stage.OpenTab();
     drag("inv_pocket_cell", 3, "inv_gear_cell", 0, "backpack");
     stage.CheckWorn("the pack from the stash");
+    stage.Leave();
+    stage.OpenStash();
+    CHECK_MESSAGE((FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened && FirstCellAt(setup, "inv_pack_cell") == kPackOpened), "[pvp-pack-still] the stash");
 }
 
 // A name longer than the overlay's row is cut at the row's end (gyo.ui has no overflow): the driver has its own line,

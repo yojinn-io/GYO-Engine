@@ -16832,56 +16832,17 @@
    "expect": "pvp\\-invui\\-place\\-left\\-out"
   },
   {
-   "id": "pvp-invui-opened-gear-stays",
-   "what": "the gear stays at its place while something is opened",
+   "id": "pvp-invui-weapons-one-place",
+   "what": "both weapons stand at the first one's place",
    "guards": [
-    "pvp-inventory-ui-layout-declaration 6.1 J5"
+    "pvp-pack-rules-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "place->place.In(look)",
-   "replace": "place->place.In(present::InventoryLook::Worn)",
+   "find": "slot, place->at);",
+   "replace": "slot, layout->places.front().at);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: the shipped page*",
+   "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-invui\\-canvas"
-  },
-  {
-   "id": "pvp-stash-elements-stay",
-   "what": "what is carried stays on the right while something is opened there",
-   "guards": [
-    "pvp-stash-layout-declaration J1"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "elements[i] = layout->elements[i].In(look);",
-   "replace": "elements[i] = layout->elements[i].In(present::InventoryLook::Worn);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: the shipped page*",
-   "expect": "pvp\\-stash\\-sides"
-  },
-  {
-   "id": "pvp-stash-elements-axis",
-   "what": "an element's x is given as its y",
-   "guards": [
-    "pvp-stash-layout-declaration J1"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "static_cast<double>(elements[i][1])",
-   "replace": "static_cast<double>(elements[i][0])",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: the page's bindings*",
-   "expect": "pvp\\-stash\\-elements"
-  },
-  {
-   "id": "pvp-stash-elements-unknown-silent",
-   "what": "a place written for an element that does not move is not told",
-   "guards": [
-    "pvp-stash-layout-declaration J2"
-   ],
-   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
-   "find": "if (std::ranges::find(kMovedElements, member.key) == kMovedElements.end()) {",
-   "replace": "if (false) {",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "inventory settings: where the slots stand*",
-   "expect": "pvp\\-stash\\-elements"
   },
   {
    "id": "pvp-stash-data-page-24",
@@ -16903,21 +16864,34 @@
     "pvp-stash-layout-declaration J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "if (inventory.stash || !inventory.own ||",
+   "find": "if (SomethingOpened(inventory) || !inventory.own ||",
    "replace": "if (!inventory.own ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: 装備 takes the first free slot*",
    "expect": "pvp\\-stash\\-no\\-equip"
   },
   {
-   "id": "pvp-stash-own-shown",
-   "what": "the weapons and the worn pack's slot show at the stash",
+   "id": "pvp-open-equip-out-of-sight",
+   "what": "装備 while searching puts a gun in a slot the page does not show",
    "guards": [
-    "pvp-stash-layout-declaration J4"
+    "pvp-pack-rules-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_equipment_shown\", placed && !stash);",
-   "replace": "bindings.Set(\"inv_equipment_shown\", placed);",
+   "find": "if (SomethingOpened(inventory) || !inventory.own ||",
+   "replace": "if (inventory.stash || !inventory.own ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: 装備 takes the first free slot*",
+   "expect": "pvp\\-open\\-no\\-equip"
+  },
+  {
+   "id": "pvp-stash-own-shown",
+   "what": "the weapons and the worn pack's slot show while something is opened",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_worn_shown\", !something);",
+   "replace": "bindings.Set(\"inv_worn_shown\", true);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-pack\\-stash\\-page"
@@ -16929,8 +16903,8 @@
     "pvp-stash-layout-declaration J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_placed\", placed);",
-   "replace": "bindings.Set(\"inv_placed\", placed && !stash);",
+   "find": "bindings.Set(\"inv_placed\", cells.carried.has_value());",
+   "replace": "bindings.Set(\"inv_placed\", cells.carried.has_value() && !stash);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-stash\\-pockets"
@@ -16955,7 +16929,7 @@
     "pvp-stash-layout-declaration J8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "page.openedPage, look == present::InventoryLook::Stash);",
+   "find": "page.openedPage, inventory.stash);",
    "replace": "page.openedPage, true);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a list of more slots*",
@@ -17119,16 +17093,16 @@
   },
   {
    "id": "pvp-stash-no-layout-corner",
-   "what": "without a layout the titles stand at the corner",
+   "what": "without a layout the carried part stands at the corner",
    "guards": [
     "pvp-stash-layout-declaration J2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_placed\", placed);",
+   "find": "bindings.Set(\"inv_placed\", cells.carried.has_value());",
    "replace": "bindings.Set(\"inv_placed\", true);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
-   "expect": "pvp\\-stash\\-elements"
+   "expect": "pvp\\-stash\\-no\\-layout"
   },
   {
    "id": "pvp-stash-gone-other-line",
@@ -18182,6 +18156,188 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: the pack worn is dropped*",
    "expect": "pvp\\-pack\\-whole|\\[plan\\]"
+  },
+  {
+   "id": "pvp-carried-right-opened",
+   "what": "something opened, the carried part stays on the right",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "SomethingOpened(inventory) ? layout->carried.atOpened : layout->carried.at;",
+   "replace": "layout->carried.at;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: the pockets and the pack are one part*",
+   "expect": "pvp\\-pack\\-still"
+  },
+  {
+   "id": "pvp-pack-weapons-right",
+   "what": "the weapons stand on the right",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              136,\n",
+   "replace": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              1080,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: every slot*",
+   "expect": "pvp\\-stash\\-sides"
+  },
+  {
+   "id": "pvp-open-pack-part-stays",
+   "what": "something opened and no pack worn, the pack's heading shows",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_pack_shown\", !something || !inventory.worn.empty());",
+   "replace": "bindings.Set(\"inv_pack_shown\", true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-open\\-no\\-pack"
+  },
+  {
+   "id": "pvp-open-no-pack-said",
+   "what": "something opened, the page says no pack is worn",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "\"inv_no_pack\", !something && inventory.own",
+   "replace": "\"inv_no_pack\", inventory.own",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-open\\-no\\-pack"
+  },
+  {
+   "id": "pvp-carried-left-alone",
+   "what": "nothing opened, the carried part stands on the left",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "SomethingOpened(inventory) ? layout->carried.atOpened : layout->carried.at;",
+   "replace": "layout->carried.atOpened;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: every slot*",
+   "expect": "pvp\\-stash\\-sides"
+  },
+  {
+   "id": "pvp-carried-stash-right",
+   "what": "the stash is not something opened",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "return inventory.stash || !inventory.searched.empty();",
+   "replace": "return !inventory.stash && !inventory.searched.empty();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: the pockets and the pack are one part*",
+   "expect": "pvp\\-pack\\-still"
+  },
+  {
+   "id": "pvp-carried-axis",
+   "what": "the carried part's place turned",
+   "guards": [
+    "pvp-pack-rules-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "static_cast<double>(carried[1])",
+   "replace": "static_cast<double>(carried[0] + 1.0F)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-carried\\-place"
+  },
+  {
+   "id": "pvp-corpse-pack-any-slot",
+   "what": "what is in any slot of a corpse is worn",
+   "guards": [
+    "pvp-pack-rules-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": " || !rules.slots[slot.slot - 1].wear) continue;",
+   "replace": ") continue;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: what a corpse wears is worn*",
+   "expect": "pvp\\-corpse\\-pack\\-only"
+  },
+  {
+   "id": "pvp-corpse-pack-any-name",
+   "what": "what is in any slot is worn in the first worn slot",
+   "guards": [
+    "pvp-pack-rules-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "slot.name != was->name || slot.holder",
+   "replace": "slot.holder",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: what a corpse wears is worn*",
+   "expect": "pvp\\-corpse\\-pack\\-only"
+  },
+  {
+   "id": "pvp-corpse-pack-cell-only",
+   "what": "a corpse's pack let go on the left goes where it was let go",
+   "guards": [
+    "pvp-pack-rules-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "worn ? worn : released.to",
+   "replace": "released.to",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-pack\\-worn"
+  },
+  {
+   "id": "pvp-corpse-pack-anywhere",
+   "what": "a corpse's pack is worn wherever it is let go",
+   "guards": [
+    "pvp-pack-rules-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "return slot && OnLeftPanel(state, laidOut, point) ? std::move(slot) : std::nullopt;",
+   "replace": "return slot;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-pack\\-(only|said)"
+  },
+  {
+   "id": "pvp-corpse-pack-unsaid",
+   "what": "the drag does not say that it will be worn",
+   "guards": [
+    "pvp-pack-rules-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "present::UiLine::ItemWear, {{\"item\", dragged}}",
+   "replace": "present::UiLine::ItemMissed, {}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-pack\\-said"
+  },
+  {
+   "id": "pvp-carried-unknown-silent",
+   "what": "a member of the carried part's place not known is passed over",
+   "guards": [
+    "pvp-pack-rules-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "    data::OnlyMembers(part, {\"at\", \"at_opened\"}, \"carried\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory settings: where the slots stand*",
+   "expect": "pvp\\-carried\\-place"
+  },
+  {
+   "id": "pvp-wear-wrong-kind-as-taken",
+   "what": "a page of the save says a slot of another kind is taken",
+   "guards": [
+    "pvp-pack-rules-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "case StashRefusalCode::WrongKind: return said(PW::ItemRefusal::WrongKind);",
+   "replace": "case StashRefusalCode::WrongKind: return said(PW::ItemRefusal::SlotTaken);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: X in the safehouse's Tab*",
+   "expect": "pvp\\-wear\\-wrong\\-kind"
   }
  ]
 }

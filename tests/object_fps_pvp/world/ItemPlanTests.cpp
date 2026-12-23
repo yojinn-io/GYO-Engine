@@ -9,6 +9,8 @@
 #include "object_fps_pvp/world/ItemPlans.hpp"
 
 #include <optional>
+#include <span>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -145,6 +147,25 @@ TEST_CASE("world: item plans: the pack worn is dropped with what is in it, and c
     CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(own, &corpse, Move(51, Plans::kWearer, kBackpack)).effect), "[pvp-pack-whole] the corpse's put on");
     CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(own, &corpse, Move(10, Plans::kLying, kBackpack)).effect), "[pvp-pack-whole] the player's put on it");
     CHECK_MESSAGE(p.Refused(own, &corpse, Move(51, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the corpse's into a pocket");
+}
+
+// Only what a corpse wears is changed for the pack worn: a chest's slot, a corpse's pocket and a container on the ground
+// hold no pack with something in it.
+TEST_CASE("world: item plans: the pack worn with items in it is not changed for the empty one of a chest, of a corpse's pocket or of a container on the ground") {
+    const Plans p;
+    const PW::ItemTree own = p.Own();
+    const std::vector<sim::EquipmentSlot> chest{{"chest_1", "pack"}, {"chest_2", "pack"}};
+    const auto holding = [&](const std::span<const sim::EquipmentSlot> slots, const std::uint32_t depth, const std::uint32_t slot) {
+        return PW::ItemTree(p.rules, Plans::kLying, slots, depth, {{51, slot, p.pack, std::nullopt, Plans::kLying}});
+    };
+    const std::vector<std::pair<PW::ItemTree, std::uint32_t>> places{
+        {holding(chest, 0, 1), 1}, {holding(p.rules.slots, 0, kPocket1), kPocket1}, {holding(p.rules.items[p.pack.definition].container, 1, 1), 1}};
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        CAPTURE(i);
+        const auto& [searched, slot] = places[i];
+        CHECK_MESSAGE(p.Refused(own, &searched, Move(51, Plans::kWearer, kBackpack)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-corpse-only] the empty one put on");
+        CHECK_MESSAGE(p.Refused(own, &searched, Move(10, Plans::kLying, slot)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-corpse-only] the full one put there");
+    }
 }
 
 TEST_CASE("world: item plans: a pack picked up is worn when none is; else an empty one goes into the pockets, then the pack, and one with items in it nowhere") {
