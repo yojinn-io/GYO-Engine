@@ -3,11 +3,13 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 for folder in ("build", "tools"):
@@ -173,7 +175,7 @@ class RuleClassTests(unittest.TestCase):
     def test_unguarded_and_added_mutants_are_free(self):
         self.assertEqual([], self.repo.reasons(self.mutants_after(mutant("kept"), mutant("new"))))
 
-    def test_the_command_exits_one_only_for_rule_class(self):
+    def test_the_command_exits_with_the_verdict_only_for_rule_class(self):
         program = self.repo.branch_with({"src/a.cpp": "int b;\n"})
         rule = self.repo.branch_with({"AGENTS.md": "x\n"}, name="rule")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -248,6 +250,130 @@ class ColdStoreTests(unittest.TestCase):
             self.assertEqual(0, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x", "v8-y"]))
         self.assertEqual("move v8-x v8-y", (repo.root / "called").read_text())
 
+
+class UnclassifiedTests(unittest.TestCase):
+    """What the mutation ledger says of the pull request's branch, its exit code read as a verdict or an error."""
+
+    def setUp(self):
+        self.repo = Repository()
+        self.addCleanup(self.repo.close)
+
+    def unclassified(self, ledger, head="master"):
+        # Untracked, as CatalogsTests.install does: no commit carries it, so no comparison of commits shows it.
+        path = self.repo.root / "tests" / "common" / "mutation" / "ledger.py"
+        path.unlink(missing_ok=True)
+        if ledger is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("import sys\n" + ledger, "utf-8")
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = merge_step.main(["--root", str(self.repo.root), "unclassified", "--branch", "claude/card",
+                                    "--base", "master", "--head", head])
+        return code, output.getvalue(), errors.getvalue()
+
+    def ran(self, *heads):
+        return "print('results of each head: " + ", ".join(f"{head[:9]} 2" for head in heads) + "')\n"
+
+    def test_a_branch_with_every_result_classified_passes_and_its_name_is_handed_on(self):
+        code, output, _ = self.unclassified("print(*sys.argv[1:])\n")
+        self.assertEqual(0, code)
+        self.assertIn("unclassified --branch claude/card\n", output)
+
+    def test_what_changed_since_the_last_commit_with_results_is_named_and_changes_no_verdict(self):
+        first = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        self.repo.merge(20, {"src/other.cpp": "int o;\n"})
+        git(self.repo.root, "switch", "-q", "card")
+        self.repo.write("tests/b.py", "b\n")
+        second = self.repo.commit("second")
+        git(self.repo.root, "merge", "-q", "--no-edit", "master")
+        self.repo.write("src/a.cpp", "int c;\n")
+        self.repo.write("docs/b.md", "b\n")
+        head = self.repo.commit("third")
+        # The nearest one counts, wherever the ledger names it; the file that came with master is only counted.
+        for heads in ((first, second), (second, first)):
+            code, output, _ = self.unclassified(self.ran(*heads), head)
+            self.assertEqual(0, code)
+            self.assertIn(f"since {second[:9]}, the last commit with results, 1 of the files this change makes differ: "
+                          "src/a.cpp; and 1 it does not make\n", output)
+        self.assertIn("2 of the files this change makes differ: src/a.cpp tests/b.py;",
+                      self.unclassified(self.ran(first), head)[1])
+
+    def test_only_documents_changed_since_the_results_says_none(self):
+        ran = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        git(self.repo.root, "switch", "-q", "card")
+        self.repo.write("docs/b.md", "b\n")
+        output = self.unclassified(self.ran(ran), self.repo.commit("docs"))[1]
+        self.assertIn("0 of the files this change makes differ: none; and 0 it does not make\n", output)
+
+    def test_results_of_no_commit_in_the_change_are_said_to_be_so(self):
+        elsewhere = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        for ledger in (self.ran(elsewhere), self.ran("0" * 40), "print('results of each head: no head 3')\n"):
+            with self.subTest(ledger=ledger):
+                code, output, _ = self.unclassified(ledger)
+                self.assertEqual(0, code)
+                self.assertIn("the ledger names no commit with results that master contains\n", output)
+
+    def test_a_ledger_that_lists_no_commits_is_not_said_to_have_none_in_the_change(self):
+        self.assertEqual("the ledger did not say which commits its results are of\n", self.unclassified("")[1])
+
+    def test_a_mutation_catalog_under_docs_is_no_document(self):
+        ran = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        git(self.repo.root, "switch", "-q", "card")
+        self.repo.write("docs/scripts/x_mutations.json", "{}\n")
+        self.assertIn("1 of the files this change makes differ: docs/scripts/x_mutations.json;",
+                      self.unclassified(self.ran(ran), self.repo.commit("catalog"))[1])
+
+    def test_a_revision_that_is_not_there_is_an_error_not_a_branch_without_results(self):
+        code, output, errors = self.unclassified("print('asked')\n", "no-such-head")
+        self.assertEqual((1, ""), (code, output))
+        self.assertIn("no-such-head is not a commit here", errors)
+
+    def test_the_real_ledger_is_read_as_the_stand_ins_above_are(self):
+        # Those fix what this step does with an exit code and a line; this, that the ledger still writes them so.
+        head = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        # Its modules are this repository's; its git history and its records are those of the one it is put in.
+        modules = os.pathsep.join(str(ROOT / folder) for folder in ("tests/common/mutation", "build/ci/common"))
+        self.enterContext(mock.patch.dict(os.environ, PYTHONPATH=modules))
+        program = (ROOT / "tests/common/mutation/ledger.py").read_text("utf-8")
+        code, output, errors = self.unclassified(program, head)
+        self.assertEqual(1, code, output + errors)
+        self.assertIn("nothing to judge", output, errors)
+        self.assertIn("the ledger names no commit with results", output)
+
+        for outcome, clean, verdict, shown in (
+                ("survived", True, merge_step.VERDICT, "m-1 on linux-x64: survived (head"),
+                # An old runner's survivor carries the suffix of its old kills, and is counted as a survivor still.
+                ("survived", None, merge_step.VERDICT, "m-1 on linux-x64: survived, not known to be of a clean checkout"),
+                ("survived", None, merge_step.VERDICT, "1 survivors and 0 results without a verdict"),
+                ("killed", None, merge_step.VERDICT, "m-1 on linux-x64: killed, not known to be of a clean checkout"),
+                ("killed", True, 0, "0 survivors and 0 results without a verdict")):
+            with self.subTest(outcome=outcome, clean=clean, shown=shown):
+                record = {"catalog": "x.json", "id": "m-1", "platform": "linux-x64", "outcome": outcome, "head": head,
+                          "time": "2026-12-23T00:00:00Z", **({} if clean is None else {"clean": clean})}
+                self.repo.write("build/evidence/mutation-history/claude/card/run.jsonl", json.dumps(record) + "\n")
+                code, output, errors = self.unclassified(program, head)
+                self.assertEqual((verdict, ""), (code, errors), output)
+                self.assertIn(shown, output)
+                self.assertIn(f"since {head[:9]}, the last commit with results, 0 of the files", output)
+
+    def test_a_result_without_a_classification_is_a_verdict_and_is_shown(self):
+        code, output, _ = self.unclassified("print('x.json m-1: survived')\nsys.exit(1)\n")
+        self.assertEqual(merge_step.VERDICT, code)
+        self.assertIn("x.json m-1: survived\n", output)
+
+    def test_a_branch_without_a_ledger_is_neither_a_pass_nor_a_verdict(self):
+        code, output, errors = self.unclassified("print('nothing to judge')\nsys.exit(2)\n")
+        self.assertEqual(1, code)
+        self.assertIn("nothing to judge\n", output)
+        self.assertIn("claude/card", errors)
+
+    def test_a_ledger_that_breaks_is_an_error_not_a_verdict(self):
+        # Python itself exits 1 on an uncaught error, the ledger's own code for a result left to classify.
+        for ledger in ("raise RuntimeError('broken')\n", None):
+            with self.subTest(ledger=ledger):
+                code, _, errors = self.unclassified(ledger)
+                self.assertEqual(1, code)
+                self.assertNotEqual("", errors)
 
 
 class CatalogsTests(unittest.TestCase):
