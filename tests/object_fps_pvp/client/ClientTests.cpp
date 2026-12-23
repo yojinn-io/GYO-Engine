@@ -4,6 +4,7 @@
 // Messages are written by a test System where sdl_window writes them.
 #include <doctest/doctest.h>
 
+#include "../world/ChestTestSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -2083,6 +2084,33 @@ TEST_CASE("client: a corpse is prompted to search; while searching it, that it i
     setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Searching)].reset();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-i4cs-prompt] the line left out: " << prompt());
     CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{corpse}, "the corpse is still the focus");
+}
+
+// A loot chest in focus (loot-tables declaration 2.4): the card says what a corpse's says; the box is drawn.
+TEST_CASE("client: a loot chest is drawn and prompted to search; while searching it, that it is searched") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE_MESSAGE(setup.Sim().Get<PW::LootChest>(kChest) != nullptr, "the scene's chest at the Client");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(kChest) != nullptr; }), "[pvp-chest-drawn] its box is drawn");
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // Down at the middle of its box (eye 1.6 m, middle 0.3 m, 1 m ahead).
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - 0.3F, 1.0F) / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-chest-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-chest-prompt] no info line");
+    CHECK(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{kChest});
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == kChest; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "調べている"; }), "[pvp-chest-prompt] searching it: " << prompt());
 }
 
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
