@@ -94,8 +94,10 @@ struct WalkableSurface final {
     // Cell corners; y is a floor's height near by.
     std::vector<Math::Vec3i> vertices;
     // Together the cells that were kept, and never one that was not. Left out are a cell with none connected beside it
-    // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its signed area in (x, z) positive. Two that touch share a whole
-    // side: one's (a, b) is the other's (b, a). Empty when the body can stand nowhere.
+    // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its
+    // signed area in (x, z) positive. Two are neighbours by a whole side: one's (a, b) is the other's (b, a). Where cells
+    // are connected the polygons are too, but not always across that side: with a radius of 0, or a height less than 3 times
+    // maxStep, the way may go round (spec section 4.3). Empty when the body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
     // Why Recast's usual (watershed) regions did not give the cells, when they did not: the surface is then of monotone
     // regions, whose polygons are long and thin, so paths over them can be longer and heights between corners further off.

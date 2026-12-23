@@ -133,11 +133,11 @@ Recast 依半徑退開的做法有兩個缺口：凸角的斜方向退得不夠�
 
 - 官方 v1.6.0，建置時從 GitHub 下載，釘 commit 與 SHA-256；沒有選到時不下載。Recast 的型別只在 `src/adapters/recast/`。
 - 它沒有 World 的單位，產品選不到（`library_only`）。連它的工具在自己的 CMake 用 `gyo_request_plugins(recast)` 要求它。
-- **不交出錯的面**：切完後，每個 region 的多邊形面積要等於它的格數，相連的格子在面上也要走得到（兩個 region 的角高度差太多時，Recast 不給它們共用的邊）；可走的格都要屬於某個 region（整塊都窄時 watershed 一個也不建，卻回成功）；Recast 記了錯誤就算失敗，不管它回什麼，多邊形階段的 warning 也是。所以依序：
+- **不交出錯的面**：切完後，每個 region 的多邊形面積要等於它的格數，相連的格子在面上也要走得到（兩個 region 的角高度差太多時，Recast 不給它們共用的邊；繞得過去就放行，所以路可能繞遠，但不會碰到東西。只見於半徑 0 或高度不到台階 3 倍的身體：半徑含 0 的隨機世界 184/6,000，1 格以上 7/26,000，`human` 0/5,000）；可走的格都要屬於某個 region（整塊都窄時 watershed 一個也不建，卻回成功）；Recast 記了錯誤就算失敗，不管它回什麼，多邊形階段的 warning 也是。所以依序：
   1. 先用 Recast 慣用的 watershed 分區。它的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。
   2. 核對不過，整塊改用 monotone 重切：它的 region 圍不出洞。代價是片又長又窄，路徑可能較長，內插的高度也離地面較遠，所以不當第一選擇。
   3. 還是不過就回錯。region 多到 Recast 編不下時也回錯：它的 monotone 分區不檢查自己的上限（每列的段數、總數 16 位元），超過會讀寫陣列外面。
-  - 一個 region 的外框超過 1,000 個角時，不等 Recast 切完，直接改用第二種：它合併多邊形的時間約是角數的三次方（數字見 `kMostOutlineCorners`）。所以柱子很多的塊路徑可能較長。第二種也會慢：1,600 根一格寬的柱子約 33 秒。
+  - 一個 region 的外框超過 1,000 個角時，不等 Recast 切完，直接改用第二種：它合併多邊形的時間約是角數的三次方（數字見 `kMostOutlineCorners`）。所以柱子很多的塊路徑可能較長。這個上限擋不住所有慢的形狀，烘焙仍可能要好幾分鐘：第二種不一定較快（2,004 個角的長梳子形 31 秒，第一種 27 秒）；上限逐 region 算，時間會相加（6 個 1,000 角的 region 共 33 秒）；角數會少算（數到 790、實際 2,077 的一例 14～19 秒）。
 - **改用第二種時要說**：`bake-nav` 印出哪一塊、哪個位置、為什麼、作者怎麼避免；索引的 `method` 記下 `watershed` 或 `monotone`；`verify-nav` 看到不是 `watershed` 也會說。錯誤與提示的位置來自 `RecastError::where`，工具換成公尺。
 - 相鄰的 region 要給不同的 area（`DistinguishNeighbours`）：Recast 只在 area 不同的邊保留完整的邊界，同 area 的 region 之間會拉直線，切過不能走的格子。
 

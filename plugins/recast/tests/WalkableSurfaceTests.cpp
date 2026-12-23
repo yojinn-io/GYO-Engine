@@ -434,6 +434,17 @@ TEST_CASE("surface: more detail than Recast can number is refused") {
     CHECK(surface.error().message == "too many regions");
 }
 
+// Recast writes past its array there: one entry for each run in a row, on all storeys, as many as the longer side has cells.
+TEST_CASE("surface: more runs of floor in a row than Recast has room for are refused") {
+    const auto strips = [](const std::int32_t count) {
+        std::vector<CellBox> solids;
+        for (std::int32_t i = 0; i < count; ++i) solids.push_back({{2 * (i % 4), 32 * (i / 4), 0}, {2 * (i % 4) + 1, 32 * (i / 4) + 1, 8}});
+        return BuildWalkableSurface({{{0, 0, 0}, {8, 64, 8}}, solids, {0, 20, 8}, {}});
+    };
+    CHECK(strips(7).has_value());
+    CHECK(strips(8).error().message == "too many regions");
+}
+
 TEST_CASE("surface: more floors over one another than Recast can tell apart are refused") {
     const auto plates = [](const std::int32_t count) {
         std::vector<CellBox> solids;
@@ -445,7 +456,7 @@ TEST_CASE("surface: more floors over one another than Recast can tell apart are 
     CHECK(DoubleArea(*most) == 2 * 63 * 4 * 4);
     // Recast says so in its log only, and past 255 not even there.
     CHECK_FALSE(plates(64).has_value());
-    CHECK_FALSE(plates(300).has_value());
+    CHECK(plates(300).error().message == "at most 16777216 floors are taken, 255 of them over one another");
     CHECK(FloorsFit(16777216, 255));
     CHECK_FALSE(FloorsFit(16777217, 255));
     CHECK_FALSE(FloorsFit(16777216, 256));
