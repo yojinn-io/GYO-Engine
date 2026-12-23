@@ -73,6 +73,7 @@
 - 第 8 節：改成目前沒有遊戲宣告項目，`object_fps_pvp` 與 `object_connect` 的 `l4_evidence` 都留空，填了會在第一個 job 失敗。機制的說明保留。
 - 10.5 節步驟 2：「tools 保持空白」改成「沒有宣告項目的 train 保持空白」。
 - 10.6 節：改成「遊戲有宣告項目時才用」，範例的遊戲與項目用佔位名；另寫現在發佈 `object_fps_pvp` 時不帶 `l4_evidence` 的指令。
+- 第 2、10.4、10.6 節裡 `object_fps_pvp` 的 Go 服務壓縮檔名：`gateway` 改成 `services`（設計審查的發現；`games/object_fps_pvp/CMakeLists.txt` 宣告的 role 與線上 snapshot 的附件都是 `services`）。
 - 要不要替 PvP 重新宣告實機項目是發版政策，不在這裡定。
 
 ## 3. 範圍與不碰
@@ -109,4 +110,4 @@
 
 ## 7. 證據
 
-主 checkout `build/evidence/v8-arch-gyo2-milestone-small-fixes/ui-appearance-repro/`（注入的原始碼 `coarse.c`、輸出 `result.txt`）；Windows 當時的 log 在 `build/evidence/v8-arch-gyo2-item-editor/l1-ui-appearance/`。
+主 checkout `build/evidence/v8-arch-gyo2-milestone-small-fixes/ui-appearance-repro/`（注入的原始碼 `coarse.c`、修正前的輸出 `result.txt`、修正後的輸出 `result-after-fix.txt`）；審查報告與處置在同一批目錄的 `review/`；Windows 當時的 log 在 `build/evidence/v8-arch-gyo2-item-editor/l1-ui-appearance/`。

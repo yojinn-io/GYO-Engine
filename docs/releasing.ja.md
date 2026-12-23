@@ -41,7 +41,7 @@ feature branch ──PR──> L1 ──CI gate──> merge ──> master 完�
 |---|---|---|---|
 | 設計ツール群（toolchain） | `gyo-toolchain-<platform>.tar.gz`（root `gyo-toolchain`） | `windows-x64`、`linux-x64` の 2 つを常に生成 | `config/tools.csv` で `release` が有効なツール（現在は UI Editor の GUI 既定 variant）と必要な runtime libraries |
 | ゲーム | `gyo-<game>-<platform>.tar.gz`（root `gyo-<game>`）。`object_fps_pvp` は client（`main`）と `match` を含む | `projects.csv` でそのゲームの `enabled` と platform 列が有効なもの。`macos` 列は `macos-arm64` と `macos-x64` の build を有効にしますが、どちらも公開しません（第 5 節） | `apps/<game>`、`assets/<game>`、`build/acceptance/<game>`、`projects.csv` の行 |
-| ゲームの Go service | `gyo-<game>-<role>-<platform>.tar.gz`。`object_fps_pvp` は `gyo-object_fps_pvp-gateway-linux-x64.tar.gz` と `...-windows-x64.tar.gz` | `gyo_app_add_go_service(... PLATFORMS ...)` で宣言した platform だけ（gateway は Linux と Windows） | そのゲーム（`apps/<game>/go.mod`） |
+| ゲームの Go service | `gyo-<game>-<role>-<platform>.tar.gz`。`object_fps_pvp` は `gyo-object_fps_pvp-services-linux-x64.tar.gz` と `...-windows-x64.tar.gz` | `gyo_app_add_go_service(... PLATFORMS ...)` で宣言した platform だけ（リリースに入るのは Linux と Windows） | そのゲーム（`apps/<game>/go.mod`） |
 
 - 現在の registry にあるゲームは `object_fps_pvp` だけです（旧 `object_fps`、`object_fps_v2` と、それに依存するローカルツール `object_fps_preview` は削除済み。2026-11-12、`v8-arch-remove-object-fps`）。`tools.csv` で `release=true` のツールは `ui_editor` だけで、ゲームに依存するツールはローカルツールなので配布しません。
 - `services/gyo_gateway` は Engine 層の Go module（owner `engine`）です。HTTP、session、framing の再利用可能な仕組みを提供し、どのゲームにも依存しません。CMake は全構成でこれを記録するため、L1 の Linux 行と toolchain 行がゲームなしでも vet／test／race を実行します。単独の archive にはしません。
@@ -252,7 +252,7 @@ gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
 
 # 1 つの snapshot から必要な archive だけ取得（tag は例）
 gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-linux-x64.tar.gz*' -D snapshot
-gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-gateway-*' -D snapshot
+gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-services-*' -D snapshot
 cd snapshot && shasum -a 256 -c gyo-toolchain-linux-x64.tar.gz.sha256
 ```
 
@@ -321,7 +321,7 @@ RC として出す場合は `-f version=v2026.10.1-rc.1 -f prerelease=true` と�
 
    この場合に `l4_evidence` を省くと、最初の job が `Train <game> requires real-device (L4) release evidence for: <項目名>` で始まるエラー（全体は `Release validation failed: ` が前に付き、issue・PR・discussion・artifact に記録して link を `l4_evidence` に入れるよう指示が続きます）で失敗し、build は始まりません。
 
-3. Toolchain baseline 2 行と `object_fps_pvp` の 2 行（Release profile）、Linux 行の gateway cross build が成功すると、tag `object_fps_pvp-v5.0.0` と Draft が作られます。添付は `gyo-object_fps_pvp-<platform>.tar.gz` 2 つ、`gyo-object_fps_pvp-gateway-linux-x64.tar.gz` と `...-windows-x64.tar.gz`、それぞれの `.sha256` の計 8 ファイルです。Toolchain の archive はゲームの Draft に入りません。
+3. Toolchain baseline 2 行と `object_fps_pvp` の 2 行（Release profile）、Linux 行の Go service cross build が成功すると、tag `object_fps_pvp-v5.0.0` と Draft が作られます。添付は `gyo-object_fps_pvp-<platform>.tar.gz` 2 つ、`gyo-object_fps_pvp-services-linux-x64.tar.gz` と `...-windows-x64.tar.gz`、それぞれの `.sha256` の計 8 ファイルです。Toolchain の archive はゲームの Draft に入りません。
 4. Draft を確認します（10.5 節の手順 3 と同じ）。「Real-device evidence (L4)」節があれば、各項目を証拠と照合します。その後 **Publish release** を押します（または `gh release edit object_fps_pvp-v5.0.0 --draft=false`）。
 
 ### 10.7 新しいゲームやツールをリリースに加える

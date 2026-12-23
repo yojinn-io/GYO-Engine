@@ -41,7 +41,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 |---|---|---|---|
 | 設計工具鏈（toolchain） | `gyo-toolchain-<platform>.tar.gz`（根目錄 `gyo-toolchain`） | 固定兩個：`windows-x64`、`linux-x64` | `config/tools.csv` 中 `release` 啟用的工具（目前為 UI Editor 的 GUI 預設模式）及必要 runtime libraries |
 | 遊戲 | `gyo-<game>-<platform>.tar.gz`（根目錄 `gyo-<game>`）；`object_fps_pvp` 含 client（`main`）與 `match` | `projects.csv` 中該遊戲 `enabled` 與平台欄位都啟用者；`macos` 欄啟用 `macos-arm64` 與 `macos-x64` 的建置，但兩者都不發布（見第 5 節） | `apps/<game>`、`assets/<game>`、`build/acceptance/<game>`、`projects.csv` 的那一列 |
-| 遊戲的 Go 服務 | `gyo-<game>-<role>-<platform>.tar.gz`；`object_fps_pvp` 為 `gyo-object_fps_pvp-gateway-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz` | 只有 `gyo_app_add_go_service(... PLATFORMS ...)` 宣告的平台（gateway 為 Linux 與 Windows） | 該遊戲（`apps/<game>/go.mod`） |
+| 遊戲的 Go 服務 | `gyo-<game>-<role>-<platform>.tar.gz`；`object_fps_pvp` 為 `gyo-object_fps_pvp-services-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz` | 只有 `gyo_app_add_go_service(... PLATFORMS ...)` 宣告的平台（發佈的是 Linux 與 Windows） | 該遊戲（`apps/<game>/go.mod`） |
 
 - 目前登錄中的遊戲只有 `object_fps_pvp`（舊的 `object_fps`、`object_fps_v2` 與依賴它的本機工具 `object_fps_preview` 已移除，2026-11-12，`v8-arch-remove-object-fps`）。`tools.csv` 中 `release=true` 的工具只有 `ui_editor`；依賴遊戲的工具是本機工具，不進入發佈包。
 - `services/gyo_gateway` 是 Engine 層的 Go module（擁有者 `engine`），提供可重複使用的 HTTP、session 與 framing 機制，不依賴任何遊戲。CMake 在每種配置都記錄它，所以 L1 的 Linux 列與 toolchain 列即使沒有遊戲也會執行 vet／test／race。它不單獨產生壓縮檔。
@@ -252,7 +252,7 @@ gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
 
 # 只下載某個 snapshot 中需要的壓縮檔（tag 為範例）
 gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-linux-x64.tar.gz*' -D snapshot
-gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-gateway-*' -D snapshot
+gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-services-*' -D snapshot
 cd snapshot && shasum -a 256 -c gyo-toolchain-linux-x64.tar.gz.sha256
 ```
 
@@ -321,7 +321,7 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
 
    這時省略 `l4_evidence`，第一個 job 會因一則以 `Train <game> requires real-device (L4) release evidence for: <項目名稱>` 開頭的錯誤而失敗（完整訊息前面加上 `Release validation failed: `，後面接著要求把證據記錄在 issue、PR、discussion 或 artifact，並把連結填入 `l4_evidence`），不會開始建置。
 
-3. 兩個 toolchain 基準列、兩個 `object_fps_pvp` 列（Release profile）與 Linux 列的 gateway 交叉編譯都通過後，建立 tag `object_fps_pvp-v5.0.0` 與 Draft。附件為 2 個 `gyo-object_fps_pvp-<platform>.tar.gz`、`gyo-object_fps_pvp-gateway-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz`，加上各自的 `.sha256`，共 8 個檔案。遊戲的 Draft 不含 toolchain 壓縮檔。
+3. 兩個 toolchain 基準列、兩個 `object_fps_pvp` 列（Release profile）與 Linux 列的 Go 服務交叉編譯都通過後，建立 tag `object_fps_pvp-v5.0.0` 與 Draft。附件為 2 個 `gyo-object_fps_pvp-<platform>.tar.gz`、`gyo-object_fps_pvp-services-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz`，加上各自的 `.sha256`，共 8 個檔案。遊戲的 Draft 不含 toolchain 壓縮檔。
 4. 檢查 Draft（同第 10.5 節步驟 3）；有「Real-device evidence (L4)」一節時逐項對照證據。之後按 **Publish release**（或執行 `gh release edit object_fps_pvp-v5.0.0 --draft=false`）。
 
 ### 10.7 把新遊戲或新工具加入發佈
