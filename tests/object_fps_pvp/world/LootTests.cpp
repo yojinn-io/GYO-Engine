@@ -99,6 +99,10 @@ TEST_CASE("world: loot: a table that says something wrong is refused, naming whe
     REQUIRE_MESSAGE(PW::ParseLootTable(entry(R"({"weight": 1, "item": "nailer_v2", "rounds": [0, 12]}, {"weight": 1, "table": "gun_kit"})"), Items(), before, error)
                         .has_value(),
                     error);
+    // The bounds themselves are taken: 64 rolls, 64 items.
+    const auto most = PW::ParseLootTable(TableText("t", R"({"rolls": [64, 64], "entries": [{"weight": 1, "item": "pack_basic"}]})"), Items(), before, error);
+    REQUIRE_MESSAGE(most.has_value(), error);
+    CHECK_MESSAGE(most->maxItems == 64, "[pvp-loot-max]");
     const std::string nails = R"("item": "nail_ammo", "count": [1, 2])";
     const std::vector<std::pair<std::string, std::string>> refused{
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 2]}, {"weight": 1, "item": "naler_v2"})"),
@@ -398,6 +402,9 @@ TEST_CASE("world: loot: a pickup point names a table that gives at most one item
     auto one = PW::ParseLootTable(TableText("one", R"({"rolls": [0, 1], "entries": [{"weight": 1, "item": "pack_basic"}]})"), Items(), loot, error);
     REQUIRE_MESSAGE(one.has_value(), error);
     with.push_back(std::move(*one));
+    auto two = PW::ParseLootTable(TableText("two", R"({"rolls": [0, 2], "entries": [{"weight": 1, "item": "pack_basic"}]})"), Items(), loot, error);
+    REQUIRE_MESSAGE(two.has_value(), error);
+    with.push_back(std::move(*two));
     const auto read = [&](const std::string& what) {
         const std::string text = R"({"version": 1, "id": "s", "objects": [{"id": 208, "set": "pickups", "data": {"at": [1, 0, 1], "yaw": 0, "content": )" + what + "}}]}";
         return PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{Items(), with}, error);
@@ -414,7 +421,8 @@ TEST_CASE("world: loot: a pickup point names a table that gives at most one item
     CHECK_MESSAGE(digest(R"({"table": "one"})") != digest(R"({"item": "pack_basic"})"), "[pvp-loot-point-digest] a table and an item");
     for (const auto& [what, named] : std::vector<std::pair<std::string, std::string>>{
              {R"({"table": "crate"})", "content.table 'crate' can give 9 items: a pickup point places one"},
-             {R"({"table": "two"})", "content.table 'two' is no loot table's id"},
+             {R"({"table": "two"})", "content.table 'two' can give 2 items: a pickup point places one"},
+             {R"({"table": "three"})", "content.table 'three' is no loot table's id"},
              {R"({"table": "one", "item": "pack_basic"})", "item"},
              {R"({"table": "one", "count": 1})", "count"},
          }) {

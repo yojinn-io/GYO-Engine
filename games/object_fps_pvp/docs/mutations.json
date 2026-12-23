@@ -16647,7 +16647,7 @@
    "replace": "if (kinds < 1) throw",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
-   "expect": "[pvp-loot-read]"
+   "expect": "\\[pvp-loot-read\\]"
   },
   {
    "id": "pvp-loot-range-end-unchecked",
@@ -16660,7 +16660,7 @@
    "replace": "false",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
-   "expect": "[pvp-loot-read]"
+   "expect": "\\[pvp-loot-read\\]"
   },
   {
    "id": "pvp-loot-empty-table",
@@ -16673,7 +16673,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
-   "expect": "[pvp-loot-read]"
+   "expect": "\\[pvp-loot-read\\]"
   },
   {
    "id": "pvp-loot-rolls-unbounded",
@@ -16686,7 +16686,7 @@
    "replace": "if (false) throw",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
-   "expect": "[pvp-loot-read]"
+   "expect": "\\[pvp-loot-read\\]"
   },
   {
    "id": "pvp-loot-key-no-times",
@@ -16699,7 +16699,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a key gives*",
-   "expect": "[pvp-loot-fixed]"
+   "expect": "\\[pvp-loot-fixed\\]"
   },
   {
    "id": "pvp-loot-key-no-source",
@@ -16712,7 +16712,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a key gives*",
-   "expect": "[pvp-loot-fixed]"
+   "expect": "\\[pvp-loot-fixed\\]"
   },
   {
    "id": "pvp-loot-weight-off-by-one",
@@ -16725,7 +16725,7 @@
    "replace": "if (left <= entry.weight) return entry;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: each entry comes*",
-   "expect": "[pvp-loot-weight]"
+   "expect": "\\[pvp-loot-weight\\]"
   },
   {
    "id": "pvp-loot-range-short",
@@ -16738,7 +16738,7 @@
    "replace": "range.least + (range.most == range.least ? 1 : 0);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: each entry comes*",
-   "expect": "[pvp-loot-range]"
+   "expect": "\\[pvp-loot-range\\]"
   },
   {
    "id": "pvp-loot-first-pool-only",
@@ -16751,7 +16751,7 @@
    "replace": "for (const LootPool& pool : std::span(tables[table].pools).first(1)) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: every pool*",
-   "expect": "[pvp-loot-pools]"
+   "expect": "\\[pvp-loot-pools\\]"
   },
   {
    "id": "pvp-loot-nested-max-one",
@@ -16764,7 +16764,7 @@
    "replace": "return before[other->table].maxItems > 0 ? 1 : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: every pool*",
-   "expect": "[pvp-loot-max]"
+   "expect": "\\[pvp-loot-max\\]"
   },
   {
    "id": "pvp-loot-digest-no-tables",
@@ -16777,7 +16777,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: the rules digest*",
-   "expect": "[pvp-loot-digest]"
+   "expect": "\\[pvp-loot-digest\\]"
   },
   {
    "id": "pvp-loot-digest-no-weight",
@@ -16790,7 +16790,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: the rules digest*",
-   "expect": "[pvp-loot-digest] a weight"
+   "expect": "\\[pvp-loot-digest\\] a weight"
   },
   {
    "id": "pvp-loot-seed-in-match-info",
@@ -16803,7 +16803,7 @@
    "replace": "info.matchId = options.matchId ^ options.lootSeed;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: the seed stays*",
-   "expect": "[pvp-loot-seed-told]"
+   "expect": "\\[pvp-loot-seed-told\\]"
   },
   {
    "id": "pvp-loot-seed-at-client",
@@ -16816,7 +16816,7 @@
    "replace": "LootSeed{options.lootSeed}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: the seed stays*",
-   "expect": "[pvp-loot-seed-client]"
+   "expect": "\\[pvp-loot-seed-client\\]"
   },
   {
    "id": "pvp-loot-point-same-roll",
@@ -16829,7 +16829,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a pickup point places*",
-   "expect": "[pvp-loot-point]"
+   "expect": "\\[pvp-loot-point\\]"
   },
   {
    "id": "pvp-loot-point-empty-again",
@@ -16842,20 +16842,20 @@
    "replace": "            continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a pickup point's roll*",
-   "expect": "[pvp-loot-point-empty]"
+   "expect": "\\[pvp-loot-point-empty\\]"
   },
   {
    "id": "pvp-loot-point-many",
-   "what": "a point may name a table that gives several items",
+   "what": "a point may name a table that gives two items",
    "guards": [
     "loot-tables-declaration L7"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
    "find": "most > 1) {",
-   "replace": "most > 1 && false) {",
+   "replace": "most > 2) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a pickup point names*",
-   "expect": "[pvp-loot-point-read]"
+   "expect": "\\[pvp-loot-point-read\\]"
   },
   {
    "id": "pvp-loot-same-seed-next-world",
@@ -16868,7 +16868,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: one seed gives*",
-   "expect": "[pvp-loot-moves]"
+   "expect": "\\[pvp-loot-moves\\]"
   }
  ]
 }

@@ -432,3 +432,4 @@ L16 沿用撤離點的走得到測試（`ExtractionTests.cpp:180`）；它現在
 - **`ResolvePickupContent` 用 `Result` 回報錯誤**，「擲到空」是沒有值，兩者分開。
 - **來源種類現在只有擺放點**；寶箱與怪物各由自己的 PR 加一個值。
 - **`SceneReader` 的參數改成結構 `SceneTables`（物品表、戰利品表）**。怪物本體卡的第 1 個 PR 沒有動到這裡，它的第 2 個 PR 加自己的欄位。
+- **更正第 2.8 節**：「Engine 沒有亂數設施」不精確。Engine 沒有**公開的**亂數設施，但已有三份私有的 SplitMix64：`engine/modules/net/src/MemoryLink.cpp`、`engine/modules/net/src/ServerHost.cpp`、`engine/modules/render/src/Effects.cpp`；遊戲這份是第四份。這個 PR 不改 Engine；是否收成一份，交主會話登記到批次表〈後續小事〉（設計審查發現）。
