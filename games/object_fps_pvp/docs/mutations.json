@@ -17033,8 +17033,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "                Miss(g, released.from, lines->lines);\n",
-   "replace": "                static_cast<void>(lines);\n",
+   "find": "!released.to && !back) Miss(g, released.from, lines->lines);",
+   "replace": "!released.to && !back) static_cast<void>(lines);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"
@@ -17046,8 +17046,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "!released.to && !back) {",
-   "replace": "!released.to) {",
+   "find": "!released.to && !back) Miss(",
+   "replace": "!released.to) Miss(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"
