@@ -17,13 +17,16 @@ struct ClientControls final {
     // This frame asks for the pause: it gave the pointer back (Esc, the window's focus lost), or without the pointer Esc
     // was pressed or the window lost its focus.
     bool pauseAsked = false;
-    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), its Esc and its Tab (the
-    // inventory's: inventory-i4-ui declaration 4.1).
+    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), its Esc, its Tab (the
+    // inventory's: inventory-i4-ui declaration 4.1) and its X (the inventory's too: the item selected dropped).
     bool interactPressed = false;
     bool escapePressed = false;
     bool tabPressed = false;
     // This frame's F1 (the developer console's: DeveloperConsole.hpp).
     bool consolePressed = false;
+    bool discardPressed = false;
+    // How often E was pressed at a way out (a gate, an extraction point: the picture's focus at the press), this one too.
+    std::uint32_t exitsAsked = 0;
     bool focused = true;  // the window had the focus last frame
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;

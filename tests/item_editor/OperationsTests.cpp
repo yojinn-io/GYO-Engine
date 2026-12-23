@@ -71,8 +71,8 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
     Called(table, database, "item.set", R"j({"id": "nail_ammo", "field": "name", "value": "\"釘弾\""})j");
     CHECK(database.Find("nail_ammo")->name == "釘弾");
     Called(table, database, "item.insert_element",
-           R"j({"id": "pack_basic", "field": "container", "index": 6, "element": "{\"name\": \"pack_7\", \"kind\": \"pack\"}"})j");
-    CHECK(database.Find("pack_basic")->container->size() == 7);
+           R"j({"id": "pack_basic", "field": "container", "index": 18, "element": "{\"name\": \"pack_19\", \"kind\": \"pack\"}"})j");
+    CHECK(database.Find("pack_basic")->container->size() == 19);
     Called(table, database, "item.move_element", R"j({"id": "nail_ammo", "field": "slots", "from": 1, "to": 0})j");
     CHECK(database.Find("nail_ammo")->slots == std::vector<std::string>{"pack", "pocket"});
     Called(table, database, "item.remove_element", R"j({"id": "nail_ammo", "field": "slots", "index": 0})j");

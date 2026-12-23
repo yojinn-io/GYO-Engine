@@ -49,6 +49,13 @@ public:
     std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
                                                std::span<const std::size_t> holder, std::string_view slot);
 
+    // The item at item moved onto another in the slot named slot of the holder at holder, as a request of the World's
+    // moves it (world::PlanMove): a stack adds what fits, else the two change places. What stays where it was of a stack
+    // (0: none, or they changed places); none: it does neither, and the list is as it was.
+    std::optional<std::uint32_t> PutOnto(std::span<const std::size_t> item, std::span<const std::size_t> holder, std::string_view slot);
+    // The id in Tree of the item in the slot named slot of the holder at holder (none: 0).
+    [[nodiscard]] GYO::Kernel::EntityId InSlot(std::span<const std::size_t> holder, std::string_view slot) const;
+
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
     // The list as an item tree: each entry's id is its pre-order number plus one, the character (the root) kRoot; and
@@ -61,7 +68,10 @@ private:
     // The tree read again (after a change).
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
-
+    // The id of the holder at the indices (none: the character; not in the list: 0), and the number of its slot named
+    // slot (it has none: 0).
+    [[nodiscard]] GYO::Kernel::EntityId IdOf(std::span<const std::size_t> path) const;
+    [[nodiscard]] std::uint32_t SlotOf(GYO::Kernel::EntityId holder, std::string_view slot) const;
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;
