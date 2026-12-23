@@ -643,6 +643,11 @@
       "preview": true
     },
     {
+      "id": "inv_drop_label",
+      "type": "string",
+      "preview": "捨てる"
+    },
+    {
       "id": "inv_result",
       "type": "string",
       "preview": ""
@@ -4356,7 +4361,7 @@
               },
               "pickable": false,
               "text": {
-                "literal": "捨てる"
+                "binding": "inv_drop_label"
               },
               "point_size": 22,
               "text_color": {

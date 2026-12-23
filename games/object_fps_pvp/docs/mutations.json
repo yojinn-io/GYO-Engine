@@ -12644,8 +12644,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));\n",
-   "replace": "        shown.result = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines);\n",
+   "find": "        shown = StashOf(rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines), shown.inventory.stash);\n",
+   "replace": "        shown.result = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -12657,7 +12657,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (origin->takesCarried) {",
+   "find": "    if (origin.takesCarried) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: where the stage takes*",
@@ -15652,8 +15652,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
-   "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, *rules, drop.from.slot - 1);",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
+   "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, rules, drop.from.slot - 1);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -16760,7 +16760,7 @@
     "pvp-inventory-ui-layout-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    bindings.Set(\"inv_drop_shown\", false);",
+   "find": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected && gesture.page.selected->holder != kStashHolder);",
    "replace": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected.has_value());",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: more than a page*",
@@ -16942,7 +16942,7 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (moved->refused) gesture->refused = shown.result;\n",
+   "find": "        if (moved->refused) g.refused = shown.result;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
@@ -16981,8 +16981,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "!released.to && !back) Miss(",
-   "replace": "!released.to && !back && false) Miss(",
+   "find": "                Miss(g, released.from, lines->lines);\n",
+   "replace": "                static_cast<void>(lines);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"
@@ -16994,8 +16994,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "!released.to && !back) Miss(",
-   "replace": "!released.to) Miss(",
+   "find": "!released.to && !back) {",
+   "replace": "!released.to) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-missed"

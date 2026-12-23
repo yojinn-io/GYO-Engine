@@ -8,6 +8,7 @@
 #include "client/Overlay.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/WornSave.hpp"
 #include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/client/Save.hpp"
@@ -202,8 +203,9 @@ struct InventoryPresentation final {
     GYO::Engine::Asset::Handle<Ui::UiAsset> document;
 };
 
-// The stash page's save as the page shows it: the save; its inventory (own and worn: the carried tree, each carried
-// item's id its CarriedPlacer id; searched: the stash, one region of kStashHolder); the indices that reach each carried
+// The save as a page of it shows it (the stash page; the inventory page where the player wears the save's items): the
+// save; its inventory (own and worn: the carried tree, each carried item's id its CarriedPlacer id; searched, on the
+// stash page: the stash, one region of kStashHolder); the indices that reach each carried
 // item (by id less one); and what the last move says.
 struct ShownStash final {
     static constexpr bool kInSummary = false;
@@ -226,6 +228,9 @@ struct DragInventorySystem final {
 struct AskItemOpsSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.AskItemOps";
 };
+struct MoveInWornSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.MoveInWorn";
+};
 struct DragStashSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.DragStash";
 };
@@ -244,8 +249,8 @@ const PW::CarriedItem& CarriedAt(const std::vector<PW::CarriedItem>& carried, co
     return *item;
 }
 
-// The stash page's view of a save, with what its last move says.
-ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string result) {
+// A page's view of a save (withStash: the stash page's), with what its last move says.
+ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string result, const bool withStash) {
     ShownStash shown;
     const CarriedPlacer placer(rules, save.carried);
     const auto itemOf = [&](const std::string& id, const std::uint32_t rounds, const std::uint32_t count) {
@@ -267,13 +272,15 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
     std::vector<InventoryRegionSnapshot> regions = RegionsOf(placer.Tree(), std::nullopt, all, carriedOf);
     shown.inventory.own = std::move(regions.front());
     shown.inventory.worn.assign(std::make_move_iterator(regions.begin() + 1), std::make_move_iterator(regions.end()));
-    InventoryRegionSnapshot stash{kStashHolder, std::nullopt, {}};
-    for (std::size_t i = 0; i < save.stash.size(); ++i) {
-        const StashedItem& stashed = save.stash[i];
-        stash.slots.push_back({kStashHolder, static_cast<std::uint32_t>(i + 1), {}, itemOf(stashed.item, stashed.rounds, stashed.count)});
+    if (withStash) {
+        InventoryRegionSnapshot stash{kStashHolder, std::nullopt, {}};
+        for (std::size_t i = 0; i < save.stash.size(); ++i) {
+            const StashedItem& stashed = save.stash[i];
+            stash.slots.push_back({kStashHolder, static_cast<std::uint32_t>(i + 1), {}, itemOf(stashed.item, stashed.rounds, stashed.count)});
+        }
+        shown.inventory.searched.push_back(std::move(stash));
     }
-    shown.inventory.searched.push_back(std::move(stash));
-    shown.inventory.stash = true;
+    shown.inventory.stash = withStash;
     for (std::size_t id = 1; id <= placer.Tree().Entries().size(); ++id) {
         const std::span<const std::size_t> path = placer.PathOf(static_cast<K::EntityId>(id));
         shown.paths.emplace_back(path.begin(), path.end());
@@ -284,10 +291,10 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
 }
 
 // The save read into the page; one that does not read: empty lists, and what it says.
-ShownStash ReadStash(const PW::GameRules& rules, const std::string& path) {
+ShownStash ReadStash(const PW::GameRules& rules, const std::string& path, const bool withStash) {
     auto save = ReadSave(path);
-    if (!save) return StashOf(rules, PlayerSave{}, SaveText(save.error()));
-    return StashOf(rules, std::move(*save), {});
+    if (!save) return StashOf(rules, PlayerSave{}, SaveText(save.error()), withStash);
+    return StashOf(rules, std::move(*save), {}, withStash);
 }
 
 // Whether the own player is there and alive (the Frame World's copy of it).
@@ -475,17 +482,19 @@ Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const Inte
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
     bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
+    bindings.Set("inv_drop_label", present::Say(lines.lines, present::UiLine::ItemDrop, {}).value_or(std::string()));
     if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set("inv_result", gesture.said->text);
     return bindings;
 }
 
-// The stash page's own bindings: InventoryBindings (what is opened: the stash, nothing searched),
-// inv_drop_shown false (there is no ground here), inv_result what the last move says.
+// The own bindings of a page of the save: InventoryBindings (nothing searched), inv_drop_shown (X puts the carried item
+// selected into the stash: there is no ground here), inv_result what the last move says.
 Ui::UiBindings StashPageBindings(const InventoryGesture& gesture, const std::string& result, const InterfaceLines& lines, const ClientView& view,
                                  const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_drop_shown", false);
+    bindings.Set("inv_drop_shown", gesture.page.selected && gesture.page.selected->holder != kStashHolder);
+    bindings.Set("inv_drop_label", present::Say(lines.lines, present::UiLine::ItemPutAway, {}).value_or(std::string()));
     bindings.Set("inv_result", result);
     return bindings;
 }
@@ -684,11 +693,13 @@ K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLine
     return {};
 }
 
-// GamePage.Enter.Stash: the save read, no result yet (or why it does not read); no gesture under way.
-K::SystemResult EnterStash(K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
+// GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
+// read, no result yet (or why it does not read); no gesture under way.
+template <bool withStash>
+K::SystemResult EnterSavePage(K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
                            K::Res<PW::GameRules> rules, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, LaidOut laidOut,
                            K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, OverlayRoots roots) {
-    stash.Get() = ReadStash(*rules, origin->savePath);
+    stash.Get() = ReadStash(*rules, origin->savePath, withStash);
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
     LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
@@ -732,30 +743,20 @@ std::string StashMoveText(const StashMove& moved, const bool away, const PW::Gam
     return present::Say(lines, present::UiLine::StashMoved, {{"item", item}, {"slot", label}}).value_or(std::string());
 }
 
-// Stash: a drag released does what StashDropOf says to the save (one read and, when it moved, one write); the page then
-// shows the save the move left and what it says. A stage that takes the carried items moves nothing. A stashed item let go
-// over the stash stays, unsaid. ◀ and ▶ turn a list's page.
-K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash,
-                            K::ResMut<InventoryGesture> gesture) {
-    StashDrop drop;
-    if (gesture.Read().released) {
-        const InventoryGesture::Release released = *std::exchange(gesture->released, std::nullopt);
-        drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
-        const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
-        if (drop.kind == StashDropKind::Nothing && !released.to && !back) Miss(gesture.Get(), released.from, lines->lines);
-    }
-    for (const Ui::UiAction* action : actions.Read()) TurnPage(gesture->page, action->action);
-    if (drop.kind == StashDropKind::Nothing) return {};
-    ShownStash& shown = stash.Get();
+// What a page of the save asks done to it (one read and, when it moved, one write); the page then shows the save the move
+// left and what it says, and where the player wears the save's items it wears those now. A stage that takes the carried
+// items moves nothing.
+void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRules& rules, const present::UiLines& lines, ShownStash& shown,
+               InventoryGesture& g, WornSave& worn) {
     const std::string what = drop.from.item->item + " from " + SlotText(shown.inventory, drop.from) + " to " +
                              (drop.kind == StashDropKind::PutAway ? "the stash" : SlotText(shown.inventory, drop.to));
-    if (origin->takesCarried) {
-        shown.result = present::Say(lines->lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
-        gesture->refused = shown.result;
+    if (origin.takesCarried) {
+        shown.result = present::Say(lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
+        g.refused = shown.result;
         Note(what + " refused: " + std::string(present::LineId(present::UiLine::StashCarriedStage)));
-        return {};
+        return;
     }
-    const std::string& path = origin->savePath;
+    const std::string& path = origin.savePath;
     // A carried item's indices in the list (the character: none; an id the page does not show: not known).
     const auto pathOf = [&](const K::EntityId id) -> std::optional<std::span<const std::size_t>> {
         if (id == CarriedPlacer::kRoot) return std::span<const std::size_t>{};
@@ -769,25 +770,65 @@ K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
     };
     const std::optional<std::span<const std::size_t>> item = drop.kind == StashDropKind::TakeOut ? std::span<const std::size_t>{} : pathOf(drop.from.item->id);
     const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.to.holder);
-    if (!item || !holder) return {};
+    if (!item || !holder) return;
     auto moved = [&]() -> Base::Result<StashMove, SaveFailure> {
         if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item, drop.from.item->item);
-        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
-        return MoveCarriedInSave(path, *rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
+        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
+        return MoveCarriedInSave(path, rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();
     // The items' ids are their places in the list: after a move, the one selected may name another.
-    if (!moved || !moved->refused) gesture->page.selected.reset();
+    if (!moved || !moved->refused) g.page.selected.reset();
     if (moved) {
-        shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));
+        if (!moved->refused) WearWritten(origin, worn, moved->save.carried);
+        shown = StashOf(rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines), shown.inventory.stash);
         Note(what + (moved->refused ? std::string(" refused: ") + ToString(moved->refused->code) : " done"));
-        if (moved->refused) gesture->refused = shown.result;
+        if (moved->refused) g.refused = shown.result;
     } else {
         // Not read or not written: the lists as the file is now, the result why.
         LogSaveFailure("a stash move", moved.error());
-        shown = ReadStash(*rules, path);
+        shown = ReadStash(rules, path, shown.inventory.stash);
         shown.result = SaveText(moved.error());
-        gesture->refused = shown.result;
+        g.refused = shown.result;
     }
+}
+
+// A page of the save (the stash; the inventory where the player wears the save's items): a drag released does what
+// StashDropOf says. A stashed item let go over the stash stays, unsaid. X puts the carried item selected into the stash;
+// so does, on the inventory page, a drag released off the page, as both drop elsewhere. 装備 (the stash page offers none)
+// moves the item selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
+K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
+                               K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn) {
+    StashDrop drop;
+    if (gesture.Read().released) {
+        InventoryGesture& g = gesture.Get();
+        const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
+        drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
+        const bool back = released.from.holder == kStashHolder && released.list == InventoryList::Opened;
+        if (drop.kind == StashDropKind::Nothing && !released.to && !back) {
+            if (!stash.Read().inventory.stash && !released.onPage) {
+                drop = StashDrop{StashDropKind::PutAway, released.from, {}};
+            } else {
+                Miss(g, released.from, lines->lines);
+            }
+        }
+    }
+    for (const Ui::UiAction* action : actions.Read()) {
+        InventoryGesture& g = gesture.Get();
+        TurnPage(g.page, action->action);
+        if (action->action != "pvp.equip" || drop.kind != StashDropKind::Nothing) continue;
+        const InventoryEquip equip = EquipOf(*rules, g.shown, g.page.selected);
+        if (equip.to) {
+            drop = StashDrop{StashDropKind::Move, *g.page.selected, *equip.to};
+        } else if (equip.offered) {
+            g.refused = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());
+            stash->result = g.refused;
+        }
+    }
+    if (const InventoryGesture& now = gesture.Read(); controls->discardPressed && drop.kind == StashDropKind::Nothing && !now.drag && now.page.selected &&
+                                                      now.page.selected->holder != kStashHolder) {
+        drop = StashDrop{StashDropKind::PutAway, *now.page.selected, {}};
+    }
+    if (drop.kind != StashDropKind::Nothing) MoveShown(drop, *origin, *rules, lines->lines, stash.Get(), gesture.Get(), worn.Get());
     return {};
 }
 
@@ -802,8 +843,8 @@ K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRe
     return {};
 }
 
-// Stash: each frame the page follows the save it shows and the gestures.
-K::SystemResult ShowStash(K::Res<ShownStash> stash, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
+// A page of the save: each frame it follows the save it shows and the gestures.
+K::SystemResult ShowSavePage(K::Res<ShownStash> stash, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
                           K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                           PageRoots roots) {
     InventoryGesture& g = gesture.Get();
@@ -815,6 +856,9 @@ K::SystemResult ShowStash(K::Res<ShownStash> stash, K::Res<InterfaceLines> lines
     return {};
 }
 
+bool ShowsSave(K::Res<GameOrigin> origin) { return origin->wearsCarried; }
+bool ShowsWorld(K::Res<GameOrigin> origin) { return !origin->wearsCarried; }
+
 } // namespace
 
 void RegisterInventoryTypes(O::WorldSetup& setup) { setup.Registrar().Resource<ShownInventory>({.name = "object_fps_pvp.ShownInventory"}); }
@@ -825,19 +869,32 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.Resource<InventoryPresentation>({.name = "object_fps_pvp.InventoryPresentation"});
     r.Resource<ShownStash>({.name = "object_fps_pvp.ShownStash"});
     r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
-    r.AddSystem<&EnterInventory>(OnState("object_fps_pvp.EnterInventory", SM::EnterScheduleName(GamePage::Inventory)));
+    // Where the player wears the save's items the inventory page is one of the save, as the stash's: what the World has is
+    // a copy, which only a change of the save changes.
+    const auto entering = [](std::string name, const GamePage page, std::vector<K::ConditionRef> conditions) {
+        K::SystemOptions options = OnState(std::move(name), SM::EnterScheduleName(page));
+        options.mounts.front().conditions = std::move(conditions);
+        return options;
+    };
+    const K::ConditionRef inventory = SM::InState<GamePage, GamePage::Inventory>();
+    const K::ConditionRef stash = SM::InState<GamePage, GamePage::Stash>();
+    const K::ConditionRef fromWorld = K::Condition<&ShowsWorld>("object_fps_pvp.InventoryOfWorld");
+    const K::ConditionRef fromSave = K::Condition<&ShowsSave>("object_fps_pvp.InventoryOfSave");
+    r.AddSystem<&EnterInventory>(entering("object_fps_pvp.EnterInventory", GamePage::Inventory, {fromWorld}));
+    r.AddSystem<&EnterSavePage<false>>(entering("object_fps_pvp.EnterWornInventory", GamePage::Inventory, {fromSave}));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitInventory", SM::ExitScheduleName(GamePage::Inventory)));
-    r.AddSystem<&CloseInventory>(InUpdate(std::string(CloseInventorySystem::kName), {}, {SM::InState<GamePage, GamePage::Inventory>()}));
-    r.AddSystem<&DragOnPage>(InUpdate(std::string(DragInventorySystem::kName), {CloseInventorySystem{}}, {SM::InState<GamePage, GamePage::Inventory>()}));
-    r.AddSystem<&AskItemOps>(InUpdate(std::string(AskItemOpsSystem::kName), {DragInventorySystem{}}, {SM::InState<GamePage, GamePage::Inventory>()}));
-    r.AddSystem<&ShowInventory>(InUpdate("object_fps_pvp.ShowInventory", {DragInventorySystem{}, AskItemOpsSystem{}},
-                                         {SM::InState<GamePage, GamePage::Inventory>()}));
-    r.AddSystem<&EnterStash>(OnState("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
+    r.AddSystem<&CloseInventory>(InUpdate(std::string(CloseInventorySystem::kName), {}, {inventory}));
+    r.AddSystem<&DragOnPage>(InUpdate(std::string(DragInventorySystem::kName), {CloseInventorySystem{}}, {inventory}));
+    r.AddSystem<&AskItemOps>(InUpdate(std::string(AskItemOpsSystem::kName), {DragInventorySystem{}}, {inventory, fromWorld}));
+    r.AddSystem<&ShowInventory>(InUpdate("object_fps_pvp.ShowInventory", {DragInventorySystem{}, AskItemOpsSystem{}}, {inventory, fromWorld}));
+    r.AddSystem<&MoveInSavePage>(InUpdate(std::string(MoveInWornSystem::kName), {DragInventorySystem{}}, {inventory, fromSave}));
+    r.AddSystem<&ShowSavePage>(InUpdate("object_fps_pvp.ShowWornInventory", {DragInventorySystem{}, MoveInWornSystem{}}, {inventory, fromSave}));
+    r.AddSystem<&EnterSavePage<true>>(entering("object_fps_pvp.EnterStash", GamePage::Stash, {}));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
-    r.AddSystem<&CloseStash>(InUpdate(std::string(CloseStashSystem::kName), {}, {SM::InState<GamePage, GamePage::Stash>()}));
-    r.AddSystem<&DragOnPage>(InUpdate(std::string(DragStashSystem::kName), {CloseStashSystem{}}, {SM::InState<GamePage, GamePage::Stash>()}));
-    r.AddSystem<&MoveInStash>(InUpdate(std::string(MoveInStashSystem::kName), {DragStashSystem{}}, {SM::InState<GamePage, GamePage::Stash>()}));
-    r.AddSystem<&ShowStash>(InUpdate("object_fps_pvp.ShowStash", {DragStashSystem{}, MoveInStashSystem{}}, {SM::InState<GamePage, GamePage::Stash>()}));
+    r.AddSystem<&CloseStash>(InUpdate(std::string(CloseStashSystem::kName), {}, {stash}));
+    r.AddSystem<&DragOnPage>(InUpdate(std::string(DragStashSystem::kName), {CloseStashSystem{}}, {stash}));
+    r.AddSystem<&MoveInSavePage>(InUpdate(std::string(MoveInStashSystem::kName), {DragStashSystem{}}, {stash}));
+    r.AddSystem<&ShowSavePage>(InUpdate("object_fps_pvp.ShowStash", {DragStashSystem{}, MoveInStashSystem{}}, {stash}));
     setup.Prepare([presentation = std::move(presentation)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(InventoryGesture{});
         world.SetResource(InventoryPresentation{

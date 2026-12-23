@@ -6,12 +6,16 @@
 #include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include <map>
 #include <optional>
+#include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace object_fps_pvp::test;
@@ -409,4 +413,87 @@ TEST_CASE("client: stash: a save of the slots there were before reads, and each 
     const PW::CarriedPlan plan = PW::PlanCarried(ShippedRules(), 1, read->carried);
     CHECK_MESSAGE(plan.refused.empty(), "[pvp-invui-old-save] refused: " << plan.refused.size());
     CHECK_MESSAGE(plan.items.size() == 5U, "[pvp-invui-old-save] with the pack's: " << plan.items.size());
+}
+
+// The safehouse's items are in the save alone (pvp-safehouse-body declaration 3.2, J5): whatever is done to it, of each
+// item, its rounds and its count there is what there was and what the merchant gave.
+namespace {
+
+using Totals = std::map<std::string, std::pair<std::uint64_t, std::uint64_t>>;  // by item: the pieces (a stack's count), the rounds
+
+void AddTo(Totals& totals, const std::string& item, const std::uint32_t rounds, const std::uint32_t count, const std::vector<PW::CarriedItem>& contents) {
+    totals[item].first += count != 0 ? count : 1;
+    totals[item].second += rounds;
+    for (const PW::CarriedItem& inside : contents) AddTo(totals, inside.item, inside.rounds, inside.count, inside.contents);
+}
+Totals TotalsOf(const PC::PlayerSave& save) {
+    Totals totals;
+    for (const PW::CarriedItem& item : save.carried) AddTo(totals, item.item, item.rounds, item.count, item.contents);
+    for (const PC::StashedItem& item : save.stash) AddTo(totals, item.item, item.rounds, item.count, item.contents);
+    return totals;
+}
+
+} // namespace
+
+TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchant's gifts loses nothing and makes nothing") {
+    const PW::GameRules rules = ShippedRules();
+    const PC::MerchantOffer offer{"kit", "Kit", {{*PW::FindItem(rules, "nailer_v2"), 12, 0}, {*PW::FindItem(rules, "nail_ammo"), 0, 60}}};
+    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const auto below = [&](const std::size_t n) { return static_cast<std::size_t>(random() % n); };
+        // With a pack worn, and without.
+        PC::PlayerSave save = SaveOf({Carried("patchwood_ak", "primary", 7), Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 25}, {"rifle_ammo", 0, 13}});
+        if (seed % 2 == 0) save.carried.push_back({"pack_basic", "backpack", 0, 0, {Carried("nailer_v2", "pack_4", 3)}});
+        save.stash.push_back({"pack_basic", 0, 0, {Carried("rifle_ammo", "pack_1", 0, 9)}});
+        Totals expected = TotalsOf(save);
+        std::size_t moved = 0;
+        std::size_t given = 0;
+        for (int step = 0; step < 200; ++step) {
+            CAPTURE(step);
+            // A carried item: one of the list, or of what is inside it.
+            std::vector<std::size_t> item;
+            if (!save.carried.empty()) {
+                item.push_back(below(save.carried.size()));
+                if (const auto& inside = save.carried[item[0]].contents; !inside.empty() && below(3) != 0) item.push_back(below(inside.size()));
+            }
+            // A place: one of the character's, or of the first pack worn.
+            std::vector<std::size_t> holder;
+            std::string slot = rules.slots[below(rules.slots.size())].name;
+            for (std::size_t i = 0; i < save.carried.size(); ++i) {
+                if (save.carried[i].item != "pack_basic" || below(2) == 0) continue;
+                holder = {i};
+                slot = "pack_" + std::to_string(1 + below(18));
+                break;
+            }
+            PC::StashMove move;
+            const std::size_t kind = below(8);
+            if (kind == 0) {
+                PC::GiveResult gift = PC::GiveOffer(rules, save.carried, offer);
+                if (gift.refused || given == 5) continue;
+                ++given;
+                expected["nailer_v2"].first += 1;
+                expected["nailer_v2"].second += 12;
+                expected["nail_ammo"].first += 60;
+                move.save = save;
+                move.save.carried = std::move(gift.carried);
+            } else if (kind <= 2) {
+                if (item.empty()) continue;
+                move = PC::PutAway(save, item);
+            } else if (kind == 3) {
+                move = PC::TakeOut(rules, save, below(save.stash.size() + 1));
+            } else if (kind <= 5) {
+                move = PC::TakeOutTo(rules, save, below(save.stash.size() + 1), holder, slot);
+            } else {
+                if (item.empty()) continue;
+                move = PC::MoveCarried(rules, save, item, holder, slot);
+            }
+            moved += move.refused ? 0 : 1;
+            save = std::move(move.save);
+            REQUIRE_MESSAGE(TotalsOf(save) == expected, "[pvp-wear-conserved]");
+            // What the save carries is all worn: nothing in it the entry refuses.
+            CHECK_MESSAGE(PW::PlanCarried(rules, 1, save.carried).refused.empty(), "[pvp-wear-conserved] wearable");
+        }
+        CHECK_MESSAGE((moved > 40 && given > 0), "[pvp-wear-conserved] moves done: " << moved << ", gifts " << given);
+    }
 }

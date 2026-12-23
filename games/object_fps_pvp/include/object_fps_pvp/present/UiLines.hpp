@@ -44,6 +44,8 @@ enum class UiLine : std::uint8_t {
     ItemRounds,      // item.rounds: {name}, {rounds}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
     ItemMissed,      // item.missed (a drag released on no slot)
+    ItemDrop,        // item.drop: what X does with the item selected (to the ground)
+    ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
     RefusalNotPlaying,
