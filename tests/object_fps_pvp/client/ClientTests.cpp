@@ -7,6 +7,7 @@
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -6356,7 +6357,7 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     CHECK(setup.Binding("developer_mode") == "開発者モード: オフ");
     for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（~ キー）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（1 の左のキー）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
@@ -6399,9 +6400,19 @@ void TapConsoleKey(Setup& setup) {
     setup.Frames(2);
 }
 
+void OpenConsole(Setup& setup) {
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
+}
+
+void TypeText(Setup& setup, const std::string& text) {
+    setup.Next().committed.push_back(I::TextCommitted{text, {}});
+    setup.Frames(1);
+}
+
 } // namespace
 
-TEST_CASE("client: the developer console: its key opens it only in the developer mode; its hit shapes stay on after it closes") {
+TEST_CASE("client: the developer console: its key opens it only in the developer mode; a line typed is run, saved and kept as it closes") {
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
@@ -6414,23 +6425,45 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-mode-off] nothing drawn");
     setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = false;
     setup.Client().ResourceMut<PC::ClientSettings>()->developerMode = true;
-    TapConsoleKey(setup);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
+    const auto typing = [&] { return setup.Client().Resource<I::TextInputRequest>()->enabled; };
+    CHECK_FALSE(typing());
+    OpenConsole(setup);
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-console-pointer] the pointer is the player's");
-    CHECK(setup.Binding("hit_shapes") == "当たり判定の枠: オフ");
+    CHECK_MESSAGE(typing(), "[pvp-console-text-input] the backend is asked for text");
     CHECK(Outlines(setup).hit == 0);
-    ClickAt(setup, ElementCentre(setup, "hit_shapes"));
+    // Typed with the keys of its letters held, as a keyboard sends them: the player does not walk.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    TypeText(setup, "show_hitboxes 1");
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-line] " << setup.Binding("line"));
+    setup.Frames(30);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - before) < 0.01F, "[pvp-console-stands]");
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("hit_shapes") == "当たり判定の枠: オン", "[pvp-console-switch] " << setup.Binding("hit_shapes"));
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-line] run: empty again");
+    CHECK_MESSAGE(setup.Binding("output").ends_with("] show_hitboxes 1\nshow_hitboxes = 1"), "[pvp-console-output] " << setup.Binding("output"));
     CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
     CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
     CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-one-each] the other check stays off");
+    // The keys of the line: Up brings back the line run, Tab completes a name.
+    setup.Press(I::KeyCode::ArrowUp);
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-history] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::ArrowDown);
+    TypeText(setup, "dev");
+    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-complete] " << setup.Binding("line"));
     TapConsoleKey(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
+    CHECK_FALSE_MESSAGE(typing(), "[pvp-console-text-input] and no more once it is closed");
     CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-stays-on] drawn in the game");
+    // Not where the game does not let it be, though the setting is on.
+    setup.Client().ResourceMut<PC::DeveloperRights>()->checks = false;
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-rights] not allowed: not drawn");
     // Esc closes it too, to the game and not to the pause.
-    TapConsoleKey(setup);
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400));
+    OpenConsole(setup);
     setup.Press(I::KeyCode::Escape);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
 }

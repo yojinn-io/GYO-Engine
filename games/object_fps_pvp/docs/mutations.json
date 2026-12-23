@@ -16640,7 +16640,7 @@
    "id": "pvp-console-without-mode",
    "what": "the key opens the console with the developer mode off",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
    "find": "if (controls->consolePressed && settings->developerMode)",
@@ -16650,36 +16650,10 @@
    "expect": "pvp-console-mode-off"
   },
   {
-   "id": "pvp-console-hits-without-mode",
-   "what": "the hit shapes are drawn with the developer mode off",
-   "guards": [
-    "pvp-settings-page-declaration revision 1"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Settings.hpp",
-   "find": "return settings.developerMode && settings.showHitShapes;",
-   "replace": "return settings.showHitShapes;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: its key opens it*",
-   "expect": "pvp-console-mode-off"
-  },
-  {
-   "id": "pvp-console-not-saved",
-   "what": "a check turned on in the console is not saved",
-   "guards": [
-    "pvp-settings-page-declaration revision 1"
-   ],
-   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
-   "find": "SaveSettingsFile(*file, settings.Read())",
-   "replace": "SaveSettingsFile(SettingsFile{}, settings.Read())",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: its key opens it*",
-   "expect": "pvp-console-saved"
-  },
-  {
    "id": "pvp-console-focus-as-others",
    "what": "what the interaction key would use now is outlined as the others",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
    "find": "AddOutline(focus == thing.id ? focused.lines : others.lines,",
@@ -16692,7 +16666,7 @@
    "id": "pvp-console-reachables-not-sent",
    "what": "the picture never carries the things the interaction key can use",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "    if (reachables) snapshot.reachables = ReachablesOf(world);\n",
@@ -16705,7 +16679,7 @@
    "id": "pvp-settings-developer-not-written",
    "what": "the settings file does not keep the developer mode",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
    "find": "    writer.Key(\"developerMode\");\n    writer.Bool(settings.developerMode);\n",
@@ -16718,7 +16692,7 @@
    "id": "pvp-settings-developer-row-dead",
    "what": "the settings page's developer mode changes nothing",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
    "find": "            edited.developerMode = !edited.developerMode;\n",
@@ -16731,7 +16705,7 @@
    "id": "pvp-outline-not-cut",
    "what": "a line through the near plane is not cut at its far end",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
    "find": "        if (insideB < 0.0F) to = std::min(to, insideA / (insideA - insideB));\n",
@@ -16744,7 +16718,7 @@
    "id": "pvp-outline-box-not-turned",
    "what": "a box's outline ignores its turn",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
    "find": "corners[i] = pose.translation + Math::Rotate(pose.rotation, local)",
@@ -16757,7 +16731,7 @@
    "id": "pvp-outline-no-domes",
    "what": "a capsule's outline has no ends over its circles",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
    "find": "        AddArc(lines, b, radial, over, kCircleLines / 2);\n",
@@ -17472,7 +17446,7 @@
    "id": "pvp-outline-far-not-cut",
    "what": "a line past the far plane is drawn on",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
    "find": "if (!cut(a.z, b.z) || !cut(a.w - a.z, b.w - b.z)) return std::nullopt;",
@@ -17485,7 +17459,7 @@
    "id": "pvp-console-targets-not-drawn",
    "what": "the scene's targets have no outline",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
    "find": "        for (const OccluderBox& target : targets) AddOutline(hit.lines, P::Shape{target.box}, target.pose);\n",
@@ -17498,7 +17472,7 @@
    "id": "pvp-console-bodies-not-drawn",
    "what": "the other players' hit shapes have no outline",
    "guards": [
-    "pvp-settings-page-declaration revision 1"
+    "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
    "find": "        for (const AimShape& body : bodies) AddOutline(hit.lines, body.shape);\n",
@@ -17506,6 +17480,149 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-hit-shapes"
+  },
+  {
+   "id": "pvp-console-hits-without-mode",
+   "what": "the hit shapes are drawn with the developer mode off",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
+   "find": "return settings.developerMode && settings.showHitShapes && rights.checks;",
+   "replace": "return settings.showHitShapes && rights.checks;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-mode-off"
+  },
+  {
+   "id": "pvp-console-hits-without-right",
+   "what": "a check set in another game is drawn where it is not allowed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
+   "find": "return settings.developerMode && settings.showHitShapes && rights.checks;",
+   "replace": "return settings.developerMode && settings.showHitShapes;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: what needs to be allowed*",
+   "expect": "pvp-console-not-shown"
+  },
+  {
+   "id": "pvp-console-set-without-right",
+   "what": "a restricted variable is set where it is not allowed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "    } else if (!allowed) {\n        log.Print(name",
+   "replace": "    } else if (false) {\n        log.Print(name",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: what needs to be allowed*",
+   "expect": "pvp-console-not-allowed"
+  },
+  {
+   "id": "pvp-console-run-without-right",
+   "what": "a restricted command is run where it is not allowed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "    } else if (!allowed) {\n        log.Print(std::string(NameOf(*entry))",
+   "replace": "    } else if (false) {\n        log.Print(std::string(NameOf(*entry))",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: what needs to be allowed*",
+   "expect": "pvp-console-not-allowed\\] a command"
+  },
+  {
+   "id": "pvp-console-not-saved",
+   "what": "a variable set in the console is not saved",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "SaveSettingsFile(*file, next)",
+   "replace": "SaveSettingsFile(SettingsFile{}, next)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-saved"
+  },
+  {
+   "id": "pvp-console-case-told-apart",
+   "what": "a name is found only in the case it is registered in",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "return Lower(x) == Lower(y);",
+   "replace": "return x == y;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: a name alone*",
+   "expect": ".*"
+  },
+  {
+   "id": "pvp-console-own-key-typed",
+   "what": "the console's own key types its character",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "c > '}' || c == '`' ||",
+   "replace": "c > '~' ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: the line typed*",
+   "expect": "pvp-console-characters"
+  },
+  {
+   "id": "pvp-console-complete-first",
+   "what": "a name several agree on is completed to the first",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "        common = common.substr(0, static_cast<std::size_t>(end - common.begin()));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: a name is completed*",
+   "expect": "pvp-console-complete-common"
+  },
+  {
+   "id": "pvp-console-print-stays-back",
+   "what": "a line printed leaves the output scrolled back",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "    if (lines_.size() > kLines) lines_.pop_front();\n    back_ = 0;\n",
+   "replace": "    if (lines_.size() > kLines) lines_.pop_front();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: the output shows*",
+   "expect": "pvp-console-scroll-print"
+  },
+  {
+   "id": "pvp-console-no-text-input",
+   "what": "the backend is not asked for text while the console is open",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    textInput->enabled = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-text-input"
+  },
+  {
+   "id": "pvp-console-text-input-left-on",
+   "what": "the backend is asked for text after the console is closed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    textInput->enabled = false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-text-input"
   }
  ]
 }

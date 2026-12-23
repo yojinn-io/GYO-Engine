@@ -2068,7 +2068,7 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
 // layer; nothing while none is asked for.
-K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<ClientCharacters> characters, K::Res<ShownReachables> reachables,
+K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters, K::Res<ShownReachables> reachables,
                              K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
                              K::Query<K::Write<R::Shape2d>> shapes) {
     constexpr float kThickness = 1.5F;
@@ -2079,7 +2079,7 @@ K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<ClientChara
         const T::Transform pose = PW::TargetPose(target);
         boxes.push_back(OccluderBox{PW::TargetBox(target), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
-    const std::vector<Outline> outlines = OutlinesOf(*settings, characters->shapes, boxes, reachables->things, card->target);
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, reachables->things, card->target);
     const C::CameraView* world = views.Get<C::CameraView>(kCamera);
     const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;
@@ -3160,7 +3160,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
-        exchange->SetShowsReachables(ShowsReachables(*world.Resource<ClientSettings>()));
+        exchange->SetShowsReachables(ShowsReachables(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>()));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();

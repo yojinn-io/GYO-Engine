@@ -52,16 +52,13 @@ struct ClientSettings final {
     // The mouse's turn as a multiple of present's MouseRadiansPerCount (1: that rate). Any positive number: the range a
     // settings page offers is the page's.
     double mouseSensitivity = 1.0;
-    // The developer mode: in a game, the key left of 1 opens the console. What the console was told to show is kept while the mode is
-    // off, and shown only while it is on (ShowsHitShapes, ShowsReachables).
+    // The developer mode: in a game, the key left of 1 opens the console (client/Console.hpp). What the console was told
+    // to show is kept while the mode is off, and shown only while it is on (ShowsHitShapes, ShowsReachables).
     bool developerMode = false;
     bool showHitShapes = false;
     bool showReachables = false;
     friend bool operator==(const ClientSettings&, const ClientSettings&) = default;
 };
-
-[[nodiscard]] constexpr bool ShowsHitShapes(const ClientSettings& settings) noexcept { return settings.developerMode && settings.showHitShapes; }
-[[nodiscard]] constexpr bool ShowsReachables(const ClientSettings& settings) noexcept { return settings.developerMode && settings.showReachables; }
 
 inline constexpr std::uint32_t kSettingsVersion = 1;
 
