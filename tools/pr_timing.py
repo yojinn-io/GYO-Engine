@@ -11,7 +11,7 @@ transcripts' text. Usage, from the repository root:
   tokens  --data DIR [--projects DIR] [--match TEXT] tokens by pull request, phase, model and kind (after phases)
 
 The sample starts after the last milestone in tools/milestones.json unless --since says otherwise. The method and
-its limits are in the harness proposal, sections 10.1 and 10.6.
+its limits are in the harness proposal, sections 10.1 and 10.6 (python3 tools/cold_lookup.py v8-arch-gyo2-harness).
 """
 from __future__ import annotations
 
