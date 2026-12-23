@@ -741,14 +741,13 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
     const bool before = c.controls.Captured();
     // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
-    const present::InteractHold::Asks asks =
-        AskOfE(c.hold, heldAt,
-               {.seconds = frame.seconds,
-                .pressed = keys->JustPressed(kInteractKey.key),
-                .held = keys->Pressed(kInteractKey.key),
-                .allowed = before && frame.focused && !frame.uiHasPointer && !frame.escape && !pages->Pending() && c.ownLife,
-                .alive = c.ownLife},
-               own);
+    present::InteractHold::Frame hold;
+    hold.seconds = frame.seconds;
+    hold.pressed = keys->JustPressed(kInteractKey.key);
+    hold.held = keys->Pressed(kInteractKey.key);
+    hold.allowed = before && frame.focused && !frame.uiHasPointer && !frame.escape && !pages->Pending() && c.ownLife;
+    hold.alive = c.ownLife;
+    const present::InteractHold::Asks asks = AskOfE(c.hold, heldAt, hold, own);
     frame.interact = asks == present::InteractHold::Asks::Interact;
     frame.pickUp = asks == present::InteractHold::Asks::PickUp;
     c.controls.Apply(frame);
