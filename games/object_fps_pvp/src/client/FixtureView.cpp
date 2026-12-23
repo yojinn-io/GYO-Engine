@@ -79,8 +79,17 @@ K::SystemResult PromptExtract(K::Query<K::Read<ShownFixture>> shown, K::Res<Inte
     return {};
 }
 
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a loot chest, what the interaction key does (searches it).
+K::SystemResult PromptChests(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);
+    if (found != nullptr && found->fixture.kind == FixtureKind::Chest) WriteSearchCard(card, lines->lines, found->fixture.searching);
+    return {};
+}
+
+// searched: the holder the own player searches (0: none).
 template <typename Own>
-void Gather(K::World& world, const FixtureKind kind, const bool net, std::vector<FixtureSnapshot>& fixtures) {
+void Gather(K::World& world, const FixtureKind kind, const bool net, const K::EntityId searched, std::vector<FixtureSnapshot>& fixtures) {
     if (!world.Types().ComponentIdOf<Own>()) return;
     for (const K::EntityId id : world.Keys<Own>()) {
         const Own& own = *world.Get<Own>(id);
@@ -88,6 +97,7 @@ void Gather(K::World& world, const FixtureKind kind, const bool net, std::vector
         fixture.id = id;
         fixture.kind = kind;
         fixture.shape = own.shape;
+        fixture.searching = id == searched;
         if constexpr (std::is_same_v<Own, PW::MerchantStand>) fixture.merchant = own.merchant;
         if constexpr (std::is_same_v<Own, PW::DeployGate>) {
             const PW::DeployState* state = world.Get<PW::DeployState>(id);
@@ -102,10 +112,14 @@ void Gather(K::World& world, const FixtureKind kind, const bool net, std::vector
 std::vector<FixtureSnapshot> FixturesOf(K::World& world) {
     std::vector<FixtureSnapshot> fixtures;
     const bool net = world.Types().ResourceIdOf<N::NetWorldLink>() && world.Resource<N::NetWorldLink>() != nullptr;
-    Gather<PW::MerchantStand>(world, FixtureKind::Merchant, net, fixtures);
-    Gather<PW::StashChest>(world, FixtureKind::Stash, net, fixtures);
-    Gather<PW::DeployGate>(world, FixtureKind::Deploy, net, fixtures);
-    Gather<PW::ExtractPoint>(world, FixtureKind::Extract, net, fixtures);
+    const K::EntityId player = PW::OwnPlayer(world);
+    const PW::Searching* searching = player != 0 ? world.Get<PW::Searching>(player) : nullptr;
+    const K::EntityId searched = searching != nullptr ? searching->holder : 0;
+    Gather<PW::MerchantStand>(world, FixtureKind::Merchant, net, searched, fixtures);
+    Gather<PW::StashChest>(world, FixtureKind::Stash, net, searched, fixtures);
+    Gather<PW::DeployGate>(world, FixtureKind::Deploy, net, searched, fixtures);
+    Gather<PW::ExtractPoint>(world, FixtureKind::Extract, net, searched, fixtures);
+    Gather<PW::LootChest>(world, FixtureKind::Chest, net, searched, fixtures);
     std::sort(fixtures.begin(), fixtures.end(), [](const FixtureSnapshot& a, const FixtureSnapshot& b) { return a.id < b.id; });
     return fixtures;
 }
@@ -127,8 +141,11 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {
             world.Insert(fixture.id, ShownFixture{fixture});
             continue;
         }
-        // A gate's count as the picture has it: none while the Match does not send it (no prompt then, as a door's).
-        world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;
+        // What changes of a fixture, as the picture has it: a gate's count (none while the Match does not send it: no
+        // prompt then, as a door's) and whether the own player searches it.
+        auto shown = world.GetMut<ShownFixture>(fixture.id);
+        shown->fixture.deploy = fixture.deploy;
+        shown->fixture.searching = fixture.searching;
     }
     std::vector<K::EntityId> gone;
     for (const K::EntityId id : world.Keys<ShownFixture>()) {
@@ -145,6 +162,7 @@ void BuildFixtureView(O::WorldSetup& setup) {
     r.AddSystem<&PromptMerchants>(FocusPrompt("object_fps_pvp.PromptMerchants"));
     r.AddSystem<&PromptStash>(FocusPrompt("object_fps_pvp.PromptStash"));
     r.AddSystem<&PromptExtract>(FocusPrompt("object_fps_pvp.PromptExtract"));
+    r.AddSystem<&PromptChests>(FocusPrompt("object_fps_pvp.PromptChests"));
 }
 
 } // namespace object_fps_pvp::client

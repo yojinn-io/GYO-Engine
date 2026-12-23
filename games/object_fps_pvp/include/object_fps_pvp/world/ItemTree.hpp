@@ -1,17 +1,18 @@
 #pragma once
 
-// The tree of what a holder carries (a player, a corpse, a container on the ground), as the item rules read it: each
+// The tree of what a holder carries (a player, a corpse, a loot chest, a container on the ground), as the item rules read it: each
 // item with its slot and the holder it is in, the places in their one order, how deep a holder is and how deep an
 // item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
 // search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
 //
 // Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), and so is that of a holder that stands where it is and is
-// never picked up, a corpse (OfStanding); a container on the ground's is 1, where it goes when it is picked up (OfGround);
+// never picked up, a corpse or a loot chest (OfStanding); a container on the ground's is 1, where it goes when it is picked up (OfGround);
 // an item is one deeper than the holder it is in. A tree may go no deeper than
 // kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
@@ -65,17 +66,22 @@ struct CorpseCharacter final {
 template <class Holders>
 [[nodiscard]] std::optional<std::span<const sim::EquipmentSlot>> StandingSlots(const GameRules& rules, const Holders& holders, const K::EntityId id) {
     if (const Corpse* corpse = holders.template Get<Corpse>(id)) return CorpseSlots(rules, *corpse);
+    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);
     return std::nullopt;
 }
 
 // The standing holders as a System reads them, as one parameter (a named struct; target/kernel DI-KS 1).
 struct StandingHolders final {
-    using ParamFields = K::TypeList<K::Query<K::Read<Corpse>>>;
+    using ParamFields = K::TypeList<K::Query<K::Read<Corpse>>, K::Query<K::Read<LootChest>>>;
     K::Query<K::Read<Corpse>> corpses;
+    K::Query<K::Read<LootChest>> chests;
     template <class T>
     [[nodiscard]] const T* Get(const K::EntityId id) const {
-        static_assert(std::is_same_v<T, Corpse>);
-        return corpses.template Get<T>(id);
+        if constexpr (std::is_same_v<T, LootChest>) {
+            return chests.template Get<T>(id);
+        } else {
+            return corpses.template Get<T>(id);
+        }
     }
 };
 

@@ -5,9 +5,12 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
+#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Registrations.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
@@ -19,6 +22,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -40,6 +44,11 @@ void HashValue(K::Hasher& h, const MerchantStand& v) {
 void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const ExtractPoint& v) { HashValue(h, v.shape); }
+void HashValue(K::Hasher& h, const LootChest& v) {
+    HashValue(h, v.shape);
+    HashValue(h, v.slots);
+    HashValue(h, v.table);
+}
 void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline); }
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
@@ -48,6 +57,16 @@ void HashValue(K::Hasher& h, const DeployState& v) {
 void HashValue(K::Hasher& h, const Departures& v) {
     HashValue(h, static_cast<std::uint64_t>(v.users.size()));
     for (const std::uint64_t user : v.users) HashValue(h, user);
+}
+
+std::span<const sim::EquipmentSlot> ChestSlots(const LootChest& chest) {
+    static const std::vector<sim::EquipmentSlot> all = [] {
+        std::vector<sim::EquipmentSlot> slots;
+        for (std::uint32_t i = 1; i <= kMaxChestSlots; ++i) slots.push_back({.name = "chest_" + std::to_string(i), .kind = "chest", .any = true});
+        return slots;
+    }();
+    GYO_ASSERT(chest.slots <= all.size() && "a chest has at most kMaxChestSlots slots (ReadChest)");
+    return std::span(all).first(chest.slots);
 }
 
 P::Cuboid FixtureBox(const FixtureShape& shape) { return P::Cuboid{shape.size * 0.5F}; }
@@ -151,6 +170,29 @@ std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTa
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "an extraction point");
         const FixtureData read = ReadFixture(data);
         return FixtureObject("gyo.object_fps_pvp.extract/1", read, ExtractPoint{read.shape});
+    });
+}
+
+// A loot chest's data: the fixture's, slots (1 to kMaxChestSlots) and table (the id of a loot table that never gives more
+// items than the slots: a roll always fits, so nothing is left over while a match is played).
+std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    return Guarded(error, [&] {
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "slots", "table"}, "a loot chest");
+        const FixtureData read = ReadFixture(data);
+        const std::uint32_t slots = data::Unsigned32(data::Member(data, "slots"), "slots");
+        if (slots == 0 || slots > kMaxChestSlots) throw std::runtime_error("slots is not 1 to " + std::to_string(kMaxChestSlots));
+        const std::string id = data::String(data::Member(data, "table"), "table");
+        const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
+        if (!table) throw std::runtime_error("table '" + id + "' is no loot table's id");
+        if (const std::uint32_t most = tables.loot[*table].maxItems; most > slots) {
+            throw std::runtime_error("table '" + id + "' can give " + std::to_string(most) + " items, the chest has " + std::to_string(slots) + " slots");
+        }
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, slots, *table});
+        scene.put = [put = std::move(scene.put)](K::World& world, const K::EntityId entity) {
+            put(world, entity);
+            world.Insert(entity, ChestFilled{});
+        };
+        return scene;
     });
 }
 
@@ -281,6 +323,15 @@ SceneKind ExtractsKind() {
     // Its component is JudgeRounds', which ends rounds on an arena without a point too (RegisterRoundEnd).
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadExtract;
+    return kind;
+}
+
+SceneKind ChestsKind() {
+    SceneKind kind;
+    kind.name = kChestsKind;
+    // Its components and what fills it are the core's (RegisterLootChests): the search asks every World for them.
+    kind.build = [](O::WorldSetup&) {};
+    kind.readScene = &ReadChest;
     return kind;
 }
 

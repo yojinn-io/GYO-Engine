@@ -48,6 +48,10 @@ void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<Plac
 // The focus card's action and info lines as the focus's kind says them (each written only when it changed; info: at most
 // present::kFocusCardInfoLines).
 void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info);
+// The focus card at a holder that stands there and is searched (a corpse, a loot chest; world::InteractKindOf): the
+// interaction key searches it; the one the own player searches: nothing, and the card says it is being searched. No info
+// line: what one would say is not decided (inventory-i4-corpse-search declaration 4.5).
+void WriteSearchCard(K::ResMut<FocusCard>& card, const present::UiLines& lines, bool searching);
 
 // The Systems that say what the interaction key does at the focus, one a kind of thing the focus can be: each writes the
 // focus card when the focus is of its kind. The focus is one target, so at most one of them writes and their order does

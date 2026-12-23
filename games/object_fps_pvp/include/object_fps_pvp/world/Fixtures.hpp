@@ -2,7 +2,8 @@
 
 // What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4) -- the merchants, the
 // stash chests and the deploy gates -- and a map's extraction points (pvp-extraction-loop declaration 2.1: what using one
-// does is world/RoundEnd.hpp), four scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
+// does is world/RoundEnd.hpp) and loot chests (loot-tables declaration 2.4: what fills one is world/LootChests.hpp),
+// five scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
 // floor that a player's view meets (Interactable, a collider among the walls). Both ends put them before the first
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
@@ -19,6 +20,7 @@
 //                                           cutscene, DeployCutscene; the Match waits for the Client, never for the
 //                                           cutscene: EndLeg).
 
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -28,6 +30,7 @@
 
 #include <cstdint>
 #include <set>
+#include <span>
 #include <string>
 
 namespace object_fps_pvp::world {
@@ -73,6 +76,21 @@ struct ExtractPoint final {
 };
 void HashValue(K::Hasher&, const ExtractPoint&);
 
+// A loot chest: its box, how many slots it has (from the first of ChestSlots) and the table that fills it (an index into
+// GameRules::loot, one that never gives more items than the slots). It stands where it is and is searched there, as a
+// corpse is (world/ItemTree.hpp StandingSlots).
+struct LootChest final {
+    FixtureShape shape;
+    std::uint32_t slots = 0;
+    std::uint32_t table = 0;
+};
+void HashValue(K::Hasher&, const LootChest&);
+
+// The most slots a chest has: what the inventory page shows of a holder opened on one page.
+inline constexpr std::uint32_t kMaxChestSlots = 24;
+// A chest's slot list: any item goes in each. The lists of all chests are the first slots of one that is never gone.
+[[nodiscard]] std::span<const sim::EquipmentSlot> ChestSlots(const LootChest& chest);
+
 // The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
 // 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
 // color: not in the scene digest (the authority never uses it), not replicated (both ends put it from the scene).
@@ -104,9 +122,11 @@ inline constexpr const char* kMerchantsKind = "merchants";
 inline constexpr const char* kStashKind = "stash";
 inline constexpr const char* kDeployKind = "deploy";
 inline constexpr const char* kExtractsKind = "extracts";
+inline constexpr const char* kChestsKind = "chests";
 [[nodiscard]] SceneKind MerchantsKind();
 [[nodiscard]] SceneKind StashKind();
 [[nodiscard]] SceneKind DeployKind();
 [[nodiscard]] SceneKind ExtractsKind();
+[[nodiscard]] SceneKind ChestsKind();
 
 } // namespace object_fps_pvp::world

@@ -16,17 +16,11 @@ namespace object_fps_pvp::client {
 namespace {
 
 // Frame World, Main/Update, in FocusPromptSet: when the focus is a corpse, what the interaction key would do
-// (world::InteractKindOf: search it; the corpse the own player searches: nothing, and the card says it is being searched).
-// No info line: what a corpse's would say is not decided (declaration 4.5).
+// (WriteSearchCard).
 K::SystemResult PromptCorpses(K::Query<K::Read<ShownCorpse>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownCorpse* corpse = shown.Get<ShownCorpse>(*card.Read().target);
-    if (corpse == nullptr) return {};
-    const std::string key(kInteractKey.name);
-    const std::optional<std::string> action = corpse->searching ? present::Say(lines->lines, present::UiLine::Searching, {})
-                                                                : present::Say(lines->lines, present::UiLine::Search, {{"key", key}});
-    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
-    WriteCard(card, action.value_or(std::string{}), {});
+    if (corpse != nullptr) WriteSearchCard(card, lines->lines, corpse->searching);
     return {};
 }
 

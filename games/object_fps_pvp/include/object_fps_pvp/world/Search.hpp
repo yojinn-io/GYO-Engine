@@ -106,8 +106,8 @@ enum class InteractKind : std::uint8_t {
 
 // What an interaction at a target does for a player (searching: its Searching; none: it has none). searchable: the
 // target is a holder a player can search (Searchable); lying: it is an item lying on the ground. A holder the player is
-// not searching -- a container, a corpse -- is searched. The container it searches is picked up whole with what is
-// inside it (the user's Q1 C); a corpse it searches is not (only an item lying on the ground is picked up): nothing.
+// not searching -- a container, a corpse, a chest -- is searched. The container it searches is picked up whole with what is
+// inside it (the user's Q1 C); a corpse or a chest it searches is not (only an item lying on the ground is picked up): nothing.
 // Any other item on the ground is picked up. The authority's MoveItems and the Client's prompts.
 [[nodiscard]] inline InteractKind InteractKindOf(const bool searchable, const bool lying, const Searching* searching, const K::EntityId target) {
     const bool searched = searching != nullptr && searching->holder == target;

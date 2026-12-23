@@ -1,10 +1,11 @@
 #pragma once
 
-// What the Client shows of a safehouse's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
+// What the Client shows of a scene's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
 // carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
 // the scene stands it, and the focus card says what the interaction key would do: PromptDeploy at a deploy gate (how
 // many of the players there have set off), PromptMerchants at a merchant (its talk: the merchant's pages, S3),
-// PromptStash at a stash chest (the stash page, S4) and PromptExtract at an extraction point.
+// PromptStash at a stash chest (the stash page, S4), PromptExtract at an extraction point and PromptChests at a loot chest
+// (its search, as a corpse's).
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
@@ -27,8 +28,8 @@ struct ShownFixture final {
     FixtureSnapshot fixture;
 };
 
-// Of the Sim (or Solo) World, for its picture: every merchant, stash chest, deploy gate and extraction point, by ascending id; a gate's
-// count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
+// Of the Sim (or Solo) World, for its picture: every merchant, stash chest, deploy gate, extraction point and loot
+// chest, by ascending id; a gate's count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
 [[nodiscard]] std::vector<FixtureSnapshot> FixturesOf(K::World& world);
 
 // Frame World, the exchange in: each fixture of the picture on the entity of its id; one no longer in it goes.

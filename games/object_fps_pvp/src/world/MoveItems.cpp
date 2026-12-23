@@ -190,14 +190,14 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-// E at a holder the actor is not searching -- a container on the ground, a corpse -- begins its search (InteractKindOf;
+// E at a holder the actor is not searching -- a container on the ground, a corpse, a loot chest -- begins its search (InteractKindOf;
 // SearchItems goes on with it); the container it searches is picked up whole with what is inside it as the step has
-// left it (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C); E at the corpse it searches, or at anything
+// left it (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C); E at the corpse or the chest it searches, or at anything
 // neither lying nor searchable, does nothing (inventory-i4-corpse-search declaration 4.1).
 void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
     const K::EntityId target = used.target;
     const LyingItem* lying = step.itemStep.OnGroundNow(target);
-    // Searchable as the step has left it: a corpse, or a container lying on the ground.
+    // Searchable as the step has left it: one that stands there, or a container lying on the ground.
     const bool searchable = step.itemStep.SearchedTree(target) != nullptr;
     switch (InteractKindOf(searchable, lying != nullptr, step.players.Get<Searching>(used.actor), target)) {
     case InteractKind::Search:

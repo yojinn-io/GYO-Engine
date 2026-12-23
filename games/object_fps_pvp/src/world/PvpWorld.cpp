@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
+#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -2522,6 +2523,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth");
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
+    // The loot chests, after all of the above: every authority number before them stays.
+    RegisterLootChests(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
