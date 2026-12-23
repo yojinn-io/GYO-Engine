@@ -17,8 +17,8 @@
 3. 依存は一方向にする。Engine は Game と Tool に依存しない。下の層は上の層を参照しない。
 4. 外部の Component（第三者の Library、Platform の API など）の型と呼び出しは、その adapter の中にだけ現れる。
    adapter が外に見せる Interface は、使う側の言葉で決める。
-5. OS のサービス（ファイル、スレッド、ソケットなど）は、OS 層にだけ置く。
-   グラフィックスやオーディオのような Platform の API は、それにつなぐ adapter の中にだけ置く。
+5. Platform に依存するもの（OS のサービスの呼び出し、Platform による分岐など）は、OS 層にだけ置く。
+   ただし、グラフィックスやオーディオのような Platform の API は、その API につなぐ adapter の中にだけ置く。
 6. 名前は概念の tag である。Product の言葉と概念を Engine に入れない。
 7. Tool と Game は、データの形式だけで受け渡す。Game は、Tool がなくても動く。
 8. Product を一つ削除しても、Engine と他の Product は成り立つ。
@@ -45,7 +45,7 @@
 
 * 振る舞いは、外から確かめる Test と、Windows と Linux の CI で確かめる。macOS の CI は選択で、合併を止めない。
 * 誤用を防ぐためのガードは足さない。
-* 定期的に、純粋な Code Review（コードだけを読む審査。文書、設定、環境、ガードは読まない）を行う。
+* 定期的に、純粋な Code Review（コードだけを読む審査。文書、設定、環境、範囲外のガードは読まない）を行う。
   定義と使うモデルは `agents/navigator.md` にある。
 
 ## 4. 作業の約束

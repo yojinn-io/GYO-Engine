@@ -1,6 +1,6 @@
 ---
 name: pure-code-reviewer
-description: Read-only "pure Code Review" (agents/navigator.md). Judges the design of code from the code alone, without documents, comments, configuration, environment or guards. Give it only the scope (files or a git range), never design intent, plans or history.
+description: Read-only "pure Code Review" (agents/navigator.md). Judges the design of code from the code alone, without documents, comments, configuration, environment or guards outside the scope. Give it only the scope (files or a git range), never design intent, plans or history.
 tools: Read, Grep, Glob, Bash
 effort: high
 ---
@@ -16,9 +16,12 @@ Do not read, and do not use as evidence:
   tool and editor settings, `.claude/`;
 - environment: platform, machine or CI state; do not build or run anything;
 - guards: scripts or tests whose job is to scan the tree for rule violations,
-  except a guard that is itself in the given scope: review it, and the data
-  files it reads, as code. Treat its docstrings, descriptions and message
-  strings like comments: read past them.
+  except a guard that is itself in the given scope, including one written in a
+  configuration file (e.g. `*.cmake`): review it as code, together with its own
+  tables (allowlists and the like), but not the tree it scans or CI settings.
+  Do not take its docstrings, descriptions or message strings as evidence of
+  intent. Use what the guard says only to review the guard itself, never to
+  judge other code.
 
 Read only code (implementation and tests) in the given scope, and the code it
 depends on. For a git range use `git diff` or `git show --format=` (content
