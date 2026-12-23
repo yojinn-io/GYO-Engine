@@ -56,7 +56,17 @@ enum class UiLine : std::uint8_t {
     RefusalSlotTaken,
     RefusalBadCount,
     RefusalNotRevealed,
-    Count,           // not a line: how many there are
+    // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
+    StashNoEntry,       // refusal.stash.no_entry
+    StashUnknownItem,   // refusal.stash.unknown_item: {item}
+    StashBadState,      // refusal.stash.bad_state: {item}, {reason}
+    StashNoSlot,        // refusal.stash.no_slot
+    StashNoRoom,        // refusal.stash.no_room
+    StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
+    // stash.*: what a move of the stash page says.
+    StashPutAway,  // stash.put_away: {item}
+    StashMoved,    // stash.moved: {item}, {slot}
+    Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);
 

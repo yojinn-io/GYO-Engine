@@ -159,7 +159,7 @@ struct CharacterRig final {
 };
 
 // Reads the character under root (the game's asset directory), with how it holds each of the weapons (the weapon table,
-// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 7, its
+// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 8, its
 // body not read (sim::ParseBodySize), its movement not read (sim::ParseMovementAbility), its equipment slots not an array of objects with a name and a kind of 1 to 32
 // bytes, two slots of one name, its health not read (sim::ParseHealth), its default_weapon not a path inside the
 // content; hitbox.json not read (ParseHitShapes); presentation.json not read (sim::ParsePresentation), its gait's clips not in
