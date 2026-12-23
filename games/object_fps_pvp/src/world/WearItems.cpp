@@ -166,9 +166,7 @@ K::SystemResult WearItems(K::ResMut<WornLists> lists, K::Query<K::Read<Owner>> p
             auto id = spawn.New(item.item, place);
             if (!id) return GYO::Engine::Base::Err(std::move(id).error());
             made.push_back(*id);
-            if (item.weapon) commands.Insert(*id, WeaponTiming{});
-            if (item.magazine) commands.Insert(*id, *item.magazine);
-            if (item.stack) commands.Insert(*id, *item.stack);
+            InsertStates(item, *id, [&](const K::EntityId to, const auto& state) { commands.Insert(to, state); });
         }
         // After what was inside one of them has left it.
         for (const K::EntityId item : wear.gone) despawn.Entity(item);

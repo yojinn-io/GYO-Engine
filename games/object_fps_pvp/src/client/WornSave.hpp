@@ -30,13 +30,14 @@ struct WornSave final {
     bool read = false;
     bool changed = false;  // since the last send
     std::optional<std::vector<world::CarriedItem>> list;
+    std::vector<world::CarriedItem> expected;  // what the player carries once it wears the list (world::WornList)
     std::uint64_t sends = 0;
     GYO::Engine::WorldTime::Nanoseconds lastSent = 0;
 };
 
-// A carried list this Client just wrote to the save: said to the World this frame or the next, when the stage's
-// players wear the save's items.
-void WearWritten(const GameOrigin& origin, WornSave& worn, const std::vector<world::CarriedItem>& carried);
+// The save's carried list as this Client just wrote or read it: said to the World this frame or the next when it is
+// another than the last, where the stage's players wear the save's items.
+void WearWritten(WornSave& worn, const std::vector<world::CarriedItem>& carried);
 
 // The game screen's Frame World.
 void BuildWornSave(O::WorldSetup& setup);

@@ -2325,7 +2325,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
-            if (given && !given->refused) WearWritten(*origin, worn.Get(), given->carried);
+            if (given && !given->refused) WearWritten(worn.Get(), given->carried);
             v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
         } else {
             continue;

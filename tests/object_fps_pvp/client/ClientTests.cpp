@@ -17,6 +17,7 @@
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -26,6 +27,7 @@
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
@@ -7309,6 +7311,15 @@ PC::PlayerSave MultiSave() {
     return save;
 }
 
+// Whether the Client says a list to wear in the next frames, in the World that plays the game (Sim, Solo).
+bool WearSaid(Setup& setup, const K::World& world, const int frames) {
+    for (int i = 0; i < frames; ++i) {
+        setup.Frames(1);
+        if (!world.MessagePayloads<PW::WearCarried>().empty()) return true;
+    }
+    return false;
+}
+
 PC::PlayerSave ReadBack(const TempDirectory& directory) {
     auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
     REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : PC::SaveText(save.error())));
@@ -7512,7 +7523,7 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
                                          });
     REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
-    setup->Frames(60);
+    CHECK_MESSAGE(!WearSaid(*setup, setup->Sim(), 64 * 2), "[pvp-wear-not-said] nor said to be worn");
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
@@ -9446,6 +9457,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
     CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 1、釘 ×60 → ポケット 1、釘 ×60 → ポケット 2",
                   "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == carried && solo.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-shop] worn, the gun in hand");
     // 受け取る again: the first weapon slot is taken, the second one goes in the other. Once more: no room for all of it, nothing is
     // given, the merchant says so; the file not written (it is laid out otherwise than WriteSave lays it out: written
     // again, it would change).
@@ -9651,10 +9663,6 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
 }
 
-// The stash page (safehouse phase 1 declaration section 4): looking at the stash chest the prompt says E opens it; E
-// opens the page, its lists the save's carried list and stash; 預ける and 取り出す move the picked item, each move written;
-// 戻る and Esc go back to the game. The stash chest stands at x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: a single player at
-// x 12.6 looking along +X, the view turned down, looks at it.
 // What the player of a safehouse wears (client/WornSave.hpp; pvp-safehouse-body declaration 4.4): the save's carried items,
 // from when it comes in.
 TEST_CASE("client: worn save: a single player comes into the safehouse with the save's items on; nothing there writes the save") {
@@ -9697,7 +9705,8 @@ TEST_CASE("client: worn save: an item the game does not know stays in the save, 
     REQUIRE(own != 0);
     const std::vector<PW::CarriedItem> known(start.carried.begin() + 1, start.carried.end());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == known; }), "[pvp-wear-unknown] the items it knows");
-    setup.Frames(100);
+    setup.Frames(10);
+    CHECK_MESSAGE(!WearSaid(setup, solo, 64 * 3), "[pvp-wear-unknown] not said again for the one that is not worn");
     CHECK_MESSAGE(PW::CarriedOf(solo, own) == known, "[pvp-wear-unknown] and still those");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-unknown] the save as it was");
 }
@@ -9719,6 +9728,10 @@ TEST_CASE("client: worn save: a save that does not read: the player comes in emp
 
 namespace {
 
+// The stash page (safehouse phase 1 declaration section 4): looking at the stash chest the prompt says E opens it; E
+// opens the page, its lists the save's carried list and stash; 預ける and 取り出す move the picked item, each move written;
+// 戻る and Esc go back to the game. The stash chest stands at x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: a single player at
+// x 12.6 looking along +X, the view turned down, looks at it.
 const GYO::Engine::Math::Vec3 kSoloAtStash{12.6F, 0.0F, 10.5F};
 const GYO::Engine::Math::Vec3 kMultiAtStash{14.0F, 0.0F, 9.3F};
 const std::string kStashPrompt = "[E] 倉庫を開く";
@@ -10354,6 +10367,34 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
     stage.CheckWorn("put away");
     CHECK_MESSAGE((stage.Save().carried == start.carried && stage.Save().stash == std::vector<PC::StashedItem>{{"patchwood_ak", 30, 0}, {"nailer_v2", 9, 0}}),
                   "[pvp-wear-way] both guns in the stash");
+}
+
+TEST_CASE("client: worn save: the connection lost and joined again: the player wears the save as it is by then, nothing lost or made twice") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.carried = PackedStart().carried;
+    WriteStart(directory, start);
+    const auto content = HoldContent(30.0);
+    Setup setup(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr, content, 0, content,
+                [stage = SafehouseStage()](PW::WorldOptions& options) {
+                    HandInMatch()(options);
+                    options.stage = stage;
+                });
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(match, 1) != 0 && PC::StatusOf(setup.Client()).playing; }, 2000));
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == start.carried; }, 200), "[pvp-wear-resume] worn");
+    CutLink(setup, true);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400), "[pvp-wear-resume] the connection lost");
+    CHECK_MESSAGE(ReadBack(directory).carried == start.carried, "[pvp-wear-resume] the save as it was");
+    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), std::vector<std::size_t>{0, 0}, "nailer_v2");
+    REQUIRE((away.has_value() && !away->refused));
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 2000),
+                    "[pvp-wear-resume] " << setup.Screen().status);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == away->save.carried; }, 400), "[pvp-wear-resume] worn as the save is now");
+    CHECK_MESSAGE(MatchItems(setup) == 2, "[pvp-wear-resume] the pack and the box, once each: " << MatchItems(setup));
+    CHECK_MESSAGE((ReadBack(directory).carried == away->save.carried && ReadBack(directory).stash == away->save.stash), "[pvp-wear-resume] nothing written back");
 }
 
 TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected into the stash, with no pack too, and so does a drag off the page; a pack goes with what is in it") {

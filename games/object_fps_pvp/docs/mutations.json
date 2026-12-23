@@ -17787,8 +17787,8 @@
     "pvp-safehouse-body-declaration J10"
    ],
    "file": "games/object_fps_pvp/src/client/WornSave.cpp",
-   "find": "if (!now.changed && !resend) return {};",
-   "replace": "if (!now.changed) return {};",
+   "find": "} else if (real->elapsed - now.lastSent <",
+   "replace": "} else if (true || real->elapsed - now.lastSent <",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: a single player comes into the safehouse*",
    "expect": "pvp\\-wear\\-resend"
@@ -17813,8 +17813,8 @@
     "pvp-safehouse-body-declaration J3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "if (given && !given->refused) WearWritten(",
-   "replace": "if (false) WearWritten(",
+   "find": "if (given && !given->refused) WearWritten(worn.Get()",
+   "replace": "if (false) WearWritten(worn.Get()",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: in a multiplayer safehouse the shop*",
    "expect": "pvp\\-wear\\-shop"
@@ -17826,8 +17826,8 @@
     "pvp-safehouse-body-declaration J3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (!moved->refused) WearWritten(",
-   "replace": "if (false) WearWritten(",
+   "find": "        WearWritten(worn, moved->save.carried);",
+   "replace": "        static_cast<void>(worn);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: a gun from the stash into the pack*",
    "expect": "pvp\\-wear\\-way"
@@ -17909,6 +17909,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: any order of moves*",
    "expect": "pvp\\-wear\\-conserved"
+  },
+  {
+   "id": "pvp-wear-refused-said-again",
+   "what": "a list with an entry the rules refuse is said again and again",
+   "guards": [
+    "pvp-safehouse-body-declaration J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "worn->expected = PW::WornList(*rules, origin->user, *now.list);",
+   "replace": "worn->expected = *now.list;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: an item the game does not know*",
+   "expect": "pvp\\-wear\\-unknown"
+  },
+  {
+   "id": "pvp-wear-said-elsewhere",
+   "what": "the save's items are said to be worn on a stage that wears none",
+   "guards": [
+    "pvp-safehouse-body-declaration J13"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "if (!origin->wearsCarried || !sim->connected",
+   "replace": "if (!sim->connected",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a multiplayer game on the training stage reads*",
+   "expect": "pvp\\-wear\\-not\\-said"
   }
  ]
 }

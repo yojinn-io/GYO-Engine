@@ -446,6 +446,8 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
         PC::PlayerSave save = SaveOf({Carried("patchwood_ak", "primary", 7), Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 25}, {"rifle_ammo", 0, 13}});
         if (seed % 2 == 0) save.carried.push_back({"pack_basic", "backpack", 0, 0, {Carried("nailer_v2", "pack_4", 3)}});
         save.stash.push_back({"pack_basic", 0, 0, {Carried("rifle_ammo", "pack_1", 0, 9)}});
+        SaveFolder folder;
+        REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
         Totals expected = TotalsOf(save);
         std::size_t moved = 0;
         std::size_t given = 0;
@@ -466,30 +468,34 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
                 slot = "pack_" + std::to_string(1 + below(18));
                 break;
             }
-            PC::StashMove move;
             const std::size_t kind = below(8);
             if (kind == 0) {
-                PC::GiveResult gift = PC::GiveOffer(rules, save.carried, offer);
-                if (gift.refused || given == 5) continue;
+                if (given == 5) continue;
+                const auto gift = PC::GiveOfferToSave(folder.Path(), rules, offer);
+                REQUIRE(gift.has_value());
+                if (gift->refused) continue;
                 ++given;
                 expected["nailer_v2"].first += 1;
                 expected["nailer_v2"].second += 12;
                 expected["nail_ammo"].first += 60;
-                move.save = save;
-                move.save.carried = std::move(gift.carried);
-            } else if (kind <= 2) {
-                if (item.empty()) continue;
-                move = PC::PutAway(save, item);
-            } else if (kind == 3) {
-                move = PC::TakeOut(rules, save, below(save.stash.size() + 1));
-            } else if (kind <= 5) {
-                move = PC::TakeOutTo(rules, save, below(save.stash.size() + 1), holder, slot);
             } else {
-                if (item.empty()) continue;
-                move = PC::MoveCarried(rules, save, item, holder, slot);
+                const bool fromStash = kind >= 3 && kind <= 5;
+                if (!fromStash && item.empty()) continue;
+                const std::size_t index = below(save.stash.size() + 1);
+                const PW::CarriedItem* carried = item.empty() ? nullptr : &save.carried[item[0]];
+                if (item.size() == 2) carried = &carried->contents[item[1]];
+                const std::string shown = !fromStash ? carried->item : index < save.stash.size() ? save.stash[index].item : std::string();
+                const auto move = kind == 3 ? PC::TakeOutOfSave(folder.Path(), rules, index)
+                                  : fromStash ? PC::TakeOutToSave(folder.Path(), rules, index, holder, slot, shown)
+                                  : kind <= 2 ? PC::PutAwayInSave(folder.Path(), item, shown)
+                                              : PC::MoveCarriedInSave(folder.Path(), rules, item, holder, slot, shown);
+                REQUIRE(move.has_value());
+                moved += move->refused ? 0 : 1;
             }
-            moved += move.refused ? 0 : 1;
-            save = std::move(move.save);
+            // Each step from the file, as a game opened again there reads it.
+            auto read = PC::ReadSave(folder.Path());
+            REQUIRE(read.has_value());
+            save = std::move(*read);
             REQUIRE_MESSAGE(TotalsOf(save) == expected, "[pvp-wear-conserved]");
             // What the save carries is all worn: nothing in it the entry refuses.
             CHECK_MESSAGE(PW::PlanCarried(rules, 1, save.carried).refused.empty(), "[pvp-wear-conserved] wearable");

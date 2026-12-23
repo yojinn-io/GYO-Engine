@@ -312,6 +312,29 @@ void AddWearDriver(O::WorldDescription& world) {
     };
 }
 
+// Lists as the net hands a Match a Client's (the connection's Peer and its user), put by the test at the Match.
+struct PeerLists final {
+    static constexpr bool kInSummary = false;
+    std::vector<N::FromPeer<PW::WearCarried>> waiting;
+};
+K::SystemResult WritePeerLists(K::ResMut<PeerLists> lists, K::MessageWriter<N::FromPeer<PW::WearCarried>> writer) {
+    if (lists.Read().waiting.empty()) return {};
+    for (N::FromPeer<PW::WearCarried>& list : std::exchange(lists->waiting, {})) writer.Send(std::move(list));
+    return {};
+}
+O::WorldDescription WithPeerLists(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<PeerLists>({.name = "test.PeerLists"});
+        setup.Registrar().AddSystem<&WritePeerLists>(PW::FrameSystem("test.WritePeerLists", std::string(O::DefaultSchedules::preUpdate)));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(PeerLists{});
+            return {};
+        });
+    };
+    return world;
+}
+
 // A Match on a shipped stage and Clients on its endpoints, one frame each a step.
 struct WearSession {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
@@ -331,7 +354,7 @@ struct WearSession {
             serverEnds.push_back(links.back().first);
         }
         match = BuildMatch(ShippedContent(), std::make_shared<HubLink>(serverEnds), std::make_shared<PW::Seats>(4), [c = clock] { return *c; }, 0, {}, 60, 0,
-                           {}, {}, [this](PW::WorldOptions& options) { options.stage = stage; });
+                           {}, {}, [this](PW::WorldOptions& options) { options.stage = stage; }, WithPeerLists);
         clients.resize(static_cast<std::size_t>(endpoints));
     }
     void Connect(const std::size_t endpoint, const std::uint64_t user) {
@@ -429,7 +452,7 @@ TEST_CASE("world: wear: the own Client sees one change of the weapon in hand a l
                   "[pvp-wear-no-flash] put back into the backpack");
 }
 
-TEST_CASE("world: wear: a newer connection of the user wears its own list; the older one's, read after it was taken over, is not") {
+TEST_CASE("world: wear: a newer connection of the user wears its own list; one of a connection that no longer controls the player is not worn") {
     WearSession session(2);
     session.Connect(0, 1);
     session.Frames(90);
@@ -451,7 +474,17 @@ TEST_CASE("world: wear: a newer connection of the user wears its own list; the o
     session.Frames(60);
     REQUIRE(PlayerOf(session.Match(), 1) == player);
     session.Say(1, {Entry("patchwood_ak", "primary", 30, 0)});
-    session.Say(0, {Entry("nailer_v2", "primary", 2, 0)});
     session.Frames(60);
     CHECK_MESSAGE(PW::CarriedOf(session.Match(), player) == List{Entry("patchwood_ak", "primary", 30, 0)}, "[pvp-wear-reconnect]");
+    // A list that comes from a Peer that controls no player, of the same user; then the same one from the Peer that does.
+    const K::EntityId peer = session.Match().Resource<PW::SeatedPlayers>()->byPeer.begin()->first;
+    REQUIRE(peer != player);
+    const List late{Entry("nailer_v2", "primary", 2, 0)};
+    const auto from = [&](const K::EntityId sender) {
+        session.Match().ResourceMut<PeerLists>()->waiting.push_back(N::FromPeer<PW::WearCarried>{sender, 1, PW::WearCarried{late}});
+        session.Frames(5);
+        return PW::CarriedOf(session.Match(), player) == late;
+    };
+    CHECK_MESSAGE(!from(player), "[pvp-wear-reconnect] a list of a connection taken over");
+    CHECK_MESSAGE(from(peer), "[pvp-wear-reconnect] the controlling one's");
 }

@@ -17,7 +17,8 @@ namespace object_fps_pvp::sim {
 //           which seats the player once they come) and what the player has when the game ends is written back;
 //   Worn    the player wears a copy of the save's carried items (world/WearItems.hpp): seated at once as None, and never
 //           written back. The save stays the one place the items are, so only a change of the save changes what is worn:
-//           in the World nothing moves, fires, reloads or refills it.
+//           in the World nothing moves, fires, reloads or refills it. The stage's death rule leaves the items on the
+//           player (ItemsOnDeath::Keep): what a corpse took would be worn a second time.
 enum class CarriedEntry : std::uint8_t { None = 0, Taken = 1, Worn = 2 };
 
 //   { "version": 2, "carried": "none" | "taken" | "worn" }

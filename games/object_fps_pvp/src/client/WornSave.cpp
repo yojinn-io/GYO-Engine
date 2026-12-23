@@ -1,10 +1,14 @@
 #include "client/WornSave.hpp"
 
 #include "client/SystemMounts.hpp"
+#include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
+
+#include "engine/base/Log.hpp"
 
 #include <utility>
 
@@ -12,6 +16,7 @@ namespace object_fps_pvp::client {
 
 namespace {
 
+namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
 namespace PW = object_fps_pvp::world;
 namespace WT = GYO::Engine::WorldTime;
@@ -25,25 +30,32 @@ struct WornSends final {
 };
 
 // Frame World: nothing of the save is said to a Match before the content check, as the hand-in (a single player's World
-// has no other end to check against). A save that does not read: the
-// player wears nothing (the stash's page says why it does not read), and the game goes on.
+// has no other end to check against), nor before the own player is there (a Match drops a list of a connection that
+// controls none). A save that does not read: the player wears nothing (the stash's page says why it does not read), and
+// the game goes on.
 K::SystemResult SayWornSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<PW::GameRules> rules, K::Res<WT::RealTime> real,
                             K::ResMut<WornSave> worn) {
-    if (!origin->wearsCarried || !sim->connected || (origin->screen == Screen::MultiGame && !sim->mismatch.same)) return {};
+    if (!origin->wearsCarried || !sim->connected || sim->ownPlayer == 0 || (origin->screen == Screen::MultiGame && !sim->mismatch.same)) return {};
     if (!worn.Read().read) {
         worn->read = true;
         auto save = ReadSave(origin->savePath);
         if (save) {
-            WearWritten(*origin, worn.Get(), save->carried);
+            WearWritten(worn.Get(), save->carried);
         } else {
             LogSaveFailure("the items worn", save.error());
         }
     }
     const WornSave& now = worn.Read();
     if (!now.list) return {};
-    const bool resend = sim->ownPlayer != 0 && real->elapsed - now.lastSent >= WT::Nanoseconds(origin->handIn.resend * 1e9) &&
-                        PW::WornList(*rules, origin->user, *now.list) != sim->carried;
-    if (!now.changed && !resend) return {};
+    if (now.changed) {
+        // What the rules refuse stays in the save, not on the player: the log says why, once a list.
+        for (const PW::CarriedRefusal& refused : PW::PlanCarried(*rules, origin->user, *now.list).refused) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "worn: " + refused.item + " in " + refused.slot + " is not worn: " + refused.reason);
+        }
+        worn->expected = PW::WornList(*rules, origin->user, *now.list);
+    } else if (real->elapsed - now.lastSent < WT::Nanoseconds(origin->handIn.resend * 1e9) || now.expected == sim->carried) {
+        return {};
+    }
     worn->changed = false;
     worn->lastSent = real->elapsed;
     ++worn->sends;
@@ -59,8 +71,8 @@ K::SystemResult SendWornList(K::ResMut<WornSends> sends, K::MessageWriter<PW::We
 
 } // namespace
 
-void WearWritten(const GameOrigin& origin, WornSave& worn, const std::vector<PW::CarriedItem>& carried) {
-    if (!origin.wearsCarried) return;
+void WearWritten(WornSave& worn, const std::vector<PW::CarriedItem>& carried) {
+    if (worn.list == carried) return;
     worn.list = carried;
     worn.changed = true;
 }
