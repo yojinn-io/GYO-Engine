@@ -223,7 +223,8 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     std::vector<Box> titles;
     for (const Ui::UiElement& element : parsed->canvases[0].children) {
         if (element.id == "inv_left" || element.id == "inv_right") panels.push_back(boxOf(element));
-        if (element.type == Ui::UiElementType::FixedStepList) lists.push_back(&element);
+        // The lists of cells (the search's bar is one of parts).
+        if (element.type == Ui::UiElementType::FixedStepList && PC::InventoryListOf(element.binding)) lists.push_back(&element);
         for (const Ui::UiElement& child : element.children) {
             if (element.id == "inv_corpse") titles.push_back({boxOf(element).x + boxOf(child).x, boxOf(element).y + boxOf(child).y, boxOf(child).w, boxOf(child).h});
         }
@@ -524,7 +525,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     inventory.searched = {Filled(5, 1)};
     // While something is left, a slot that shows nothing may hold it: not told from a free one but marked; then free.
     const auto unknown = [&](const std::size_t cell) {
-        const GYO::Engine::Ui::UiList list = std::get<GYO::Engine::Ui::UiList>(*bindingsAt(115.0).Find("inv_opened"));
+        const GYO::Engine::Ui::UiList list = PC::CellsOf(inventory, lines, ShippedLayout(), {}).Of(PC::InventoryList::Opened).list;
         REQUIRE(cell < list.items.size());
         return list.items[cell].fields.at("unknown") == GYO::Engine::Ui::UiScalarValue{true};
     };

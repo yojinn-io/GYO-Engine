@@ -875,7 +875,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             input.yaw = yaw;
             input.pitch = pitch;
             const float roll = unit();
-            if (roll < 0.25F) input.Press(PW::kPressInteract, true);
+            // Every other time E as held: a pack is only picked up so.
+            if (roll < 0.25F) input.Press(frame % 2 == 0 ? PW::kPressInteract : PW::kPressPickUp, true);
             else if (roll < 0.35F) input.Press(PW::kPressFire, true);
             else if (roll < 0.40F) input.Press(PW::kPressReload, true);
             inputs[i] = input;

@@ -832,7 +832,7 @@ TEST_CASE("world: item requests: moves in one step on what the step's earlier mo
     }
 }
 
-TEST_CASE("world: item requests: E at a pack on the ground searches it; E again while searching picks it up with what is inside it; a weapon put in a pack is not wielded") {
+TEST_CASE("world: item requests: E at a pack on the ground searches it; a pickup while searching takes it with what is inside it; a weapon put in a pack is not wielded") {
     ItemMatch match;
     const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 60), Entry("nail_ammo", "pocket_2", 0, 60),
                                                Entry("nail_ammo", "pocket_3", 0, 60), Entry("nail_ammo", "pocket_4", 0, 60),
@@ -859,20 +859,22 @@ TEST_CASE("world: item requests: E at a pack on the ground searches it; E again 
     press.yaw = std::atan2(d.x, d.z);
     press.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
     press.Press(PW::kPressInteract, true);
-    // The first E searches the pack (inventory-i4-search declaration 4.1, Q1 C): it stays on the ground.
+    // E searches the pack (inventory-i4-search declaration 4.1): it stays on the ground.
     match.Steer(player, press);
     const std::uint64_t searched = TickOf(match.World());
     while (TickOf(match.World()) == searched) match.Run(1);
     match.Steer(player, PW::PlayerInput{.yaw = press.yaw, .pitch = press.pitch, .present = 1});
     match.Run(3);
-    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] the first E only searches: the pack stays on the ground");
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] E only searches: the pack stays on the ground");
     REQUIRE(match.World().Get<PW::Searching>(player)->holder == pack);
-    match.Steer(player, press);
+    PW::PlayerInput pickUp{.yaw = press.yaw, .pitch = press.pitch, .present = 1};
+    pickUp.Press(PW::kPressPickUp, true);
+    match.Steer(player, pickUp);
     const std::uint64_t tick = TickOf(match.World());
     while (TickOf(match.World()) == tick) match.Run(1);
     match.Steer(player, PW::PlayerInput{.yaw = press.yaw, .pitch = press.pitch, .present = 1});
     match.Run(3);
-    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(pack) != nullptr, "[pvp-i4m-pick-pack] E picks the pack up");
+    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(pack) != nullptr, "[pvp-i4m-pick-pack] picked up");
     CHECK((match.World().Get<PW::ItemIn>(pack)->holder == player && match.World().Get<PW::ItemIn>(pack)->slot == kBackpack));
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(inside)->holder == pack, "[pvp-i4m-pick-pack] with what is inside it");
     // A Nailer in each weapon slot and the pockets full; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
@@ -1019,7 +1021,7 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     CHECK(seesB.Get<PW::OnGround>(pack) != nullptr);
     CHECK_MESSAGE(seesA.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] a pack on the ground: its holder's Client no longer has its contents");
     CHECK(seesB.Get<PW::Item>(nails) == nullptr);
-    // B picks it up (E at it): now B's Client has the contents, A's not.
+    // B picks it up: now B's Client has the contents, A's not.
     const PW::OnGround lying = *match.Get<PW::OnGround>(pack);
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(b);
@@ -1032,11 +1034,13 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     session.Frames(10, {std::nullopt, look});
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
-    // The first E searches it (inventory-i4-search declaration 4.1, Q1 C), the second picks it up.
+    // E searches it (inventory-i4-search declaration 4.1), a pickup takes it.
+    PW::PlayerInput pickUp = look;
+    pickUp.Press(PW::kPressPickUp, true);
     session.Frames(1, {std::nullopt, press});
     session.Frames(30, {std::nullopt, look});
     REQUIRE_MESSAGE(match.Get<PW::Searching>(b)->holder == pack, "B searches the pack");
-    session.Frames(1, {std::nullopt, press});
+    session.Frames(1, {std::nullopt, pickUp});
     session.Frames(30, {std::nullopt, look});
     REQUIRE_MESSAGE(match.Get<PW::ItemIn>(pack) != nullptr, "B picked the pack up");
     CHECK(match.Get<PW::ItemIn>(pack)->holder == b);
