@@ -412,13 +412,14 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
 
 // Recast takes minutes over a region with thousands of corners. A comb with n teeth is one region of 4 n + 4.
 TEST_CASE("surface: a region of more than a thousand corners is cut the second way") {
-    const auto comb = [](const std::int32_t teeth) {
+    const auto comb = [](const std::int32_t teeth, const std::int32_t length) {
         const std::int32_t side = 4 * teeth + 2;
-        return Build({{{0, -16, 0}, {side, 0, 6}}}, {{0, -16, 0}, {side, 64, 6}}, {0, 20, 8},
+        return Build({{{0, -16, 0}, {side, 0, length}}}, {{0, -16, 0}, {side, 64, length}}, {0, 20, 8},
                      [](const Vec3i cell) { return cell.z < 2 || cell.x % 4 < 2; });
     };
-    CHECK_FALSE(comb(249).surface.watershedRefused.has_value());
-    const Built more = comb(250);
+    CHECK_FALSE(comb(249, 6).surface.watershedRefused.has_value());
+    // So long that Recast has numbers enough only because a tooth goes on with the same one.
+    const Built more = comb(250, 300);
     REQUIRE(more.surface.watershedRefused.has_value());
     CHECK(more.surface.watershedRefused->message == "a region has too many corners");
     CheckExact(more, 8);
@@ -481,6 +482,7 @@ TEST_CASE("surface: what it does not take is refused") {
         return built ? std::string("built") : std::string(ToString(built.error().code));
     };
     CHECK(code(Volume(20), floor, kBody) == "built");
+    CHECK(code({{0, 0, 0}, {kMaxSurfaceSide, kMaxSurfaceHeight, 10}}, {}, kBody) == "built");
     CHECK(code({{0, 0, 0}, {0, 10, 10}}, {}, kBody) == "InvalidRequest");
     CHECK(code({{0, 0, 0}, {kMaxSurfaceSide + 1, 10, 10}}, {}, kBody) == "InvalidRequest");
     CHECK(code({{0, 0, 0}, {10, 10, kMaxSurfaceSide + 1}}, {}, kBody) == "InvalidRequest");

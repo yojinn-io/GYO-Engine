@@ -80,6 +80,7 @@ TEST_CASE("index rule N3: the hashes and the tool's version") {
     CHECK(Index(&IndexText::map, "\"" + std::string(63, 'a') + "\"") == "N3 map_sha256");
     CHECK(Index(&IndexText::map, "\"" + std::string(64, 'A') + "\"") == "N3 map_sha256");
     CHECK(Index(&IndexText::settings, "1") == "N3 settings_sha256");
+    CHECK(Index(&IndexText::build, "\"~" + std::string(63, 'a') + "\"") == "accepted");
     CHECK(Index(&IndexText::build, "\"\"") == "N3 build_version");
     CHECK(Index(&IndexText::build, "\"" + std::string(65, 'a') + "\"") == "N3 build_version");
     CHECK(Index(&IndexText::build, "\"a\\nb\"") == "N3 build_version");
@@ -90,7 +91,7 @@ TEST_CASE("index rule N4: the body") {
         return Index(&IndexText::body, "{\"name\": " + name + ", \"radius\": " + radius + ", \"height\": " + height +
                                            ", \"max_step\": " + step + "}");
     };
-    CHECK(body("\"a_1\"", "0.5", "1", "0") == "accepted");
+    CHECK(body("\"az_19\"", "0.5", "1", "0") == "accepted");
     CHECK(body("\"A\"", "0.5", "1", "0") == "N4 body.name");
     CHECK(body("\"../a\"", "0.5", "1", "0") == "N4 body.name");
     CHECK(body("\"\"", "0.5", "1", "0") == "N4 body.name");
@@ -112,7 +113,7 @@ TEST_CASE("index rule N5: the units") {
 TEST_CASE("index rule N6: one tile, in a file under the index's directory") {
     CHECK(Index(&IndexText::tiles, "{}") == "N6 tiles");
     CHECK(Index(&IndexText::tiles, "[]") == "N6 tiles");
-    const std::string one = IndexText::Tiles("[0, 0]", "a", kHexA);
+    const std::string one = IndexText::Tiles("[0, 0]", "z" + std::string(127, 'a'), kHexA);
     CHECK(Index(&IndexText::tiles, one) == "accepted");
     CHECK(Index(&IndexText::tiles, one.substr(0, one.size() - 1) + ", " + one.substr(1)) == "N6 tiles");
     CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0]", "a", kHexA)) == "N6 tiles[0].at");
@@ -127,8 +128,11 @@ TEST_CASE("index rule N6: one tile, in a file under the index's directory") {
 }
 
 TEST_CASE("rule N7: a text over the limit is refused before it is read") {
-    CHECK(IndexRefusal(IndexText{}.Text() + std::string(kMaxNavMeshTextBytes, ' ')) == "N7 ");
-    CHECK(TileRefusal(TileText{}.Text() + std::string(kMaxNavTileTextBytes, ' ')) == "N7 ");
+    const auto filled = [](std::string text, const std::size_t size) { return text.append(size - text.size(), ' '); };
+    CHECK(IndexRefusal(filled(IndexText{}.Text(), kMaxNavMeshTextBytes)) == "accepted");
+    CHECK(IndexRefusal(filled(IndexText{}.Text(), kMaxNavMeshTextBytes + 1)) == "N7 ");
+    CHECK(TileRefusal(filled(TileText{}.Text(), kMaxNavTileTextBytes)) == "accepted");
+    CHECK(TileRefusal(filled(TileText{}.Text(), kMaxNavTileTextBytes + 1)) == "N7 ");
 }
 
 TEST_CASE("tile: a valid text reads as what it says") {

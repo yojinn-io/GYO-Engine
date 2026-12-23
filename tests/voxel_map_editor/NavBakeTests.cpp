@@ -145,6 +145,8 @@ TEST_CASE("nav settings: a valid text reads as what it says, and each rule refus
     CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, -1]")) == "solids[0].min");
     CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, \"a\", 0]")) == "solids[0].min[1]");
     CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, 0, 0]")) == "solids[0]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[8, -1, 0]")) == "solids[0]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[8, 0, 8]", "[65536, 0, 8]")) == "accepted");
 }
 
 TEST_CASE("nav bodies: a valid text reads as what it says, and each rule refuses with the path") {
@@ -156,6 +158,7 @@ TEST_CASE("nav bodies: a valid text reads as what it says, and each rule refuses
     CHECK(BodiesRefusal(Replaced(kBodies, "\"radius\"", "\"size\"")) == "bodies[0]");
     CHECK(BodiesRefusal(Replaced(kBodies, "0.25", "0")) == "bodies[0].radius");
     CHECK(BodiesRefusal(Replaced(kBodies, "1.8", "\"1.8\"")) == "bodies[0].height");
+    CHECK(BodiesRefusal(Replaced(kBodies, "0.5}", "0}")) == "accepted");
     CHECK(BodiesRefusal(Replaced(kBodies, "0.5}", "1.8}")) == "bodies[0].max_step");
     CHECK(BodiesRefusal(Replaced(kBodies, "0.5}", "-0.5}")) == "bodies[0].max_step");
     const std::string one = R"({"name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5})";
@@ -228,6 +231,8 @@ TEST_CASE("nav bake: what cannot be baked is refused") {
     CHECK(refusal(HumanSource({Ground(0.25)})) == "the body 'human' can stand nowhere");
     CHECK(refusal(HumanSource({Ground(513)})) ==
           "the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed");
+    CHECK(BakeNav(HumanSource({{{0, -1, 0}, {512, 0, 1}}})).has_value());
+    CHECK(refusal(HumanSource({Ground(131072)})).starts_with("the solids span more cells"));
     CHECK(refusal(HumanSource({Ground(200000)})) == "a solid is more than 2^20 cells from the origin");
     NavSource wide = HumanSource({Ground(100)});
     wide.body.radius = 20.0F;
