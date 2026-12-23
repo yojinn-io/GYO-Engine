@@ -2163,7 +2163,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     if (!LoadItems(fs, root, *content.character, content, error)) return std::nullopt;
     // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the weapons and the items
     // its objects may name are read.
-    const ItemTables tables{content.weapons, content.items};
+    const SceneTables tables{{content.weapons, content.items}};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
