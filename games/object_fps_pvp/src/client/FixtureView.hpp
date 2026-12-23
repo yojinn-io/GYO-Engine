@@ -15,7 +15,6 @@
 
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -38,28 +37,6 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot);
 // Frame World: the types (in every screen, with the other Frame types) and the prompt's System (the game screen).
 void RegisterFixtureViewTypes(O::WorldSetup& setup);
 void BuildFixtureView(O::WorldSetup& setup);
-
-// PromptDeploy as an order target (ShowHud runs after it).
-struct PromptDeploySystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptDeploy";
-};
-
-// PromptMerchants as an order target (ShowHud runs after it): at a merchant, E opens its talk (the game screen's
-// GamePage::Talk, ClientWorld.cpp OpenTalk).
-struct PromptMerchantsSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptMerchants";
-};
-
-// PromptStash as an order target (ShowHud runs after it): at a stash chest, E opens the stash page (the game screen's
-// GamePage::Stash, ClientWorld.cpp OpenStash).
-struct PromptStashSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptStash";
-};
-
-// PromptExtract as an order target (ShowHud runs after it): at an extraction point, E ends the round (the World's own).
-struct PromptExtractSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptExtract";
-};
 
 // What the focus card's action says at a deploy gate under the team rule's departure rules: the interaction key sets
 // off (prompt.deploy), and, when the players set off together, how many of the players there have
