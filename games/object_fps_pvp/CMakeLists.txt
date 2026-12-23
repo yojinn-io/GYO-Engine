@@ -105,6 +105,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Loot.cpp
     src/world/LootChests.cpp
     src/world/MoveItems.cpp
+    src/world/WearItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
@@ -156,7 +157,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Save.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp
-    src/client/SoloScreen.cpp)
+    src/client/SoloScreen.cpp
+    src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
 if(MSVC)

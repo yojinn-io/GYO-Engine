@@ -20,6 +20,11 @@ std::size_t CarriedHeight(const std::span<const CarriedItem> list) {
 
 bool CanWield(const GameRules& rules, const std::uint32_t slot) { return slot != 0 && slot <= rules.slots.size() && rules.slots[slot - 1].wield; }
 
+bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot) {
+    if (slot != nullptr && slot->wear) return true;
+    return std::none_of(rules.slots.begin(), rules.slots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(item, own); });
+}
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {

@@ -7,6 +7,7 @@
 //                    (net ServerMessage)                  the entries it refused
 //   CarriedOut       Match -> the player's Client         the settlement: how its round ended and what it carries out
 //   EndRound         a World message at the Match         the game or the map's rules end a player's game (SettleRounds)
+//   WearCarried      Client -> Match (net ClientMessage)  what the player wears where the stage says so (WearItems.hpp)
 //   LeaveMatch       Client -> Match (net ClientMessage)  the player leaves this match (who: the connection's user)
 //   LeftMatch        Match -> the Client that left        the Match let its player depart (LeaveOnRequest)
 //                    (net ServerMessage)
@@ -41,6 +42,14 @@ struct HandInCarried final {
     std::uint64_t request = 0;
     std::vector<CarriedItem> items;
     friend bool operator==(const HandInCarried&, const HandInCarried&) = default;
+};
+
+// The whole list the player wears (pvp-safehouse-body declaration 4.2): sent again or one missed on the way, the latest is
+// all there is to know. Unlike a hand-in nothing leaves the save, so there is no request and no receipt.
+struct WearCarried final {
+    static constexpr bool kInSummary = false;
+    std::vector<CarriedItem> items;
+    friend bool operator==(const WearCarried&, const WearCarried&) = default;
 };
 
 // An entry of a handed-in list the Match did not make: its place in the tree, in pre-order (0: the first; each item
@@ -100,11 +109,13 @@ struct LeftMatch final {
 };
 
 [[nodiscard]] GYO::Engine::Net::Codec<HandInCarried> HandInCarriedCodec();
+[[nodiscard]] GYO::Engine::Net::Codec<WearCarried> WearCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedReceived> CarriedReceivedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedOut> CarriedOutCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<LeaveMatch> LeaveMatchCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<LeftMatch> LeftMatchCodec();
 
+// (WearCarried is registered by RegisterWearItems.)
 // Registers the six messages, and the five on the wire with the net Module (HandInCarried and LeaveMatch as client
 // messages, the replies as server messages sent to their peer). Every networked end calls it, in the same place of its
 // registrations.

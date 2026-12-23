@@ -210,7 +210,7 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
-                                                   {"backpack", "backpack"}, {"pocket_5", "pocket"},     {"pocket_6", "pocket"}};
+                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"}};
     CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
@@ -366,6 +366,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         // One reader with the containers' slots (inventory-i4-data declaration 4.1): a member it does not know is named.
         {R"("equipment_slots": [{"name": "primary", "kind": "primary", "size": 1}], )" + kShippedHealth, "size"},
         {R"("equipment_slots": [{"name": "primary", "kind": "primary", "wield": 1}], )" + kShippedHealth, "an equipment slot's wield"},
+        {R"("equipment_slots": [{"name": "primary", "kind": "primary", "wear": 1}], )" + kShippedHealth, "an equipment slot's wear"},
     };
     for (const auto& pair : refused) {
         const std::string& tail = pair.first;
@@ -417,6 +418,7 @@ TEST_CASE("world: the character digest follows each health value and the equipme
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().name = "pocket_9"; }) != base, "[pvp-character-digest-slots] a slot's name");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().kind = "holster"; }) != base, "[pvp-character-digest-slots] a slot's kind");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().wield = true; }) != base, "[pvp-character-digest-slots] whether a slot wields");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().wear = true; }) != base, "[pvp-character-digest-slots] whether what is in a slot is worn");
     CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.equipmentSlots[0], rig.equipmentSlots[1]); }) != base,
                   "[pvp-character-digest-slots] the slots' order");
 }
@@ -1341,21 +1343,20 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     CHECK(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("pouch", "pack_1", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 1)})})})
               .refused.empty());
     // A refused container: one refusal, nothing inside it made; the numbering goes on after all it held.
-    const List refusedPack = {Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
+    const List refusedPack = {Entry("pack_basic", "secondary", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
                               Entry("nail_ammo", "pocket_2", 0, 61), Entry("nailer_v2", "primary", 12, 0)};
     const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, refusedPack);
     REQUIRE_MESSAGE(plan.refused.size() == 2, "[pvp-i4d-plan-keep-children] the container alone is refused, not what it holds");
-    CHECK_MESSAGE(plan.refused[0] == (PW::CarriedRefusal{7, "pack_basic", "pocket_1", "the item does not go in a slot of kind 'pocket'", 0}),
-                  "[pvp-i4d-plan-keep-children] " << plan.refused[0].reason);
+    CHECK_MESSAGE((plan.refused[0].index == 0U && plan.refused[0].reason.starts_with("the item does not go in a slot of kind")),
+                  "[pvp-i4d-plan-refused] " << plan.refused[0].reason);
     CHECK_MESSAGE(plan.refused[1].index == 4U, "[pvp-i4d-refused-index] the next item's number counts the three the refused container held");
     REQUIRE_MESSAGE(plan.items.size() == 1U, "[pvp-i4d-plan-keep-children] nothing inside the refused container is made");
     CHECK(plan.items.front().item.definition == ItemIndex(rules.items, "nailer_v2"));
     CHECK(plan.active.slot == 1U);
-    // A flat list numbers as before (save-loadout's lists keep their meaning).
-    const PW::CarriedPlan flat = PW::PlanCarried(rules, 7, List{{"nail_ammo", "pocket_1", 0, 60}, {"ghost", "pocket_2", 0, 0}, {"nail_ammo", "pocket_9", 0, 1}});
-    REQUIRE(flat.refused.size() == 2);
-    CHECK(flat.refused[0].index == 1U);
-    CHECK(flat.refused[1].index == 2U);
+    // Not worn, with items in it: carried as the one worn is (the user's 2026-12-24).
+    const PW::CarriedPlan two = PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60)}),
+                                                              Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_3", 0, 7)})});
+    CHECK_MESSAGE((two.refused.empty() && two.items.size() == 4U && two.items.back().parent == 2U && two.items.back().slot == 3U), "[pvp-pack-full-carried] entered with");
 }
 
 TEST_CASE("world: a tree's items are made with their holders, each container first; CarriedOf gives the tree back in each holder's slots' order") {

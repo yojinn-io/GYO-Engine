@@ -271,7 +271,7 @@ TEST_CASE("world: loot chest: a search stops when the searcher walks out of reac
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-chest-stops] dead");
 }
 
-TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways") {
+TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways; a pack goes in empty") {
     SearchMatch match(KnownChest(kBefore));
     const K::EntityId player = match.Carrying(PackAndNails(), kFeet);
     K::World& world = match.World();
@@ -288,6 +288,9 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
 
     CHECK_MESSAGE(!match.Ask(player, Move(fifty, kChest, 5)).refused, "[pvp-chest-any] nails");
     CHECK_MESSAGE(!match.Ask(player, Move(gun, kChest, 12)).refused, "[pvp-chest-any] a gun, in the last slot");
+    CHECK_MESSAGE(match.Ask(player, Move(ownPack, kChest, 7)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] a pack with nails in it");
+    CHECK((in(ownPack) == std::pair{player, kBackpack} && in(packed) == std::pair{ownPack, 1U}));
+    CHECK_MESSAGE(!match.Ask(player, Move(packed, player, kPocket1 + 2)).refused, "the nails out of it");
     CHECK_MESSAGE(!match.Ask(player, Move(ownPack, kChest, 7)).refused, "[pvp-chest-any] a pack");
     CHECK((in(fifty) == std::pair{kChest, 5U} && in(gun) == std::pair{kChest, 12U} && in(ownPack) == std::pair{kChest, 7U}));
     CHECK_MESSAGE(match.Ask(player, Move(fifty, kChest, 13)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-chest-slots] twelve slots, no more");
@@ -298,10 +301,20 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
     CHECK_MESSAGE(!match.Ask(player, Move(gun, player, kPrimary)).refused, "back in its own slot");
     CHECK_MESSAGE(!match.Ask(player, Move(ownPack, player, kBackpack)).refused, "back on the back");
 
-    // A swap: the packs change places, each with what is inside; nails and a gun do not, whichever is dragged.
-    CHECK_MESSAGE(!match.Ask(player, Move(chestPack, player, kBackpack)).refused, "[pvp-chest-swap] a pack for a pack");
-    CHECK_MESSAGE((in(chestPack) == std::pair{player, kBackpack} && in(ownPack) == std::pair{kChest, 4U}), "[pvp-chest-swap] the two changed places");
-    CHECK_MESSAGE((in(packed) == std::pair{ownPack, 1U}), "[pvp-chest-swap] what was inside went along");
+    // A swap: the pack worn stays; one in a pocket changes places with the chest's, both empty; with nails in it, it does
+    // not, whichever is dragged. Nails and a gun do not either.
+    const std::uint32_t pocket = kPocket1 + 3;
+    CHECK_MESSAGE(match.Ask(player, Move(chestPack, player, kBackpack)).refused == PW::ItemRefusal::SlotTaken, "[pvp-chest-swap-worn] what is worn is put down first");
+    REQUIRE(!match.Ask(player, Move(ownPack, player, pocket)).refused);
+    CHECK_MESSAGE(!match.Ask(player, Move(chestPack, player, pocket)).refused, "[pvp-chest-swap] a pack for a pack");
+    CHECK_MESSAGE((in(chestPack) == std::pair{player, pocket} && in(ownPack) == std::pair{kChest, 4U}), "[pvp-chest-swap] the two changed places");
+    REQUIRE(!match.Ask(player, Move(chestPack, player, kBackpack)).refused);
+    REQUIRE(!match.Ask(player, Move(packed, chestPack, 1)).refused);
+    REQUIRE(!match.Ask(player, Move(chestPack, player, pocket)).refused);
+    CHECK_MESSAGE(match.Ask(player, Move(ownPack, player, pocket)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] the chest's dragged");
+    CHECK_MESSAGE(match.Ask(player, Move(chestPack, kChest, 4)).refused == PW::ItemRefusal::NotEmpty, "[pvp-chest-pack-empty] one's own dragged");
+    CHECK_MESSAGE((in(chestPack) == std::pair{player, pocket} && in(ownPack) == std::pair{kChest, 4U} && in(packed) == std::pair{chestPack, 1U}),
+                  "[pvp-chest-pack-empty] nothing moved");
     CHECK_MESSAGE(match.Ask(player, Move(gun, kChest, 2)).refused == PW::ItemRefusal::SlotTaken, "[pvp-chest-any-chest-only] the nails do not go where the gun was");
     CHECK_MESSAGE(match.Ask(player, Move(chestNails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] nor the other way");
     CHECK((in(gun) == std::pair{player, kPrimary} && in(chestNails) == std::pair{kChest, 2U}));
@@ -398,6 +411,11 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             REQUIRE_MESSAGE(places.insert({in->holder, in->slot}).second, "[pvp-chest-conservation] a slot with two items, " << in->holder << " " << in->slot);
             REQUIRE_MESSAGE((in->holder == kChest || world.Get<PW::PlayerBody>(in->holder) != nullptr || world.Get<PW::Item>(in->holder) != nullptr),
                             "[pvp-chest-conservation] a holder that is gone, item " << id);
+            // In a pack: no pack, and nothing at all while the pack is in the chest.
+            if (world.Get<PW::Item>(in->holder) == nullptr) continue;
+            REQUIRE_MESSAGE(world.Get<PW::Item>(id)->definition != match.pack, "[pvp-chest-pack-empty] a pack in a pack, item " << id);
+            const PW::ItemIn* outer = world.Get<PW::ItemIn>(in->holder);
+            REQUIRE_MESSAGE((outer == nullptr || outer->holder != kChest), "[pvp-chest-pack-empty] a pack in the chest with item " << id);
         }
         // What was dropped is picked up again (a pack: E searches it, E again picks it up), so the moves do not run out.
         for (const K::EntityId id : world.Keys<PW::OnGround>()) {

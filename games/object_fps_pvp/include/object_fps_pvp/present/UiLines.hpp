@@ -25,7 +25,7 @@ namespace object_fps_pvp::present {
 //
 //   { "version": 1, "lines": [ { "line": "prompt.pickup", "text": "[{key}] 拾う" },
 //                              { "line": "item.count", "text": "{name} ×{count}" },
-//                              { "line": "slot.pocket_1", "text": "ポケット 1" } ] }
+//                              { "line": "slot.pocket_1", "text": "所持品 1" } ] }
 
 // The lines the game knows. Another line: a value here and its row in the table (UiLines.cpp).
 enum class UiLine : std::uint8_t {
@@ -42,6 +42,14 @@ enum class UiLine : std::uint8_t {
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
+    ItemMissed,      // item.missed (a drag released on no slot)
+    ItemDrop,        // item.drop: what X does with the item selected (to the ground)
+    ItemWear,        // item.wear: {item} (dragged where letting it go wears it)
+    ItemWearTaken,   // item.wear.taken: {item} (dragged there, one's own worn already)
+    ItemNotHere,     // item.not_here: {item} (dragged over a slot it does not go in)
+    ItemWornFirst,   // item.worn_first: {item} (one's own worn, which is put down first)
+    ItemHolds,       // item.holds (others are in the item)
+    ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
     RefusalNotPlaying,
@@ -55,6 +63,8 @@ enum class UiLine : std::uint8_t {
     RefusalSlotTaken,
     RefusalBadCount,
     RefusalNotRevealed,
+    RefusalWornFromSave,
+    RefusalNotEmpty,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashUnknownItem,   // refusal.stash.unknown_item: {item}
@@ -62,9 +72,10 @@ enum class UiLine : std::uint8_t {
     StashNoSlot,        // refusal.stash.no_slot
     StashNoRoom,        // refusal.stash.no_room
     StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
-    // stash.*: what a move of the stash page says.
+    // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}
+    StashCount,    // stash.count: {count}
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

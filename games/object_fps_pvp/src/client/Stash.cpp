@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ const char* ToString(const StashRefusalCode code) noexcept {
     case StashRefusalCode::Cycle: return "Cycle";
     case StashRefusalCode::TooDeep: return "TooDeep";
     case StashRefusalCode::SlotTaken: return "SlotTaken";
+    case StashRefusalCode::NotEmpty: return "NotEmpty";
     }
     return "Unknown";
 }
@@ -54,12 +56,41 @@ StashRefusalCode RefusalOf(const PW::PlaceProblem problem) {
     switch (problem) {
     case PW::PlaceProblem::NoSuchSlot: return StashRefusalCode::NoSuchSlot;
     case PW::PlaceProblem::WrongKind: return StashRefusalCode::WrongKind;
+    case PW::PlaceProblem::NotEmpty: return StashRefusalCode::NotEmpty;
     // Not from the stash (its item is in no carried tree); as the World's request, no place for it.
     case PW::PlaceProblem::Cycle: return StashRefusalCode::Cycle;
     case PW::PlaceProblem::TooDeep: return StashRefusalCode::TooDeep;
     case PW::PlaceProblem::Taken: return StashRefusalCode::SlotTaken;
     }
     return StashRefusalCode::NoSuchSlot;
+}
+
+// Of a move from one carried slot to another (CarriedPlacer::Move). The last ones are the World's alone: a player's state,
+// its reach, a search and a count asked, which a save has none of.
+StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
+    switch (refusal) {
+    case PW::ItemRefusal::Gone: return StashRefusalCode::NoEntry;
+    case PW::ItemRefusal::NoSuchSlot: return StashRefusalCode::NoSuchSlot;
+    case PW::ItemRefusal::WrongKind: return StashRefusalCode::WrongKind;
+    case PW::ItemRefusal::NotEmpty: return StashRefusalCode::NotEmpty;
+    case PW::ItemRefusal::Cycle: return StashRefusalCode::Cycle;
+    case PW::ItemRefusal::TooDeep: return StashRefusalCode::TooDeep;
+    case PW::ItemRefusal::SlotTaken: return StashRefusalCode::SlotTaken;
+    case PW::ItemRefusal::NoPlayer:
+    case PW::ItemRefusal::NotPlaying:
+    case PW::ItemRefusal::NotAlive:
+    case PW::ItemRefusal::OutOfReach:
+    case PW::ItemRefusal::BadCount:
+    case PW::ItemRefusal::NotRevealed:
+    case PW::ItemRefusal::WornFromSave: break;
+    }
+    GYO_UNREACHABLE();
+}
+
+// Whether a carried item goes into the stash as it is: one that can be worn goes empty.
+bool Stashable(const PW::GameRules& rules, const PW::CarriedItem& item) {
+    const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
+    return item.contents.empty() || !definition || PW::HoldsIn(rules, rules.items[*definition], nullptr);
 }
 
 using TakeError = Base::Error<StashRefusalCode>;
@@ -129,13 +160,16 @@ StashMove OfShown(const PlayerSave& save, StashMove move, const std::string_view
 
 } // namespace
 
-StashMove PutAway(const PlayerSave& save, const std::size_t index) { return PutAway(save, std::span<const std::size_t>(&index, 1)); }
+StashMove PutAway(const PW::GameRules& rules, const PlayerSave& save, const std::size_t index) {
+    return PutAway(rules, save, std::span<const std::size_t>(&index, 1));
+}
 
-StashMove PutAway(const PlayerSave& save, const std::span<const std::size_t> item) {
+StashMove PutAway(const PW::GameRules& rules, const PlayerSave& save, const std::span<const std::size_t> item) {
     StashMove move;
     move.save = save;
     const std::optional<PW::CarriedItem> taken = TakeCarried(move.save.carried, item);
     if (!taken) return Refused(save, StashRefusalCode::NoEntry);
+    if (!Stashable(rules, *taken)) return Refused(save, StashRefusalCode::NotEmpty, StashedItem{taken->item, taken->rounds, taken->count, taken->contents});
     AddToStash(move.save, *taken);
     move.item = move.save.stash.back();
     return move;
@@ -143,40 +177,21 @@ StashMove PutAway(const PlayerSave& save, const std::span<const std::size_t> ite
 
 StashMove MoveCarried(const PW::GameRules& rules, const PlayerSave& save, const std::span<const std::size_t> item,
                       const std::span<const std::size_t> holder, const std::string_view slot) {
-    StashMove move;
-    move.save = save;
-    const std::optional<PW::CarriedItem> taken = TakeCarried(move.save.carried, item);
+    std::vector<PW::CarriedItem> carried = save.carried;
+    const std::optional<PW::CarriedItem> taken = TakeCarried(carried, item);
     if (!taken) return Refused(save, StashRefusalCode::NoEntry);
     const StashedItem moved{taken->item, taken->rounds, taken->count, taken->contents};
-    CarriedPlacer onto(rules, save.carried);
-    if (const std::optional<std::uint32_t> left = onto.PutOnto(item, holder, slot)) {
-        move.save.carried = onto.Carried();
-        move.item = moved;
-        move.item.count -= *left;
-        move.slots.emplace_back(slot);
-        move.left = *left;
-        return move;
-    }
-    // Into itself, or into what is inside it.
-    if (holder.size() >= item.size() && std::equal(item.begin(), item.end(), holder.begin())) {
-        return Refused(save, StashRefusalCode::Cycle, moved);
-    }
-    // The holder's indices once the item has left its list: one less where it came after the item in that list.
-    std::vector<std::size_t> into(holder.begin(), holder.end());
-    const std::size_t depth = item.size() - 1;
-    if (into.size() > depth && std::equal(item.begin(), item.begin() + static_cast<std::ptrdiff_t>(depth), into.begin()) &&
-        into[depth] > item[depth]) {
-        --into[depth];
-    }
-    const std::optional<std::uint32_t> definition = PW::FindItem(rules, taken->item);
-    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, moved);
-    CarriedPlacer placer(rules, move.save.carried);
-    const std::optional<PW::PlaceProblem> problem =
-        placer.PlaceIn(PW::PickupContent{*definition, taken->rounds, taken->count}, taken->contents, into, slot);
-    if (problem) return Refused(save, RefusalOf(*problem), moved);
+    if (!PW::FindItem(rules, taken->item)) return Refused(save, StashRefusalCode::UnknownItem, moved);
+    CarriedPlacer placer(rules, save.carried);
+    const MovedItem done = placer.Move(item, holder, slot);
+    if (done.refused) return Refused(save, RefusalOf(*done.refused), moved);
+    StashMove move;
+    move.save = save;
     move.save.carried = placer.Carried();
     move.item = moved;
+    move.item.count -= done.left;
     move.slots.emplace_back(slot);
+    move.left = done.left;
     return move;
 }
 
@@ -226,6 +241,7 @@ StashMove TakeOutTo(const PW::GameRules& rules, const PlayerSave& save, const st
         }
         // Another item there goes into the stash, where this one was.
         const PW::CarriedItem out = *TakeCarried(move.save.carried, path);
+        if (!Stashable(rules, out)) return Refused(save, StashRefusalCode::NotEmpty, stashed);
         move.save.stash.insert(stashAt, StashedItem{out.item, out.rounds, out.count, out.contents});
     }
     CarriedPlacer placer(rules, move.save.carried);
@@ -238,12 +254,13 @@ StashMove TakeOutTo(const PW::GameRules& rules, const PlayerSave& save, const st
     return move;
 }
 
-Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const std::size_t index) {
-    return MoveInSave(path, [&](const PlayerSave& save) { return PutAway(save, index); });
+Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const PW::GameRules& rules, const std::size_t index) {
+    return MoveInSave(path, [&](const PlayerSave& save) { return PutAway(rules, save, index); });
 }
 
-Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const std::span<const std::size_t> item, const std::string_view shown) {
-    return MoveInSave(path, [&](const PlayerSave& save) { return OfShown(save, PutAway(save, item), shown); });
+Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const PW::GameRules& rules, const std::span<const std::size_t> item,
+                                                   const std::string_view shown) {
+    return MoveInSave(path, [&](const PlayerSave& save) { return OfShown(save, PutAway(rules, save, item), shown); });
 }
 
 Base::Result<StashMove, SaveFailure> MoveCarriedInSave(const std::string& path, const PW::GameRules& rules, const std::span<const std::size_t> item,

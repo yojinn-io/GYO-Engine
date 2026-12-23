@@ -17,8 +17,13 @@ namespace {
 std::optional<PlaceProblem> CheckFits(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
     const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(holder);
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
-    // What goes into a place is an item the rules know (on the ground, or in the authority's trees).
-    if (!sim::GoesIn(*into.DefinitionOf(what.item), slots[slot - 1])) return PlaceProblem::WrongKind;
+    const sim::ItemDefinition* definition = into.DefinitionOf(what.item);
+    if (definition == nullptr || !sim::GoesIn(*definition, slots[slot - 1])) return PlaceProblem::WrongKind;
+    // What can be worn keeps what is in it wherever its holder has a slot to wear it in (a player, a corpse), though only
+    // worn it is open; into any other holder (a chest) it goes empty.
+    const bool keeps = HoldsIn(into.Rules(), *definition, nullptr) ||
+                       std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(*definition, own); });
+    if (what.height > 1 && !keeps) return PlaceProblem::NotEmpty;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
     return std::nullopt;
@@ -50,7 +55,9 @@ PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& it
     // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
     GYO_ASSERT(!definition.stack || count.has_value());
     if (!definition.stack) {
-        const auto found = std::find_if(places.begin(), places.end(), free);
+        const auto slotOf = [&](const HeldPlace& place) { return &tree.SlotsOf(place.holder)[place.slot - 1]; };
+        auto found = std::find_if(places.begin(), places.end(), [&](const HeldPlace& place) { return HoldsIn(tree.Rules(), definition, slotOf(place)) && free(place); });
+        if (found == places.end()) found = std::find_if(places.begin(), places.end(), free);
         if (found == places.end()) {
             plan.refused = PickupRefusal::NoSlot;
         } else {
@@ -96,6 +103,7 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
     switch (problem) {
     case PlaceProblem::NoSuchSlot: return ItemRefusal::NoSuchSlot;
     case PlaceProblem::WrongKind: return ItemRefusal::WrongKind;
+    case PlaceProblem::NotEmpty: return ItemRefusal::NotEmpty;
     case PlaceProblem::Cycle: return ItemRefusal::Cycle;
     case PlaceProblem::TooDeep: return ItemRefusal::TooDeep;
     case PlaceProblem::Taken: return ItemRefusal::SlotTaken;
@@ -168,7 +176,17 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     // is a move into that holder as any other: not into one the actor has not been shown.
     const Placing back{there->item, there->id, into.HeightOf(there->id)};
     if (op.kind == ItemOpKind::Move && accessToHolder(from.in) == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
-    if (op.kind != ItemOpKind::Move || CheckFits(source, back, from.in, from.slot)) return refuse(ItemRefusal::SlotTaken);
+    if (op.kind != ItemOpKind::Move) return refuse(ItemRefusal::SlotTaken);
+    // What is worn is not changed for another holder's, whichever of the two is dragged (the user's 2026-12-23): one puts
+    // one's own down first.
+    const auto worn = [](const ItemTree& tree, const K::EntityId holder, const std::uint32_t slot) {
+        const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(holder);
+        return slot != 0 && slot <= slots.size() && slots[slot - 1].wear;
+    };
+    if (plan.from != plan.into && (worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))) return refuse(ItemRefusal::SlotTaken);
+    if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot)) {
+        return refuse(*kept == PlaceProblem::NotEmpty ? ItemRefusal::NotEmpty : ItemRefusal::SlotTaken);
+    }
     plan.effect = SwapItems{op.item, there->id};
     return plan;
 }
