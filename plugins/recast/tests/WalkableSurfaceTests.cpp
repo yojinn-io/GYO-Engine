@@ -267,6 +267,18 @@ TEST_CASE("surface: nowhere to stand is an empty surface") {
     CHECK(Build({Floor(20)}, Volume(20), kBody, [](Vec3i) { return false; }).surface.polygons.empty());
 }
 
+// Where no cell has one on all four sides, Recast's usual regions are none at all, which it does not call a failure.
+TEST_CASE("surface: a floor narrow all over is a surface too") {
+    const auto narrow = [](const std::int32_t side, const std::int32_t radius) {
+        const Built built = Build({Floor(side)}, Volume(side), {radius, 20, 8});
+        CHECK(DoubleArea(built.surface) == 2 * 2 * 2);
+        CHECK(built.surface.watershedRefused.has_value());
+        CheckExact(built, 8);
+    };
+    narrow(2, 0);
+    narrow(4, 1);
+}
+
 // Worlds of boxes at every height. The listed seeds are ones where Recast's own outline between two regions, a straight
 // line, cuts across cells that are not walkable (WalkableSurface.cpp, DistinguishNeighbours); about one in four hundred.
 TEST_CASE("surface: the polygons are exactly the cells kept, on random worlds") {
@@ -405,7 +417,30 @@ TEST_CASE("surface: more detail than Recast can number is refused") {
     }
     const auto surface = BuildWalkableSurface({Volume(kSide), solids, {1, 20, 8}, {}});
     REQUIRE_FALSE(surface.has_value());
-    CHECK(surface.error().code == RecastErrorCode::BuildFailed);
+    CHECK(surface.error().message == "too many regions");
+}
+
+TEST_CASE("surface: more floors over one another than Recast can tell apart are refused") {
+    const auto plates = [](const std::int32_t count) {
+        std::vector<CellBox> solids;
+        for (std::int32_t i = 0; i < count; ++i) solids.push_back({{0, 8 * i, 0}, {4, 8 * i + 1, 4}});
+        return BuildWalkableSurface({{{0, 0, 0}, {4, 8 * count, 4}}, solids, {0, 4, 1}, {}});
+    };
+    const auto most = plates(63);
+    REQUIRE(most.has_value());
+    CHECK(DoubleArea(*most) == 2 * 63 * 4 * 4);
+    // Recast says so in its log only, and past 255 not even there.
+    CHECK_FALSE(plates(64).has_value());
+    CHECK_FALSE(plates(300).has_value());
+}
+
+TEST_CASE("surface: a body is as high as Recast can measure, or refused with the limit") {
+    const std::vector<CellBox> steps{Floor(20), {{10, 0, 0}, {20, 8, 20}}};
+    CHECK(DoubleArea(Build(steps, Volume(20), {2, 247, 8}).surface) == 2 * 16 * 16);
+    const auto refused = BuildWalkableSurface({Volume(20), steps, {2, 248, 8}, {}});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().code == RecastErrorCode::InvalidRequest);
+    CHECK(refused.error().message == "a body's height and step are at most 255 cells together, not 248 and 8");
 }
 
 TEST_CASE("surface: what it does not take is refused") {
