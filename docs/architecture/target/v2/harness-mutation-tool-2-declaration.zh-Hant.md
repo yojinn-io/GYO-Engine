@@ -37,7 +37,7 @@
 - **追加兩件**（主會話 2026-12-23，同一個檔）：
   - (a) 只改根目錄 README 的文件 PR 也會起全建置。三個檔（`README.md`、`README.en.md`、`README.zh-Hant.md`）加進同一份名單；其他目錄的 README 不加，有測試會讀（例：`tests/common/text/fonts/README.md`）。L1 不跟著改：名單錯時要有它兜底，根目錄 README 的 PR 又很少。
   - (b) Mac 段的 `--parallel 6` 管不到 DXC 的子建置。它是另一次 `cmake --build`，沒帶 `-j`，會用滿全部核心。Mac 段改成同時設 `CMAKE_BUILD_PARALLEL_LEVEL`，值取 `local_check.json` 的 `parallel`，呼叫的人設得更小時用他的。
-  - (b) 的量測：同形的 `ExternalProject_Add`（工作只 `sleep`，在 16 核的 Linux 容器裡跑）不設時同時 18 個工作，設 6 是 6，設 3 是 3。Mac 上的真子建置還沒量。內外兩層各自算，最多約 6＋5 個，不是合計 6 個。
+  - (b) 的量測：同形的 `ExternalProject_Add`（工作只 `sleep`，在 16 核的 Linux 容器裡跑）不設時同時 18 個工作，設 6 是 6，設 3 是 3。Mac 上用真的子建置（同一條命令，16 核）：不設時最多同時 18 個編譯程序，設 6 時最多 6 個。內外兩層各自算，最多約 6＋5 個，不是合計 6 個。
 
 ### (4) Mac 起不了新程式時的替代路徑
 
