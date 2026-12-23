@@ -33,10 +33,14 @@
 - **現況**：`local_check.py` 用 `ci_scope.docs_only` 判斷，只有 `docs/` 算文件。里程碑 PR 改了 `tests/common/mutation/history/` 和 `tools/milestones.json`，兩個都會起全建置。
 - **改法**：`local_check.json` 加一份「不影響建置的資料檔」名單，先放這兩項；`check` 與 `build_reusable` 兩處都用同一個判斷。沒有測試讀這兩處的真檔（測試都用自己的假資料）。
 - **不動 L1**：`ci_scope.py` 不改，L1 照跑，名單寫錯時由它兜底。
+- **追加兩件**（主會話 2026-12-23，同一個檔）：
+  - (a) 只改根目錄 README 的文件 PR 也會起全建置。三個檔（`README.md`、`README.en.md`、`README.zh-Hant.md`）加進同一份名單；其他目錄的 README 不加，有測試會讀（例：`tests/common/text/fonts/README.md`）。L1 不跟著改：名單錯時要有它兜底，根目錄 README 的 PR 又很少。
+  - (b) Mac 段的 `--parallel 6` 管不到 DXC 的子建置。它是另一次 `cmake --build`，沒帶 `-j`，會用滿全部核心。Mac 段改成同時設 `CMAKE_BUILD_PARALLEL_LEVEL`，值取 `local_check.json` 的 `parallel`，呼叫的人設得更小時用他的。
+  - (b) 的量測：同形的 `ExternalProject_Add`（工作只 `sleep`，在 16 核的 Linux 容器裡跑）不設時同時 18 個工作，設 6 是 6，設 3 是 3。Mac 上的真子建置還沒量。內外兩層各自算，最多約 6＋5 個，不是合計 6 個。
 
 ### (4) Mac 起不了新程式時的替代路徑
 
-- **`local_check.py run --only linux`**：跑文件段與 Linux 段。紀錄寫 `mac: not run`、`build: linux-only`、`passed: false`，所以 push 關卡與沿用都不會把它當通過。結束碼：Linux 段過 3（不是 0，免得被當成通過）、失敗或主機不可用 1。
+- **`local_check.py run --only linux`**：跑文件段與 Linux 段。紀錄寫 `mac: not run`、`build: linux-only`、`passed: false`，所以 push 關卡與沿用都不會把它當通過。結束碼：Linux 段過 3（不是 0，免得被當成通過）、失敗或主機不可用 1。同分支已有完整通過的紀錄時照樣沿用（結束碼 0）；只有「主機不可用」的紀錄不沿用，Linux 段照跑。
 - **`container_run.py plan --in-container`**：在 Linux 主機的容器裡 clone、configure、跑同一支 `plan`，把 `plan.json` 拿回來，之後的 `start` 照舊。台帳與各次的 `summary.json` 先送進去，選取的順序與估時才會和本機一樣。做法照 `respawn-yaw` 卡的 `plan_in.sh`（實際用過）。用完即刪容器與 volume；head 要先 push（`start` 本來就要）。
 - **驗收**：同一個 head 本機與容器各產一份 plan，`selection` 相同。Mac 與 Linux 的建置目標不同，若有差異逐條說明，不算失敗。
 

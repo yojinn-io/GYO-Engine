@@ -94,8 +94,8 @@
    "id": "hh-documents-fail",
    "what": "document findings fail the check while they are to be reported only",
    "file": "build/ci/local/local_check.py",
-   "find": "    documents_block = SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
-   "replace": "    documents_block = bool(entry[\"documents\"])",
+   "find": "    return SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
+   "replace": "    return bool(entry[\"documents\"])",
    "command": [
     "{python}",
     "-B",
@@ -688,7 +688,7 @@
    "id": "documents-fix-rebuilds",
    "what": "a build whose documents failed is not reused after they are fixed",
    "file": "build/ci/local/local_check.py",
-   "find": "    candidates = [entry for entry in records.built() if entry.get(\"branch\") == branch]",
+   "find": "    candidates = [entry for entry in records.built(builds) if entry.get(\"branch\") == branch]",
    "replace": "    candidates = [entry for entry in records.passed() if entry.get(\"branch\") == branch]",
    "command": [
     "{python}",
@@ -710,8 +710,8 @@
    "id": "lc-linux-only-passes",
    "what": "a check without the Mac segment is recorded as a passed one, so it opens the push gate",
    "file": "build/ci/local/local_check.py",
-   "find": "entry[\"build\"] not in (\"failed\", LINUX_ONLY)",
-   "replace": "entry[\"build\"] != \"failed\"",
+   "find": "entry[\"build\"] in (*BUILT, \"exempt\")",
+   "replace": "entry[\"build\"] in (*BUILT, \"exempt\", LINUX_ONLY)",
    "expect": "(FAIL|ERROR): test_a_check_without_the_mac_is_no_passed_one ",
    "guards": [
     "harness-mutation-tool-2-declaration 1(4)"

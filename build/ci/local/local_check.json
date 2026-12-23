@@ -2,7 +2,7 @@
   "schema": 1,
   "base_ref": "origin/master",
   "reuse_window": 50,
-  "data": ["tests/common/mutation/history/", "tools/milestones.json"],
+  "data": ["tests/common/mutation/history/", "tools/milestones.json", "README.md", "README.en.md", "README.zh-Hant.md"],
   "gate": {
     "blocking": false,
     "declaration": "docs/architecture/target/v2/card-flow.zh-Hant.md"

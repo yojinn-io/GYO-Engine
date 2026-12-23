@@ -287,7 +287,8 @@ class CheckTests(WorkspaceTest):
 
     def test_a_data_file_builds_nothing_and_one_beside_it_does(self):
         for path, build in (("tests/common/mutation/history/snapshot.jsonl", "exempt"), ("tools/milestones.json", "exempt"),
-                            ("tools/milestones.json.py", "passed")):
+                            ("README.zh-Hant.md", "exempt"), ("tools/milestones.json.py", "passed"),
+                            ("tools/README.md", "passed")):
             with self.subTest(path):
                 self.ws.write(path, "{}\n")
                 self.ws.commit("data")
@@ -316,6 +317,13 @@ class CheckTests(WorkspaceTest):
             with self.subTest(result):
                 status, entry = self.run_without_the_mac({"result": result})
                 self.assertEqual((status, entry["build"], entry["passed"]), (1, "failed", False))
+
+    def test_a_check_without_the_mac_runs_the_linux_segment_a_degraded_one_left_out(self):
+        self.code_change()
+        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": self.ws.repository.branch(),
+                                           "passed": True, "build": "degraded"})
+        status, entry = self.run_without_the_mac({"result": "passed"})
+        self.assertEqual((status, entry["build"]), (3, local_check.LINUX_ONLY))
 
     def test_a_check_without_the_mac_fails_on_its_documents(self):
         self.code_change()
@@ -647,10 +655,11 @@ class LinuxSegmentTests(unittest.TestCase):
 
 class MacSegmentTests(WorkspaceTest):
     def run_mac(self, failing):
-        commands = []
+        commands, self.environments = [], []
 
         def run(args, **options):
             commands.append(args)
+            self.environments.append(options.get("env"))
             step = "configure" if "--preset" in args else "build" if "--build" in args else "warnings"
             return subprocess.CompletedProcess(args, 1 if step == failing else 0, b"", b"")
 
@@ -673,6 +682,23 @@ class MacSegmentTests(WorkspaceTest):
             arguments, environment = local_check.compiler_cache(self.ws.repository)
         self.assertEqual(arguments, [f"-DCMAKE_C_COMPILER_LAUNCHER={program}", f"-DCMAKE_CXX_COMPILER_LAUNCHER={program}"])
         self.assertEqual((environment["CCACHE_BASEDIR"], environment["CCACHE_NOHASHDIR"]), (str(self.ws.repo), "true"))
+
+    def test_the_sub_builds_take_the_segment_s_jobs_or_the_caller_s_when_fewer(self):
+        # Without the variable a sub-build (the shader tools' DXC) takes every core, whatever the outer --parallel says.
+        for program in ("cache", "absent"):
+            (self.ws.root / "cache").write_text("")
+            for asked, jobs in ((None, "6"), ("2", "2"), ("12", "6"), ("", "6"), ("0", "6")):
+                caller = {} if asked is None else {"CMAKE_BUILD_PARALLEL_LEVEL": asked}
+                with self.subTest(asked=asked, program=program), \
+                     mock.patch.dict(local_check.SETTINGS["mac"], {"parallel": 6, "compiler_cache": {
+                         "program": str(self.ws.root / program), "languages": [], "environment": {}}}), \
+                     mock.patch.dict(local_check.os.environ, caller):
+                    if asked is None:
+                        local_check.os.environ.pop("CMAKE_BUILD_PARALLEL_LEVEL", None)
+                    _, commands = self.run_mac(None)
+                self.assertEqual(commands[1][-2:], ["--parallel", jobs])
+                self.assertEqual([e["CMAKE_BUILD_PARALLEL_LEVEL"] for e in self.environments[:2]], [jobs, jobs])
+                self.assertIn("PATH", self.environments[1])
 
     def test_a_missing_compiler_cache_builds_without_it(self):
         cache = {"program": str(self.ws.root / "absent"), "languages": ["C"], "environment": {}}
