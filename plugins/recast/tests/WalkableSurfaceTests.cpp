@@ -82,7 +82,7 @@ std::int64_t ConnectedCells(const Built& built, const std::int32_t maxStep) {
     for (const auto& [column, floors] : built.kept) {
         for (const std::int32_t floor : floors) {
             bool connected = false;
-            for (const Column offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
+            for (const Column& offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
                 const auto beside = built.kept.find({column.first + offset.first, column.second + offset.second});
                 if (beside == built.kept.end()) continue;
                 for (const std::int32_t other : beside->second) connected = connected || std::abs(other - floor) <= maxStep;
@@ -142,7 +142,7 @@ std::size_t CellParts(const Built& built, const std::vector<CellBox>& solids, co
         left.erase(left.begin());
         for (std::size_t i = 0; i < found.size(); ++i) {
             const auto [column, floor] = found[i];
-            for (const Column offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
+            for (const Column& offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
                 const Column beside{column.first + offset.first, column.second + offset.second};
                 for (std::int32_t other = floor - body.maxStep; other <= floor + body.maxStep; ++other) {
                     if (!left.contains({beside, other})) continue;

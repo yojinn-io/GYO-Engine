@@ -70,7 +70,8 @@ Check ReadSettings(const Json::Value& value, NavSettings& out) {
     const auto bodies = Get(*root, "bodies").AsArray();
     if (!bodies || bodies->Size() != 1) return Broken("the name of one body is expected (this version bakes one)", "bodies");
     for (const Json::Value item : *bodies) {
-        if (Check broken = Name(item, At("bodies", out.bodies.size()), out.bodies.emplace_back())) return broken;
+        const std::string path = At("bodies", out.bodies.size());
+        if (Check broken = Name(item, path, out.bodies.emplace_back())) return broken;
     }
     std::optional<Json::ObjectView> voxel;
     if (Check broken = ExactObject(Get(*root, "voxel"), {"size", "height"}, "voxel", "voxel", voxel)) return broken;
