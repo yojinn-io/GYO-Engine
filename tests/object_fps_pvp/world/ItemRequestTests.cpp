@@ -276,7 +276,7 @@ TEST_CASE("world: item requests: a drop puts the item before the player on the g
     CHECK_MESSAGE((atFeet.x == doctest::Approx(standing.x) && atFeet.z == doctest::Approx(standing.z)), "[pvp-i4m-drop-wall] at its feet: " << atFeet.x << ", " << atFeet.z);
     // A low box before a player, under its feet raised by the body's radius: the item lies on the box's top.
     match.World().Despawn(wall);
-    const float radius = match.World().Resource<PW::GameRules>()->body.radius;
+    const float radius = match.World().Resource<PW::GameRules>()->characters.Player().bodySize.radius;
     REQUIRE(radius > 0.2F);  // the box is 0.2 m high
     const K::EntityId boxed = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 20)}, {3.0F, 0.0F, 4.0F}, 0.0F);
     const Math::Vec3 boxedFeet = match.World().Get<PW::PlayerBody>(boxed)->feet;
@@ -820,7 +820,7 @@ TEST_CASE("world: item requests: E at a pack on the ground searches it; E again 
     match.World().Insert(inside, PW::ItemIn{pack, 1});
     match.Run(3);
     const PW::PlayerBody& body = *match.World().Get<PW::PlayerBody>(player);
-    const float eye = sim::EyeHeight(rules.body, false);
+    const float eye = sim::EyeHeight(rules.characters.Player().bodySize, false);
     const Math::Vec3 d = Math::Vec3{4.5F, 0.25F, 5.0F} - (body.feet + Math::Vec3{0.0F, eye, 0.0F});
     PW::PlayerInput press;
     press.present = 1;
@@ -992,7 +992,7 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(b);
     const Math::Vec3 top = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[match.Get<PW::Item>(pack)->definition].ground.size.y, 0.0F};
-    const Math::Vec3 d = top - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    const Math::Vec3 d = top - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F});
     PW::PlayerInput look;
     look.present = 1;
     look.yaw = std::atan2(d.x, d.z);

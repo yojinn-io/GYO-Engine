@@ -404,7 +404,7 @@ struct Coverage {
             Note("miss");
             return;
         }
-        const sim::BodyPart* part = Shipped()->character->parts.Find(shot.part);
+        const sim::BodyPart* part = Shipped()->characters.Player().parts.Find(shot.part);
         Note(part != nullptr ? part->name : "part?");
     }
 };
@@ -445,7 +445,7 @@ struct Lone {
         body.yaw = yaw;
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
-        combat.hp = rules.stats.maximumHp;
+        combat.hp = rules.characters.Player().stats.maximumHp;
         PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: PutCarried
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
@@ -562,7 +562,7 @@ void PlayFall(Coverage& coverage) {
         lone.Steer(id, Input(0, 0, 0));
         lone.Run(64 * 3);
         const PW::PlayerCombat& combat = lone.Combat(id);
-        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->stats.maximumHp) coverage.Note("landing");
+        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp) coverage.Note("landing");
     }
 }
 

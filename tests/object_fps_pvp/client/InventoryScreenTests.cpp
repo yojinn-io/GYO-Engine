@@ -69,7 +69,7 @@ present::InventoryLayout ShippedLayout() {
 // The shipped character's slots, each free (holder 1), and the rules they are played by.
 PC::InventoryRegionSnapshot ShippedOwn() {
     PC::InventoryRegionSnapshot own{1, std::nullopt, {}};
-    for (const auto& slot : object_fps_pvp::test::ShippedContent()->character->equipmentSlots) {
+    for (const auto& slot : object_fps_pvp::test::ShippedContent()->characters.Player().equipmentSlots) {
         own.slots.push_back({1, static_cast<std::uint32_t>(own.slots.size() + 1), slot.name, std::nullopt});
     }
     return own;

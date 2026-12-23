@@ -42,7 +42,7 @@ struct Plans {
     // The wearer: a pack on its back; 50 nails in the first pocket; in the pack, 30 nails (slot 1) and a pouch (slot 2)
     // with a pouch inside it.
     PW::ItemTree Own(const std::uint32_t pocketCount = 50) const {
-        return PW::ItemTree(rules, kWearer, rules.slots, 0,
+        return PW::ItemTree(rules, kWearer, rules.characters.Player().equipmentSlots, 0,
                             {{10, kBackpack, pack, std::nullopt, kWearer},
                              {11, kPocket1, nails, pocketCount, kWearer},
                              {12, 1, nails, 30, 10},
@@ -109,7 +109,7 @@ TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the hold
     held.push_back({200, 2, p.pouch, std::nullopt, 100});
     held.push_back({201, 1, p.pouch, std::nullopt, 200});
     held.push_back({202, 3, p.pouch, std::nullopt, 100});
-    const PW::ItemTree tree(p.rules, Plans::kWearer, p.rules.slots, 0, held);
+    const PW::ItemTree tree(p.rules, Plans::kWearer, p.rules.characters.Player().equipmentSlots, 0, held);
     REQUIRE(tree.DepthOf(106) == 7);
     CHECK_MESSAGE(p.Refused(tree, nullptr, Move(200, 106, 1)) == PW::ItemRefusal::TooDeep, "[plan-too-deep] 7 + 2 > 8");
     const PW::MoveDecision fits = p.Decide(tree, nullptr, Move(202, 106, 1));
@@ -118,7 +118,7 @@ TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the hold
     CHECK_MESSAGE(p.Refused(tree, nullptr, Move(101, 106, 1)) == PW::ItemRefusal::Cycle, "[check-place-order] a cycle before too deep");
     // The one there would go too deep where the item was, though the item fits: they do not change places.
     held.push_back({107, 1, p.nails, 5, 106});
-    const PW::ItemTree full(p.rules, Plans::kWearer, p.rules.slots, 0, held);
+    const PW::ItemTree full(p.rules, Plans::kWearer, p.rules.characters.Player().equipmentSlots, 0, held);
     CHECK_MESSAGE(p.Refused(full, nullptr, Move(107, 100, 2)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] 7 + 2 > 8");
 }
 

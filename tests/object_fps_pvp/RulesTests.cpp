@@ -15,9 +15,11 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -173,15 +175,21 @@ TEST_CASE("PvP movement rules: what a movement rules file says and what it refus
 TEST_CASE("PvP movement ability: what a character's movement says and what it refuses") {
     const auto character = [](const std::string& movement) { return R"({"version": 4, "movement": )" + movement + "}"; };
     std::string error;
-    // No movement, or a member of it missing: the defaults.
-    const auto none = ParseMovementAbility(R"({"version": 4})", error);
-    REQUIRE_MESSAGE(none.has_value(), error);
-    CHECK(*none == MovementAbility{});
-    const auto empty = ParseMovementAbility(character("{}"), error);
-    REQUIRE_MESSAGE(empty.has_value(), error);
-    CHECK(*empty == MovementAbility{});
+    // Its mode alone: the defaults. (A character without a movement does not move: whoever reads the file asks first.)
+    const auto walks = ParseMovementAbility(character(R"({"mode": "walk"})"), error);
+    REQUIRE_MESSAGE(walks.has_value(), error);
+    CHECK(*walks == MovementAbility{});
+    for (const auto& [text, why] : std::vector<std::pair<std::string, std::string>>{
+             {R"({"version": 4})", "missing member movement"},
+             {character("{}"), "missing member mode"},
+             {character(R"({"mode": "fly"})"), "movement has no mode 'fly'"}}) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseMovementAbility(text, error).has_value(), "[mb-movement-mode] " << text);
+        CHECK_MESSAGE(error == why, "[mb-movement-mode] " << error);
+    }
+    const auto walk = [&](const std::string& members) { return character(R"({"mode": "walk", )" + members + "}"); };
     const auto named = ParseMovementAbility(
-        character(R"({"movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5})"), error);
+        walk(R"("movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5)"), error);
     REQUIRE_MESSAGE(named.has_value(), error);
     CHECK_MESSAGE(named->movementSpeed == 5.0F, "[pvp-movement-ability-read] movement_speed");
     CHECK_MESSAGE(named->crouchSpeedScale == 0.25F, "[pvp-movement-ability-read] crouch_speed_scale");
@@ -189,21 +197,22 @@ TEST_CASE("PvP movement ability: what a character's movement says and what it re
     CHECK_MESSAGE(named->sprintSpeedScale == 1.5F, "[pvp-movement-ability-read] sprint_speed_scale");
     // The default jump is the shipped one: 0.6 m under the default gravity, to the float.
     CHECK(MovementAbility{}.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
-    for (const std::string bad : {R"({"movement_speed": 0})", R"({"movement_speed": -1})", R"({"jump_speed": 0})", R"({"jump_speed": "4"})",
-                                  R"({"jump_speed": 1e39})", R"({"crouch_speed_scale": 0})", R"({"sprint_speed_scale": -1})", R"([])"}) {
+    for (const std::string bad : {R"("movement_speed": 0)", R"("movement_speed": -1)", R"("jump_speed": 0)", R"("jump_speed": "4")",
+                                  R"("jump_speed": 1e39)", R"("crouch_speed_scale": 0)", R"("sprint_speed_scale": -1)"}) {
         CAPTURE(bad);
-        CHECK_FALSE_MESSAGE(ParseMovementAbility(character(bad), error).has_value(), "[pvp-movement-ability-read] " << bad);
+        CHECK_FALSE_MESSAGE(ParseMovementAbility(walk(bad), error).has_value(), "[pvp-movement-ability-read] " << bad);
     }
+    CHECK_FALSE_MESSAGE(ParseMovementAbility(character("[]"), error).has_value(), "[pvp-movement-ability-read] not an object");
     // The scales: crouching in (0, 1], sprinting in (0, 3].
-    CHECK_FALSE(ParseMovementAbility(character(R"({"crouch_speed_scale": 1.5})"), error).has_value());
+    CHECK_FALSE(ParseMovementAbility(walk(R"("crouch_speed_scale": 1.5)"), error).has_value());
     CHECK(error == "crouch_speed_scale is above 1");
-    CHECK_FALSE(ParseMovementAbility(character(R"({"sprint_speed_scale": 3.5})"), error).has_value());
+    CHECK_FALSE(ParseMovementAbility(walk(R"("sprint_speed_scale": 3.5)"), error).has_value());
     CHECK_MESSAGE(error == "sprint_speed_scale is above 3", "[pvp-movement-ability-sprint-range] " << error);
-    CHECK(ParseMovementAbility(character(R"({"crouch_speed_scale": 1, "sprint_speed_scale": 3})"), error).has_value());
+    CHECK(ParseMovementAbility(walk(R"("crouch_speed_scale": 1, "sprint_speed_scale": 3)"), error).has_value());
     // A member it does not know: the world's gravity, the old jump height.
     for (const char* member : {"gravity", "jump_height", "hold_jump"}) {
         CAPTURE(member);
-        CHECK_FALSE(ParseMovementAbility(character(std::string(R"({")") + member + R"(": 1})"), error).has_value());
+        CHECK_FALSE(ParseMovementAbility(walk("\"" + std::string(member) + "\": 1"), error).has_value());
         CHECK_MESSAGE(error == std::string("movement takes no '") + member + "'", "[pvp-movement-ability-only] " << error);
     }
 }
@@ -230,9 +239,6 @@ TEST_CASE("PvP damage rules: what a damage rules file says and what it refuses")
 
 TEST_CASE("PvP body: what a character file says of its body and what it refuses") {
     std::string error;
-    const auto none = ParseBodySize(R"({"version": 2})", error);
-    REQUIRE_MESSAGE(none.has_value(), error);
-    CHECK(*none == BodySize{});
     const auto named = ParseBodySize(
         R"({"body": {"height": 2, "radius": 0.3, "eye_height": 1.8, "crouch_height": 1.4, "crouch_eye_height": 1.2}})", error);
     REQUIRE_MESSAGE(named.has_value(), error);
@@ -241,19 +247,41 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     CHECK(named->eyeHeight == 1.8F);
     CHECK(named->crouchHeight == 1.4F);
     CHECK(named->crouchEyeHeight == 1.2F);
-    const auto bad = [&](const std::string& body) {
-        CAPTURE(body);
-        CHECK_MESSAGE(!ParseBodySize(R"({"body": )" + body + "}", error).has_value(), "[pvp-body-refused] " << body);
+    // One that does not crouch: as tall crouched.
+    const auto upright = ParseBodySize(R"({"body": {"height": 0.8, "radius": 0.4, "eye_height": 0.6}})", error);
+    REQUIRE_MESSAGE(upright.has_value(), error);
+    CHECK_MESSAGE(upright->crouchHeight == 0.8F, "[mb-body-upright]");
+    CHECK_MESSAGE(upright->crouchEyeHeight == 0.6F, "[mb-body-upright]");
+    // The shipped body with members of its own instead (an empty value: without the member).
+    using Members = std::map<std::string, std::string>;
+    const auto body = [](const Members& own) {
+        Members members{{"height", "1.8"}, {"radius", "0.25"}, {"eye_height", "1.6"}, {"crouch_height", "1.2"}, {"crouch_eye_height", "1.0"}};
+        for (const auto& [name, value] : own) members[name] = value;
+        std::string text;
+        for (const auto& [name, value] : members) {
+            if (!value.empty()) text += (text.empty() ? "\"" : ", \"") + name + "\": " + value;
+        }
+        return R"({"body": {)" + text + "}}";
     };
-    bad(R"({"height": 0})");
-    bad(R"({"radius": -0.25})");
-    bad(R"({"eye_height": 1.9})");                             // the eye above the top of the body
-    bad(R"({"crouch_eye_height": 1.3})");                      // the crouched eye above the crouched body
-    bad(R"({"crouch_height": 1.8})");                          // crouching is not shorter
-    bad(R"({"crouch_height": 0.4, "crouch_eye_height": 0.3})");  // shorter than its two caps
-    bad(R"({"radius": 0.7})");                                 // the crouched body is shorter than its two caps
-    bad(R"(1.8)");
-    CHECK(ParseBodySize(R"({"body": {"crouch_height": 0.5, "crouch_eye_height": 0.3}})", error).has_value());  // exactly its caps
+    REQUIRE(ParseBodySize(body({}), error).has_value());
+    const auto bad = [&](const Members& own, const std::string& why) {
+        CAPTURE(body(own));
+        CHECK_MESSAGE(!ParseBodySize(body(own), error).has_value(), "[pvp-body-refused] " << body(own));
+        CHECK_MESSAGE(error.find(why) != std::string::npos, "[pvp-body-refused] " << error);
+    };
+    // Nothing of it has a value of its own when the file does not write it.
+    for (const std::string member : {"height", "radius", "eye_height", "crouch_height", "crouch_eye_height"}) bad({{member, ""}}, "missing member " + member);
+    CHECK_MESSAGE(!ParseBodySize(R"({"version": 2})", error).has_value(), "[pvp-body-refused] no body");
+    CHECK(error == "missing member body");
+    bad({{"height", "0"}}, "height");
+    bad({{"radius", "-0.25"}}, "radius");
+    bad({{"eye_height", "1.9"}}, "an eye is above the top of its body");
+    bad({{"crouch_eye_height", "1.3"}}, "an eye is above the top of its body");
+    bad({{"crouch_height", "1.8"}}, "the crouched body is not shorter");
+    bad({{"crouch_height", "0.4"}, {"crouch_eye_height", "0.3"}}, "a body is shorter than its two caps");
+    bad({{"radius", "0.7"}}, "a body is shorter than its two caps");                                          // the crouched body is shorter than its two caps
+    CHECK_MESSAGE(!ParseBodySize(R"({"body": 1.8})", error).has_value(), "[pvp-body-refused] not an object");
+    CHECK(ParseBodySize(body({{"crouch_height", "0.5"}, {"crouch_eye_height", "0.3"}}), error).has_value());  // exactly its caps
 }
 
 TEST_CASE("PvP combat rules: the damage of each part") {

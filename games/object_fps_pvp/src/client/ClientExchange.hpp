@@ -64,6 +64,7 @@ struct HeldView final {
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
+    std::optional<PW::CharacterKindId> kind;
     // None: it holds no weapon.
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;

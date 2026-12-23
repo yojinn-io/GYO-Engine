@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,28 +43,29 @@ void HashValue(K::Hasher& h, const Corpse& v) {
     HashValue(h, v.tick);
 }
 
-Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const PlayerBody& body, const std::uint64_t user, const std::uint64_t tick,
+Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const CharacterKindId kind, const PlayerBody& body, const std::uint64_t user, const std::uint64_t tick,
                                                 const Walls& walls, const GameRules& rules, const HeldQuery& held, const ItemQuery& items,
                                                 CorpseSpawn& spawn, CorpseCommands& commands) {
     const HeldItems* list = held.Get<HeldItems>(dead);
     if (list == nullptr || list->empty()) return false;
-    auto floor = GroundUnder(walls, rules, body.feet, rules.body.radius);
+    auto floor = GroundUnder(walls, rules, body.feet, KindOf(rules, kind).bodySize.radius);
     if (!floor) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a corpse's ray failed: " + floor.error().message));
-    auto made = spawn.New(Corpse{.character = 0, .user = user, .at = *floor, .yaw = body.yaw, .tick = tick});
+    auto made = spawn.New(Corpse{.character = kind.value, .user = user, .at = *floor, .yaw = body.yaw, .tick = tick});
     if (!made) return Base::Err(std::move(made).error());
     for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});
     return true;
 }
 
-CorpseShape CorpseShapeOf(const character::CharacterRig* const rig, const sim::BodySize& body) {
+CorpseShape CorpseShapeOf(const character::CharacterDefinition& kind) {
+    const character::CharacterRig* const rig = kind.rig.get();
     if (rig == nullptr) {
-        const float r = body.radius;
-        const float half = 0.5F * body.height;
+        const float r = kind.bodySize.radius;
+        const float half = 0.5F * kind.bodySize.height;
         return CorpseShape{Math::Vec3{0.0F, r, -half}, Math::Vec3{r, r, half}};
     }
     Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
     Math::Vec3 high = low * -1.0F;
-    for (const character::HitShape& shape : character::PlaceHitShapes(*rig, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
+    for (const character::HitShape& shape : character::PlaceHitShapes(kind, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
         // How far it reaches from its ends on each axis: a box turned, the sum of its half edges'.
         Math::Vec3 reach{shape.radius, shape.radius, shape.radius};
         if (shape.box) {
@@ -118,23 +120,22 @@ N::Codec<Corpse> CorpseCodec() {
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
 // requests it refuses (NotAlive) and whose items no one else reaches. A player whose round is over (RoundOver) leaves
 // none: it is settled after this frame's steps, and what it carried when it extracted is what it takes out.
-K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>, K::Without<RoundOver>> players, HeldQuery held, ItemQuery items,
+K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>, K::Read<CharacterKindId>, K::Without<RoundOver>> players, HeldQuery held, ItemQuery items,
                              Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn, CorpseCommands commands) {
     if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};
     const std::uint64_t now = tick->value;
     for (const K::EntityId id : players.Entities()) {
         const PlayerCombat& combat = *players.Get<PlayerCombat>(id);
         if (combat.life != sim::LifeState::Dead || combat.lifeTick != now) continue;
-        auto left = LeaveOnCorpse(id, *players.Get<PlayerBody>(id), players.Get<Owner>(id)->userId, now, walls, *rules, held, items, spawn, commands);
+        auto left = LeaveOnCorpse(id, *players.Get<CharacterKindId>(id), *players.Get<PlayerBody>(id), players.Get<Owner>(id)->userId, now, walls, *rules, held, items, spawn, commands);
         if (!left) return Base::Err(std::move(left).error());
     }
     return {};
 }
 
-// The shape of the corpses, made once a World has one: a World's rules are its own, never changed (one character so
-// far: CharacterOf).
-struct KeptCorpseShape final {
-    std::optional<CorpseShape> shape;
+// The shape of each kind's corpses, made once a World has one: a World's rules are its own, never changed.
+struct KeptCorpseShapes final {
+    std::map<std::uint32_t, CorpseShape> byKind;
 };
 
 // Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
@@ -142,10 +143,13 @@ struct KeptCorpseShape final {
 // (inventory-i4-corpse-search declaration 4.3). A corpse is written once and never moves, so it is posed once.
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
                             K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,
-                            K::Local<KeptCorpseShape> kept) {
+                            K::Local<KeptCorpseShapes> kept) {
     corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {
-        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);
-        const CorpseShape& shape = *kept->shape;
+        auto known = kept->byKind.find(corpse.character);
+        if (known == kept->byKind.end()) {
+            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(rules->characters.Of(corpse.character))).first;
+        }
+        const CorpseShape& shape = known->second;
         commands.Insert(id, CorpsePose(shape, corpse));
         commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});
         commands.Insert(id, Sensor{});

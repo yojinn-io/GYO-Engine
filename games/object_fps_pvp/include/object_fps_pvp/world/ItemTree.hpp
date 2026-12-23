@@ -48,15 +48,10 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
-// The character a corpse's player played: its equipment slots and its rig (none: the content has no character). 0 is
-// the players' (rules.slots, rules.character), the only character there is until a character table is read.
-struct CorpseCharacter final {
-    std::span<const sim::EquipmentSlot> slots;
-    const character::CharacterRig* rig = nullptr;
-};
-[[nodiscard]] CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse);
-// A corpse's slot list: its character's (CharacterOf).
-[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) { return CharacterOf(rules, corpse).slots; }
+// A corpse's slot list: its kind's.
+[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) {
+    return rules.characters.Of(corpse.character).equipmentSlots;
+}
 
 class ItemTree final {
 public:
@@ -70,7 +65,7 @@ public:
     template <class Held, class Items, class Stacks>
     [[nodiscard]] static ItemTree OfPlayer(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
                                            K::EntityId player) {
-        return Of(rules, held, items, stacks, player, rules.slots, 0);
+        return Of(rules, held, items, stacks, player, rules.characters.Player().equipmentSlots, 0);
     }
     // A corpse's tree (its slot list: CorpseSlots), read as OfPlayer's.
     template <class Held, class Items, class Stacks>

@@ -42,15 +42,14 @@ std::vector<std::string> LeftOutSlotLines(const PW::GameContent& game, const pre
             if (std::find(slots.begin(), slots.end(), slot.name) == slots.end()) slots.push_back(slot.name);
         }
     };
-    if (game.character) add(game.character->equipmentSlots);
+    add(game.characters.Player().equipmentSlots);
     for (const sim::ItemDefinition& item : game.items) add(item.container);
     return present::LeftOutSlots(lines, slots);
 }
 
 std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout) {
     std::vector<std::string> problems;
-    if (!game.character) return problems;
-    const std::vector<sim::EquipmentSlot>& slots = game.character->equipmentSlots;
+    const std::vector<sim::EquipmentSlot>& slots = game.characters.Player().equipmentSlots;
     for (const present::SlotPlace& place : layout.places) {
         const bool known = std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& slot) { return slot.name == place.slot; });
         if (!known) problems.push_back("places " + place.slot + ", which is no slot of the character");
@@ -156,7 +155,7 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
     for (const InventorySlotSnapshot& slot : inventory.own->slots) {
         if (!PW::CanWield(rules, slot.slot)) continue;
         if (selected->holder == slot.holder && selected->slot == slot.slot) return {};
-        if (!sim::GoesIn(rules.items[*definition], rules.slots[slot.slot - 1])) continue;
+        if (!sim::GoesIn(rules.items[*definition], rules.characters.Player().equipmentSlots[slot.slot - 1])) continue;
         equip.offered = true;
         if (!equip.to && !slot.item) equip.to = InventoryRow{slot.holder, slot.slot, std::nullopt};
     }

@@ -129,7 +129,7 @@ TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it,
     match.World().GetMut<PW::PlayerBody>(a)->feet = {5.6F, 0.0F, 8.5F};
     const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE_MESSAGE(pose != nullptr, "the corpse has its box");
-    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false), 8.5F}, pose->translation);
+    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false), 8.5F}, pose->translation);
     match.Steer(a, Pressing(PW::kPressInteract, look.yaw, look.pitch));
     match.Run(1);
     match.Steer(a, Input(look.yaw, look.pitch));

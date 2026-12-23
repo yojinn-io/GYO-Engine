@@ -18,7 +18,10 @@ std::size_t CarriedHeight(const std::span<const CarriedItem> list) {
     return height;
 }
 
-bool CanWield(const GameRules& rules, const std::uint32_t slot) { return slot != 0 && slot <= rules.slots.size() && rules.slots[slot - 1].wield; }
+bool CanWield(const GameRules& rules, const std::uint32_t slot) {
+    const std::vector<sim::EquipmentSlot>& slots = rules.characters.Player().equipmentSlots;
+    return slot != 0 && slot <= slots.size() && slots[slot - 1].wield;
+}
 
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
@@ -133,7 +136,7 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
 CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
     CarriedPlan plan;
     std::uint32_t next = 0;
-    PlanLevel(rules, userId, list, std::nullopt, rules.slots, "character", plan, next);
+    PlanLevel(rules, userId, list, std::nullopt, rules.characters.Player().equipmentSlots, "character", plan, next);
     // The player's ActiveItem: among its own slots only (inventory-i4-data declaration 4.5).
     std::vector<std::pair<std::uint32_t, Item>> held;
     for (const PlannedItem& item : plan.items) {
