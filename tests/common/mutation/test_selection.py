@@ -328,11 +328,15 @@ class Tests(Case):
         self.assertEqual(self.chosen(result), {"a", "b"})
 
     def two_test_files(self):
-        """A build whose t_tests has a second test file, which does not include Support.hpp, and a helper source."""
+        """A build whose t_tests has a second test file, which does not include Support.hpp, and a helper source; the
+        u_tests beside it has neither."""
         return model((selection.Target(
             "t_tests", "EXECUTABLE", "tests/t", frozenset({"tests/t/LibTests.cpp", "tests/t/MoreTests.cpp",
                                                            "tests/t/Helper.cpp"}), frozenset({"lib"}),
-            frozenset({"/b/tests/t/t_tests"})),))
+            frozenset({"/b/tests/t/t_tests"})),
+            selection.Target("u_tests", "EXECUTABLE", "tests/t", frozenset({"tests/t/OtherTests.cpp"}),
+                             frozenset({"lib"}), frozenset({"/b/tests/t/u_tests"}))),
+            tests=(("t", ["/b/tests/t/t_tests"]), ("u", ["/b/tests/t/u_tests"])))
 
     def test_a_helper_does_not_touch_the_cases_of_a_test_file_that_does_not_include_it(self):
         mutants = self.cases(("a", "alpha"), ("m", "more"))
@@ -348,7 +352,10 @@ class Tests(Case):
             with self.subTest(path):
                 self.repo = Repo()
                 mutants = self.cases(("a", "alpha"), ("m", "more"))
-                result = self.change({"cat/mutations.json": mutants, "tests/t/Helper.hpp": "int Twice(int);\n",
+                other = catalog(mutant("o", find="    return value;\n", replace="o\n", cases="other", target="u_tests"))
+                result = self.change({"cat/mutations.json": mutants, "cat/other_mutations.json": other,
+                                      "tests/t/OtherTests.cpp": 'TEST_CASE("other") {\n}\n',
+                                      "tests/t/Helper.hpp": "int Twice(int);\n",
                                       "tests/t/MoreTests.cpp": 'TEST_CASE("more") {\n}\n',
                                       "tests/t/Helper.cpp": '#include "Helper.hpp"\n'},
                                      {path: text}, self.two_test_files())

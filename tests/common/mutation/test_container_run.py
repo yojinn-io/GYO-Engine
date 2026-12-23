@@ -661,8 +661,13 @@ class MakeAPlan(unittest.TestCase):
 class PlanInAContainer(unittest.TestCase):
     """plan --in-container: the pushed head is planned on the Docker host from this machine's earlier runs."""
 
-    def plan(self, plan, *arguments):
-        """What the command line gave to the one `docker run`, and the plan.json it left."""
+    def plan(self, plan, *arguments, branch="claude/b"):
+        """What the command line, given on `branch`, gave to the one `docker run`, and the plan.json it left."""
+        real = container_run.git
+
+        def git(*command):
+            return branch if command == ("rev-parse", "--abbrev-ref", "HEAD") else real(*command)
+
         calls = []
 
         class Planning(RecordingDocker):
@@ -671,7 +676,7 @@ class PlanInAContainer(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(plan).encode())
 
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
-                mock.patch.object(container_run, "Docker", Planning):
+                mock.patch.object(container_run, "Docker", Planning), mock.patch.object(container_run, "git", git):
             evidence = Path(root)
             for path in ("mutation-history/claude/b/r.jsonl", "before/summary.json", "before/seg0/out/big.log"):
                 (evidence / path).parent.mkdir(parents=True, exist_ok=True)
@@ -692,11 +697,61 @@ class PlanInAContainer(unittest.TestCase):
                          ("--name", "n", "--head", head, "--base", head, "--scope", "change", "--clause", "x 1",
                           "--only-file", "/work/evidence/only.txt"))
         self.assertIn(f"HEAD={head}", command)
-        self.assertNotIn("none", command)  # it clones, so it has a network
+        # `collect` files the run's ledger under the plan's branch.
+        self.assertIn("BRANCH=claude/b", command)
+        self.assertIn("BRANCH=", self.plan({}, branch="HEAD")[0][0][0])
+        self.assertIn(f"REPOSITORY={container_run.REPOSITORY_URL}", command)
+        self.assertIsNone(option(command, "--network"))  # it clones
+        self.assertEqual((option(command, "--cpus"), option(command, "--memory")), ("2.0", "4g"))
         self.assertIn("--rm", command)
         with tarfile.open(fileobj=io.BytesIO(options["input"])) as sent:
             self.assertEqual(sorted(sent.getnames()),
                              ["before/summary.json", "mutation-history/claude/b/r.jsonl", "only.txt"])
+
+    @unittest.skipIf(os.name == "nt", "the script runs in a Linux container")
+    def test_the_script_plans_the_head_on_its_branch_and_prints_only_the_plan(self):
+        def git(*arguments):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments], cwd=remote,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        def run(work, configures, branch):
+            (root / "bin/cmake").write_text(f"#!/bin/sh\necho configured\nexit {configures}\n")
+            environment = dict(os.environ, PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", HOME=str(work / "home"),
+                               REPOSITORY=str(remote), HEAD=head, NAME="n", BRANCH=branch)
+            return subprocess.run(["sh", "-c", container_run.PLAN_SCRIPT.replace(str(container_run.WORK), str(work)), "sh",
+                                   "--name", "n", "--clause", "x 1(4)"], env=environment, capture_output=True,
+                                  input=container_run.earlier_runs(root))
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            remote, tool = root / "remote", root / "remote/tests/common/mutation/container_run.py"
+            tool.parent.mkdir(parents=True)
+            (root / "bin").mkdir()
+            (root / "bin/cmake").write_text("")
+            (root / "bin/cmake").chmod(0o755)
+            (root / "before").mkdir()
+            (root / "before/summary.json").write_text("{}")
+            tool.write_text(
+                "import json, pathlib, subprocess, sys\n"
+                "evidence = pathlib.Path(sys.argv[2])\n"
+                "git = lambda *a: subprocess.run(['git', *a], capture_output=True, text=True).stdout.strip()\n"
+                "print('selected')\n"
+                "(evidence / 'n').mkdir()\n"
+                "(evidence / 'n/plan.json').write_text(json.dumps([git('rev-parse', 'HEAD'),\n"
+                "    git('rev-parse', '--abbrev-ref', 'HEAD'), sys.argv[3:], (evidence / 'before/summary.json').exists()]))\n")
+            git("init", "--quiet")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "head")
+            head = git("rev-parse", "HEAD")
+            tool.write_text("raise SystemExit('not the head')\n")
+            git("commit", "--quiet", "-am", "later")
+            for branch, checked_out in (("claude/b", "claude/b"), ("", "HEAD")):
+                done = run(root / f"work-{checked_out[-1]}", 0, branch)
+                self.assertEqual(json.loads(done.stdout), [head, checked_out, ["plan", "--name", "n", "--clause", "x 1(4)"],
+                                                           True])
+            failed = run(root / "work-failed", 1, "")
+            self.assertEqual((failed.returncode, failed.stdout), (5, b""))
+            self.assertIn(b"configured", failed.stderr)
 
     def test_only_the_change_scope_goes_there(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

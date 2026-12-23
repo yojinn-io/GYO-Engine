@@ -616,7 +616,8 @@ def plan_in_container(docker, state, head, base, clauses, only_file, repository_
     options = ["--name", state.name, "--head", head, "--base", base, "--scope", "change",
                *(part for clause in clauses for part in ("--clause", clause)),
                *(["--only-file", f"{WORK}/evidence/{ONLY_FILE}"] if only_file else [])]
-    done = docker.run("run", "--rm", "-i",
+    # --init: PID 1 takes the signal that stops the client; the shell would not, and would run on after it.
+    done = docker.run("run", "--rm", "-i", "--init",
                       *container_options(state.name, "plan", network=True, cpus=PLAN_CPUS, memory_gib=PLAN_MEMORY_GIB),
                       *(part for name, value in variables.items() for part in ("-e", f"{name}={value}")),
                       image, "sh", "-c", PLAN_SCRIPT, "sh", *options,

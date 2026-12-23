@@ -181,9 +181,7 @@ class Records:
 
 def builds_nothing(paths) -> bool:
     """Whether a change of `paths` needs no build: nothing but documentation and the settings' data files."""
-    data = SETTINGS["data"]
-    rest = [path for path in paths if not any(path == name or (name.endswith("/") and path.startswith(name))
-                                              for name in data)]
+    rest = [path for path in paths if path not in SETTINGS["data"]]
     return not rest or ci_scope.docs_only(rest)
 
 

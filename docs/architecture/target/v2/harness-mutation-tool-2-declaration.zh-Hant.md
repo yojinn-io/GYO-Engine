@@ -20,6 +20,7 @@
 - **現況**：台帳記 `catalog: "auto"`，計畫用 `build/mutation-select/auto_mutations.json` 去找（`container_run.py` 的 `measured`），所以自動突變在台帳裡的時間全部對不到；`expected_seconds` 的「同檔中位數」也只收 head 清單裡的突變，自動突變的時間進不去。
 - **改法**：`measured` 把 `auto` 換成計畫用的名稱；同檔中位數改用紀錄自己的 `file` 欄，清單與自動突變一起算。
 - **實測**（拿台帳重放，每個 head 只用它之前的紀錄；誤差是各檔「估－實」的絕對值加總）：14 個 head 裡，7 個誤差變小（最多 1.40 → 0.87 h）、6 個不變、1 個多 0.03 h（`a9fc8e5f7`，里程碑全量，沒有自動突變）。#592 的 `inventory-3` 計畫有 152 條自動突變，改後每條都找得到自己的時間。
+- **口徑**：上面只拿台帳重放。真的工具也讀各次的 `summary.json`，設計審查照這個口徑重放，變差的是 3 個 head（最多 0.32 → 0.41 h，`8ac20f939`），其他不變或變好。幅度都小，但不是每次都變好。
 - **修不到的**：第一次跑的新檔仍沒有時間可參考。`603fb9e1b` 估 1.4 h、實際 7.5 h，改了也一樣。同檔改用平均值試過，里程碑全量的誤差從 25 h 變 50 h，不採用。
 
 ### (2) 補跑 milestone-1 期間被切掉的自動突變
@@ -31,7 +32,7 @@
 ### (3) 快照不再觸發本機建置
 
 - **現況**：`local_check.py` 用 `ci_scope.docs_only` 判斷，只有 `docs/` 算文件。里程碑 PR 改了 `tests/common/mutation/history/` 和 `tools/milestones.json`，兩個都會起全建置。
-- **改法**：`local_check.json` 加一份「不影響建置的資料檔」名單，先放這兩項；`check` 與 `build_reusable` 兩處都用同一個判斷。沒有測試讀這兩處的真檔（測試都用自己的假資料）。
+- **改法**：`local_check.json` 加一份「不影響建置的資料檔」名單，只列完整的檔名（`history/` 下的 `snapshot.jsonl` 與 `summary.json`、`tools/milestones.json`）。不列整個目錄，因為突變清單放進去就會有測試讀它；`check` 與 `build_reusable` 兩處都用同一個判斷。沒有測試讀這兩處的真檔（測試都用自己的假資料）。
 - **不動 L1**：`ci_scope.py` 不改，L1 照跑，名單寫錯時由它兜底。
 - **追加兩件**（主會話 2026-12-23，同一個檔）：
   - (a) 只改根目錄 README 的文件 PR 也會起全建置。三個檔（`README.md`、`README.en.md`、`README.zh-Hant.md`）加進同一份名單；其他目錄的 README 不加，有測試會讀（例：`tests/common/text/fonts/README.md`）。L1 不跟著改：名單錯時要有它兜底，根目錄 README 的 PR 又很少。

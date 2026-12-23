@@ -287,7 +287,7 @@ class CheckTests(WorkspaceTest):
 
     def test_a_data_file_builds_nothing_and_one_beside_it_does(self):
         for path, build in (("tests/common/mutation/history/snapshot.jsonl", "exempt"), ("tools/milestones.json", "exempt"),
-                            ("README.zh-Hant.md", "exempt"), ("tools/milestones.json.py", "passed"),
+                            ("README.zh-Hant.md", "exempt"), ("tests/common/mutation/history/x_mutations.json", "passed"),
                             ("tools/README.md", "passed")):
             with self.subTest(path):
                 self.ws.write(path, "{}\n")
