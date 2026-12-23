@@ -301,7 +301,10 @@ TEST_CASE("surface: the polygons are exactly the cells kept, on random worlds") 
             solids.push_back({{x, y, z}, {std::min(side, x + width), y + height, std::min(side, z + depth)}});
         }
         const WalkableBody body{1 + random.Next(3), 20, 8};
-        CheckExact(Build(solids, Volume(side), body), body.maxStep);
+        const Built built = Build(solids, Volume(side), body);
+        // Cut across cells, a world is refused and cut the second way: right still, but with longer paths.
+        CHECK_FALSE(built.surface.watershedRefused.has_value());
+        CheckExact(built, body.maxStep);
     }
 }
 
