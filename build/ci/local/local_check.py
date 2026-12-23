@@ -201,17 +201,23 @@ def builds_nothing(paths) -> bool:
     return not rest or ci_scope.docs_only(rest)
 
 
-def build_reusable(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
-    """The newest build (one of `builds`) of the branch whose tree needs no other build than `tree`; none when the
-    Linux segment failed at such a tree since."""
-    candidates = [entry for entry in records.built(builds) if entry.get("branch") == branch]
+def latest_build(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
+    """The newest record at a tree that needs no other build than `tree`: a build of the branch, or a failure of the
+    Linux segment on any branch."""
+    candidates = [entry for entry in records.built(builds) if entry.get("branch") == branch or linux_failed(entry)]
     for entry in reversed(candidates[-SETTINGS["reuse_window"]:]):
         try:
             if entry["tree"] == tree or builds_nothing(repository.changed(entry["tree"], tree)):
-                return None if linux_failed(entry) else entry
+                return entry
         except ci_scope.ScopeError:
             continue
     return None
+
+
+def build_reusable(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
+    """The build `tree` may stand on: the latest, unless that is a failure."""
+    entry = latest_build(repository, tree, branch, records, builds)
+    return None if entry is None or linux_failed(entry) else entry
 
 
 # ---------------------------------------------------------------- documents
@@ -632,6 +638,9 @@ def check(repository: Repository, host: Host, records: Records, only_linux=False
         entry["build"], entry["reused"] = reused["build"], reused["tree"]
     else:
         entry.update((linux_alone if only_linux else build_segments)(repository, host, logs, records))
+        # A host out of reach does not take back its last word: with no build to stand on, the latest is a failure.
+        if entry["build"] == "degraded" and latest_build(repository, tree, branch, records):
+            entry["build"] = "failed"
     entry["passed"] = entry["build"] in (*BUILT, "exempt") and not documents_block(entry)
     records.append("records", entry)
     return entry

@@ -351,6 +351,28 @@ class CheckTests(WorkspaceTest):
                                                                 self.ws.records)["build"], "passed")
                     self.assertIn(tree, {entry["tree"] for entry in self.ws.records.passed()})
 
+    def test_a_host_out_of_reach_does_not_take_back_its_last_failure(self):
+        self.code_change()
+        for documents_after in (False, True):
+            with self.subTest(documents_after=documents_after):
+                if documents_after:
+                    self.ws.write("docs/a.md", "after\n")
+                    self.ws.commit("docs")
+                if not documents_after:
+                    self.run_check({"result": "passed"}, {"result": "failed"})
+                entry, _, _ = self.run_check({"result": "passed"}, {"result": "degraded"})
+                self.assertEqual((entry["build"], entry["passed"]), ("failed", False))
+        entry, _, _ = self.run_check({"result": "passed"}, {"result": "passed"})
+        self.assertTrue(entry["passed"])
+
+    def test_a_failure_on_another_branch_takes_back_the_degraded_pass(self):
+        self.code_change()
+        tree, branch = self.ws.repository.tree(), self.ws.repository.branch()
+        self.ws.records.append("records", {"tree": tree, "branch": branch, "passed": True, "build": "degraded"})
+        self.ws.records.append("records", {"tree": tree, "branch": "other", "passed": False, "build": "failed",
+                                           "linux": {"result": "failed"}})
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, tree, branch, self.ws.records))
+
     def test_a_check_without_the_mac_fails_on_its_documents(self):
         self.code_change()
         self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")

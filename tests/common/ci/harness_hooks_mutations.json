@@ -48,7 +48,7 @@
   },
   {
    "id": "hh-gate-trusts-failed-record",
-   "what": "the push gate takes any record of the tree, failed or not",
+   "what": "the push gate takes any record of the tree, passed or not (but one whose Linux segment failed)",
    "file": "build/ci/local/local_check.py",
    "find": "            elif entry.get(\"passed\"):\n",
    "replace": "            else:\n",
@@ -688,8 +688,8 @@
    "id": "documents-fix-rebuilds",
    "what": "a build whose documents failed is not reused after they are fixed",
    "file": "build/ci/local/local_check.py",
-   "find": "    candidates = [entry for entry in records.built(builds) if entry.get(\"branch\") == branch]",
-   "replace": "    candidates = [entry for entry in records.passed() if entry.get(\"branch\") == branch]",
+   "find": "for entry in records.built(builds) if entry.get(\"branch\") == branch or linux_failed(entry)]",
+   "replace": "for entry in records.passed() if entry.get(\"branch\") == branch or linux_failed(entry)]",
    "command": [
     "{python}",
     "-B",
