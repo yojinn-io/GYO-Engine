@@ -312,6 +312,7 @@ Engine 機制
 | 突變 `au-ctl-stress-reassign-every-block` 在 gyo2 上兩次存活（時序偶發，未改的程式上也存活） | audio 重審、audio 小批 | 再出現一次：重看這條突變（milestone-1 全量 killed） |
 | **「使用者直接下的決定當下告訴主會話」要不要加 hook 提醒**：現在只有文字。做法候選：卡片會話的 `UserPromptSubmit` 提醒一行；代價是每句都提醒，分不出哪句是決定 | 主會話 2026-12-23（使用者「照建議」） | 再有一張卡沒把使用者直接下的決定當下轉告主會話 |
 | **尋路：烘焙很慢時看不出是哪一塊**：外框角數的上限逐 region 算，擋不住相加的時間（6 個 1,000 角的 region 共 33 秒），第二種切法也不一定較快。做法：看整塊的總成本，並印出正在切哪一塊〔會動到：`plugins/recast/`〕 | `v8-arch-gyo2-navigation` 第 1 批，主會話 2026-12-23 | 有一張圖烘焙超過 30 秒 |
+| **尋路第 1 批的 10 個測試缺口**（讀程式沒有發現產品錯誤）：`max_step` 不是數字、塊檔名超過 128 字元的索引會被收下（`NavMeshDocument` `61774728f8e5`、`1f0b57568da5`）；可能提早拒絕或改用第二種切法（`WalkableSurface` `34e766d47452`、`dbc51df920f9`、`3a7ca6f57681`）；只有訊息不同（`9bfbf79e7bf1`、`2a96de6ba6c3`、`NavBake` `b0deed93f237`）；畫面文字少了注意事項（`Operations` `d4202b741da3`）；**放過一塊沒有多邊形的區域（`c6985b6971f3`）：先查可不可能發生，再決定補測試或改程式** | #604 核准頁（2026-12-24） | 尋路第 2 批動工時一起做 |
 | **嚴格 JSON 讀取的輔助函式有三份**（`ExactObject`、`Integer` 等，寫法已有差異）：`navigation` 與 `voxel_map` 兩個 Module、`voxel_map_editor` 的 `JsonRules.hpp`〔會動到：這三處〕 | `v8-arch-gyo2-navigation` 第 1 批的純淨審查第 5 條，主會話 2026-12-23 | 又有一個 Module 要用時 |
 
 ## 渲染管線線（全部要做，待開卡）
