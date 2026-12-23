@@ -17557,7 +17557,7 @@
    "replace": "return x == y;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: console: a name alone*",
-   "expect": ".*"
+   "expect": "pvp-console-set"
   },
   {
    "id": "pvp-console-own-key-typed",
