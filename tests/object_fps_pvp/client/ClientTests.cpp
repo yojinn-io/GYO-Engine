@@ -5255,7 +5255,10 @@ struct ItemNotes final {
     static inline std::vector<std::string> lines;
     GYO::Engine::Base::LogHandler before;
     ItemNotes() {
-        lines.clear();
+        {
+            const std::lock_guard lock(mutex);
+            lines.clear();
+        }
         before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
             const std::lock_guard lock(mutex);
             if (message.text.starts_with("items: ")) lines.emplace_back(message.text.substr(7));
@@ -5386,10 +5389,10 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_split_open") == false, "[pvp-i4u-split] the box closes");
     // Pocket 4's box onto the secondary weapon's slot: the Match refuses, the page says why, nothing moves.
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 3), RowCentre(setup, "inv_weapon_cell", 1));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == std::optional<std::string>("その枠には入らない"); }),
-                  "[pvp-i4u-refused] " << PageBinding<std::string>(setup, "inv_result").value_or("(none)"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("その枠には入らない"); }),
+                  "[pvp-i4u-refused] " << PageBinding<std::string>(setup, "inv_refused").value_or("(none)"));
     CHECK_MESSAGE(row(3) == "釘 ×60", "[pvp-i4u-refused] " << OwnRowsOf(setup));
-    CHECK_MESSAGE(refused() == "その枠には入らない", "[pvp-stash-refused-said] " << refused());
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "", "[pvp-stash-refused-said] said in one place");
     CHECK_MESSAGE(notes.Last().ends_with(" refused: refusal.item.wrong_kind"), "[pvp-stash-noted] " << notes.Last());
     // The page opened again: that refusal is past.
     TapTab(setup);
@@ -5398,6 +5401,7 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
     CHECK_MESSAGE(refused().empty(), "[pvp-stash-refused-said] opened again: " << refused());
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "", "[pvp-stash-refused-said] opened again: not on the bottom bar either");
 }
 
 namespace {
@@ -5471,8 +5475,8 @@ TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves th
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }));
     setup.Frames(2);
     ClickAt(setup, ElementCentre(setup, "inv_equip"));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == std::optional<std::string>("その枠は埋まっている"); }),
-                  "[pvp-invui-equip-full] " << PageBinding<std::string>(setup, "inv_result").value_or("(none)"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("その枠は埋まっている"); }),
+                  "[pvp-invui-equip-full] " << PageBinding<std::string>(setup, "inv_refused").value_or("(none)"));
     setup.Frames(10);
     CHECK_MESSAGE((match.Get<PW::ItemIn>(spare)->slot == 9U && match.Get<PW::ItemIn>(gun)->slot == 1U), "[pvp-invui-equip-full] nothing swapped");
 }
@@ -5495,6 +5499,9 @@ TEST_CASE("client: inventory: X drops the item selected, once; R and G do nothin
     const K::EntityId box = PW::ItemInSlot(match, own, kPocket1);
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }), "[pvp-invui-select]");
+    // A drag missed, then X: what the drag was told is past.
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), ElementCentre(setup, "inv_right_title"));
+    REQUIRE(FramesUntil(setup, [&] { return !PageBinding<std::string>(setup, "inv_refused").value_or("").empty(); }));
     // Pressed on and on before the Match answers: one request.
     const auto answered = [&] {
         const auto* kept = match.Resource<PW::ItemRequestRecord>()->KeptOf(1);
@@ -5503,6 +5510,7 @@ TEST_CASE("client: inventory: X drops the item selected, once; R and G do nothin
     REQUIRE(answered() == 0U);
     setup.Press(I::KeyCode::X);
     CHECK_MESSAGE((PocketWaits(setup, 0) && !PocketWaits(setup, 1)), "[pvp-invui-waiting-at-once] marked in the frame it is asked, it alone");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == "", "[pvp-stash-refused-said] until the next request");
     setup.Next().keys.push_back(Key(I::KeyCode::X, I::ButtonState::Released));
     for (int i = 0; i < 5; ++i) TapKey(setup, I::KeyCode::X);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(box) != nullptr; }), "[pvp-invui-discard] on the ground");
@@ -9991,14 +9999,14 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
         out << relaid;
     }
     DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_gear_cell", 0));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == "その枠には入らない"; }),
-                  "[st-page-refused] " << *PageBinding<std::string>(setup, "inv_result"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return refused() == "その枠には入らない"; }), "[st-page-refused] " << refused());
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "", "[pvp-stash-refused-said] said in one place");
     CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] what moves nothing writes nothing");
-    CHECK_MESSAGE(refused() == "その枠には入らない", "[pvp-stash-refused-said] " << refused());
     CHECK_MESSAGE(notes.Last() == "nail_ammo from the stash to backpack refused: WrongKind", "[pvp-stash-noted] " << notes.Last());
     // A click takes it away; the item's description shows in its place.
     ClickAt(setup, RowCentre(setup, "inv_opened_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return refused().empty(); }, 20), "[pvp-stash-refused-said] until the next click: " << refused());
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "", "[pvp-stash-refused-said] and not said again");
     // Released between two cells, or off the page (no ground at the stash): nothing moves, and the page says so.
     const GYO::Engine::Math::Vec2 left = RowCentre(setup, "inv_pack_cell", 1);
     const GYO::Engine::Math::Vec2 right = RowCentre(setup, "inv_pack_cell", 2);
@@ -10185,8 +10193,8 @@ TEST_CASE("client: stash: where the stage takes the carried items (written back 
     StashPageStage stage(PackedStart(), taking);
     const std::string before = FileText(stage.path);
     DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_pack_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0));
-    CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_result") == "ここでは使えません"; }),
-                  "[st-page-carried-stage] " << *PageBinding<std::string>(*stage.setup, "inv_result"));
+    CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_refused") == "ここでは使えません"; }),
+                  "[st-page-carried-stage] " << *PageBinding<std::string>(*stage.setup, "inv_refused"));
     DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pack_cell", 2));
     stage.setup->Frames(3);
     CHECK_MESSAGE(FileText(stage.path) == before, "[st-page-carried-stage] the save not written");

@@ -99,6 +99,7 @@ InventorySnapshot InventoryOf(K::World& world) {
         inventory.next = requests->next;
         for (const PW::ItemRequest& request : requests->pending) waiting.insert(request.op.item);
         if (!requests->recent.empty()) inventory.last = requests->recent.back();
+        inventory.refusal = LastRefused(requests->recent);
     }
     const auto itemOf = [&](const PW::HeldEntry& entry) {
         InventoryItemSnapshot item;
@@ -149,8 +150,7 @@ namespace {
 // logical pixels; none: not known yet). asking: a split's count box open, the Split it asks and the count chosen.
 // hovered: the row the pointer rests on and the element under it. tooltip: its wait. ops: those asked, not yet taken by
 // the exchange. asked: those whose request the picture does not have yet, by the number it will take (seen: the number
-// next as it was asked). said: what the page itself says, until a result other than after comes. refused: why the last
-// drag moved nothing, until the next click or drag.
+// next as it was asked). refused: why the last thing asked moved nothing, until the next click, drag or request.
 struct InventoryGesture final {
     static constexpr bool kInSummary = false;
     struct Drag final {
@@ -174,10 +174,6 @@ struct InventoryGesture final {
         std::uint64_t seen = 0;
         std::uint64_t number = 0;
     };
-    struct Said final {
-        std::string text;
-        std::optional<PW::ItemRequestResult> after;
-    };
     InventorySnapshot shown;
     InventoryCells cells;
     InventoryPageState page;
@@ -192,7 +188,6 @@ struct InventoryGesture final {
     present::TooltipWait tooltip;
     std::vector<PW::ItemOp> ops;
     std::vector<Asked> asked;
-    std::optional<Said> said;
     std::string refused;
 };
 
@@ -338,11 +333,11 @@ PagePlace PlaceOf(const K::EntityId element, const std::span<const K::EntityId> 
 // What the pages move, in the log: a drag refused leaves nothing else behind to tell it from one that was not made.
 void Note(const std::string& text) { Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "items: " + text); }
 
-// A row's slot by its name (the stash's have none).
+// A row's slot by its name; the stash.
 std::string SlotText(const InventorySnapshot& inventory, const InventoryRow& row) {
+    if (row.holder == kStashHolder) return "the stash";
     const InventorySlotSnapshot* slot = FindSlot(inventory, row.holder, row.slot);
-    if (slot == nullptr) return "no slot";
-    return slot->name.empty() ? "the stash" : slot->name;
+    return slot != nullptr ? slot->name : "no slot";
 }
 
 // A drag released on no slot moves nothing: the page says so.
@@ -354,7 +349,7 @@ void Miss(InventoryGesture& g, const InventoryRow& from, const present::UiLines&
 // The inventory laid out as the page's cells, when it or what the player chose of the page changed since the last time;
 // true: it did. The items asked about whose request is not in the picture yet are marked as waiting too; the item
 // selected is followed to where it went, and gone is no longer selected; another holder opened shows its first page. A
-// result that came while the page is open is noted, and a refusal said.
+// refusal that came while the page is open is said.
 bool LayOut(InventoryGesture& g, const InventorySnapshot& inventory, const present::UiLines& lines, const std::optional<present::InventoryLayout>& layout) {
     // Below the number seen, the numbers are another World's: the op went with the one it was asked of.
     std::erase_if(g.asked, [&](const InventoryGesture::Asked& asked) { return inventory.next > asked.number || inventory.next < asked.seen; });
@@ -377,11 +372,7 @@ bool LayOut(InventoryGesture& g, const InventorySnapshot& inventory, const prese
     if (std::exchange(g.opened, opened) != opened) g.page.openedPage = 0;
     if (g.page.selected) g.page.selected = RowNow(now, *g.page.selected);
     if (g.laid && *g.laid == g.page && g.shown == now) return false;
-    if (g.laid && now.last && now.last != g.shown.last) {
-        const std::optional<PW::ItemRefusal>& refusal = now.last->refused;
-        Note("request " + std::to_string(now.last->request) + (refusal ? " refused: " + std::string(present::LineId(RefusalLine(*refusal))) : " done"));
-        if (refusal) g.refused = ResultText(now.last, lines);
-    }
+    if (g.laid && now.refusal && now.refusal != g.shown.refusal) g.refused = ResultText(now.refusal, lines);
     g.shown = now;
     g.cells = CellsOf(g.shown, lines, layout, g.page);
     g.page.packPage = g.cells.Of(InventoryList::Pack).page;
@@ -399,10 +390,11 @@ void Ask(InventoryGesture& g, const PW::ItemOp& op) {
     const std::uint64_t number = g.asked.empty() ? g.shown.next : std::max(g.shown.next, g.asked.back().number + 1);
     g.asked.push_back({op.item, g.shown.next, number});
     g.ops.push_back(op);
-    g.said.reset();
+    g.refused.clear();
     if (slot == nullptr) return;
     const std::string to = op.kind == PW::ItemOpKind::Drop ? "the ground" : SlotText(g.shown, InventoryRow{op.holder, op.slot, std::nullopt});
-    Note("request " + std::to_string(number) + ": " + slot->item->item + " from " + SlotText(g.shown, {slot->holder, slot->slot, std::nullopt}) + " to " + to);
+    // By the item's id: NoteItemResults notes its result (an item has one request at a time).
+    Note("item " + std::to_string(op.item) + " asked: " + slot->item->item + " from " + SlotText(g.shown, {slot->holder, slot->slot, std::nullopt}) + " to " + to);
 }
 
 // A list turned a page by its ◀ and ▶ (past an end: LayOut keeps it).
@@ -428,8 +420,8 @@ present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const prese
 // The gestures' bindings added to a page's: inv_dragging, inv_drag_x, inv_drag_y and inv_drag_label (the dragged item
 // following the pointer), inv_split_open, inv_split_fraction and inv_split_count (the count box), inv_tip_shown,
 // inv_tip_x, inv_tip_y and inv_tip_text (the tooltip: its label, and its description on the next line; placed by the
-// size it was laid out at), inv_detail_name and inv_detail_text (the item selected), inv_refused (why the last drag moved
-// nothing, in the description's place) and inv_equip_shown (装備 offered).
+// size it was laid out at), inv_detail_name and inv_detail_text (the item selected), inv_refused (why the last thing asked
+// moved nothing, in the description's place; inv_result says nothing meanwhile) and inv_equip_shown (装備 offered).
 Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines, const PW::GameRules& rules, const InventoryGesture& gesture,
                             const Ui::UiRootState* state, const LaidOut& laidOut, const PresentationContent& presentation, const double now) {
     const Ui::UiDocument* document = state != nullptr ? state->spawnedDocument.get() : nullptr;
@@ -440,6 +432,7 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     bindings.Set("inv_detail_name", detail.label);
     bindings.Set("inv_detail_text", gesture.refused.empty() ? detail.description.value_or(std::string()) : std::string());
     bindings.Set("inv_refused", gesture.refused);
+    if (!gesture.refused.empty()) bindings.Set("inv_result", std::string());
     bindings.Set("inv_equip_shown", EquipOf(rules, gesture.shown, gesture.page.selected).offered);
     const bool dragging = gesture.drag.has_value() && at.has_value();
     bindings.Set("inv_dragging", dragging);
@@ -476,14 +469,12 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     return bindings;
 }
 
-// The inventory page's own bindings: InventoryBindings, inv_drop_shown (X drops the item selected), and inv_result what
-// the page itself said last, if no result came since.
+// The inventory page's own bindings: InventoryBindings, and inv_drop_shown (X drops the item selected).
 Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
     bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
     bindings.Set("inv_drop_label", present::Say(lines.lines, present::UiLine::ItemDrop, {}).value_or(std::string()));
-    if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set("inv_result", gesture.said->text);
     return bindings;
 }
 
@@ -643,7 +634,6 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
                 Ask(g, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = g.page.selected->item->id, .holder = equip.to->holder, .slot = equip.to->slot});
             } else if (equip.offered) {
                 g.refused = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());
-                g.said = InventoryGesture::Said{g.refused, g.shown.last};
             }
             continue;
         }
@@ -748,11 +738,11 @@ std::string StashMoveText(const StashMove& moved, const bool away, const PW::Gam
 // items moves nothing.
 void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRules& rules, const present::UiLines& lines, ShownStash& shown,
                InventoryGesture& g, WornSave& worn) {
+    g.refused.clear();
     const std::string what = drop.from.item->item + " from " + SlotText(shown.inventory, drop.from) + " to " +
                              (drop.kind == StashDropKind::PutAway ? "the stash" : SlotText(shown.inventory, drop.to));
     if (origin.takesCarried) {
-        shown.result = present::Say(lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
-        g.refused = shown.result;
+        g.refused = present::Say(lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
         Note(what + " refused: " + std::string(present::LineId(present::UiLine::StashCarriedStage)));
         return;
     }
@@ -780,15 +770,16 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     if (!moved || !moved->refused) g.page.selected.reset();
     if (moved) {
         if (!moved->refused) WearWritten(origin, worn, moved->save.carried);
-        shown = StashOf(rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines), shown.inventory.stash);
+        std::string said = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);
+        if (moved->refused) g.refused = std::exchange(said, {});
+        shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);
         Note(what + (moved->refused ? std::string(" refused: ") + ToString(moved->refused->code) : " done"));
-        if (moved->refused) g.refused = shown.result;
     } else {
-        // Not read or not written: the lists as the file is now, the result why.
+        // Not read or not written: the lists as the file is now.
         LogSaveFailure("a stash move", moved.error());
         shown = ReadStash(rules, path, shown.inventory.stash);
-        shown.result = SaveText(moved.error());
-        g.refused = shown.result;
+        g.refused = SaveText(moved.error());
+        Note(what + " refused: the save");
     }
 }
 
@@ -821,7 +812,6 @@ K::SystemResult MoveInSavePage(K::MessageReader<Ui::UiAction> actions, K::Res<Cl
             drop = StashDrop{StashDropKind::Move, *g.page.selected, *equip.to};
         } else if (equip.offered) {
             g.refused = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());
-            stash->result = g.refused;
         }
     }
     if (const InventoryGesture& now = gesture.Read(); controls->discardPressed && drop.kind == StashDropKind::Nothing && !now.drag && now.page.selected &&
