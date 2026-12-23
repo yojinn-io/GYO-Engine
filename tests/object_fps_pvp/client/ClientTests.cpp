@@ -3339,6 +3339,17 @@ std::shared_ptr<const PW::GameContent> AllOnField() {
     return content;
 }
 
+// In the single player's room: the map of that name by its button (the second), then back on the start (the first: the
+// focus goes round). A case that needs a map names it: the first of the list is what a new player is offered, and may change.
+void ChooseMap(Setup& setup, const std::string& name) {
+    const std::string line = "マップ: " + name;
+    setup.Press(I::KeyCode::Tab);
+    for (std::size_t i = 0; i < ShippedContent()->expeditions.size() && setup.Binding("map") != line; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == line, setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+}
+
 // TwoExpeditions with coop after survival.
 std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
@@ -3555,6 +3566,7 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
     bool socketless = noSocket();
     for (int game = 1; game <= 2; ++game) {
         // The room's first button: the game.
+        ChooseMap(setup, "pvp_training_v1");
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start]");
         CHECK_MESSAGE(HasResource<PW::GameRules>(setup.Solo()), "[pvp-solo-world] the Solo World plays");
@@ -3707,6 +3719,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record") == "出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    ChooseMap(setup, "pvp_training_v1");
     setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
     CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[sv-solo-entry] the save's carried list, as the room read it");
@@ -3786,7 +3799,8 @@ TEST_CASE("client: training: a single player's game on the training stage reads 
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    ChooseMap(setup, "pvp_training_v1");
+    setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
     CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
@@ -3820,6 +3834,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-solo-unreadable-shown] " << setup.Binding("record"));
+    ChooseMap(setup, "pvp_training_v1");
     setup.Press(I::KeyCode::Enter);  // 開始
     setup.Frames(2);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[sv-solo-unreadable-stays]");
@@ -4270,8 +4285,11 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
     CHECK((*device)->size() == 64);
-    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
+    // Make a room on a map that is neither the first nor the arena a Client starts with: the map is the fifth of the focus
+    // order (join, prev, next, team_rules, map, create).
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-default-map] the lobby's: " << setup.Binding("map"));
     for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
     REQUIRE(setup.Binding("map") == "マップ: " + picked.id);
@@ -5971,9 +5989,12 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     const auto& arenas = ShippedContent()->arenas;
     REQUIRE(arenas.size() >= 2);
-    CHECK(setup.Binding("map") == "マップ: " + arenas[0].id);
-    // The map (the second button), then the start (the first: the focus goes round).
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-default-map] the single player's: " << setup.Binding("map"));
+    // The map (the second button), then the start (the first: the focus goes round). Played on the second arena: the first
+    // is what a game given no map plays.
     setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[0].id, "[pvp-solo-map-next] " << setup.Binding("map"));
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-next] " << setup.Binding("map"));
     setup.Press(I::KeyCode::Tab);
@@ -6648,10 +6669,12 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
-    // safehouse phase 1 declaration, T); then create (the sixth).
+    // The third map (the fifth button): a field, whose game writes the save (the safehouse and the training ground before
+    // it do not: safehouse phase 1 declaration, T); then create (the sixth).
     for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("map") == "マップ: pvp_corners_v1"; }, 5), client.Binding("map"));
     Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
@@ -6698,14 +6721,14 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         who.Key(code);
         REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
     };
-    // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fourth
-    // installed arena; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
+    // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fifth
+    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
     // back to the menu (the room's third button) and on to the lobby (the menu's second button).
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Tab);
-    for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Enter);
+    for (int i = 0; i < 4; ++i) press(a, I::KeyCode::Enter);
     REQUIRE(a.Binding("map") == "マップ: kiriyu_extraction_250m");
     press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Tab);
@@ -6726,8 +6749,11 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
                 .has_value());
-    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
+    // A makes a room (the sixth button: join, prev, next, team_rules, map, create), on the training ground (the second map).
+    for (int i = 0; i < 4; ++i) press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Enter);
+    REQUIRE(a.Binding("map") == "マップ: pvp_training_v1");
+    press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));
     // B joins it (the first button, the room picked: the only one).
@@ -8464,11 +8490,7 @@ K::EntityId SoloAtGate(Setup& setup) {
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "セーフハウス");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     PlaySolo(setup);
@@ -8578,12 +8600,7 @@ TEST_CASE("client: safehouse: a single player sets off at the gate of an expedit
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    // The map (the second button) round to the safehouse, then the start (the first: the focus goes round).
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "セーフハウス");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     CHECK(setup.Screen().stage == "safehouse");
@@ -9093,11 +9110,7 @@ void SoloSafehouse(Setup& setup) {
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "セーフハウス");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     PlaySolo(setup);

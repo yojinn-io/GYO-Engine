@@ -16765,6 +16765,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
+  },
+  {
+   "id": "pvp-default-map-training",
+   "what": "a new player is offered the training ground first, which leads to no raid",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4a"
+   ],
+   "file": "assets/object_fps_pvp/expeditions/expeditions.json",
+   "find": "    \"safehouse_team.json\",\n    \"pvp_training_v1.json\",\n",
+   "replace": "    \"pvp_training_v1.json\",\n    \"safehouse_team.json\",\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room is the multiplayer's*",
+   "expect": "pvp\\-default\\-map"
   }
  ]
 }
