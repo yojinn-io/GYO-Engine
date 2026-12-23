@@ -18,10 +18,12 @@ std::size_t CarriedHeight(const std::span<const CarriedItem> list) {
     return height;
 }
 
+bool CanWield(const GameRules& rules, const std::uint32_t slot) { return slot != 0 && slot <= rules.slots.size() && rules.slots[slot - 1].wield; }
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
-        if (slot != 0 && BaseWeaponRules(rules, item) != nullptr && (first == 0 || slot < first)) first = slot;
+        if (CanWield(rules, slot) && BaseWeaponRules(rules, item) != nullptr && (first == 0 || slot < first)) first = slot;
     }
     return first;
 }
@@ -93,7 +95,7 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
             refuse("the " + std::string(holder) + " has no slot of this name");
             continue;
         }
-        if (std::find(definition->slots.begin(), definition->slots.end(), slot->kind) == definition->slots.end()) {
+        if (!sim::GoesIn(*definition, *slot)) {
             refuse("the item does not go in a slot of kind '" + slot->kind + "'");
             continue;
         }
