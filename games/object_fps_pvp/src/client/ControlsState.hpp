@@ -29,6 +29,9 @@ struct ClientControls final {
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;
     GYO::Kernel::EntityId facedPlayer = 0;
+    // The own player is seen this frame, alive, and the view is its life's. Else these controls are nobody's (none seen
+    // yet, or the old life's while the authority may have begun the next): the steps are given none of them.
+    bool ownLife = false;
 };
 
 } // namespace object_fps_pvp::client

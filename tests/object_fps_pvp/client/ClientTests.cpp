@@ -1488,8 +1488,7 @@ bool FramesUntil(Setup& setup, Done done, const int n = 600) {
 }
 
 // Turns this Client's view to yaw by the mouse and waits until its Sim World and the Match both have the own player
-// looking there. The view a Client starts with is its player's yaw as it first saw it, and that depends on whether its
-// first controls (the view 0) reached the Match before it saw the player: a case that needs a direction turns to it.
+// looking there: a case that needs a direction, not its spawn's, turns to it.
 bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float yaw) {
     setup.Frames(2);
     const float now = setup.Sim().Get<PW::PlayerBody>(own)->yaw;
@@ -1498,7 +1497,209 @@ bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float ya
     return FramesUntil(setup, [&] { return at(setup.Sim()) && at(match); });
 }
 
+// Waits until this Client's lead over the newest state of the Match it has is within the rollback's depth. Before that
+// (a while after a player joins over latency) its World takes none of the Match's state: it does not see its own player
+// die or respawn, and goes on as the life it saw (rebuild-batch-plan's 後続小事, v8-product-pvp-respawn-yaw). A case
+// about what a Client does with what it sees over latency starts after it.
+void WithinRollback(Setup& setup) {
+    const std::uint64_t depth = setup.Sim().Resource<N::NetWorldLink>()->rollbackDepth;
+    const auto lead = [&] { return TickOf(setup.Sim()) - setup.Sim().Resource<N::NetReplicaState>()->latestConfirmed.value_or(0); };
+    const bool within = FramesUntil(setup, [&] { return lead() <= depth; });
+    REQUIRE_MESSAGE(within, "the premise: the Client's lead " << lead() << " within the rollback's depth " << depth);
+}
+
+// The Match has this player dead, to respawn ticks from now.
+void KillAt(K::World& match, const K::EntityId own, const std::uint64_t ticks) {
+    auto combat = match.GetMut<PW::PlayerCombat>(own);
+    combat->hp = 0;
+    combat->life = sim::LifeState::Dead;
+    combat->lifeTick = TickOf(match);
+    combat->respawnTick = TickOf(match) + ticks;
+}
+
+// Where a user's player looks at the Match, after each of its frames while it is watched (Setup::afterMatchFrame), in
+// the life it began with: what the other players are sent.
+struct WatchedLife final {
+    std::uint32_t life = 0;
+    PW::PlayerBody spawn;          // as the life began
+    std::uint64_t ticks = 0;       // how many ticks it was watched for
+    std::uint64_t turned = 0;      // how many of them it did not look where it began
+    PW::PlayerBody away;           // the last of those
+    float astray = 0.0F;           // the farthest it went across its spawn's facing, or against it
+
+    void Look(K::World& match, const std::uint64_t user, const std::uint32_t wanted) {
+        const K::EntityId player = PlayerOf(match, user);
+        if (player == 0) return;
+        const PW::PlayerCombat& combat = *match.Get<PW::PlayerCombat>(player);
+        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(player);
+        if (combat.lives != wanted || combat.life != sim::LifeState::Alive) return;
+        if (life != wanted) {
+            life = wanted;
+            spawn = body;
+        }
+        ++ticks;
+        const float x = body.feet.x - spawn.feet.x;
+        const float z = body.feet.z - spawn.feet.z;
+        const float sine = std::sin(spawn.yaw);
+        const float cosine = std::cos(spawn.yaw);
+        astray = std::max({astray, std::abs(x * cosine - z * sine), -(x * sine + z * cosine)});
+        if (std::abs(GYO::Engine::Math::WrapRadians(body.yaw - spawn.yaw)) < 1e-3F && std::abs(body.pitch - spawn.pitch) < 1e-3F) return;
+        ++turned;
+        away = body;
+    }
+    [[nodiscard]] std::string Told() const {
+        return "spawn yaw " + std::to_string(spawn.yaw) + ", turned in " + std::to_string(turned) + " of " + std::to_string(ticks) +
+               " ticks, to yaw " + std::to_string(away.yaw) + " pitch " + std::to_string(away.pitch) + ", astray " + std::to_string(astray);
+    }
+};
+
 } // namespace
+
+// A player who comes in looks where its spawn does from its first tick at the Match: the controls its Client sends before
+// it has seen the player (the view it starts with, 0) turn nobody. Over a link without latency and one of eight frames
+// each way, and with the maps' work held back (a slow load).
+TEST_CASE("client: a player who joins faces its spawn from its first tick at the Match") {
+    for (const auto& [delay, held] : {std::pair{0U, 0}, std::pair{8U, 0}, std::pair{0U, 60}, std::pair{8U, 60}}) {
+        CAPTURE(delay);
+        CAPTURE(held);
+        HeldJobs jobs;
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, &jobs);
+        WatchedLife seen;
+        setup.afterMatchFrame = [&] {
+            if (setup.frame >= held) {
+                while (jobs.RunOne()) {
+                }
+            }
+            seen.Look(GameWorld(*setup.match), 1, 1);
+        };
+        setup.Shown();
+        setup.Frames(60);
+        setup.afterMatchFrame = nullptr;
+        REQUIRE_MESSAGE(std::abs(seen.spawn.yaw) > 1.0F, "the spawn does not look where a Client's view starts: " << seen.spawn.yaw);
+        CHECK_MESSAGE(seen.turned == 0U, "[pvp-join-faces-spawn] " << seen.Told());
+        const float to = std::numbers::pi_v<float> / 2;
+        CHECK_MESSAGE(TurnTo(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), to), "[pvp-join-faces-spawn] then it turns with the view");
+    }
+}
+
+// So does a player who respawns: what its Client sent before it saw the new life (the old life's view, up or down too, or
+// where the mouse turned it while the player was dead, and the keys still held) is the old life's. Forward is held all
+// the while: the new life walks the way it faces only. The old life's view turned by the player, left as it spawned, and
+// turned only while it was dead.
+TEST_CASE("client: a player who respawns faces its spawn from its first tick at the Match, and no control of the old life moves it") {
+    enum class Turned { Alive, Never, Dead };
+    for (const std::uint32_t delay : {0U, 8U}) {
+        for (const Turned turned : {Turned::Alive, Turned::Never, Turned::Dead}) {
+            CAPTURE(delay);
+            CAPTURE(static_cast<int>(turned));
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            WatchedLife came;
+            setup.afterMatchFrame = [&] { came.Look(GameWorld(*setup.match), 1, 1); };
+            setup.Shown();
+            WithinRollback(setup);
+            K::World& match = GameWorld(*setup.match);
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            REQUIRE(own != 0);
+            // A quarter turn and down: where no spawn looks.
+            const auto turn = [&] {
+                const float quarter = std::numbers::pi_v<float> / 2 / object_fps_pvp::present::MouseRadiansPerCount;
+                setup.Next().motions.push_back(I::MouseMotion{{quarter, 0.4F / object_fps_pvp::present::MouseRadiansPerCount}, {}});
+            };
+            if (turned == Turned::Alive) {
+                turn();
+                REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerBody>(own)->pitch > 0.3F; }));
+            }
+            // The rival where the own player came in: the farthest spawn from it is one that looks the other way.
+            match.GetMut<PW::PlayerBody>(PlayerOf(match, 2))->feet = came.spawn.feet;
+            setup.Next().keys.push_back(Key(I::KeyCode::W));
+            setup.Frames(4);
+            const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
+            KillAt(match, own, 60);
+            WatchedLife seen;
+            setup.afterMatchFrame = [&] { seen.Look(match, 1, life); };
+            setup.Frames(30);
+            if (turned == Turned::Dead) turn();
+            setup.Frames(30 + 60);
+            setup.afterMatchFrame = nullptr;
+            REQUIRE_MESSAGE(seen.ticks > 40U, "it respawned: " << seen.ticks);
+            REQUIRE_MESSAGE(std::cos(seen.spawn.yaw - came.spawn.yaw) < 0.0F, "at a spawn that looks the other way: " << seen.Told());
+            CHECK_MESSAGE(seen.turned == 0U, "[pvp-respawn-faces-spawn] " << seen.Told());
+            CHECK_MESSAGE(seen.astray < 0.01F, "[pvp-respawn-old-controls] " << seen.Told());
+            const PW::PlayerBody& now = *match.Get<PW::PlayerBody>(own);
+            CHECK_MESSAGE(std::hypot(now.feet.x - seen.spawn.feet.x, now.feet.z - seen.spawn.feet.z) > 0.1F,
+                          "[pvp-respawn-old-controls] the key still held walks the new life");
+            CHECK_MESSAGE(TurnTo(setup, match, own, std::numbers::pi_v<float> / 2), "[pvp-respawn-faces-spawn] then it turns with the view");
+        }
+    }
+}
+
+// The trigger pulled while the player is dead is the dead life's: clicks up to the frame that shows the next life fire
+// nothing in it, over latency too, and with several frames to a step (a step takes the presses of all of them). The
+// button still down then is held, as a button held is anywhere, and no new press: a weapon that is not automatic waits
+// for the next one.
+TEST_CASE("client: the trigger pulled while dead fires no shot in the next life; a button still down is held, not pressed again") {
+    // later: the frames the clicks begin later by (what the last frame before the next life does, press or release).
+    for (const auto& [delay, perStep, later, keptDown] :
+         {std::tuple{0U, 1, 0, false}, std::tuple{0U, 1, 1, false}, std::tuple{8U, 1, 0, false}, std::tuple{8U, 1, 1, false},
+          std::tuple{0U, 3, 0, false}, std::tuple{0U, 3, 1, false}, std::tuple{0U, 1, 0, true}, std::tuple{8U, 1, 0, true}}) {
+        CAPTURE(delay);
+        CAPTURE(perStep);
+        CAPTURE(later);
+        CAPTURE(keptDown);
+        Setup setup(perStep, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        setup.Frames(4);
+        const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+        const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
+        KillAt(match, own, 60);
+        const auto lives = [&](const PW::PlayerCombat* combat) {
+            return combat != nullptr && combat->lives == life && combat->life == sim::LifeState::Alive;
+        };
+        std::uint32_t pressed = 0;
+        std::uint32_t held = 0;
+        setup.afterMatchFrame = [&] {
+            const PW::PlayerInput* input = match.Get<PW::PlayerInput>(own);
+            if (input == nullptr || !lives(match.Get<PW::PlayerCombat>(own))) return;
+            pressed += input->Pressed(PW::kPressFire) ? 1U : 0U;
+            held += input->Held(PW::kHoldFire) ? 1U : 0U;
+        };
+        bool down = false;
+        const auto click = [&] {
+            down = !down;
+            I::MouseButtonInput button;
+            button.button = I::MouseButton::Left;
+            button.state = down ? I::ButtonState::Pressed : I::ButtonState::Released;
+            button.position = {640.0F, 360.0F};
+            setup.Next().buttons.push_back(button);
+            setup.Frame();
+        };
+        setup.Frames(30 * perStep + later);
+        const auto seen = [&] { return lives(setup.Client().Get<PW::PlayerCombat>(PlayerOf(setup.Client(), 1))); };
+        REQUIRE(!seen());
+        for (int i = 0; i < 300 && !seen(); ++i) {
+            keptDown && down ? setup.Frame() : click();
+        }
+        REQUIRE(seen());
+        // A press in the very frame that shows the new life is that life's.
+        const std::uint32_t ownPress = !keptDown && down ? 1U : 0U;
+        if (ownPress != 0) click();
+        setup.Frames(90 * perStep);
+        CHECK_MESSAGE(pressed == ownPress, "[pvp-respawn-old-trigger] presses in the new life: " << pressed << ", its own " << ownPress);
+        CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == shots + ownPress, "[pvp-respawn-old-trigger] a shot of the dead life");
+        if (keptDown) {
+            CHECK_MESSAGE(held > 0U, "[pvp-respawn-trigger-held] the button still down is held in the new life");
+            click();
+        }
+        click();
+        click();
+        setup.Frames(30 * perStep);
+        CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == shots + ownPress + 1, "[pvp-respawn-old-trigger] the next press fires");
+    }
+}
 
 // The loading waits for both Worlds' maps: the picture made in the Frame World is not enough while the Sim World's
 // walls are still being built (its fixed steps have not started).
@@ -1847,7 +2048,6 @@ TEST_CASE("client: a corpse is prompted to search; while searching it, that it i
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    REQUIRE(TurnTo(setup, match, own, 0.0F));
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
     const float facing = std::cos(body.yaw);
     REQUIRE(std::abs(facing) > 0.99F);
@@ -5032,13 +5232,14 @@ std::string RowsOf(Setup& setup, const std::string_view list) {
     return text;
 }
 
-// The character's own slots on the page: the weapons', the gear's, then the pockets'.
 // Whether a pocket's item (from 0) is marked as waiting for the Match's answer.
 bool PocketWaits(Setup& setup, const std::size_t row) {
     const auto& fields = ListBinding(setup, "inv_pocket")->items[row].fields;
     const auto found = fields.find("waiting");
     return found != fields.end() && std::get_if<bool>(&found->second) != nullptr && *std::get_if<bool>(&found->second);
 }
+
+// The character's own slots on the page: the weapons', the gear's, then the pockets'.
 std::string OwnRowsOf(Setup& setup) { return RowsOf(setup, "inv_weapon") + RowsOf(setup, "inv_gear") + RowsOf(setup, "inv_pocket"); }
 
 // What OwnRowsOf reads when the slots hold these, the rest free.
@@ -5425,7 +5626,6 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    REQUIRE(TurnTo(setup, match, own, 0.0F));
     K::EntityId box = 0;
     for (const K::EntityId id : match.Keys<PW::OnGround>()) {
         if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
@@ -5494,7 +5694,6 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    REQUIRE(TurnTo(setup, match, own, 0.0F));
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
     const float facing = std::cos(body.yaw);
     REQUIRE(std::abs(facing) > 0.99F);
@@ -5545,11 +5744,7 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
-    auto* combat = match.GetMut<PW::PlayerCombat>(own);
-    combat->hp = 0;
-    combat->life = sim::LifeState::Dead;
-    combat->lifeTick = match.Resource<WT::Tick>()->value;
-    combat->respawnTick = combat->lifeTick + 100'000;  // no respawn while this case looks
+    KillAt(match, own, 100'000);  // no respawn while this case looks
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }), "[pvp-i4u-death-closes]");
     TapTab(setup);
     setup.Frames(5);
@@ -5915,8 +6110,7 @@ TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half
     setup.Shown();
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    // Turned from this Client's view (where the Match has the player may not have caught up with it yet: TurnTo).
-    const float before = setup.Client().Get<PW::PlayerBody>(own)->yaw;
+    const float before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw;
     setup.Next().motions.push_back(I::MouseMotion{{200.0F, 0.0F}, {}});
     setup.Frames(20);
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==
@@ -7107,10 +7301,7 @@ void KillAtMatch(Setup& setup) {
     K::World& match = GameWorld(*setup.match);
     const K::EntityId player = PlayerOf(match, 1);
     REQUIRE(player != 0);
-    auto combat = match.GetMut<PW::PlayerCombat>(player);
-    combat->life = object_fps_pvp::sim::LifeState::Dead;
-    combat->hp = 0;
-    combat->respawnTick = TickOf(match) + 20;
+    KillAt(match, player, 20);
 }
 
 } // namespace
@@ -9633,6 +9824,17 @@ TEST_CASE("client: departure: multiplayer: with the inventory open E at the gate
     TapE(*setup);
     CHECK_MESSAGE((!opens(60) && Prompt(*setup) == DeployPrompt(1, 2)), "[pvp-invui-exit-asked]");
     CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] waiting for the other");
+    shut();
+    // E, dead at once, and E again while dead (those controls go to no step): the next life's Tab opens it.
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
+    TapE(*setup);
+    KillAt(match, own, 30);
+    const auto shown = [&] { return setup->Client().Get<PW::PlayerCombat>(PlayerOf(setup->Client(), 1)); };
+    REQUIRE(FramesUntil(*setup, [&] { return shown()->life == sim::LifeState::Dead; }, 30));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return shown()->life == sim::LifeState::Alive && shown()->lives == life; }, 90));
+    CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] the next life");
 }
 
 TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out by dragging; each move written, the rest of the save as it was") {
