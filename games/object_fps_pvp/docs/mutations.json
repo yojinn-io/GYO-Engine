@@ -17092,6 +17092,19 @@
    "expect": "pvp\\-stash\\-elements"
   },
   {
+   "id": "pvp-stash-gone-other-line",
+   "what": "another item at the place by now is said as no free slot",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "return say(UiLine::StashNoEntry, {});",
+   "replace": "return say(UiLine::StashNoSlot, {});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: another item at the place by now*",
+   "expect": "pvp\\-stash\\-gone\\-said"
+  },
+  {
    "id": "pvp-invui-data-gun-no-pocket",
    "what": "the shipped Nailer goes in no pocket",
    "guards": [

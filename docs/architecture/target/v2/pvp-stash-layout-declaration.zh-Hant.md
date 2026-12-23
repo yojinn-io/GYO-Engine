@@ -82,9 +82,11 @@
 - **J2** `elements` 少一個、多一個不認得的，都是錯誤；沒有版面資料時這些元素不顯示；標題、分隔線、翻頁鈕與它的格子，相對位置在三種畫面都一樣。〔`[pvp-stash-elements]`〕
 - **J3** 一頁 30 格；屍體的 27 格在一頁；第 31 件在第 2 頁，拿得出來。〔`[pvp-stash-page]`、`[pvp-invui-pages]`〕
 - **J4** 倉庫頁的左欄只有背包：武器與所持品的清單不顯示，「装備」不出現；沒穿背包時顯示說明，倉庫裡的背包拖進去就穿上。〔`[pvp-stash-pack-only]`、`[pvp-stash-no-equip]`、`[pvp-stash-no-pack]`〕
-- **J5** 拒絕與放在格子以外，都在說明列說原因；下一次點選、拖放或重開頁面後消失；沒有失敗時不說話。〔`[pvp-stash-refused-said]`、`[pvp-stash-missed]`〕
+- **J5** 拒絕與放在格子以外，都在說明列說原因；下一次點選、拖放或重開頁面後消失；沒有失敗時不說話。開著頁面時存檔裡那個位置換成別的東西，也說原因、不寫檔。〔`[pvp-stash-refused-said]`、`[pvp-stash-missed]`、`[pvp-stash-gone-said]`、`[pvp-stash-refusal-lines]`〕
 - **J6** 搬動、拒絕、放在格子以外，各留一行紀錄。〔`[pvp-stash-noted]`〕
 - **J7** 翻找與背包頁既有的拖放、装備、拆疊、丟棄案例照樣通過。
+
+最後兩個標籤補的是 #592 突變留下的三條測試缺口（`refusal.stash.no_entry`、`no_slot`、`no_room` 的文字）。
 
 會改的既有判定，都是跟著一頁的格數、資料版本或 binding 名稱改：
 

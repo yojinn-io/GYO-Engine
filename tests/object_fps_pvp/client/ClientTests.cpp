@@ -10120,6 +10120,20 @@ TEST_CASE("client: stash: a save changed while the page is open: the move is the
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("ネイラー（12）", "釘 ×40", "釘 ×55"), "[st-page-behind] " << RowsOf(setup, "inv_pack"));
 }
 
+TEST_CASE("client: stash: another item at the place by now: the page says the one shown is gone, and the save is not written") {
+    StashPageStage stage(PackedStart());
+    Setup& setup = *stage.setup;
+    REQUIRE(RowsOf(setup, "inv_opened") == "[|釘 ×30]");
+    PC::PlayerSave behind = PackedStart();
+    behind.stash = {{"nailer_v2", 7, 0}};
+    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
+    const std::string before = FileText(stage.path);
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pack_cell", 2));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "選んだ物がありません"; }),
+                  "[pvp-stash-gone-said] " << *PageBinding<std::string>(setup, "inv_refused"));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-stash-gone-said] not written");
+}
+
 TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
     auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
     for (PW::StageContent& place : taking->rules.stages) {
