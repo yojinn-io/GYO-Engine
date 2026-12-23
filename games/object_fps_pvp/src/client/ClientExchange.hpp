@@ -99,7 +99,7 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
+    // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
     bool search = false;
 };
 // A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot

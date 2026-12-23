@@ -153,17 +153,20 @@ TEST_CASE("Focus card settings: the shipped file; without one, no card; each thi
     CHECK_MESSAGE(layout.action.textPixels == 28.0F, "[pvp-focus-card-read]");
     CHECK_MESSAGE(layout.info.textPixels == 22.0F, "[pvp-focus-card-read]");
     CHECK_MESSAGE(layout.info.color[0] == doctest::Approx(0.85F), "[pvp-focus-card-read]");
+    CHECK_MESSAGE((layout.hold.radiusPixels == 28.0F && layout.hold.thicknessPixels == 6.0F && layout.hold.restAlpha == 0.3F && layout.hold.color[2] == 1.0F),
+                  "[pvp-focus-card-read] the hold's ring");
     CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-focus-card-left-out] read: nothing left out");
     CHECK_MESSAGE(LeftOut(FocusCardSettings{}) == std::vector<std::string>{"the card (no focus card shows)"}, "[pvp-focus-card-left-out]");
     const auto settings = [](const std::string& replaced, const std::string& with) {
-        std::string text = R"({"version": 1, "below_crosshair_pixels": 60, "line_gap_pixels": 4, "max_width_pixels": 480, )"
-                           R"("action": {"text_pixels": 28, "color": [1, 1, 1]}, "info": {"text_pixels": 22, "color": [0.85, 0.85, 0.85]}})";
+        std::string text = R"({"version": 2, "below_crosshair_pixels": 60, "line_gap_pixels": 4, "max_width_pixels": 480, )"
+                           R"("action": {"text_pixels": 28, "color": [1, 1, 1]}, "info": {"text_pixels": 22, "color": [0.85, 0.85, 0.85]}, )"
+                           R"("hold": {"radius_pixels": 28, "thickness_pixels": 6, "rest_alpha": 0.3, "color": [0.9, 0.9, 0.9]}})";
         const auto at = text.find(replaced);
         REQUIRE(at != std::string::npos);
         return text.replace(at, replaced.size(), with);
     };
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {settings(R"("version": 1)", R"("version": 2)"), "unsupported version"},
+        {settings(R"("version": 2)", R"("version": 1)"), "unsupported version"},
         {settings(R"("line_gap_pixels": 4, )", ""), "line_gap_pixels"},
         {settings(R"("below_crosshair_pixels": 60)", R"("below_crosshair_pixels": -1)"), "below_crosshair_pixels is not negative"},
         {settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": -1)"), "line_gap_pixels is not negative"},
@@ -173,7 +176,11 @@ TEST_CASE("Focus card settings: the shipped file; without one, no card; each thi
         {settings(R"("color": [1, 1, 1])", R"("color": [1, 1.5, 1])"), "action.color's components are in [0, 1]"},
         {settings(R"("color": [0.85, 0.85, 0.85])", R"("color": [-0.1, 0.85, 0.85])"), "info.color's components are in [0, 1]"},
         {settings(R"("text_pixels": 22, )", R"("text_pixels": 22, "font": "a", )"), "font"},
-        {settings(R"("version": 1, )", R"("version": 1, "width": 3, )"), "width"},
+        {settings(R"("version": 2, )", R"("version": 2, "width": 3, )"), "width"},
+        {settings(R"("radius_pixels": 28)", R"("radius_pixels": 0)"), "hold.radius_pixels is not a finite positive number"},
+        {settings(R"("thickness_pixels": 6)", R"("thickness_pixels": 0)"), "hold.thickness_pixels is not a finite positive number"},
+        {settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1.5)"), "hold.rest_alpha is at most 1"},
+        {settings(R"("color": [0.9, 0.9, 0.9])", R"("color": [0.9, 0.9])"), "hold.color is three components"},
     };
     for (const auto& [text, named] : refused) {
         CAPTURE(text);

@@ -189,17 +189,35 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     return MoveOutcome{std::nullopt, plan.left};
 }
 
-// E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-// E at a holder the actor is not searching -- a container on the ground, a corpse, a loot chest -- begins its search (InteractKindOf;
-// SearchItems goes on with it); the container it searches is picked up whole with what is inside it as the step has
-// left it (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C); E at the corpse or the chest it searches, or at anything
-// neither lying nor searchable, does nothing (inventory-i4-corpse-search declaration 4.1).
+// An item on the ground picked up (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree, a
+// container whole with what is inside it as the step has left it. Nothing at what does not lie there (any more).
+void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::EntityId target, const std::uint64_t tick) {
+    const LyingItem* lying = step.itemStep.OnGroundNow(target);
+    if (lying == nullptr) return;
+    const Item item = lying->item;
+    const PickupPlan plan = PlanPickup(tree, target, item, lying->count, lying->inside.HeightOf(target));
+    if (plan.refused) return;
+    for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect);
+    if (!plan.effects.empty()) {
+        if (auto record = step.players.GetMut<PickupRecord>(actor); record && record.Read().tick != tick) record->tick = tick;
+    }
+    if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {
+        if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
+        // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
+        // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
+        if (BaseWeaponRules(step.rules, item) != nullptr) step.taken.push_back(target);
+    }
+}
+
+// E (InteractKindOf): an item on the ground is picked up (PickUp); at a holder the actor is not searching -- a container on
+// the ground, a corpse, a loot chest -- its search begins (SearchItems goes on with it); at the holder it searches, or at
+// anything neither lying nor searchable, nothing.
 void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
     const K::EntityId target = used.target;
-    const LyingItem* lying = step.itemStep.OnGroundNow(target);
+    const bool lying = step.itemStep.OnGroundNow(target) != nullptr;
     // Searchable as the step has left it: one that stands there, or a container lying on the ground.
     const bool searchable = step.itemStep.SearchedTree(target) != nullptr;
-    switch (InteractKindOf(searchable, lying != nullptr, step.players.Get<Searching>(used.actor), target)) {
+    switch (InteractKindOf(searchable, lying, step.players.Get<Searching>(used.actor), target)) {
     case InteractKind::Search:
         // Its search begins (another it was searching stops); SearchItems times the first item.
         if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};
@@ -207,20 +225,8 @@ void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
     case InteractKind::Nothing:
         return;
     case InteractKind::PickUp:
-        break;
-    }
-    const Item item = lying->item;
-    const PickupPlan plan = PlanPickup(tree, target, item, lying->count, lying->inside.HeightOf(target));
-    if (plan.refused) return;
-    for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect);
-    if (!plan.effects.empty()) {
-        if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
-    }
-    if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {
-        if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
-        // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
-        // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
-        if (BaseWeaponRules(step.rules, item) != nullptr) step.taken.push_back(target);
+        PickUp(step, tree, used.actor, target, used.tick);
+        return;
     }
 }
 
@@ -287,21 +293,24 @@ void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
-// (Interacted) and the users' requests (the ItemInbox, all taken; each for the player its user owns) -- in one order: the
-// actors by ascending id, each its E first, then its requests in the order they were put. Each move reads where the
+// (Interacted), what is asked to be picked up (PickUpAsked) and the users' requests (the ItemInbox, all taken; each for the
+// player its user owns) -- in one order: the actors by ascending id, each its E first, then what it picks up, then its
+// requests in the order they were put. Each move reads where the
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
 // the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
 // out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
 // not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
 // ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
-K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageReader<PickUpAsked> pickUps, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
                           ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
         std::vector<const Interacted*> uses;
+        std::vector<const PickUpAsked*> pickUps;
         std::vector<ItemAsked> requests;
     };
     std::map<K::EntityId, Work> work;
     for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
+    for (const PickUpAsked* asked : pickUps.Read()) work[asked->actor].pickUps.push_back(asked);
     if (!requests.inbox.Read().Empty()) {
         std::map<std::uint64_t, K::EntityId> owned;
         for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
@@ -326,6 +335,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
         step.taken.clear();
         if (!worn) {
             for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+            for (const PickUpAsked* asked : todo.pickUps) PickUp(step, tree, asked->actor, asked->target, asked->tick);
         }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {

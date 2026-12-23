@@ -34,6 +34,10 @@ enum class UiLine : std::uint8_t {
     Pickup,          // prompt.pickup: {key}
     PickupFull,      // prompt.pickup.full
     Search,          // prompt.search: {key}
+    SearchPickup,    // prompt.search.pickup: {key} (tapped it searches, held it picks up)
+    SearchFull,      // prompt.search.full: {key} (it searches; no room to pick it up)
+    HoldStopped,     // prompt.hold.stopped (a pickup's hold ended before its time)
+    HoldFailed,      // prompt.hold.failed (asked for, and it did not come)
     Merchant,        // prompt.merchant: {key}
     Stash,           // prompt.stash: {key}
     Deploy,          // prompt.deploy: {key}

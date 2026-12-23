@@ -112,15 +112,15 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Alive;
     match.Run(2);
 
-    // Picked up by another (its second E): stopped, and what was revealed under it forgotten.
+    // Picked up by another: stopped, and what was revealed under it forgotten.
     match.Use(player, bag);
     REQUIRE(match.SearchOf(player).holder == bag);
     const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
     match.Run(2);
     match.Use(taker, bag);
-    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-i4s-e-picks] the taker's first E only searches");
-    match.Use(taker, bag);
-    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(bag) != nullptr, "[pvp-i4s-e-picks-whole] the second E picks the pack up");
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-i4s-e-picks] the taker's E only searches");
+    match.PickUp(taker, bag);
+    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(bag) != nullptr, "[pvp-i4s-e-picks-whole] held, it picks the pack up");
     CHECK_MESSAGE((match.World().Get<PW::ItemIn>(bag)->holder == taker && match.World().Get<PW::ItemIn>(first)->holder == bag),
                   "[pvp-i4s-e-picks-whole] whole, with what is inside it");
     match.Run(2);
@@ -188,7 +188,7 @@ TEST_CASE("world: search: a pack picked up and dropped back where it lay in the 
     CHECK(match.SearchOf(taker).holder == 0U);
 }
 
-TEST_CASE("world: search: a second E at the pack searched that does not fit picks nothing up; the search goes on") {
+TEST_CASE("world: search: a pack searched that does not fit is not picked up; the search goes on") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({Entry("pack_basic", "backpack", 0, 0)}, kFeet);
     const K::EntityId bag = match.Lay(match.pack, kBefore);
@@ -198,12 +198,134 @@ TEST_CASE("world: search: a second E at the pack searched that does not fit pick
     match.Use(player, bag);
     match.UntilRevealed(player);
     REQUIRE(match.RevealedTo(player).Has(bag, first));
-    match.Use(player, bag);
+    match.PickUp(player, bag);
     REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the backpack slot is taken: the pack does not fit");
     CHECK_MESSAGE(match.SearchOf(player).holder == bag, "[pvp-i4s-e-no-room] the search goes on");
     CHECK_MESSAGE(match.RevealedTo(player).Has(bag, first), "[pvp-i4s-e-no-room] what was revealed stays");
     match.UntilRevealed(player);
     CHECK_MESSAGE(match.RevealedTo(player).Has(bag, second), "[pvp-i4s-e-no-room] and reveals the next");
+}
+
+// The user's 2026-12-24: E alone searches, however often; only a pickup asked for (E held at the Client) picks a pack up.
+TEST_CASE("world: search: E at the pack searched never picks it up; a pickup takes it whole, searched or not; at a corpse it does nothing") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    const PW::Searching going = match.SearchOf(player);
+    REQUIRE((going.holder == bag && going.next != 0U));
+    for (int press = 0; press < 3; ++press) match.Use(player, bag);
+    CHECK_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-open-e-never-picks] E again and again: it lies there");
+    CHECK_MESSAGE(match.SearchOf(player) == going, "[pvp-open-e-never-picks] and the search goes on, not begun anew");
+
+    SUBCASE("searched") {}
+    SUBCASE("not searched by the one who takes it") {
+        match.World().GetMut<PW::PlayerBody>(player)->feet = {4.5F, 0.0F, 1.0F};
+        match.Run(2);
+        match.World().GetMut<PW::PlayerBody>(player)->feet = kFeet;
+        match.Run(2);
+        REQUIRE(match.SearchOf(player).holder == 0U);
+    }
+    match.PickUp(player, bag);
+    const PW::ItemIn* in = match.World().Get<PW::ItemIn>(bag);
+    REQUIRE_MESSAGE(in != nullptr, "[pvp-open-pickup] picked up");
+    CHECK_MESSAGE((in->holder == player && in->slot == kBackpack), "[pvp-open-pickup] put on");
+    CHECK_MESSAGE(match.World().Get<PW::ItemIn>(first)->holder == bag, "[pvp-open-pickup] with what is in it");
+    match.Run(1);
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-open-pickup] no search is left, nor begun");
+    CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick != 0U, "[pvp-open-pickup] recorded: its Client hears of it");
+
+    // Not an item on the ground: a pickup asks nothing of it.
+    const K::EntityId corpse = match.LayCorpse({7.5F, 0.0F, 5.0F});
+    match.Put(match.nails, corpse, kPocket1, 10);
+    match.World().GetMut<PW::PlayerBody>(player)->feet = {7.5F, 0.0F, 4.0F};
+    match.Run(3);
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    REQUIRE(pose != nullptr);
+    match.UseLooking(player, match.LookAtPoint(player, pose->translation), PW::kPressPickUp);
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-open-pickup-lying] a corpse is neither picked up nor searched");
+    CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpse) != nullptr, "[pvp-open-pickup-lying]");
+}
+
+// How far the search has come (Searching::found, left): what the inventory's bar shows of the whole holder.
+TEST_CASE("world: search: how far a search has come counts what is found and what is left, an item taken since too, and goes on where it stopped") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    for (std::uint32_t slot = 2; slot <= 4; ++slot) match.Put(match.nails, bag, slot, 10);
+    match.Run(3);
+    const auto count = [&] { return std::pair<int, int>{match.SearchOf(player).found, match.SearchOf(player).left}; };
+    CHECK_MESSAGE((count() == std::pair<int, int>{0, 0}), "[pvp-open-count] not searching");
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).next != 0U);
+    CHECK_MESSAGE((count() == std::pair<int, int>{0, 4}), "[pvp-open-count] begun");
+    match.UntilRevealed(player);
+    CHECK_MESSAGE((count() == std::pair<int, int>{1, 3}), "[pvp-open-count] one found");
+    REQUIRE(!match.Ask(player, Move(first, player, kPocket1)).refused);
+    match.UntilRevealed(player);
+    CHECK_MESSAGE((count() == std::pair<int, int>{2, 2}), "[pvp-open-count-taken] the one taken stays counted: it does not go back");
+    // Stopped and begun again: what lies revealed there is found already (the one taken is there no more).
+    match.World().GetMut<PW::PlayerBody>(player)->feet = {4.5F, 0.0F, 1.0F};
+    match.Run(2);
+    CHECK_MESSAGE((count() == std::pair<int, int>{0, 0}), "[pvp-open-count] stopped");
+    match.World().GetMut<PW::PlayerBody>(player)->feet = kFeet;
+    match.Run(2);
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).next != 0U);
+    CHECK_MESSAGE((count() == std::pair<int, int>{1, 2}), "[pvp-open-count] it goes on where it stopped");
+    match.UntilRevealed(player);
+    match.UntilRevealed(player);
+    CHECK_MESSAGE((match.SearchOf(player).next == 0U && match.SearchOf(player).left == 0), "[pvp-open-count] nothing left");
+}
+
+// The wire has a pickup's press and how far a search has come (the user's Q1, Q2): a program of before either does not play
+// with one of now, whichever of the two it lacks -- its World is refused, the connection stays, nothing is misread.
+TEST_CASE("world: search: a Client whose input or whose search is of another version is refused by the Match; the same, not") {
+    const auto refusedWith = [](const std::string& older) {
+        const auto wrap = [older](O::WorldDescription world) {
+            world.build = [inner = std::move(world.build), older](O::WorldSetup& setup) {
+                inner(setup);
+                setup.Prepare([older](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+                    N::NetWorldLink& link = *w.ResourceMut<N::NetWorldLink>();
+                    auto registry = std::make_shared<N::NetRegistry>(*link.registry);
+                    int changed = 0;
+                    for (auto& entry : registry->components) {
+                        if (entry->name != older) continue;
+                        auto copy = std::make_shared<N::ComponentEntry>(*entry);
+                        --copy->version;
+                        entry = copy;
+                        ++changed;
+                    }
+                    for (auto& entry : registry->inputs) {
+                        if (entry->name != older) continue;
+                        auto copy = std::make_shared<N::InputEntry>(*entry);
+                        --copy->version;
+                        entry = copy;
+                        ++changed;
+                    }
+                    REQUIRE(changed == (older.empty() ? 0 : 1));
+                    link.registry = registry;
+                    return {};
+                });
+            };
+            return world;
+        };
+        Session session(1, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {{1, {}}}, wrap);
+        session.Frames(60);
+        const bool seated = PlayerOf(session.Client(0), 1) != 0;
+        N::NetService& service = *session.match->Buffer().Find<N::NetService>();
+        const auto connections = service.Server()->ConnectionIds();
+        REQUIRE_MESSAGE(connections.size() == 1U, "[pvp-open-versions] the connection stays");
+        return std::pair<bool, bool>{!seated, service.Session(connections[0]).resyncsRefused != 0};
+    };
+    CHECK_MESSAGE((refusedWith("") == std::pair<bool, bool>{false, false}), "[pvp-open-versions] the same version plays");
+    CHECK_MESSAGE((refusedWith("PlayerInput") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the input's differs");
+    CHECK_MESSAGE((refusedWith("Searching") == std::pair<bool, bool>{true, true}), "[pvp-open-versions] only the search's differs");
 }
 
 TEST_CASE("world: search: what is revealed moves, splits and drops; what is not is NotRevealed; another's search reaches nothing of it") {

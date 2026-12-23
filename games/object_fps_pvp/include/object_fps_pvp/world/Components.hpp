@@ -191,6 +191,9 @@ enum class PressKey : std::uint8_t {
     Reload = 1U << 2U,
     // The interaction key (E): the Match casts the step's view to find what it is used on (JudgeInteractions).
     Interact = 1U << 3U,
+    // E held to the Client's settings at a container lying on the ground: it is picked up, not searched (JudgeInteractions,
+    // the same view). A press of its own: E alone says "search", so a tap repeated within the round trip picks nothing up.
+    PickUp = 1U << 4U,
 };
 enum class HoldKey : std::uint8_t {
     Crouch = 1U << 0U,
@@ -208,6 +211,7 @@ inline constexpr PressKey kPressJump = PressKey::Jump;
 inline constexpr PressKey kPressFire = PressKey::Fire;
 inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
+inline constexpr PressKey kPressPickUp = PressKey::PickUp;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;

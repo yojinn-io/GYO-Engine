@@ -17,6 +17,9 @@ namespace Ui = GYO::Engine::Ui;
 
 namespace {
 
+// The width of one percent of the search's bar on the page's canvas (pvp_inventory.json: inv_search_bar_part).
+constexpr double kSearchBarPart = 6.0;
+
 // How an item of the page reads: its name with a stack's count or a weapon's rounds.
 std::string ItemText(const present::UiLines& lines, const InventoryItemSnapshot& item) {
     return present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
@@ -121,6 +124,9 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         item.fields["filled"] = in.has_value();
         item.fields["selected"] = selected;
         item.fields["waiting"] = in && in->waiting;
+        // While the search has something left, a slot of what is searched that shows nothing is not known to be free: the
+        // Client is not told which of them holds something.
+        if (to == InventoryList::Opened) item.fields["unknown"] = !in && !inventory.stash && inventory.searching.left != 0;
         list.list.items.push_back(std::move(item));
         list.rows.push_back(InventoryRow{slot.holder, slot.slot, in});
     };
@@ -196,9 +202,10 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
 }
 
 std::optional<double> SearchProgress(const PW::Searching& searching, const std::uint64_t per, const double t) {
-    if (searching.holder == 0 || searching.next == 0 || per == 0) return std::nullopt;
+    if (searching.holder == 0 || searching.next == 0 || searching.left == 0 || per == 0) return std::nullopt;
     const double start = static_cast<double>(searching.next) - static_cast<double>(per);
-    return std::clamp((t - start) / static_cast<double>(per), 0.0, 1.0);
+    const double next = std::clamp((t - start) / static_cast<double>(per), 0.0, 1.0);
+    return (searching.found + next) / (searching.found + searching.left);
 }
 
 double SearchClock(const ClientView& view) {
@@ -282,7 +289,12 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);
     bindings.Set("inv_search_running", progress.has_value());
-    bindings.Set("inv_search_percent", static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0)));
+    const auto percent = static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0));
+    bindings.Set("inv_search_percent", percent);
+    // A canvas binds no element's size: the bar is as many parts as percents, side by side.
+    Ui::UiList bar;
+    for (std::int64_t part = 0; part < percent; ++part) bar.items.push_back({{{"x", static_cast<double>(part) * kSearchBarPart}}});
+    bindings.Set("inv_search_bar", std::move(bar));
     // What was done; a refusal is the gestures' to say (inv_refused).
     bindings.Set("inv_result", inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines));
     return bindings;

@@ -202,8 +202,8 @@ struct SplitCount final {
 [[nodiscard]] GYO::Engine::Math::Vec2 CanvasPoint(const GYO::Engine::Ui::UiRootState& state, GYO::Engine::Math::Vec2 designSize,
                                                   GYO::Engine::Math::Vec2 logical) noexcept;
 
-// How far a search has come toward its next item at tick t, 0 to 1 (the first item's too): from next - per to next.
-// None: not searching, or nothing left to reveal (next 0).
+// How far a search has come through the whole holder at tick t, 0 to 1: the items found, and of the next one its share of
+// the time from next - per to next, of all there are (found and left). None: not searching, or nothing left to reveal.
 [[nodiscard]] std::optional<double> SearchProgress(const world::Searching& searching, std::uint64_t per, double t);
 // The tick a search's progress is read at: once the clock sync has an estimate, the Match's state the Client can have
 // now (its tick less half the round trip; not the Sim World's, whose prediction runs ahead); without one (a Local World
@@ -225,7 +225,9 @@ void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells
 // inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
 // inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
-// inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
+// inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running, inv_search_percent and
+// inv_search_bar (the search's progress, while something is left to reveal: shown, in whole percents, and a part of the bar
+// for each),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
 // step); t: SearchClock.
 [[nodiscard]] GYO::Engine::Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const InventoryCells& cells, const present::UiLines& lines,

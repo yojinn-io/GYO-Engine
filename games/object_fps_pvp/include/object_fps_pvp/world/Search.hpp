@@ -35,11 +35,15 @@
 
 namespace object_fps_pvp::world {
 
-// On every player: the holder it searches (0: none) and the step its next item is revealed at (0: none waits now). Only
-// the authority writes it; it does not roll back.
+// On every player: the holder it searches (0: none), the step its next item is revealed at (0: none waits now) and how far
+// the search has come: the items found and those left to reveal, as of the last one (left 0: none waits). found counts
+// what was revealed there when the search began too, and an item taken since stays counted, so found / (found + left) does
+// not go back as the player takes things. Only the authority writes it; it does not roll back.
 struct Searching final {
     K::EntityId holder = 0;
     std::uint64_t next = 0;
+    std::uint16_t found = 0;
+    std::uint16_t left = 0;
     friend bool operator==(const Searching&, const Searching&) = default;
 };
 void HashValue(K::Hasher& h, const Searching& v);
@@ -106,12 +110,11 @@ enum class InteractKind : std::uint8_t {
 
 // What an interaction at a target does for a player (searching: its Searching; none: it has none). searchable: the
 // target is a holder a player can search (Searchable); lying: it is an item lying on the ground. A holder the player is
-// not searching -- a container, a corpse, a chest -- is searched. The container it searches is picked up whole with what is
-// inside it (the user's Q1 C); a corpse or a chest it searches is not (only an item lying on the ground is picked up): nothing.
-// Any other item on the ground is picked up. The authority's MoveItems and the Client's prompts.
+// not searching -- a container, a corpse, a chest -- is searched; the one it searches: nothing, its search goes on (a
+// container on the ground is picked up by PickUpAsked, the user's 2026-12-24; before, by a second E). Any other item on the
+// ground is picked up.
 [[nodiscard]] inline InteractKind InteractKindOf(const bool searchable, const bool lying, const Searching* searching, const K::EntityId target) {
-    const bool searched = searching != nullptr && searching->holder == target;
-    if (searchable && !searched) return InteractKind::Search;
+    if (searchable) return searching != nullptr && searching->holder == target ? InteractKind::Nothing : InteractKind::Search;
     return lying ? InteractKind::PickUp : InteractKind::Nothing;
 }
 

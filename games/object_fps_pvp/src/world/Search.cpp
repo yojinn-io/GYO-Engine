@@ -30,6 +30,8 @@ namespace WT = GYO::Engine::WorldTime;
 void HashValue(K::Hasher& h, const Searching& v) {
     HashValue(h, v.holder);
     HashValue(h, v.next);
+    HashValue(h, v.found);
+    HashValue(h, v.left);
 }
 
 void HashValue(K::Hasher& h, const Revealed& v) {
@@ -54,8 +56,12 @@ N::Codec<Searching> SearchingCodec() {
     return {[](N::NetWriter& w, const Searching& v) {
                 w.Value(v.holder);
                 w.Value(v.next);
+                w.Value(v.found);
+                w.Value(v.left);
             },
-            [](N::NetReader& r, Searching& v) { return r.Value(v.holder) && r.Value(v.next); }, 1};
+            [](N::NetReader& r, Searching& v) { return r.Value(v.holder) && r.Value(v.next) && r.Value(v.found) && r.Value(v.left); },
+            // 2: how far it has come.
+            2};
 }
 
 namespace {
@@ -71,10 +77,19 @@ std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchHolders& ho
     return SearchOrderOf(rules, SearchedTreeOf(rules, holders, held, items, stacks, holder));
 }
 
-// The first of the holder's items not revealed to the searcher yet (0: none).
-K::EntityId NextUnrevealed(const std::vector<K::EntityId>& order, const Revealed& revealed, const K::EntityId holder) {
-    const auto found = std::find_if(order.begin(), order.end(), [&](const K::EntityId item) { return !revealed.Has(holder, item); });
-    return found == order.end() ? 0 : *found;
+// The first of the holder's items not revealed to the searcher yet (0: none), and how many are not.
+struct Unrevealed final {
+    K::EntityId first = 0;
+    std::uint16_t count = 0;
+};
+Unrevealed UnrevealedOf(const std::vector<K::EntityId>& order, const Revealed& revealed, const K::EntityId holder) {
+    Unrevealed left;
+    for (const K::EntityId item : order) {
+        if (revealed.Has(holder, item)) continue;
+        if (left.first == 0) left.first = item;
+        ++left.count;
+    }
+    return left;
 }
 
 // Whether the searcher is within the holder's reach: from its eye (ViewRay's origin) to the holder's collider, no
@@ -104,7 +119,8 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 //   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
 //     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
-//     none when nothing is left. An item put into the holder later (by another player) waits seconds too.
+//     none when nothing is left. An item put into the holder later (by another player) waits seconds too;
+//   - how far it has come (found, left) is counted anew when its first item starts to wait, and at each revealed.
 // A step reveals at most one item to a player. Nothing about the items themselves changes.
 K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHeldQuery held,
                             PickupInQuery items, K::Query<K::Read<Stack>> stacks, HolderBoxes boxes, Reaches reaches, K::Res<GameRules> rules,
@@ -141,11 +157,18 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
         const std::vector<K::EntityId> order = OrderOf(*rules, holders, held, items, stacks, holder);
         if (next == 0) {
             // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.
-            if (NextUnrevealed(order, revealed.Read(), holder) != 0) searching->next = now + each;
+            if (const Unrevealed left = UnrevealedOf(order, revealed.Read(), holder); left.first != 0) {
+                searching.Get() = Searching{holder, now + each, static_cast<std::uint16_t>(order.size() - left.count), left.count};
+            }
             continue;
         }
-        if (const K::EntityId item = NextUnrevealed(order, revealed.Read(), holder); item != 0) revealed->Add(holder, item);
-        searching->next = NextUnrevealed(order, revealed.Read(), holder) != 0 ? next + each : 0;
+        std::uint16_t found = searching.Read().found;
+        if (const K::EntityId item = UnrevealedOf(order, revealed.Read(), holder).first; item != 0) {
+            revealed->Add(holder, item);
+            ++found;
+        }
+        const std::uint16_t left = UnrevealedOf(order, revealed.Read(), holder).count;
+        searching.Get() = Searching{holder, left != 0 ? next + each : 0, found, left};
     }
     return {};
 }

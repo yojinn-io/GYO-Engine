@@ -102,10 +102,12 @@ struct ItemMatch : PlayedMatch {
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
     void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }
-    // E for one step looking that way, then with E let go (the commands applied).
-    void UseLooking(const K::EntityId player, const PW::PlayerInput& look) {
+    // E held at an item on the ground, as its Client asks for it: a pickup, for one step.
+    void PickUp(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item), PW::kPressPickUp); }
+    // E (or another press) for one step looking that way, then with it let go (the commands applied).
+    void UseLooking(const K::EntityId player, const PW::PlayerInput& look, const PW::PressKey key = PW::kPressInteract) {
         PW::PlayerInput press = look;
-        press.Press(PW::kPressInteract, true);
+        press.Press(key, true);
         Steer(player, press);
         const std::uint64_t tick = TickOf(World());
         while (TickOf(World()) == tick) Run(1);

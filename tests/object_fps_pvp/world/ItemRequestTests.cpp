@@ -742,7 +742,7 @@ TEST_CASE("world: item requests: in one step each request sees what the ones bef
 
 namespace {
 
-// E at an item on the ground for one step, with the requests (number, op) put for the same step (its E first, then its
+// An item on the ground picked up for one step, with the requests (number, op) put for the same step (the pickup first, then its
 // requests); their results.
 std::vector<PW::ItemRequestResult> UseAndAsk(ItemMatch& match, const K::EntityId player, const K::EntityId item,
                                              const std::vector<std::pair<std::uint64_t, PW::ItemOp>>& asks) {
@@ -750,7 +750,7 @@ std::vector<PW::ItemRequestResult> UseAndAsk(ItemMatch& match, const K::EntityId
     for (const auto& [number, op] : asks) {
         match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, number, op});
     }
-    match.Use(player, item);
+    match.PickUp(player, item);
     match.Run(2);
     const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
     REQUIRE(results.size() == before + asks.size());
@@ -790,7 +790,7 @@ TEST_CASE("world: item requests: moves in one step on what the step's earlier mo
         UseAndAsk(match, player, box, {});
         CHECK_MESSAGE((!match.World().Alive(box) && match.CountOf(stack) == 60U), "[pvp-step-commit] the box merged away is gone");
     }
-    SUBCASE("E picks up the pack searched; a request moves what is inside it into a pocket") {
+    SUBCASE("the pack searched is picked up; a request moves what is inside it into a pocket") {
         const K::EntityId player = match.Carrying({}, feet);
         const K::EntityId bag = match.Lay(packDefinition, before);
         const K::EntityId inside = match.Put(nails, bag, 1, 20);

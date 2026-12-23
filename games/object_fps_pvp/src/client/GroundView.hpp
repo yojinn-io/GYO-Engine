@@ -23,7 +23,7 @@ struct ShownGroundItem final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    bool search = false;
+    bool search = false;  // a container (GroundItemSnapshot::search)
 };
 
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.

@@ -26,16 +26,17 @@ namespace T = GYO::Engine::Transform;
 namespace {
 
 // Frame World, Main/Update, in FocusPromptSet: when the focus is an item on the ground, what the interaction key would do
-// (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
-// holder the own player is searching is picked up whole) and what it is (its name and count).
+// (pick it up, or it does not fit; at a container: tapped it searches and opens it, held it picks it up when it fits,
+// whether it is being searched or not) and what it is (its name and count).
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
     if (item == nullptr) return {};
     const std::string key(kInteractKey.name);
-    const std::optional<std::string> action = item->search ? present::Say(lines->lines, present::UiLine::Search, {{"key", key}})
-                                              : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
-                                                           : present::Say(lines->lines, present::UiLine::PickupFull, {});
+    const std::optional<std::string> action =
+        item->search ? present::Say(lines->lines, item->fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull, {{"key", key}})
+        : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
+                     : present::Say(lines->lines, present::UiLine::PickupFull, {});
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
     if (!action) {
         WriteCard(card, {}, {});
@@ -67,8 +68,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            shown.search = PW::InteractKindOf(PW::SearchableItem(*rules, item->definition), true, world.Get<PW::Searching>(own), id) ==
-                           PW::InteractKind::Search;
+            shown.search = PW::SearchableItem(*rules, item->definition);
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);

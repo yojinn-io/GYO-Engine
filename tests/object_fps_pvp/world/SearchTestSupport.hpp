@@ -61,12 +61,12 @@ struct SearchMatch : ItemMatch {
         while (TickOf(World()) <= due) Run(1);
         Run(1);
     }
-    // The taker's second E at the pack it searches and its Drop of the pack, in the same step (its E first, then its
+    // The taker's pickup of the pack and its Drop of the pack, in the same step (the pickup first, then its
     // requests); a few steps after. The result of the Drop.
     PW::ItemRequestResult TakeAndDropInOneStep(const K::EntityId taker, const K::EntityId bag) {
         const PW::PlayerInput look = LookAt(taker, bag);
         PW::PlayerInput press = look;
-        press.Press(PW::kPressInteract, true);
+        press.Press(PW::kPressPickUp, true);
         const std::size_t before = World().Resource<ItemDriver>()->results.size();
         const PW::Owner* owner = World().Get<PW::Owner>(taker);
         World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});

@@ -14,10 +14,12 @@ namespace object_fps_pvp::client {
 struct ClientControls final {
     static constexpr bool kInSummary = false;
     present::Controls controls;
+    present::InteractHold hold;  // E at a container on the ground: tapped or held
     // This frame asks for the pause: it gave the pointer back (Esc, the window's focus lost), or without the pointer Esc
     // was pressed or the window lost its focus.
     bool pauseAsked = false;
-    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), its Esc, its Tab (the
+    // This frame's E while the game had the pointer (an interaction: the Match is sent it too; at a container on the ground
+    // the tap, as the key is let go), its Esc, its Tab (the
     // inventory's: inventory-i4-ui declaration 4.1) and its X (the inventory's too: the item selected dropped).
     bool interactPressed = false;
     bool escapePressed = false;

@@ -417,9 +417,9 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             const PW::ItemIn* outer = world.Get<PW::ItemIn>(in->holder);
             REQUIRE_MESSAGE((outer == nullptr || outer->holder != kChest), "[pvp-chest-pack-empty] a pack in the chest with item " << id);
         }
-        // What was dropped is picked up again (a pack: E searches it, E again picks it up), so the moves do not run out.
+        // What was dropped is picked up again, so the moves do not run out.
         for (const K::EntityId id : world.Keys<PW::OnGround>()) {
-            for (int press = 0; press < 2 && world.Get<PW::OnGround>(id) != nullptr; ++press) match.Use(players[round % 2], id);
+            if (world.Get<PW::OnGround>(id) != nullptr) match.PickUp(players[round % 2], id);
         }
     }
     // The random moves did each of these: a run in which all were refused would hold anything.
