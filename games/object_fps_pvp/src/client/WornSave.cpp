@@ -65,6 +65,7 @@ K::SystemResult SayWornSave(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K
 K::SystemResult SendWornList(K::ResMut<WornSends> sends, K::MessageWriter<PW::WearCarried> messages) {
     if (sends.Read().askedSends == sends.Read().sent) return {};
     messages.Send(sends.Read().asked);
+    Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "worn: the save's list said, " + std::to_string(sends.Read().asked.items.size()) + " items");
     sends->sent = sends.Read().askedSends;
     return {};
 }

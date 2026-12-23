@@ -5252,28 +5252,34 @@ std::string CarriedRows(const std::string& primary, const std::string& pocket1, 
            "][ポケット 4|" + pocket4 + "][ポケット 5|][ポケット 6|]";
 }
 
-// The pages' lines of the log ("items: ...") while it lives.
-struct ItemNotes final {
+// The lines of the log that start so (without that start) while it lives; one at a time.
+struct LogNotes {
     static inline std::mutex mutex;
+    static inline std::string start;
     static inline std::vector<std::string> lines;
     GYO::Engine::Base::LogHandler before;
-    ItemNotes() {
+    explicit LogNotes(std::string startsWith) {
         {
             const std::lock_guard lock(mutex);
+            start = std::move(startsWith);
             lines.clear();
         }
         before = GYO::Engine::Base::SetLogHandler([](const GYO::Engine::Base::LogMessage& message) noexcept {
             const std::lock_guard lock(mutex);
-            if (message.text.starts_with("items: ")) lines.emplace_back(message.text.substr(7));
+            if (message.text.starts_with(start)) lines.emplace_back(message.text.substr(start.size()));
         });
     }
-    ~ItemNotes() { GYO::Engine::Base::SetLogHandler(before); }
-    ItemNotes(const ItemNotes&) = delete;
-    ItemNotes& operator=(const ItemNotes&) = delete;
+    ~LogNotes() { GYO::Engine::Base::SetLogHandler(before); }
+    LogNotes(const LogNotes&) = delete;
+    LogNotes& operator=(const LogNotes&) = delete;
     [[nodiscard]] std::string Last() const {
         const std::lock_guard lock(mutex);
         return lines.empty() ? std::string() : lines.back();
     }
+};
+// The pages' lines ("items: ...").
+struct ItemNotes final : LogNotes {
+    ItemNotes() : LogNotes("items: ") {}
 };
 
 // A binding of the page's root as a value of T (none: not there, or another type).
@@ -7311,13 +7317,12 @@ PC::PlayerSave MultiSave() {
     return save;
 }
 
-// Whether the Client says a list to wear in the next frames, in the World that plays the game (Sim, Solo).
-bool WearSaid(Setup& setup, const K::World& world, const int frames) {
-    for (int i = 0; i < frames; ++i) {
-        setup.Frames(1);
-        if (!world.MessagePayloads<PW::WearCarried>().empty()) return true;
-    }
-    return false;
+// Whether the Client says a list to wear while act runs, by its log (a World keeps no message its readers have read).
+template <class Act>
+bool WearSaid(Act&& act) {
+    const LogNotes notes("worn: the save's list said");
+    act();
+    return !notes.lines.empty();
 }
 
 PC::PlayerSave ReadBack(const TempDirectory& directory) {
@@ -7523,7 +7528,7 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
                                          });
     REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
-    CHECK_MESSAGE(!WearSaid(*setup, setup->Sim(), 64 * 2), "[pvp-wear-not-said] nor said to be worn");
+    CHECK_MESSAGE(!WearSaid([&] { setup->Frames(64 * 2); }), "[pvp-wear-not-said] nor said to be worn");
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
@@ -9656,6 +9661,7 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     setup->Frames(10);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == carried; }), "[pvp-wear-shop] the Match's player wears what the save carries");
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-shop] the gun given in hand");
+    CHECK_MESSAGE(PC::ReadSave(path).value().carried == carried, "[pvp-wear-shop] worn, and nothing written back");
     CHECK_MESSAGE(match.Resource<PW::Departures>()->users == departedBefore, "[mc-shop-multi] E at the merchant sets nobody off");
     CHECK_MESSAGE(*match.Get<PW::DeployState>(kGate) == deployBefore, "[mc-shop-multi] the gate's count as it was");
     TapEscape(*setup);
@@ -9706,7 +9712,7 @@ TEST_CASE("client: worn save: an item the game does not know stays in the save, 
     const std::vector<PW::CarriedItem> known(start.carried.begin() + 1, start.carried.end());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == known; }), "[pvp-wear-unknown] the items it knows");
     setup.Frames(10);
-    CHECK_MESSAGE(!WearSaid(setup, solo, 64 * 3), "[pvp-wear-unknown] not said again for the one that is not worn");
+    CHECK_MESSAGE(!WearSaid([&] { setup.Frames(64 * 3); }), "[pvp-wear-unknown] not said again for the one that is not worn");
     CHECK_MESSAGE(PW::CarriedOf(solo, own) == known, "[pvp-wear-unknown] and still those");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-unknown] the save as it was");
 }
@@ -10258,8 +10264,11 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return held() == saved->carried; }), "[pvp-wear-stash] the save's items worn");
     TapE(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return StashShown(*setup); }, 400));
-    DragFromTo(*setup, RowCentre(*setup, "inv_pack_cell", 0), RowCentre(*setup, "inv_opened_cell", 0));
-    setup->Frames(2);
+    const bool said = WearSaid([&] {
+        DragFromTo(*setup, RowCentre(*setup, "inv_pack_cell", 0), RowCentre(*setup, "inv_opened_cell", 0));
+        setup->Frames(2);
+    });
+    CHECK_MESSAGE(said, "[pvp-wear-stash] the new list said");
     const auto moved = PC::ReadSave(path);
     REQUIRE(moved.has_value());
     CHECK_MESSAGE((moved->carried == std::vector<PW::CarriedItem>{{"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 40}}}}), "[st-page-multi] the Nailer put away");
@@ -10268,6 +10277,7 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     rest.stash = saved->stash;
     CHECK_MESSAGE(rest == *saved, "[st-page-multi] the rest of the save as it was");
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == moved->carried; }), "[pvp-wear-stash] the Match's player wears what is left");
+    CHECK_MESSAGE(PC::ReadSave(path).value() == *moved, "[pvp-wear-stash] worn, and nothing written back");
     TapEscape(*setup);
     CHECK_MESSAGE(Canvas(*setup).empty(), "[st-page-multi] Esc: the game " << Canvas(*setup));
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
