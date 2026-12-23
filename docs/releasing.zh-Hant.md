@@ -2,7 +2,7 @@
 
 [日本語](releasing.ja.md) · [整體架構](architecture.md) · [渲染驗收](rendering_architecture.zh-Hant.md#r09)
 
-本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/projects.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
+本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/games.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
 
 - 第 1～9 節：機制與規則
 - 第 10 節：實例（附可直接執行的指令）
@@ -39,13 +39,13 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 
 | 產品 | 壓縮檔（各附 `.sha256`） | 平台 | 擁有者 |
 |---|---|---|---|
-| 設計工具鏈（toolchain） | `gyo-toolchain-<platform>.tar.gz`（根目錄 `gyo-toolchain`） | 固定兩個：`windows-x64`、`linux-x64` | `config/tools.csv` 中 `release` 啟用的工具（目前為 UI Editor 的 GUI 預設模式）及必要 runtime libraries |
-| 遊戲 | `gyo-<game>-<platform>.tar.gz`（根目錄 `gyo-<game>`）；`object_fps_pvp` 含 client（`main`）與 `match` | `projects.csv` 中該遊戲 `enabled` 與平台欄位都啟用者；`macos` 欄啟用 `macos-arm64` 與 `macos-x64` 的建置，但兩者都不發布（見第 5 節） | `apps/<game>`、`assets/<game>`、`build/acceptance/<game>`、`projects.csv` 的那一列 |
-| 遊戲的 Go 服務 | `gyo-<game>-<role>-<platform>.tar.gz`；`object_fps_pvp` 為 `gyo-object_fps_pvp-services-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz` | 只有 `gyo_app_add_go_service(... PLATFORMS ...)` 宣告的平台（發佈的是 Linux 與 Windows） | 該遊戲（`apps/<game>/go.mod`） |
+| 設計工具鏈（toolchain） | `gyo-toolchain-<platform>.tar.gz`（根目錄 `gyo-toolchain`） | 固定兩個：`windows-x64`、`linux-x64` | `config/tools.csv` 中 `release` 啟用的工具及必要 runtime libraries |
+| 遊戲 | `gyo-<game>-<platform>.tar.gz`（根目錄 `gyo-<game>`）；`object_fps_pvp` 含 client（`main`）與 `match` | `config/games.csv` 中該遊戲 `enabled` 與平台欄位都啟用者；`macos` 欄啟用 `macos-arm64` 與 `macos-x64` 的建置，但兩者都不發布（見第 5 節） | `games/<game>`、`assets/<game>`、`build/acceptance/<game>`（有的話）、`config/games.csv` 的那一列 |
+| 遊戲的 Go 服務 | `gyo-<game>-<role>-<platform>.tar.gz`；`object_fps_pvp` 為 `gyo-object_fps_pvp-services-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz` | 只有 `gyo_game_add_go_service(... PLATFORMS ...)` 宣告的平台（發佈的是 Linux 與 Windows） | 該遊戲（`games/<game>/go.mod`） |
 
-- 目前登錄中的遊戲只有 `object_fps_pvp`（舊的 `object_fps`、`object_fps_v2` 與依賴它的本機工具 `object_fps_preview` 已移除，2026-11-12，`v8-arch-remove-object-fps`）。`tools.csv` 中 `release=true` 的工具只有 `ui_editor`；依賴遊戲的工具是本機工具，不進入發佈包。
-- `services/gyo_gateway` 是 Engine 層的 Go module（擁有者 `engine`），提供可重複使用的 HTTP、session 與 framing 機制，不依賴任何遊戲。CMake 在每種配置都記錄它，所以 L1 的 Linux 列與 toolchain 列即使沒有遊戲也會執行 vet／test／race。它不單獨產生壓縮檔。
-- Train 由登錄推導：`tools` train（兩個平台的 toolchain），以及每個啟用遊戲各一條 train（例如 `object_fps_pvp`）。遊戲 train 包含該遊戲的原生套件，以及 Linux 封裝列在 `go-services.json` 記錄的服務壓縮檔。同一個 release 的 client、match 與 gateway 來自同一 commit 與同一版本。`tools`、`toolchain` 不能作為遊戲 id。
+- 目前啟用的遊戲是 `object_connect` 與 `object_fps_pvp`（`config/games.csv`）。`release=true` 的工具以 `config/tools.csv` 為準；依賴遊戲的工具是本機工具，不進入發佈包。
+- Go module 只屬於遊戲：目前只有 `games/object_fps_pvp/go.mod`，由遊戲的 `CMakeLists.txt` 以 `gyo_game_add_go_service` 宣告服務時一併登記。L1 的 Linux 列檢查登記到的 module（vet／test／race）；沒有登記的 module 就沒有東西可檢查。Engine 沒有自己的 Go module。
+- Train 由登錄推導：`tools` train（兩個平台的 toolchain），以及每個啟用遊戲各一條 train（例如 `object_fps_pvp`）。遊戲 train 包含該遊戲的原生套件，以及 Linux 封裝列在 `go-services.json` 記錄的服務壓縮檔。同一個 release 的 client、match 與 Go 服務來自同一 commit 與同一版本。`tools`、`toolchain` 不能作為遊戲 id。
 - 發佈物是可執行產品與必要依賴，不提供 Engine SDK 或 source archive。Toolchain 不帶遊戲 source／assets；遊戲包不帶 CI、tests、acceptance executable、editor 或來源美術。引擎靜態連結進各產品，第三方動態 runtime 按需要部署。
 - 沒有遊戲時（CSV 只有標頭或全部停用）仍可發佈兩個平台的 toolchain。已選中的遊戲缺檔、編譯失敗或必要驗收失敗，會讓該次執行整體失敗。
 
@@ -137,7 +137,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 - Snapshot 說明會註明這是供測試的自動 snapshot，不是受支援的 release。重新執行舊的 run 時，若其 commit 是較新 snapshot commit 的祖先，便不發佈。
 - **Tools 版本**採日曆版本 `vYYYY.M.N`：月份不補 0，N 從 1 起算（例如 `v2026.10.1`、`v2026.10.2`），也可加 `-rc.1` 等後綴。
 - **遊戲版本**採帶 `v` 的 SemVer（例如 `v5.0.0`、`v5.1.0-rc.1`）。
-- 產品版本與通訊協定版本彼此獨立，協定相容性不由 tag 表示。`projects.csv`／`tools.csv` 的 `version`、`description` 欄是備註，不決定發佈版本。
+- 產品版本與通訊協定版本彼此獨立，協定相容性不由 tag 表示。`games.csv`／`tools.csv` 的 `version`、`description` 欄是備註，不決定發佈版本。
 - 壓縮檔目前未做程式碼簽章（Draft 與 snapshot 說明會註明「Archives are not code-signed.」）。
 
 ## 8. 遊戲 train 的 L4 證據
@@ -328,8 +328,8 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
 
 **遊戲**（例如 `my_game`），只變更該遊戲的內容與登錄資料：
 
-1. 準備 `apps/my_game/`（`CMakeLists.txt`、`project.json`、原始碼）與 `assets/my_game/`（見[建立／複製遊戲](creating_apps.md)）。
-2. 在 `config/projects.csv` 新增一列：
+1. 準備 `games/my_game/`（`CMakeLists.txt`、`project.json`、原始碼）與 `assets/my_game/`（見[建立／複製遊戲](creating_games.md)）。
+2. 在 `config/games.csv` 新增一列：
 
    ```csv
    my_game,My game,,1,1,1,1
@@ -351,17 +351,17 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
    }
    ```
 
-4. 有 Go 服務時，放置 `apps/my_game/go.mod`，並在遊戲的 `CMakeLists.txt` 宣告。遊戲必須在 Linux 啟用，`PLATFORMS` 必須是該遊戲已啟用平台的子集合（違反時 configure 失敗）：
+4. 有 Go 服務時，放置 `games/my_game/go.mod`，並在遊戲的 `CMakeLists.txt` 宣告。遊戲必須在 Linux 啟用，`PLATFORMS` 必須是該遊戲已啟用平台的子集合（違反時 configure 失敗）：
 
    ```cmake
-   gyo_app_add_go_service(gateway PACKAGE ./gateway/cmd PLATFORMS linux-x64 windows-x64)
+   gyo_game_add_go_service(services PACKAGE ./services/cmd/services PLATFORMS windows-x64 linux-x64)
    ```
 
-自動改變的部分：L1 在啟用的平台建置並測試這個遊戲（`ci-<os>` preset 為 `GYO_APPS=AUTO`），並在 Linux 列檢查其 Go module。master 的 Quick 會加入 `my_game` 各列，壓縮檔以 `gyo-package-my_game-<platform>` 上傳。`my_game` train 開始發佈 snapshot（`my_game-snapshot-...`），Prepare Release 接受 `train=my_game`。服務壓縮檔經 `go-services.json` 進入該 train。不需要修改 workflow 或 `build/ci`。移除遊戲時，停用 CSV 列，或把該遊戲的內容與登錄一起刪除。
+自動改變的部分：L1 在啟用的平台建置並測試這個遊戲（`ci-<os>` preset 為 `GYO_GAMES=AUTO`），並在 Linux 列檢查其 Go module。master 的 Quick 會加入 `my_game` 各列，壓縮檔以 `gyo-package-my_game-<platform>` 上傳。`my_game` train 開始發佈 snapshot（`my_game-snapshot-...`），Prepare Release 接受 `train=my_game`。服務壓縮檔經 `go-services.json` 進入該 train。不需要修改 workflow 或 `build/ci`。移除遊戲時，停用 CSV 列，或把該遊戲的內容與登錄一起刪除。
 
 **工具**（例如 `level_editor`）：
 
-1. 準備 `tools/level_editor/`（`CMakeLists.txt`、`project.json`）。發佈工具的預設模式必須 `packageable: true`，且 `requires_apps` 為空（見[工具登錄與選擇](tool_projects.md)）。
+1. 準備 `tools/level_editor/`（`CMakeLists.txt`、`project.json`）。發佈工具的預設模式必須 `packageable: true`，且 `requires_games` 為空（見[工具登錄與選擇](tool_projects.md)）。
 2. 在 `config/tools.csv` 新增一列：
 
    ```csv
@@ -431,9 +431,9 @@ python3 -m unittest discover -s tests/common/ci -v
 
 ### 組裝
 
-本機與 CI 共用產品組裝：`build/assemble_runtime.py` 依 `assets/<game>/content.json` 驗證並組裝準備好的資產，由 CMake generic hook 自動呼叫。離線 shader compiler 位於 `engine/render/shaders/pipeline`。普通遊戲只需要產品 build，不需要 CI／tests 或 package acceptance。
+本機與 CI 共用產品組裝：`build/assemble_runtime.py` 依 `assets/<game>/content.json` 驗證並組裝準備好的資產，由 CMake generic hook 自動呼叫。離線 shader compiler 位於 `plugins/sdl_gpu/shader_tool`。普通遊戲只需要產品 build，不需要 CI／tests 或 package acceptance。
 
-組裝器與套件驗證共用 `build/content_contract.py`；C++ runtime 與 Editor 以同一組 fixtures 驗證原生解析器。Catalog 必須有整數 `version: 1`、合法 entry 與整個內容集合內唯一的 ID。不存在的資產目錄同步為空內容；目錄存在但描述檔缺失或無效則失敗，保留上次成功輸出。Object_FPS 僅部署實際使用的 builtin shaders，自訂 shader 驗證樣本屬於公共 GPU 測試。
+組裝器與套件驗證共用 `build/content_contract.py`；C++ runtime 與 Editor 以同一組 fixtures 驗證原生解析器。Catalog 必須有整數 `version: 1`、合法 entry 與整個內容集合內唯一的 ID。不存在的資產目錄同步為空內容；目錄存在但描述檔缺失或無效則失敗，保留上次成功輸出。不帶已登記處理器的格式照原檔部署；shader 等有處理器的格式，部署處理後的結果。
 
 ### Manifest 與安裝後驗收
 
