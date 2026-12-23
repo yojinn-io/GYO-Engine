@@ -43,10 +43,11 @@ SlotGrid GridOf(const Json::ObjectView& grids, const std::string& name) {
     return SlotGrid{side("columns"), side("rows"), Pair(data::Member(json, "step"), what + ".step")};
 }
 
-// Where something stands: at, and at_opened (not written: at too).
-ElementPlace PlaceAt(const Json::ObjectView& json, const std::string& what) {
+// Where something stands in each look: at, at_opened (not written: at too) and at_stash (not written: at_opened's).
+PlaceByLook PlaceAt(const Json::ObjectView& json, const std::string& what) {
     const std::array<float, 2> at = Pair(data::Member(json, "at"), what + ".at");
-    return {at, data::HasMember(json, "at_opened") ? Pair(data::Member(json, "at_opened"), what + ".at_opened") : at};
+    const std::array<float, 2> searched = data::HasMember(json, "at_opened") ? Pair(data::Member(json, "at_opened"), what + ".at_opened") : at;
+    return {{at, searched, data::HasMember(json, "at_stash") ? Pair(data::Member(json, "at_stash"), what + ".at_stash") : searched}};
 }
 
 InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& elements, const Json::Value& grids) {
@@ -54,15 +55,13 @@ InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& elements,
     for (const auto member : data::AsObject(places, "places")) {
         const std::string what = "places." + std::string(member.key);
         const auto json = data::AsObject(member.value, what);
-        data::OnlyMembers(json, {"list", "at", "at_opened"}, what);
+        data::OnlyMembers(json, {"list", "at", "at_opened", "at_stash"}, what);
         SlotPlace place;
         place.slot = std::string(member.key);
         const std::string list = data::String(data::Member(json, "list"), what + ".list");
         if (list != "weapon" && list != "gear") throw std::runtime_error(what + ".list is not weapon or gear");
         place.list = list == "weapon" ? SlotList::Weapon : SlotList::Gear;
-        const ElementPlace at = PlaceAt(json, what);
-        place.at = at.at;
-        place.atOpened = at.atOpened;
+        place.place = PlaceAt(json, what);
         layout.places.push_back(std::move(place));
     }
     const auto moved = data::AsObject(elements, "elements");
@@ -74,7 +73,7 @@ InventoryLayout LayoutOf(const Json::Value& places, const Json::Value& elements,
     for (std::size_t i = 0; i < kMovedElements.size(); ++i) {
         const std::string what = "elements." + std::string(kMovedElements[i]);
         const auto json = data::AsObject(data::Member(moved, kMovedElements[i]), what);
-        data::OnlyMembers(json, {"at", "at_opened"}, what);
+        data::OnlyMembers(json, {"at", "at_opened", "at_stash"}, what);
         layout.elements[i] = PlaceAt(json, what);
     }
     const auto each = data::AsObject(grids, "grids");

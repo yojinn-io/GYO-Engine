@@ -43,6 +43,7 @@ enum class UiLine : std::uint8_t {
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
+    ItemMissed,      // item.missed (a drag released on no slot)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
     RefusalNotPlaying,

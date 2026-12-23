@@ -16851,8 +16851,8 @@
     "pvp-inventory-ui-layout-declaration 6.1 J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "opened ? place->atOpened : place->at",
-   "replace": "place->at",
+   "find": "place->place.In(look)",
+   "replace": "place->place.In(present::InventoryLook::Worn)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page*",
    "expect": "pvp\\-invui\\-canvas"
@@ -16864,8 +16864,8 @@
     "pvp-stash-layout-declaration J1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "opened ? layout->elements[i].atOpened : layout->elements[i].at;",
-   "replace": "layout->elements[i].at;",
+   "find": "layout->elements[i].In(look);",
+   "replace": "layout->elements[i].In(present::InventoryLook::Worn);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page*",
    "expect": "pvp\\-stash\\-sides"
@@ -16908,6 +16908,123 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a list of more slots than its page turns*",
    "expect": "pvp\\-stash\\-page"
+  },
+  {
+   "id": "pvp-stash-equip-out-of-sight",
+   "what": "装備 at the stash puts a gun in a slot the page does not show",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (inventory.stash || !inventory.own ||",
+   "replace": "if (!inventory.own ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: 装備 takes the first free slot*",
+   "expect": "pvp\\-stash\\-no\\-equip"
+  },
+  {
+   "id": "pvp-stash-own-shown",
+   "what": "the weapons and the pockets show at the stash",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_own_shown\", !inventory.stash);",
+   "replace": "bindings.Set(\"inv_own_shown\", true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-pack\\-only"
+  },
+  {
+   "id": "pvp-stash-refused-unsaid",
+   "what": "a move the save refuses is not said by the item",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        if (moved->refused) gesture->refused = shown.result;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-kept",
+   "what": "a refusal stays after a click",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "                    g.refused.clear();\n                    if (PagePlace place",
+   "replace": "                    if (PagePlace place",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-old",
+   "what": "the inventory opened again says the last refusal again",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (g.laid && now.last && now.last != g.shown.last) {",
+   "replace": "if (now.last && now.last != g.shown.last) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-missed-unsaid",
+   "what": "a drag released on no slot of the stash page is not said",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "!released.to && !back) Miss(",
+   "replace": "!released.to && !back && false) Miss(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-missed-back",
+   "what": "a stashed item let go over the stash is told as missed",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "!released.to && !back) Miss(",
+   "replace": "!released.to) Miss(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-missed-inventory-unsaid",
+   "what": "a drag released on no slot of the inventory is not said",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "} else if (!released.to) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-noted-done",
+   "what": "the log tells a refused move as done",
+   "guards": [
+    "pvp-stash-layout-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "moved->refused ? std::string(\" refused: \") + ToString(moved->refused->code) : \" done\"",
+   "replace": "\" done\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-noted"
   },
   {
    "id": "pvp-invui-data-gun-no-pocket",

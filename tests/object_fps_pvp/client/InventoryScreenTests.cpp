@@ -128,14 +128,18 @@ TEST_CASE("client: inventory: the cells: each slot in its list and at its place,
     // While something is opened the gear stands elsewhere.
     const present::InventoryLayout layout = ShippedLayout();
     const present::SlotPlace& gear = *layout.PlaceOf("backpack");
-    REQUIRE(gear.at != gear.atOpened);
+    using Look = present::InventoryLook;
+    REQUIRE((gear.place.In(Look::Worn) != gear.place.In(Look::Searched) && gear.place.In(Look::Searched) != gear.place.In(Look::Stash)));
     const auto gearAt = [&](const PC::InventoryCells& of) {
         const GYO::Engine::Ui::UiListItem& item = of.Of(PC::InventoryList::Gear).list.items[0];
         return std::array<float, 2>{static_cast<float>(Number(item, "x")), static_cast<float>(Number(item, "y"))};
     };
-    CHECK_MESSAGE(gearAt(cells) == gear.at, "[pvp-invui-at-opened]");
+    CHECK_MESSAGE(gearAt(cells) == gear.place.In(Look::Worn), "[pvp-invui-at-opened]");
     inventory.searched = {Filled(5, 1)};
-    CHECK_MESSAGE(gearAt(PC::CellsOf(inventory, lines, layout, page)) == gear.atOpened, "[pvp-invui-at-opened]");
+    CHECK_MESSAGE(gearAt(PC::CellsOf(inventory, lines, layout, page)) == gear.place.In(Look::Searched), "[pvp-invui-at-opened]");
+    inventory.stash = true;
+    CHECK_MESSAGE(gearAt(PC::CellsOf(inventory, lines, layout, page)) == gear.place.In(Look::Stash), "[pvp-invui-at-opened]");
+    inventory.stash = false;
     for (const auto& list : PC::CellsOf(inventory, lines, std::nullopt, page).lists) CHECK(list.rows.empty());
     // More pockets than their grid has cells (the load warns of it): those past it have no cell.
     inventory.own = Filled(1, 7);
@@ -192,15 +196,22 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     inventory.worn = {Filled(12, 18)};
-    for (const bool searching : {false, true}) {
-        CAPTURE(searching);
-        if (searching) inventory.searched = {Filled(5, 30)};
+    for (const present::InventoryLook look : {present::InventoryLook::Worn, present::InventoryLook::Searched, present::InventoryLook::Stash}) {
+        const bool stash = look == present::InventoryLook::Stash;
+        const bool opened = look != present::InventoryLook::Worn;
+        CAPTURE(static_cast<int>(look));
+        if (opened) inventory.searched = {Filled(5, 30)};
+        inventory.stash = stash;
         const PC::InventoryCells cells = PC::CellsOf(inventory, ShippedLines(), ShippedLayout(), {});
         std::vector<Box> all;
         for (const Ui::UiElement* list : lists) {
             CAPTURE(list->id);
             const auto which = PC::InventoryListOf(list->binding);
             REQUIRE(which.has_value());
+            // At the stash the page does not show the weapons' and the pockets' (inv_own_shown; the user's 2026-12-23).
+            const bool own = list->visible && list->visible->id == "inv_own_shown";
+            CHECK_MESSAGE(own == (*which == PC::InventoryList::Weapon || *which == PC::InventoryList::Pocket), "[pvp-stash-pack-only]");
+            if (own && stash) continue;
             REQUIRE(list->itemTemplate.size() == 1U);
             CHECK_MESSAGE(cells.Of(*which).rows.size() <= list->maxItems, "[pvp-invui-canvas] the canvas shows them all");
             const present::InventoryLayout layout = ShippedLayout();
@@ -219,13 +230,13 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
                 const Box box{area.x + Number(item, "x"), area.y + Number(item, "y"), cell.w, cell.h};
                 CHECK_MESSAGE(box.In(area), "[pvp-invui-canvas] in its list");
                 // Something opened: it alone on the right, all that is carried on the left (the user's 2026-12-23).
-                const bool right = searching ? *which == PC::InventoryList::Opened : *which == PC::InventoryList::Pocket || *which == PC::InventoryList::Pack;
+                const bool right = opened ? *which == PC::InventoryList::Opened : *which == PC::InventoryList::Pocket || *which == PC::InventoryList::Pack;
                 CHECK_MESSAGE(box.In(panels[right ? 1 : 0]), "[pvp-stash-sides] in its panel");
                 for (const Box& other : all) CHECK_MESSAGE(!box.Over(other), "[pvp-invui-canvas] over none");
                 all.push_back(box);
             }
         }
-        CHECK_MESSAGE(all.size() == inventory.own->slots.size() + 18U + (searching ? 30U : 0U), "[pvp-invui-canvas] " << all.size());
+        CHECK_MESSAGE(all.size() == (stash ? 1U : inventory.own->slots.size()) + 18U + (opened ? 30U : 0U), "[pvp-invui-canvas] " << all.size());
     }
 }
 
@@ -239,6 +250,9 @@ TEST_CASE("client: inventory: 装備 takes the first free slot whose item can be
     slots[2].item = gun(41);
     const PC::InventoryRow pocketed{1, 3, gun(41)};
     CHECK_MESSAGE((PC::EquipOf(rules, inventory, pocketed) == PC::InventoryEquip{true, PC::InventoryRow{1, 1, std::nullopt}}), "[pvp-invui-equip] primary, not the free pockets");
+    inventory.stash = true;
+    CHECK_MESSAGE(PC::EquipOf(rules, inventory, pocketed) == PC::InventoryEquip{}, "[pvp-stash-no-equip] the stash page shows no weapon slot");
+    inventory.stash = false;
     slots[0].item = gun(40);
     const PC::InventoryEquip second = PC::EquipOf(rules, inventory, pocketed);
     CHECK_MESSAGE((second == PC::InventoryEquip{true, PC::InventoryRow{1, 2, std::nullopt}}), "[pvp-weapon-slots-alike] the other weapon slot");
@@ -337,13 +351,17 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindings.Find("inv_search_percent") == GYO::Engine::Ui::UiBindingValue{std::int64_t{50}}, "[pvp-i4u-search-progress]");
     CHECK_MESSAGE(*bindings.Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("searched")}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string("バックパック")}, "[pvp-invui-opened-title] the container searched");
-    const std::array<float, 2> pocket = ShippedLayout().elements[2].atOpened;
+    const std::array<float, 2> pocket = ShippedLayout().elements[2].In(present::InventoryLook::Searched);
     CHECK_MESSAGE(*bindings.Find("inv_at_pocket_x") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(pocket[0])}, "[pvp-stash-elements]");
     CHECK_MESSAGE(*bindings.Find("inv_at_pocket_y") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(pocket[1])}, "[pvp-stash-elements]");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_paged") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-pages]");
     CHECK_MESSAGE(*bindings.Find("inv_pack_paged") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-pages]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_page") == GYO::Engine::Ui::UiBindingValue{std::string("1 / 1")}, "[pvp-invui-pages]");
+    CHECK_MESSAGE(*bindings.Find("inv_own_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-stash-pack-only] all that is carried while searching");
+    inventory.stash = true;
+    CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("stash")}, "[pvp-invui-left-page]");
+    inventory.stash = false;
     inventory.searching.next = 0;
     bindings = bindingsAt(115.0);
     CHECK_MESSAGE(*bindings.Find("inv_search_running") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-i4u-search-progress] all revealed: no progress");
