@@ -138,7 +138,7 @@ Engine 機制
 
 2026-11-21 補列（`v8-arch-gyo2-plan-gaps-2026-11-21`）。原本只在 HANDOFF 或主會話手上。
 2026-12-23 里程碑 `milestone-1` 逐列清點過（逐列判定與原觸發：[milestone-1-report.zh-Hant.md](milestone-1-report.zh-Hant.md) 第 4 節）。已完成與不做的列已刪。觸發寫成「批次代號 合併後：開哪張卡」，同一張卡的列在合併後會一起列出來（`tools/merge_step.py leftovers`）。發生了才做的放在下面〈觀察中〉。
-**撤離與回程第 3 個 PR（合作）的 commit 標題要帶 `v8-product-pvp-extraction-coop`**：下面約六成的列等這個代號；那張卡前兩個 PR 用的是 `v8-product-pvp-extraction-loop`，第 3 個沿用的話，這些列永遠不會列出來，也不會報錯。標題用了別的代號時，把這些列的代號一起換掉。
+**撤離與回程第 3 個 PR（合作）的 commit 標題要帶 `v8-product-pvp-extraction-coop`**：下面約六成的列等這個代號；那張卡前兩個 PR 用的是 `v8-product-pvp-extraction-loop`，第 3 個沿用的話，這些列永遠不會列出來，也不會報錯。標題用了別的代號時，把這些列和 `feature-lines.zh-Hant.md` 等同一個代號的 3 行一起換掉。
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
