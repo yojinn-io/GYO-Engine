@@ -53,6 +53,15 @@ TEST_CASE("UI lines: the shipped file says every line the game knows; a line's p
     CHECK(LineId(UiLine::ItemRounds) == "item.rounds");
 }
 
+// Why the stash page moved nothing: these lines have nothing to fill (one said to have a placeholder is a program's error).
+TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the file writes them") {
+    const UiLines lines = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoEntry, {}) == std::optional<std::string>{"選んだ物がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoSlot, {}) == std::optional<std::string>{"空いている枠がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoRoom, {}) == std::optional<std::string>{"入る場所がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
+}
+
 TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
     const UiLines lines = Read(LinesText({{"prompt.pickup", "{key}{key}"}, {"item.count", "{count} {name}"}}));
     CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {{"key", "E"}}).has_value(), "[pvp-ui-lines-left-out] not shown");
