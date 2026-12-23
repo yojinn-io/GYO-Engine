@@ -151,10 +151,10 @@ std::size_t Items(K::World& world) {
 
 const PW::SeatedPlayers& Seated(K::World& world) { return *world.Resource<PW::SeatedPlayers>(); }
 
-// The list with an entry the Match refuses (a seventh entry: a Nailer in the secondary slot).
+// The list with an entry the Match refuses (a last entry: a Nailer in the backpack's slot).
 std::vector<PW::CarriedItem> LoadoutWithRefusal() {
     std::vector<PW::CarriedItem> list = PlayerLoadout();
-    list.push_back({"nailer_v2", "secondary", 12, 0});
+    list.push_back({"nailer_v2", "backpack", 12, 0});
     return list;
 }
 
@@ -316,7 +316,7 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     const K::EntityId player = PlayerOf(match, 1);
     CHECK_MESSAGE(Items(match) == 5, "[sv-seat-from-list] the list's five items, the refused one not made");
     CHECK(PW::ItemInSlot(match, player, 1) != 0);
-    CHECK(PW::ItemInSlot(match, player, 2) == 0);
+    CHECK(PW::ItemInSlot(match, player, 7) == 0);
     CHECK_MESSAGE(Seated(match).pending.empty(), "[sv-list-taken] the list is taken out once used");
     CHECK(Seated(match).waiting.empty());
     REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 30));
@@ -325,7 +325,7 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     CHECK_MESSAGE(receipt.intact, "[sv-receipt-intact]");
     REQUIRE(receipt.refused.size() == 1);
     CHECK_MESSAGE(receipt.refused[0].index == 5, "[sv-receipt-refused] the refused entry by its place in the list");
-    CHECK(receipt.refused[0].reason == "the item does not go in a slot of kind 'secondary'");
+    CHECK(receipt.refused[0].reason == "the item does not go in a slot of kind 'backpack'");
     CHECK_MESSAGE(session.FramesUntil([&] { return PW::OwnPlayer(session.Client(0)) == player; }, 60), "the Client controls the player made from its list");
 }
 

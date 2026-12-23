@@ -11,14 +11,28 @@
 
 namespace object_fps_pvp::world {
 
-std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
+namespace {
+
+// CheckPlace, whatever is in the slot.
+std::optional<PlaceProblem> CheckFits(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
     const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(holder);
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
     // What goes into a place is an item the rules know (on the ground, or in the authority's trees).
-    const std::vector<std::string>& kinds = into.DefinitionOf(what.item)->slots;
-    if (std::find(kinds.begin(), kinds.end(), slots[slot - 1].kind) == kinds.end()) return PlaceProblem::WrongKind;
+    if (!sim::GoesIn(*into.DefinitionOf(what.item), slots[slot - 1])) return PlaceProblem::WrongKind;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
+    return std::nullopt;
+}
+
+} // namespace
+
+std::uint32_t StackTakes(const sim::ItemDefinition& definition, const std::uint32_t there, const std::uint32_t count) {
+    const std::uint32_t most = definition.stack.value_or(0);
+    return std::min(count, most - std::min(most, there));
+}
+
+std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
+    if (const std::optional<PlaceProblem> problem = CheckFits(into, what, holder, slot)) return problem;
     const HeldEntry* there = into.In(holder, slot);
     if (there != nullptr && (!what.id || there->id != *what.id)) return PlaceProblem::Taken;
     return std::nullopt;
@@ -141,14 +155,21 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     }
     // Onto another item: a stack of the same item takes what fits, up to the item's stack.
     const bool merges = there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
-    if (!merges) return refuse(ItemRefusal::SlotTaken);
-    const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
-    // Both stacks are of one item the rules know: it stacks (merges said so).
-    const std::uint32_t most = *into.DefinitionOf(there->item)->stack;
-    const std::uint32_t added = std::min(count, most - std::min(most, *there->count));
-    if (added == 0) return refuse(ItemRefusal::SlotTaken);
-    plan.effect = MoveCount{op.item, there->id, added};
-    plan.left = count - added;
+    if (merges) {
+        const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
+        const std::uint32_t added = StackTakes(*into.DefinitionOf(there->item), *there->count, count);
+        if (added != 0) {
+            plan.effect = MoveCount{op.item, there->id, added};
+            plan.left = count - added;
+            return plan;
+        }
+    }
+    // Nothing of it goes onto that item: moved whole, the two change places when that one goes where this one was, which
+    // is a move into that holder as any other: not into one the actor has not been shown.
+    const Placing back{there->item, there->id, into.HeightOf(there->id)};
+    if (op.kind == ItemOpKind::Move && accessToHolder(from.in) == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
+    if (op.kind != ItemOpKind::Move || CheckFits(source, back, from.in, from.slot)) return refuse(ItemRefusal::SlotTaken);
+    plan.effect = SwapItems{op.item, there->id};
     return plan;
 }
 

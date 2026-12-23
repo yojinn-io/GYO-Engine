@@ -596,7 +596,7 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
     const std::size_t shipped = rig->equipmentSlots.size();
-    rig->equipmentSlots.push_back({"sidearm", "sidearm"});
+    rig->equipmentSlots.push_back({"sidearm", "sidearm", true});
     content->character = rig;
     sim::ItemDefinition pistol = content->items.front();
     pistol.id = "pistol";
@@ -618,6 +618,54 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
         CHECK_MESSAGE(match.Active(a).slot == slot, "[ws-any-count]");
         CHECK(match.Active(a).target == slot);
     }
+}
+
+// The user's decision of 2026-12-22: the weapon slots are alike, only the key that takes the weapon out differs.
+TEST_CASE("world: weapon slots: any weapon in either, the same one in both; a select goes by the slot; each its own rounds") {
+    SwitchMatch match;
+    const K::EntityId swapped = match.AddPlayer({5, 0, 3}, 0.0F, {{"patchwood_ak", "primary", 30, 0}, {"nailer_v2", "secondary", 12, 0}});
+    const K::EntityId twins = match.AddPlayer({8, 0, 3}, 0.0F, {{"nailer_v2", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}});
+    REQUIRE_MESSAGE((match.InSlot(swapped, 1) != 0 && match.InSlot(swapped, 2) != 0), "[pvp-weapon-slots-alike] each in the other's slot");
+    REQUIRE_MESSAGE((match.InSlot(twins, 1) != 0 && match.InSlot(twins, 2) != 0), "[pvp-weapon-slots-alike] the same in both");
+    CHECK_MESSAGE((match.Active(swapped).slot == 1U && match.Active(twins).slot == 1U), "[pvp-weapon-slots-alike] the first slot's at the entry");
+    for (const std::uint32_t slot : {2U, 1U, 2U}) {
+        CAPTURE(slot);
+        for (const K::EntityId player : {swapped, twins}) match.Steer(player, Selecting(static_cast<std::uint8_t>(slot)));
+        match.Run(1);
+        for (const K::EntityId player : {swapped, twins}) match.Steer(player, Input());
+        match.RunTo(match.Now() + Ticks(1.5));
+        CHECK_MESSAGE((match.Active(swapped).slot == slot && match.Active(twins).slot == slot), "[pvp-weapon-slots-alike] by the slot");
+    }
+    // The second slot's in hand: it alone fires.
+    match.Steer(twins, Pressing(PW::kPressFire));
+    match.Run(2);
+    match.Steer(twins, Input());
+    match.Run(2);
+    CHECK_MESSAGE((match.RoundsIn(twins, 1) == 5U && match.RoundsIn(twins, 2) == 8U), "[pvp-weapon-slots-alike] its own rounds");
+}
+
+TEST_CASE("world: a weapon in a pocket is carried, not held: not at the entry, by a select or at a respawn, until it is moved to a weapon slot") {
+    SwitchMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "pocket_1", 7, 0}, {"nail_ammo", "pocket_2", 0, 60}});
+    const K::EntityId gun = match.InSlot(a, 3);
+    REQUIRE(gun != 0);
+    CHECK_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(0), "[pvp-invui-wield-entry] the default weapon in hand");
+    match.Steer(a, Selecting(3));
+    match.Run(2);
+    CHECK_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(0), "[pvp-invui-wield-select] its slot selected: no change");
+    CHECK_MESSAGE(match.RoundsIn(a, 3) == 7U, "[pvp-invui-wield-entry] its rounds as they were");
+    match.Steer(a, Input());
+    match.Kill(a);
+    match.Run(8);
+    REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
+    CHECK_MESSAGE(match.Active(a).slot == 0U, "[pvp-invui-wield-respawn] the default weapon in hand");
+    // The same gun in a weapon slot: selected, it is taken out.
+    match.World().Insert(gun, PW::ItemIn{a, 1});
+    match.Steer(a, Selecting(1));
+    match.Run(1);
+    match.Steer(a, Input());
+    match.RunTo(match.Now() + Ticks(1.5));
+    CHECK_MESSAGE(match.Active(a).slot == 1U, "[pvp-invui-wield-select] in primary it is held");
 }
 
 TEST_CASE("world: changing weapons over and over, dying and respawning, moves no item and makes or removes none") {

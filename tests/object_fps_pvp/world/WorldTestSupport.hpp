@@ -423,9 +423,12 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
 struct ItemDriver final {
     static constexpr bool kInSummary = false;
     std::vector<PW::ItemRequestResult> results;
+    std::vector<PW::WeaponTaken> taken;
 };
 
-inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results) {
+inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results,
+                                  K::MessageReader<PW::WeaponTaken> taken) {
+    for (const PW::WeaponTaken* weapon : taken.Read()) driver->taken.push_back(*weapon);
     for (const PW::ItemRequestResult* result : results.Read()) driver->results.push_back(*result);
     return {};
 }

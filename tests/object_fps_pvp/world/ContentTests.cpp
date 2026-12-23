@@ -141,7 +141,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->character->bodySize == ShippedContent()->character->bodySize);
     CHECK(shipped->character->scale == ShippedContent()->character->scale);
-    folder.Character("7", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("8", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->character->bodySize;
@@ -154,7 +154,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->character->scale == doctest::Approx(ShippedContent()->character->scale * 1.5F), "[pvp-character-scale] " << tall->character->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("7", R"({"eye_height": 2})");
+    folder.Character("8", R"({"eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -175,6 +175,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     // Version 6 gave the damage of a fixed head, body and leg, no list of parts: not read as version 7.
     folder.Character("6", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 6 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 7 did not say which slots wield what they hold: not read as version 8.
+    folder.Character("7", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 7 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 
