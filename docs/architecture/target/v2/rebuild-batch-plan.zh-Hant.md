@@ -295,6 +295,8 @@ Engine 機制
 | **換掉手上的槍時，Client 有 1 個 frame 以為新槍已可用**：口袋、背包或翻找的容器裡的槍換掉手上那把時，`WeaponTaken` 只在權威端，拔槍時間晚一步才寫進 `ActiveItem`。那個 frame 按著開火，Client 會先播槍聲與後座力、少算一發，下一步更正；權威端沒有射出。實測單程 0～96 ms 都是 1 個 frame，單程 48 ms 加 5% 掉包時 40 次有 1 次是 2 個。主會話選 A（記為已知限制）〔會動到：`SwitchWeapons`、Client 的開火預測〕 | #592（`v8-product-pvp-inventory-ui-layout`）宣告第 11.9 節，2026-12-22 | `v8-product-pvp-stash-layout` 合併後：整理與重量的 PR 動工前，和下面「連搬兩次」一起看 |
 | **一個連線灌滿 `ItemRequest` 會擠掉別人的要求**：`FromPeer<ItemRequest>` 整個 World 共用 1024 筆，滿了丟最舊的，被丟的要求不會得到回覆。Match 每 4 ms 一個 frame、一步約 4 個 frame，`ItemInbox` 沒有上限，所以 `MoveItems` 一步可能處理約 4096 筆，耗時沒量過。回覆 `ItemRequestResult` 也是全 World 共用 1024 筆，一步的回覆一次送出，灌滿時別人可能等不到回答。每個連線的上限只有 Engine（net 的 ClientMessage）做得到，產品擋不到緩衝區之前。讀程式碼得到，未重現；#592 之前就有〔會動到：net 的 ClientMessage、`ItemRequests`〕 | #592（`v8-product-pvp-inventory-ui-layout`）宣告第 11.9 節，2026-12-22 | `v8-product-pvp-extraction-coop` 合併後：Module 審核卡帶入（最晚在對外開放連線、非 LAN 自己人之前） |
 | **短時間內連搬兩次時，手的狀態不對（三個已知限制）**：根因有兩個，不要混在一起。(a) `ActiveItem` 只記格號，沒記手上是哪一把、要換到哪一把：收槍途中目標格空了、又把手上的槍搬進去，收槍就被取消，最多早 0.367 秒能開火。(b)「什麼時候算空手裝槍」沒有定義清楚：同一步先收槍再裝另一把，或空手裝槍後 0.1 秒內換一把，裝上的槍都不會拿到手上，要再按數字鍵。由狀態判斷（`ActiveItem` 連兩端是哪一把都記）只能解 (a)；(b) 要先定規則，空手裝槍也仍要通知。代價：wire、hash、rollback 狀態多兩個欄位；`ItemIn` 不回滾，Client 重算舊 tick 時會不會多算一次拔槍要實測；同時實測上面「1 個 frame」的限制會不會一起消失。「收起又放回同一把槍要不要重新拔槍」是操作規則，列成給使用者的一題。比較：主 checkout 的 `build/evidence/v8-product-pvp-inventory-ui-layout/pvp-inventory-weapon-draw-comparison.zh-Hant.md`〔會動到：`ActiveItem`、`SwitchWeapons`、換武器的 wire 與 rollback 狀態〕 | #592（`v8-product-pvp-inventory-ui-layout`）宣告第 11.9 節，2026-12-22 | `v8-product-pvp-stash-layout` 合併後：整理與重量的 PR 動工前解決 |
+| **尋路：低天花板旁邊的台階，遊戲的移動會不會卡住**：烘出的路徑有效，但實體膠囊在台階邊可能沒有任何高度放得下（規格 `navigation.zh-Hant.md` 第 1 節〈不保證〉）。檢證者的隨機世界約 4.7%（220／4,705）有這種點；遊戲的角色控制器還沒有跑過〔會動到：`engine/modules/navigation/`、怪物移動〕 | `v8-arch-gyo2-navigation` 第 1 批的檢證，主會話 2026-12-23 | `v8-product-pvp-monster-body` 合併後：開怪物大腦卡（M2）時帶入 |
+| **尋路：`SearchReach` 的預設值**：現在是 0，實際上用不到；改成必填或有用的值，看怪物怎麼用再定〔會動到：`NavMesh.hpp`〕 | `v8-arch-gyo2-navigation` 第 1 批的純淨審查第 1 條，主會話 2026-12-23 | `v8-product-pvp-monster-body` 合併後：開怪物大腦卡（M2）時帶入，在接尋路的 M3 之前定 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
@@ -306,6 +308,8 @@ Engine 機制
 | Steam Deck 當實機測試裝置：低階硬體的效能基準（同一張圖在 Radeon 680M 與 Deck 各跑多少幀）、800p 螢幕與手把輸入、Linux 版原生、Win 版經 Proton（或雙開機原生 Windows）在一般玩家機器上直接跑（只丟打包好的版本；Proton 不等於真 Windows）；不當算力用；SSH 與系統設定由使用者做 | 使用者 2026-11-30（`v8-arch-gyo2-steam-deck-test-device`） | 要實機試玩或量低階效能時 |
 | 突變 `au-ctl-stress-reassign-every-block` 在 gyo2 上兩次存活（時序偶發，未改的程式上也存活） | audio 重審、audio 小批 | 再出現一次：重看這條突變（milestone-1 全量 killed） |
 | **「使用者直接下的決定當下告訴主會話」要不要加 hook 提醒**：現在只有文字。做法候選：卡片會話的 `UserPromptSubmit` 提醒一行；代價是每句都提醒，分不出哪句是決定 | 主會話 2026-12-23（使用者「照建議」） | 再有一張卡沒把使用者直接下的決定當下轉告主會話 |
+| **尋路：烘焙很慢時看不出是哪一塊**：外框角數的上限逐 region 算，擋不住相加的時間（6 個 1,000 角的 region 共 33 秒），第二種切法也不一定較快。做法：看整塊的總成本，並印出正在切哪一塊〔會動到：`plugins/recast/`〕 | `v8-arch-gyo2-navigation` 第 1 批，主會話 2026-12-23 | 有一張圖烘焙超過 30 秒 |
+| **嚴格 JSON 讀取的輔助函式有三份**（`ExactObject`、`Integer` 等，寫法已有差異）：`navigation` 與 `voxel_map` 兩個 Module、`voxel_map_editor` 的 `JsonRules.hpp`〔會動到：這三處〕 | `v8-arch-gyo2-navigation` 第 1 批的純淨審查第 5 條，主會話 2026-12-23 | 又有一個 Module 要用時 |
 
 ## 渲染管線線（全部要做，待開卡）
 
