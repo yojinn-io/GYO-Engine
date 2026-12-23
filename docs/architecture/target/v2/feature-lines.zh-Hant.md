@@ -85,9 +85,8 @@
 - S0：#463 merge `4b23bb7d3`，分支 commit `af3c3df1f`（S0 測試 `LegSwitchTests.cpp`）；`-approve-463-safehouse-phase2`、`-1209-merge-463`。
 - E2：#469 merge `9093e8aec`（2026-12-10）；PR 說明「前提：#463（S0）合併済み」。B4／B5 歸 E2：`safehouse-phase2-declaration.zh-Hant.md` 第 12 行（分支 `claude/gyo2-expedition-legs`）。
 - GameFlow 3.2：`-approve-463-safehouse-phase2` 末段；已補（`8b508e6c8`）。
-- 換掉 `legsPlayed`：HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2`（#469 Q1 定 A2）；批次表〈後續小事〉。
 - S5／S2 排程：`-safehouse-phase2-render-c4-cards`（S5 要 D20、S2 要正式地圖）；`-core-first-training-safehouse`。
-- Goxel 圖：批次表〈後續小事〉、`v8-research-art-gap-q1-q5` Q2 A。
+- Goxel 圖：`v8-research-art-gap-q1-q5` Q2 A。
 - 任務白板：研究第 7.2 節末段；批次表〈遊戲流程規格帶出的功能〉「新功能、未開卡」。
 
 ---
@@ -154,7 +153,7 @@
 ├─ 進行中
 │  └─ （無）
 ├─ 排隊
-│  └─ #462 的後續：步槍走路／換彈／舉鏡走路片段（等素材）、淡入值（使用者在場看畫面調）、既有 3 條突變、review 候補（批次表〈後續小事〉）
+│  └─ #462 的後續：步槍走路／換彈／舉鏡走路片段（等素材）、淡入值（使用者在場看畫面調）、review 候補（批次表〈後續小事〉）
 └─ 更後面
    ├─ 使用者的移動動畫包（跑、跳、8 方向；UAL 骨架）｜到了才開卡
    ├─ 動畫 4 件一張卡｜G3 左手 IK、G4 事件 → 聲音改 CrossedEvents、衝刺接線、拳頭沒有 Draw／Hide 時不出警告（等移動動畫包）
@@ -293,8 +292,8 @@
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 ├─ 待開卡（#526 T4 宣告第 7.8.11 節）
-│  ├─ 工具共用骨架｜shell #497 待開卡 (1) `Command()` 合一＋#508 P8＋研究 #511 (3) 五份 `FileAccess`，ui_editor 那份一起收｜觸發：T4 合併後
-│  ├─ AssetBuilder 的 `gyo.ui_source` 轉換器（brief 帶 #526 第 7.8.3、7.8.4 節）｜觸發：T4 合併後
+│  ├─ 工具共用骨架｜shell #497 待開卡 (1) `Command()` 合一＋#508 P8＋研究 #511 (3) 五份 `FileAccess`，ui_editor 那份一起收｜觸發：`v8-product-pvp-extraction-coop` 合併後（原觸發 T4＝#526 在 12-17 已到；和〈後續小事〉同一張卡的列對齊）
+│  ├─ AssetBuilder 的 `gyo.ui_source` 轉換器（brief 帶 #526 第 7.8.3、7.8.4 節）｜觸發：`v8-product-pvp-extraction-coop` 合併後（原觸發 T4＝#526 在 12-17 已到）
 │  └─ voxel_map_editor 換檔提問統一｜觸發：下一次動它的 gui
 ├─ 待開卡（#502 合併前核准頁第 3 節）
 │  ├─ F-8｜AB-items 開工時把 #502 宣告第 16.2～16.4 節抄進子宣告；讀 `weapon` 用 `ResolveReferencePath`（AssetBuilder 在內容根內；`ResolveNativeReference` 是物品編輯器的，12-16 更正）｜觸發：AB-items 子宣告（AssetBuilder 卡 local_cc050cc5）
@@ -344,7 +343,7 @@
 - #471 OPEN、draft；#472 OPEN、draft（gh）。HANDOFF `v8-research-ingame-info-q1-q5`。
 - 卡 1：批次表背包線第 99 行（`local_47be3643`）；PR #473（draft，宣告 commit `42344f8ac`）。
 - 卡 2：批次表背包線第 100 行只寫「寫宣告」；PR #472 已開（draft），批次表沒寫 PR 號。
-- **未確認**：批次表〈後續小事〉「互動提示的顯示名稱與文字資料化」（`-i2-prompt-text-later`）是不是由卡 1 涵蓋。卡 1 的範圍（提示 line ID＋樣板、item.json 顯示欄位）看起來包含它，但沒有找到明寫取代的紀錄。
+- 「互動提示的顯示名稱與文字資料化」（`-i2-prompt-text-later`）已由焦點卡 #473 做完（`5c2293bbd`）。
 
 ---
 
@@ -489,7 +488,7 @@
 - #367 `99e20ae33`、#379 `306169699`、#390 `6edddf264`、#425 `fe9299fce`（29 個檔，含實作）、#374 `b0048728c`。
 - HANDOFF：`-stat-layout-redesign-after-inventory`、`-movement-split`、`-skill-cutscene-research-held`、`-research-373-374-merge`。
 - 修正值批：`inventory-i1-declaration.zh-Hant.md` 第 39 行（「修正值的 component 與疊加（修正值批，另排）」）；#471 Q 方向「效果形狀留給修正值批（S10）與技能線」。
-- 小事：批次表〈後續小事〉#425 三列。
+- 小事：批次表〈後續小事〉#425 兩列。
 
 ---
 
@@ -534,7 +533,6 @@ NPC 交互與台本線
 依據：
 - #445 `12d918d6a`、#449 `0db6333aa`。
 - HANDOFF：`-performance-overlay-approve-final`、`-1205-merge-445`、`-performance-overlay-restyle-approve`、`-perf-hud-restyle-q3-q5`、`-hud-gpu-line-split`、`-1206-merge-449`。
-- 批次表〈後續小事〉PO-3 那一列。
 - 備註：這條線的 Module 屬 Engine，〈機制層總覽〉沒有列；放這裡或放機制層由主會話定。
 
 ---
