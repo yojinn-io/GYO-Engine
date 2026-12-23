@@ -759,7 +759,7 @@ std::vector<PW::ItemRequestResult> UseAndAsk(ItemMatch& match, const K::EntityId
     for (const auto& [number, op] : asks) {
         match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, number, op});
     }
-    match.PickUp(player, item);
+    match.Take(player, item);
     match.Run(2);
     const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
     REQUIRE(results.size() == before + asks.size());

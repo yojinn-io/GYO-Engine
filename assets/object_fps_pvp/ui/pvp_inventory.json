@@ -528,7 +528,7 @@
       "id": "inv_search_bar",
       "type": "list<object>",
       "item_fields": {
-        "x": "number"
+        "part": "integer"
       },
       "preview": []
     },
@@ -3244,7 +3244,7 @@
           "binding": "inv_search_bar",
           "max_items": 100,
           "item_step": [
-            0,
+            6,
             0
           ],
           "template": [
@@ -3265,9 +3265,7 @@
                   0
                 ],
                 "position": [
-                  {
-                    "item_field": "x"
-                  },
+                  0,
                   0
                 ],
                 "size_delta": [

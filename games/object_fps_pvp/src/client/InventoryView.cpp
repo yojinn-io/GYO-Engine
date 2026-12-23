@@ -17,9 +17,6 @@ namespace Ui = GYO::Engine::Ui;
 
 namespace {
 
-// The width of one percent of the search's bar on the page's canvas (pvp_inventory.json: inv_search_bar_part).
-constexpr double kSearchBarPart = 6.0;
-
 // How an item of the page reads: its name with a stack's count or a weapon's rounds.
 std::string ItemText(const present::UiLines& lines, const InventoryItemSnapshot& item) {
     return present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
@@ -291,9 +288,9 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_search_running", progress.has_value());
     const auto percent = static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0));
     bindings.Set("inv_search_percent", percent);
-    // A canvas binds no element's size: the bar is as many parts as percents, side by side.
+    // A canvas binds no element's size: the bar is as many parts as percents, set side by side by the canvas.
     Ui::UiList bar;
-    for (std::int64_t part = 0; part < percent; ++part) bar.items.push_back({{{"x", static_cast<double>(part) * kSearchBarPart}}});
+    for (std::int64_t part = 0; part < percent; ++part) bar.items.push_back({{{"part", part}}});
     bindings.Set("inv_search_bar", std::move(bar));
     // What was done; a refusal is the gestures' to say (inv_refused).
     bindings.Set("inv_result", inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines));

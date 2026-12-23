@@ -9,11 +9,12 @@
 
 namespace object_fps_pvp::present {
 
-// Seconds: how long E is held to pick up, how long before the hold is shown (so a tap flashes nothing), how long what came
-// of a hold is said (and how long the authority's answer is waited for).
+// Seconds: how long E is held to pick up, how long before the hold is shown (so a tap flashes nothing), how long the
+// authority's answer is waited for, and how long what came of a hold is said.
 struct InteractHoldSettings final {
     double pickUp = 0.0;
     double shownAfter = 0.0;
+    double answer = 0.0;
     double result = 0.0;
 };
 
@@ -51,7 +52,8 @@ public:
 
     // One frame. A press at a container on the ground asks nothing yet: let go, it is an Interact (however long it was
     // held, when what lies there does not fit); held to the settings, a PickUp. Another target, the target gone or
-    // anything that takes the keys ends it, and asks nothing until the key is pressed anew.
+    // anything that takes the keys ends it, and asks nothing until the key is pressed anew. A press at what a pickup was
+    // asked of and not yet answered asks nothing; any other leaves what came of the last hold behind.
     [[nodiscard]] Asks Step(const Frame& frame) noexcept;
 
     // The target of the hold under way.
@@ -68,6 +70,7 @@ private:
         bool fits = false;
     };
     struct Asked final {
+        std::uint64_t id = 0;
         double at = 0.0;
         std::uint64_t pickedUpAt = 0;
     };

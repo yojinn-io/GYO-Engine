@@ -101,23 +101,6 @@ template <class Held, class Items, class Stacks>
     return ItemTree::OfGround(rules, held, items, stacks, holder, holders.ground.Get<Item>(holder)->definition);
 }
 
-// What an interaction at a target does for a player.
-enum class InteractKind : std::uint8_t {
-    PickUp,
-    Search,
-    Nothing,
-};
-
-// What an interaction at a target does for a player (searching: its Searching; none: it has none). searchable: the
-// target is a holder a player can search (Searchable); lying: it is an item lying on the ground. A holder the player is
-// not searching -- a container, a corpse, a chest -- is searched; the one it searches: nothing, its search goes on (a
-// container on the ground is picked up by PickUpAsked, the user's 2026-12-24; before, by a second E). Any other item on the
-// ground is picked up.
-[[nodiscard]] inline InteractKind InteractKindOf(const bool searchable, const bool lying, const Searching* searching, const K::EntityId target) {
-    if (searchable) return searching != nullptr && searching->holder == target ? InteractKind::Nothing : InteractKind::Search;
-    return lying ? InteractKind::PickUp : InteractKind::Nothing;
-}
-
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
 // item in each place, the places in ItemTree::Places' order -- the holder's own slots, then its containers in
 // pre-order.

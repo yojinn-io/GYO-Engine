@@ -209,25 +209,16 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
     }
 }
 
-// E (InteractKindOf): an item on the ground is picked up (PickUp); at a holder the actor is not searching -- a container on
-// the ground, a corpse, a loot chest -- its search begins (SearchItems goes on with it); at the holder it searches, or at
-// anything neither lying nor searchable, nothing.
+// E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
+// stops; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
+// picked up (PickUp); at anything else, nothing.
 void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
-    const K::EntityId target = used.target;
-    const bool lying = step.itemStep.OnGroundNow(target) != nullptr;
-    // Searchable as the step has left it: one that stands there, or a container lying on the ground.
-    const bool searchable = step.itemStep.SearchedTree(target) != nullptr;
-    switch (InteractKindOf(searchable, lying, step.players.Get<Searching>(used.actor), target)) {
-    case InteractKind::Search:
-        // Its search begins (another it was searching stops); SearchItems times the first item.
-        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};
-        return;
-    case InteractKind::Nothing:
-        return;
-    case InteractKind::PickUp:
-        PickUp(step, tree, used.actor, target, used.tick);
+    // A holder as the step has left it: one that stands there, or a container lying on the ground.
+    if (step.itemStep.SearchedTree(used.target) == nullptr) {
+        PickUp(step, tree, used.actor, used.target, used.tick);
         return;
     }
+    if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) searching.Get() = Searching{used.target, 0};
 }
 
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
@@ -335,7 +326,10 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
         step.taken.clear();
         if (!worn) {
             for (const Interacted* used : todo.uses) Interact(step, tree, *used);
-            for (const PickUpAsked* asked : todo.pickUps) PickUp(step, tree, asked->actor, asked->target, asked->tick);
+            // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
+            for (const PickUpAsked* asked : todo.pickUps) {
+                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(step, tree, asked->actor, asked->target, asked->tick);
+            }
         }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {

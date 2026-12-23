@@ -163,11 +163,12 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
             continue;
         }
         std::uint16_t found = searching.Read().found;
-        if (const K::EntityId item = UnrevealedOf(order, revealed.Read(), holder).first; item != 0) {
+        auto [item, left] = UnrevealedOf(order, revealed.Read(), holder);
+        if (item != 0) {
             revealed->Add(holder, item);
             ++found;
+            --left;
         }
-        const std::uint16_t left = UnrevealedOf(order, revealed.Read(), holder).count;
         searching.Get() = Searching{holder, left != 0 ? next + each : 0, found, left};
     }
     return {};

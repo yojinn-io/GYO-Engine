@@ -34,6 +34,7 @@ std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, s
         settings.holsterHoldSeconds = seconds("holster_hold_seconds");
         settings.interact.pickUp = seconds("pick_up_hold_seconds");
         settings.interact.shownAfter = seconds("pick_up_shown_after_seconds");
+        settings.interact.answer = seconds("pick_up_answer_seconds");
         settings.interact.result = seconds("pick_up_result_seconds");
         if (settings.interact.shownAfter >= settings.interact.pickUp)
             throw std::runtime_error("pick_up_shown_after_seconds is under pick_up_hold_seconds");
@@ -54,6 +55,8 @@ void Controls::Release() noexcept {
     pending_.ClearPresses();
     fireArmed_ = false;
 }
+
+bool Controls::TakesKeys(const ControlsFrame& frame) const noexcept { return captured_ && frame.focused && !frame.uiHasPointer && !frame.escape; }
 
 void Controls::Apply(const ControlsFrame& frame) noexcept {
     // The holster key's hold is followed whether or not the game has the pointer: a hold makes one press at most.
@@ -81,7 +84,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     } else if (frame.click && frame.insideWindow && !captured_) {
         // The click that takes the pointer is not a shot.
         captured_ = true;
-    } else if (captured_) {
+    } else if (TakesKeys(frame)) {
         StepInput pressed;
         pressed.fire = frame.click;
         pressed.jump = frame.jump;

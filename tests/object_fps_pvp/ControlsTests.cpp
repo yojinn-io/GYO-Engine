@@ -308,10 +308,10 @@ TEST_CASE("PvP controls: the controls' settings read the shipped file; a wrong v
     const auto shipped = ParseControlsSettings(ShippedControlsText(), error);
     REQUIRE_MESSAGE(shipped, error);
     CHECK_MESSAGE(shipped->holsterHoldSeconds == 0.4, "[pvp-controls-read]");
-    CHECK_MESSAGE((shipped->interact.pickUp == 0.4 && shipped->interact.shownAfter == 0.1 && shipped->interact.result == 1.0), "[pvp-controls-read] the pickup's hold");
-    const auto text = [](const std::string& holster, const std::string& pickUp, const std::string& shown, const std::string& result) {
+    CHECK_MESSAGE((shipped->interact.pickUp == 0.4 && shipped->interact.shownAfter == 0.1 && shipped->interact.answer == 1.0 && shipped->interact.result == 1.0), "[pvp-controls-read] the pickup's hold");
+    const auto text = [](const std::string& holster, const std::string& pickUp, const std::string& shown, const std::string& result, const std::string& answer = "1") {
         return R"({"version": 2, "holster_hold_seconds": )" + holster + R"(, "pick_up_hold_seconds": )" + pickUp +
-               R"(, "pick_up_shown_after_seconds": )" + shown + R"(, "pick_up_result_seconds": )" + result + "}";
+               R"(, "pick_up_shown_after_seconds": )" + shown + R"(, "pick_up_answer_seconds": )" + answer + R"(, "pick_up_result_seconds": )" + result + "}";
     };
     REQUIRE_MESSAGE(ParseControlsSettings(text("0.4", "0.4", "0.1", "1"), error).has_value(), error);
     for (const auto& [what, refused] : std::vector<std::pair<std::string, std::string>>{
@@ -323,6 +323,7 @@ TEST_CASE("PvP controls: the controls' settings read the shipped file; a wrong v
              {"a pickup's hold of 0", text("0.4", "0", "0.1", "1")},
              {"shown after 0", text("0.4", "0.4", "0", "1")},
              {"shown no sooner than it picks up", text("0.4", "0.4", "0.4", "1")},
+             {"an answer not waited for", text("0.4", "0.4", "0.1", "1", "0")},
              {"a result of 0", text("0.4", "0.4", "0.1", "0")}}) {
         CAPTURE(what);
         CHECK_MESSAGE(!ParseControlsSettings(refused, error), "[pvp-controls-refused]");
@@ -415,7 +416,7 @@ InteractHold::Frame PressedAtPack(const double seconds, const bool fits = true) 
     frame.pressed = true;
     return frame;
 }
-InteractHold Hold() { return InteractHold{{.pickUp = 0.4, .shownAfter = 0.1, .result = 1.0}}; }
+InteractHold Hold() { return InteractHold{{.pickUp = 0.4, .shownAfter = 0.1, .answer = 0.8, .result = 1.0}}; }
 } // namespace
 
 TEST_CASE("PvP controls: E at a container on the ground: let go before its seconds it opens, held it picks up once, never both") {
@@ -507,9 +508,9 @@ TEST_CASE("PvP controls: a pickup asked for that does not come in time is told; 
     };
     InteractHold late = Hold();
     ask(late);
-    CHECK(late.Step(AtPack(11.3, false)) == Asks::Nothing);
+    CHECK(late.Step(AtPack(11.1, false)) == Asks::Nothing);
     CHECK_MESSAGE(late.Said() == Says::Nothing, "[pvp-open-failed] still awaited");
-    CHECK(late.Step(AtPack(11.41, false)) == Asks::Nothing);
+    CHECK(late.Step(AtPack(11.21, false)) == Asks::Nothing);
     CHECK_MESSAGE(late.Said() == Says::Failed, "[pvp-open-failed]");
     CHECK(late.Step(PressedAtPack(11.5)) == Asks::Nothing);
     CHECK_MESSAGE(late.Said() == Says::Nothing, "[pvp-open-says] a new hold: the last one's is said no more");
@@ -524,6 +525,35 @@ TEST_CASE("PvP controls: a pickup asked for that does not come in time is told; 
     got.seconds = 12.0;
     CHECK(came.Step(got) == Asks::Nothing);
     CHECK_MESSAGE(came.Said() == Says::Nothing, "[pvp-open-failed] it came");
+
+    // Pressed again at the pack before the answer (the round trip): it is not another's when it goes.
+    InteractHold again = Hold();
+    ask(again);
+    CHECK(again.Step(AtPack(10.45, false)) == Asks::Nothing);
+    CHECK(again.Step(PressedAtPack(10.5)) == Asks::Nothing);
+    CHECK_MESSAGE(!again.Holding(), "[pvp-open-asked-again] nothing more to ask of it");
+    got.seconds = 10.6;
+    got.held = true;
+    CHECK(again.Step(got) == Asks::Nothing);
+    CHECK_MESSAGE(again.Said() == Says::Nothing, "[pvp-open-asked-again] picked up, not taken by another");
+
+    // Something else pressed at: what came of the last hold is neither awaited nor said over it.
+    InteractHold::Frame door = PressedAtPack(10.6);
+    door.target = InteractHold::Target{8, false, false};
+    InteractHold awaited = Hold();
+    ask(awaited);
+    CHECK(awaited.Step(door) == Asks::Interact);
+    door.pressed = false;
+    door.seconds = 11.5;
+    CHECK(awaited.Step(door) == Asks::Nothing);
+    CHECK_MESSAGE(awaited.Said() == Says::Nothing, "[pvp-open-left-behind] awaited no more");
+    InteractHold told = Hold();
+    ask(told);
+    CHECK(told.Step(AtPack(11.21, false)) == Asks::Nothing);
+    REQUIRE(told.Said() == Says::Failed);
+    door.pressed = true;
+    CHECK(told.Step(door) == Asks::Interact);
+    CHECK_MESSAGE(told.Said() == Says::Nothing, "[pvp-open-left-behind] said no more");
 }
 
 TEST_CASE("PvP controls: a pickup is a press for one step, as an interaction is; the two are told apart") {

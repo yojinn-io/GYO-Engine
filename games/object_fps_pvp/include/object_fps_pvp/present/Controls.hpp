@@ -140,6 +140,8 @@ public:
     [[nodiscard]] StepInput Take() noexcept;
 
     [[nodiscard]] bool Captured() const noexcept { return captured_; }
+    // Whether this frame's keys are the game's: it has the pointer and nothing in the frame takes it away.
+    [[nodiscard]] bool TakesKeys(const ControlsFrame& frame) const noexcept;
     [[nodiscard]] float Yaw() const noexcept { return yaw_; }
     [[nodiscard]] float Pitch() const noexcept { return pitch_; }
 

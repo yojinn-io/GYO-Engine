@@ -15,16 +15,19 @@ InteractHold::Asks InteractHold::Step(const Frame& frame) noexcept {
     if (asked_) {
         if (frame.pickedUpAt != asked_->pickedUpAt || !frame.alive) {
             asked_.reset();
-        } else if (now - asked_->at >= settings_.result) {
+        } else if (now - asked_->at >= settings_.answer) {
             asked_.reset();
             Say(Says::Failed, now);
         }
     }
     progress_.reset();
     if (frame.pressed && frame.allowed && !holding_) {
+        // It comes in a moment, and is gone from the ground then: no other took it.
+        if (asked_ && frame.target && frame.target->id == asked_->id) return Asks::Nothing;
+        said_ = Says::Nothing;
+        asked_.reset();
         // At nothing the Client sees too: the authority's view may still find something.
         if (!frame.target || !frame.target->holds) return Asks::Interact;
-        said_ = Says::Nothing;
         holding_ = Hold{frame.target->id, now, frame.target->fits};
     }
     if (!holding_) return Asks::Nothing;
@@ -50,8 +53,8 @@ InteractHold::Asks InteractHold::Step(const Frame& frame) noexcept {
     const double held = now - holding_->since;
     if (!holding_->fits) return Asks::Nothing;
     if (held >= settings_.pickUp) {
+        asked_ = Asked{holding_->id, now, frame.pickedUpAt};
         holding_.reset();
-        asked_ = Asked{now, frame.pickedUpAt};
         return Asks::PickUp;
     }
     if (held >= settings_.shownAfter) progress_ = static_cast<float>(std::clamp(held / settings_.pickUp, 0.0, 1.0));

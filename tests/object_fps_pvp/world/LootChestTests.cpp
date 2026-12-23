@@ -419,7 +419,7 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
         }
         // What was dropped is picked up again, so the moves do not run out.
         for (const K::EntityId id : world.Keys<PW::OnGround>()) {
-            if (world.Get<PW::OnGround>(id) != nullptr) match.PickUp(players[round % 2], id);
+            if (world.Get<PW::OnGround>(id) != nullptr) match.Take(players[round % 2], id);
         }
     }
     // The random moves did each of these: a run in which all were refused would hold anything.

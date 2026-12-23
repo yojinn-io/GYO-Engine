@@ -241,6 +241,15 @@ TEST_CASE("world: search: E at the pack searched never picks it up; a pickup tak
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-open-pickup] no search is left, nor begun");
     CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick != 0U, "[pvp-open-pickup] recorded: its Client hears of it");
 
+    // An item that is no container: E's alone, so what lies behind a pack another took is not picked up in its place.
+    const K::EntityId box = match.Lay(match.nails, kBefore);
+    match.World().Insert(box, PW::Stack{10});
+    match.Run(3);
+    match.PickUp(player, box);
+    CHECK_MESSAGE(match.World().Get<PW::OnGround>(box) != nullptr, "[pvp-open-pickup-container] nails: not held at");
+    match.Use(player, box);
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(box) == nullptr, "it was looked at: E picks it up");
+
     // Not an item on the ground: a pickup asks nothing of it.
     const K::EntityId corpse = match.LayCorpse({7.5F, 0.0F, 5.0F});
     match.Put(match.nails, corpse, kPocket1, 10);

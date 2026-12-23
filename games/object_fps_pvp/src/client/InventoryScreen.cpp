@@ -532,7 +532,7 @@ K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientV
     if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
     const bool searched = controls.Read().interactPressed && card->target &&
-                          ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->search) ||
+                          ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
                            corpses.Contains(*card->target));
     const bool asked = controls.Read().tabPressed || searched;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);

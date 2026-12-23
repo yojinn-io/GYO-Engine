@@ -668,7 +668,7 @@ std::string HoldText(const present::InteractHold::Says said, const present::UiLi
 present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, present::InteractHold::Frame frame, const K::EntityId own) {
     if (const std::optional<K::EntityId> target = at.card.Read().target) {
         const ShownGroundItem* item = at.ground.Get<ShownGroundItem>(*target);
-        frame.target = present::InteractHold::Target{*target, item != nullptr && item->search, item != nullptr && item->fits};
+        frame.target = present::InteractHold::Target{*target, item != nullptr && item->searchable, item != nullptr && item->fits};
     }
     frame.lies = hold.Holding() && at.ground.Contains(*hold.Holding());
     if (const PW::PickupRecord* record = at.pickups.Get<PW::PickupRecord>(own)) frame.pickedUpAt = record->tick;
@@ -745,7 +745,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     hold.seconds = frame.seconds;
     hold.pressed = keys->JustPressed(kInteractKey.key);
     hold.held = keys->Pressed(kInteractKey.key);
-    hold.allowed = before && frame.focused && !frame.uiHasPointer && !frame.escape && !pages->Pending() && c.ownLife;
+    hold.allowed = c.controls.TakesKeys(frame) && !pages->Pending() && c.ownLife;
     hold.alive = c.ownLife;
     const present::InteractHold::Asks asks = AskOfE(c.hold, heldAt, hold, own);
     frame.interact = asks == present::InteractHold::Asks::Interact;
@@ -754,7 +754,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     const bool focusLost = c.focused && !frame.focused;
     c.focused = frame.focused;
     c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;
-    c.interactPressed = frame.interact && before && c.controls.Captured();
+    c.interactPressed = frame.interact;
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
     c.discardPressed = keys->JustPressed(I::KeyCode::X);

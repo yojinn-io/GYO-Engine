@@ -100,7 +100,7 @@ struct GroundItemSnapshot final {
     std::optional<std::uint32_t> count;
     bool fits = false;
     // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
-    bool search = false;
+    bool searchable = false;
 };
 // A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
 // chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends

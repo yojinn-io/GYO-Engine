@@ -215,6 +215,10 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         [[nodiscard]] bool Over(const Box& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
     };
     const auto boxOf = [](const Ui::UiElement& e) { return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y}; };
+    const auto bar = std::ranges::find(parsed->canvases[0].children, "inv_search_bar_list", &Ui::UiElement::id);
+    REQUIRE((bar != parsed->canvases[0].children.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));
+    CHECK_MESSAGE((bar->itemStep.x == bar->itemTemplate[0].rect.sizeDelta.x && 100.0F * bar->itemStep.x == bar->rect.sizeDelta.x),
+                  "[pvp-open-bar] a hundred parts side by side fill it");
     std::vector<Box> panels;
     std::vector<const Ui::UiElement*> lists;
     std::vector<const Ui::UiElement*> carried;  // of the lists, those of the carried part
@@ -486,8 +490,6 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindings.Find("inv_search_percent") == GYO::Engine::Ui::UiBindingValue{std::int64_t{50}}, "[pvp-i4u-search-progress]");
     const auto parts = [](const GYO::Engine::Ui::UiBindings& of) { return std::get<GYO::Engine::Ui::UiList>(*of.Find("inv_search_bar")).items; };
     REQUIRE_MESSAGE(parts(bindings).size() == 50U, "[pvp-open-bar] a part for each percent");
-    CHECK_MESSAGE((parts(bindings)[1].fields.at("x") == GYO::Engine::Ui::UiScalarValue{6.0} && parts(bindings)[49].fields.at("x") == GYO::Engine::Ui::UiScalarValue{294.0}),
-                  "[pvp-open-bar] side by side");
     CHECK_MESSAGE(*bindings.Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("ground")}, "[pvp-corpse-parts] a container on the ground");
     CHECK_MESSAGE(*bindings.Find("inv_wear_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-wear-cell] the player has no such slot here");
     inventory.corpse = true;
