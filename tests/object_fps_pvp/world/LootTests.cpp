@@ -430,8 +430,9 @@ TEST_CASE("world: loot: a pickup point names a table that gives at most one item
         return PW::SceneDigest(*scene);
     };
     REQUIRE_MESSAGE(read(R"({"table": "one"})").has_value(), "[pvp-loot-point-read] " << error);
-    with.push_back(with.back());
-    with.back().id = "other";
+    PW::LootTable other = with[loot.size()];  // "one" under another id
+    other.id = "other";
+    with.push_back(std::move(other));
     CHECK_MESSAGE(digest(R"({"table": "one"})") != digest(R"({"table": "other"})"), "[pvp-loot-point-digest] which table a point names");
     CHECK_MESSAGE(digest(R"({"table": "one"})") != digest(R"({"item": "pack_basic"})"), "[pvp-loot-point-digest] a table and an item");
     for (const auto& [what, named] : std::vector<std::pair<std::string, std::string>>{
