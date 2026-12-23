@@ -986,3 +986,5 @@ v8-product-pvp-limb-damage-data	docs/architecture/target/v2/limb-damage-data-dec
 v8-arch-gyo2-harness-selection-test-time	docs/architecture/target/v2/harness-selection-test-time-declaration.zh-Hant.md	658acc0781642e4cd8736e908babac5a118a9e99
 v8-arch-gyo2-ci-macos-optional	docs/architecture/target/v2/ci-macos-optional-declaration.zh-Hant.md	d3a162308c79ba2b990baeb572bbb700f143805f
 v8-arch-gyo2-harness-mutation-tool-fixes	docs/architecture/target/v2/harness-mutation-tool-fixes-declaration.zh-Hant.md	a9fc8e5f777ce8c1431ad60a73e4fdadb83a3b49
+v8-arch-gyo2-harness	docs/architecture/target/v2/harness-adjustment-proposal.zh-Hant.md	e28c105937651052f42b9beefbbe5cf3be66f661
+v8-arch-gyo2-harness	docs/architecture/target/v2/harness-rule-effect.zh-Hant.md	e28c105937651052f42b9beefbbe5cf3be66f661
