@@ -712,15 +712,20 @@ K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLine
     return {};
 }
 
+// The page shows the save as just read. What it shows is what is worn, whatever changed the file since it was last read (a
+// result: it does not read).
+void ShowRead(ShownStash& shown, WornSave& worn, ShownStash read) {
+    shown = std::move(read);
+    if (shown.result.empty()) WearWritten(worn, shown.save.carried);
+}
+
 // GamePage.Enter.Stash, and (withStash false) GamePage.Enter.Inventory where the player wears the save's items: the save
 // read, no result yet (or why it does not read); no gesture under way.
 template <bool withStash>
 K::SystemResult EnterSavePage(K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
                              K::Res<PW::GameRules> rules, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, K::ResMut<WornSave> worn,
                              LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, OverlayRoots roots) {
-    stash.Get() = ReadStash(*rules, origin->savePath, withStash);
-    // What the page shows is what is worn, whatever changed the file since it was last read (a result: it does not read).
-    if (stash->result.empty()) WearWritten(worn.Get(), stash->save.carried);
+    ShowRead(stash.Get(), worn.Get(), ReadStash(*rules, origin->savePath, withStash));
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
     LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
@@ -798,8 +803,9 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
         return MoveCarriedInSave(path, rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();
-    // The items' ids are their places in the list: after a move, the one selected may name another.
-    if (!moved || !moved->refused) g.page.selected.reset();
+    // The items' ids are their places in the list: in another list (moved, or changed behind the page) the one selected
+    // may name another item.
+    if (!moved || moved->save != shown.save) g.page.selected.reset();
     if (moved) {
         WearWritten(worn, moved->save.carried);  // refused too: the save as it is now, which may have changed behind the page
         std::string said = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, rules, lines);
@@ -809,7 +815,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     } else {
         // Not read or not written: the lists as the file is now.
         LogSaveFailure("a stash move", moved.error());
-        shown = ReadStash(rules, path, shown.inventory.stash);
+        ShowRead(shown, worn, ReadStash(rules, path, shown.inventory.stash));
         g.refused = SaveText(moved.error());
         Note(what + " refused: the save");
     }

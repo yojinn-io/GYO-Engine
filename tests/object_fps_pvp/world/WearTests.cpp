@@ -461,6 +461,7 @@ TEST_CASE("world: wear: a newer connection of the user wears its own list; one o
     session.Say(0, {Entry("nailer_v2", "primary", 12, 0)});
     session.Frames(30);
     REQUIRE(PW::CarriedOf(session.Match(), player).size() == 1);
+    const K::EntityId older = session.Match().Resource<PW::SeatedPlayers>()->byPeer.begin()->first;
     session.Connect(1, 1);
     // The older one says a list every frame until the newer one has the player.
     bool taken = false;
@@ -476,15 +477,17 @@ TEST_CASE("world: wear: a newer connection of the user wears its own list; one o
     session.Say(1, {Entry("patchwood_ak", "primary", 30, 0)});
     session.Frames(60);
     CHECK_MESSAGE(PW::CarriedOf(session.Match(), player) == List{Entry("patchwood_ak", "primary", 30, 0)}, "[pvp-wear-reconnect]");
-    // A list that comes from a Peer that controls no player, of the same user; then the same one from the Peer that does.
-    const K::EntityId peer = session.Match().Resource<PW::SeatedPlayers>()->byPeer.begin()->first;
-    REQUIRE(peer != player);
+    // A list of the older connection read only now, of the same user; then the same one from the connection that controls.
+    const auto& byPeer = session.Match().Resource<PW::SeatedPlayers>()->byPeer;
+    REQUIRE(byPeer.size() == 1);
+    const K::EntityId newer = byPeer.begin()->first;
+    REQUIRE(newer != older);
     const List late{Entry("nailer_v2", "primary", 2, 0)};
     const auto from = [&](const K::EntityId sender) {
         session.Match().ResourceMut<PeerLists>()->waiting.push_back(N::FromPeer<PW::WearCarried>{sender, 1, PW::WearCarried{late}});
         session.Frames(5);
         return PW::CarriedOf(session.Match(), player) == late;
     };
-    CHECK_MESSAGE(!from(player), "[pvp-wear-reconnect] a list of a connection taken over");
-    CHECK_MESSAGE(from(peer), "[pvp-wear-reconnect] the controlling one's");
+    CHECK_MESSAGE(!from(older), "[pvp-wear-reconnect] a list of a connection taken over");
+    CHECK_MESSAGE(from(newer), "[pvp-wear-reconnect] the controlling one's");
 }

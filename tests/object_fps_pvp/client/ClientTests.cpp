@@ -10667,6 +10667,25 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     CHECK_MESSAGE((FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened && FirstCellAt(setup, "inv_pack_cell") == kPackOpened), "[pvp-pack-still] the stash");
 }
 
+TEST_CASE("client: worn save: another list in the file by now: a move refused shows and wears it, and nothing is selected any more") {
+    WornStage stage(false, StashStart());
+    Setup& setup = *stage.setup;
+    stage.OpenTab();
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }));
+    // Written behind the page: the nails' place in the list is a gun's now.
+    PC::PlayerSave behind = StashStart();
+    behind.carried = {{"nailer_v2", "primary", 12, 0}, {"patchwood_ak", "secondary", 7, 0}};
+    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 2));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_refused") == "選んだ物がありません"; }), "[pvp-wear-behind] refused");
+    stage.CheckWorn("refused, the list another by now");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-wear-behind] the gun is not selected for the nails");
+    TapKey(setup, I::KeyCode::X);
+    setup.Frames(3);
+    CHECK_MESSAGE(stage.Save() == behind, "[pvp-wear-behind] X puts nothing away");
+}
+
 // A name longer than the overlay's row is cut at the row's end (gyo.ui has no overflow): the driver has its own line,
 // so it is seen whatever the name.
 TEST_CASE("client: the performance overlay's GPU lines: the name alone, the driver a line of its own") {
