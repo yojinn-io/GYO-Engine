@@ -155,13 +155,15 @@ struct Pending final {
     std::vector<I::MouseMotion> motions;
     std::vector<W::WindowFocused> focus;
     std::vector<W::WindowResized> sizes;
+    std::vector<I::TextComposition> compositions;
     std::vector<I::TextCommitted> committed;
 };
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
                             K::MessageWriter<I::MouseMotion> motions, K::MessageWriter<W::WindowFocused> focus,
-                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextCommitted> committed) {
+                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextComposition> compositions,
+                            K::MessageWriter<I::TextCommitted> committed) {
     Pending& p = pending.Get();
     for (auto& m : p.keys) keys.Send(m);
     for (auto& m : p.buttons) buttons.Send(m);
@@ -169,6 +171,7 @@ K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::Keyb
     for (auto& m : p.motions) motions.Send(m);
     for (auto& m : p.focus) focus.Send(m);
     for (auto& m : p.sizes) sizes.Send(m);
+    for (auto& m : p.compositions) compositions.Send(m);
     for (auto& m : p.committed) committed.Send(m);
     p = {};
     return {};
@@ -6466,6 +6469,32 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     OpenConsole(setup);
     setup.Press(I::KeyCode::Escape);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: what an input method composes is shown, and its Enter and Esc are not the console's") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    OpenConsole(setup);
+    const auto compose = [&setup](const std::string& text) { setup.Next().compositions.push_back(I::TextComposition{text, -1, -1, {}}); };
+    compose("show");
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] [show]|", "[pvp-console-composition] " << setup.Binding("line"));
+    // The Enter that commits comes with the text it commits, and the composition is over.
+    compose("");
+    setup.Next().committed.push_back(I::TextCommitted{"help", {}});
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] typed, not run: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    // The Esc that cancels a composition leaves the console open.
+    compose("ni");
+    setup.Frames(1);
+    compose("");
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(3);
+    CHECK_MESSAGE(CanvasShown(setup, "console"), "[pvp-console-commit] still open");
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-commit] then Enter runs it: " << setup.Binding("line"));
 }
 
 TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {

@@ -185,7 +185,11 @@ void ConsoleLine::Set(std::string text) {
     cursor_ = text_.size();
 }
 
-std::string ConsoleLine::Shown() const { return "] " + text_.substr(0, cursor_) + "|" + text_.substr(cursor_); }
+std::string ConsoleLine::Shown(const std::string_view composition) const {
+    std::string shown = "] " + text_.substr(0, cursor_);
+    if (!composition.empty()) shown += "[" + std::string(composition) + "]";
+    return shown + "|" + text_.substr(cursor_);
+}
 
 // ---- ConsoleHistory
 

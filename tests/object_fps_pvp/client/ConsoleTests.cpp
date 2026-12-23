@@ -110,6 +110,8 @@ TEST_CASE("client: console: the line typed takes printable ASCII without its own
     line.Left();
     line.Insert("X");
     CHECK_MESSAGE(line.Shown() == "] abX|cd", "[pvp-console-cursor] " << line.Shown());
+    CHECK_MESSAGE(line.Shown("ni") == "] abX[ni]|cd", "[pvp-console-composition] " << line.Shown("ni"));
+    CHECK_MESSAGE(line.Text() == "abXcd", "[pvp-console-composition] shown only");
     line.Backspace();
     line.Delete();
     CHECK_MESSAGE(line.Shown() == "] ab|d", "[pvp-console-cursor] " << line.Shown());

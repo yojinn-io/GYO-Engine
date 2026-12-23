@@ -17623,6 +17623,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-text-input"
+  },
+  {
+   "id": "pvp-console-method-key-taken",
+   "what": "a key the input method took is the console's too",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        } else if (console.composition.empty()) {\n",
+   "replace": "        } else {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-commit"
+  },
+  {
+   "id": "pvp-console-method-escape-closes",
+   "what": "the Esc that cancels a composition closes the console",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "(controls->escapePressed && state.Read().composition.empty())",
+   "replace": "controls->escapePressed",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-commit"
   }
  ]
 }

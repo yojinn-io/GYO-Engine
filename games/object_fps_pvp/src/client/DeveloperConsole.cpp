@@ -16,8 +16,10 @@
 #include "engine/ui/UiRoot.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
+#include <variant>
 
 namespace object_fps_pvp::client {
 
@@ -48,13 +50,14 @@ struct ConsoleState final {
     ConsoleRegistry registry;
     ConsoleLog log;
     ConsoleLine line;
+    std::string composition;  // what an input method composes now
     ConsoleHistory history;
 };
 
 Ui::UiBindings Shown(const ConsoleState& console) {
     Ui::UiBindings bindings;
     bindings.Set("output", console.log.View(kRows));
-    bindings.Set("line", console.line.Shown());
+    bindings.Set("line", console.line.Shown(console.composition));
     return bindings;
 }
 
@@ -63,9 +66,10 @@ K::SystemResult OpenConsole(K::Res<ClientControls> controls, K::Res<ClientSettin
     return {};
 }
 
-K::SystemResult EnterConsole(K::Res<ConsoleState> console, K::ResMut<I::TextInputRequest> textInput, OverlayRoots roots) {
+K::SystemResult EnterConsole(K::ResMut<ConsoleState> console, K::ResMut<I::TextInputRequest> textInput, OverlayRoots roots) {
     textInput->enabled = true;
-    PutOverlay(roots, console->document, "console", Shown(*console));
+    console->composition.clear();  // of a page closed while a method composed
+    PutOverlay(roots, console.Read().document, "console", Shown(console.Read()));
     return {};
 }
 
@@ -104,39 +108,52 @@ bool PressInConsole(const I::KeyboardInput& key, const DeveloperRights& rights, 
     return false;
 }
 
-K::SystemResult TypeInConsole(K::MessageReader<I::KeyboardInput> keys, K::MessageReader<I::TextCommitted> texts, K::Res<I::TextInput> composing,
-                              K::Res<ClientControls> controls, K::Res<DeveloperRights> rights, K::Res<SettingsFile> file,
-                              K::ResMut<ClientSettings> settings, K::ResMut<ConsoleState> console, K::Query<K::Write<Ui::UiBindings>> roots,
-                              K::ResMut<GamePageRequest> page) {
-    // A key while the input method composes is the input method's.
-    const bool method = !composing->composition.empty();
-    if (controls->consolePressed || (controls->escapePressed && !method)) {
+// One input event of the frame. The Messages of a kind are read apart; their times put them back in order.
+struct TypedEvent final {
+    GYO::Engine::Time::TimePoint time{};
+    std::variant<const I::KeyboardInput*, const I::TextComposition*, const I::TextCommitted*> event;
+};
+
+// A key while an input method composes is the method's (its Enter commits, its Escape cancels), and at the same time as a
+// commit it comes first: it is the key that committed (as world_ui's MapUiInput reads them).
+K::SystemResult TypeInConsole(K::MessageReader<I::KeyboardInput> keys, K::MessageReader<I::TextComposition> compositions,
+                              K::MessageReader<I::TextCommitted> texts, K::Res<ClientControls> controls, K::Res<DeveloperRights> rights,
+                              K::Res<SettingsFile> file, K::ResMut<ClientSettings> settings, K::ResMut<ConsoleState> state,
+                              K::Query<K::Write<Ui::UiBindings>> roots, K::ResMut<GamePageRequest> page) {
+    if (controls->consolePressed || (controls->escapePressed && state.Read().composition.empty())) {
         page->Request(GamePage::Playing);
         return {};
     }
-    // The text before the frame's keys: a line typed and entered within one frame is run whole.
-    bool changed = false;
-    for (const I::TextCommitted* text : texts.Read()) {
-        console->line.Insert(text->text);
-        changed = true;
+    std::vector<TypedEvent> events;
+    for (const I::KeyboardInput* key : keys.Read()) {
+        if (key->state == I::ButtonState::Pressed) events.push_back({key->time, key});
     }
+    for (const I::TextComposition* composition : compositions.Read()) events.push_back({composition->time, composition});
+    for (const I::TextCommitted* text : texts.Read()) events.push_back({text->time, text});
+    if (events.empty()) return {};
+    std::stable_sort(events.begin(), events.end(), [](const TypedEvent& a, const TypedEvent& b) { return a.time < b.time; });
+
+    ConsoleState& console = state.Get();
     ClientSettings next = settings.Read();
     bool ran = false;
-    for (const I::KeyboardInput* key : keys.Read()) {
-        if (key->state != I::ButtonState::Pressed || method) continue;
-        ran = PressInConsole(*key, *rights, next, console.Get()) || ran;
-        changed = true;
+    for (const TypedEvent& typed : events) {
+        if (const auto* composition = std::get_if<const I::TextComposition*>(&typed.event)) {
+            console.composition = (*composition)->text;
+        } else if (const auto* text = std::get_if<const I::TextCommitted*>(&typed.event)) {
+            console.composition.clear();
+            console.line.Insert((*text)->text);
+        } else if (console.composition.empty()) {
+            ran = PressInConsole(*std::get<const I::KeyboardInput*>(typed.event), *rights, next, console) || ran;
+        }
     }
     if (ran && next != settings.Read()) {
         settings.Get() = next;
         if (auto saved = SaveSettingsFile(*file, next); !saved) {
             Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
-            console->log.Print("設定を保存できませんでした");
+            console.log.Print("設定を保存できませんでした");
         }
     }
-    if (changed) {
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings.Get() = Shown(console.Read());
-    }
+    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings.Get() = Shown(console);
     return {};
 }
 

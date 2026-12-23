@@ -124,8 +124,9 @@ public:
     // The cursor goes to its end.
     void Set(std::string text);
     [[nodiscard]] const std::string& Text() const noexcept { return text_; }
-    // As the page shows it: the prompt, the text and the cursor in it.
-    [[nodiscard]] std::string Shown() const;
+    // As the page shows it: the prompt, the text and the cursor in it, before the cursor what an input method composes
+    // (shown only: it is typed once it is committed).
+    [[nodiscard]] std::string Shown(std::string_view composition = {}) const;
 
 private:
     std::string text_;
