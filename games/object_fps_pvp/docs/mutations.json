@@ -18000,6 +18000,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: a single player sets off*",
    "expect": "pvp\\-safe\\-client\\-save"
+  },
+  {
+   "id": "pvp-wear-behind-selected",
+   "what": "a move refused on another list than the one shown keeps what is selected",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (!moved || moved->save != shown.save) g.page",
+   "replace": "if (!moved || !moved->refused) g.page",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: another list in the file*",
+   "expect": "pvp\\-wear\\-behind"
+  },
+  {
+   "id": "pvp-wear-behind-unsaid",
+   "what": "the list a refused move read is not worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        WearWritten(worn, moved->save.carried);",
+   "replace": "        if (!moved->refused) WearWritten(worn, moved->save.carried);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: another list in the file*",
+   "expect": "pvp\\-wear\\-way"
   }
  ]
 }
