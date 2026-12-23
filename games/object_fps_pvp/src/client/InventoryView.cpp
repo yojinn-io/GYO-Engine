@@ -297,7 +297,7 @@ double FractionOf(const SplitCount& split, const std::uint32_t count) noexcept {
 
 GYO::Engine::Math::Vec2 CanvasPoint(const Ui::UiRootState& state, const GYO::Engine::Math::Vec2 designSize,
                                     const GYO::Engine::Math::Vec2 logical) noexcept {
-    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(designSize, state.viewport);
+    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(Ui::UiDesignCanvas{.size = designSize}, state.viewport);
     const float pixelX = logical.x * state.scaleFactor - state.viewportPosition.x;
     const float pixelY = logical.y * state.scaleFactor - state.viewportPosition.y;
     const float scale = fit.scale > 0.0F ? fit.scale : 1.0F;

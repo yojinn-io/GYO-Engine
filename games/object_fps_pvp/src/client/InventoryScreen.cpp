@@ -421,7 +421,7 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     if (tip) {
         content = ContentOf(*hoveredItem, lines.lines, rules, presentation);
         std::array<float, 2> size{};
-        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(document->designCanvas.size, state->viewport);
+        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(document->designCanvas, state->viewport);
         for (const auto& [id, entity] : state->nodes) {
             if (id != "inv_tip") continue;
             if (const Ui::UiComputedNode* node = laidOut.Get<Ui::UiComputedNode>(entity); node != nullptr && fit.scale > 0.0F) {
