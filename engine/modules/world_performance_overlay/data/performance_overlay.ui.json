@@ -1,7 +1,7 @@
 {
   "schema": "gyo.ui",
-  "version": 3,
-  "design_canvas": {"size": [1280, 720], "scale_mode": "fit"},
+  "version": 7,
+  "design_canvas": {"size": [1280, 720], "scale_mode": "expand"},
   "fonts": {"overlay": "gyo.performance_overlay.font"},
   "default_font": "overlay",
   "colors": {"none": "#00000000", "row": "#000000C0", "label": "#FFFFFFFF", "value_good": "#FFFFFFFF", "value_warn": "#FF9F0AFF", "value_bad": "#FF453AFF", "graph_band": "#FFFFFF14", "graph_good": "#4C8DFFFF", "graph_warn": "#FF9F0AFF", "graph_bad": "#FF453AFF", "graph_target": "#FFFFFF80"},

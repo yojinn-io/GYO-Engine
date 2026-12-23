@@ -170,8 +170,9 @@ private:
 
     void DocumentInspector() {
         const UiDocument& document = editor_.Document();
-        ImGui::Text("gyo.ui version %u, design canvas %.0f x %.0f", document.version, document.designCanvas.size.x,
-                    document.designCanvas.size.y);
+        ImGui::Text("gyo.ui version %u, design canvas %.0f x %.0f, %s", document.version, document.designCanvas.size.x,
+                    document.designCanvas.size.y,
+                    document.designCanvas.scaleMode == Ui::UiScaleMode::Expand ? "expand" : "fit");
         ImGui::TextUnformatted("Fonts");
         for (const auto& [alias, file] : document.fonts) {
             FileRow(PathField::OfFont(alias), file, alias.c_str());

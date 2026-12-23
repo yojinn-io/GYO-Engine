@@ -79,9 +79,8 @@ public:
 private:
     // The canvas's rectangle in pixels of the root's viewport (FitDesignCanvas: world_ui's fit).
     Math::Rect CanvasRect() const {
-        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(editor_.Document().designCanvas.size, view_.root->viewport);
-        const Math::Vec2 size = editor_.Document().designCanvas.size;
-        return {fit.offset.x, fit.offset.y, size.x * fit.scale, size.y * fit.scale};
+        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(editor_.Document().designCanvas, view_.root->viewport);
+        return {fit.offset.x, fit.offset.y, fit.size.x * fit.scale, fit.size.y * fit.scale};
     }
 
     // A rectangle in pixels of the root's viewport in screen pixels.
@@ -113,7 +112,7 @@ private:
         const UiElement* parent = detail::ParentOf(canvas->children, element->id);
         std::optional<Math::Rect> parentBounds = parent != nullptr ? BoundsOf(parent->id) : std::optional<Math::Rect>(CanvasRect());
         if (!parentBounds) return std::nullopt;
-        const float fit = Ui::FitDesignCanvas(editor_.Document().designCanvas.size, view_.root->viewport).scale;
+        const float fit = Ui::FitDesignCanvas(editor_.Document().designCanvas, view_.root->viewport).scale;
         return GizmoFrame{ToScreen(*parentBounds, origin, perPixel), ToScreen(*bounds, origin, perPixel),
                           GizmoRectOf(element->rect), fit / perPixel.x};
     }
