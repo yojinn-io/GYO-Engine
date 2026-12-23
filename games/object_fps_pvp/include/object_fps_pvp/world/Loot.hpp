@@ -72,15 +72,15 @@ struct LootKey final {
 // made with (PlanInstance). items: the tables the loot tables were read against.
 [[nodiscard]] std::vector<ItemInstance> RollLoot(std::span<const LootTable> tables, const ItemTables& items, std::uint32_t table, const LootKey& key);
 
-// The seed the World rolls with (WorldOptions::lootSeed). Only at the end that has the authority: a Client's stays 0,
+// The seed the World rolls with (LootSeedOf, from WorldOptions::lootSeed). Only at the end that has the authority: a Client's stays 0,
 // and nothing the Match sends says it (a Client that knew it could work out what lies in what it has not opened).
 struct LootSeed final {
     static constexpr bool kInSummary = false;
     std::uint64_t value = 0;
 };
 
-// The seed of the World a Match plays after moving on `moves` times, from the one drawn for the match: each World rolls
-// its own loot, also one that plays an arena again.
+// The seed of the World played after moving on `moves` times (0: the first, and a World with no expedition), from the
+// one drawn: each World rolls its own loot, also one that plays an arena again.
 [[nodiscard]] std::uint64_t LootSeedOf(std::uint64_t drawn, std::uint64_t moves);
 
 } // namespace object_fps_pvp::world

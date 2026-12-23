@@ -370,8 +370,8 @@ struct WorldOptions final {
     std::uint64_t lootSeed = 0;
     // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The
     // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers and movesOn
-    // from it (the values given for them are replaced), and lootSeed from it and the one given; BuildWorld reads those,
-    // and this for the leg after it (NextLeg).
+    // from it (the values given for them are replaced); BuildWorld reads those, and this for the leg after it (NextLeg)
+    // and how many times the Match moved on (LootSeedOf).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
     // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).

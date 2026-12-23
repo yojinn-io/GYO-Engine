@@ -5,14 +5,15 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "world/ContentText.hpp"
 #include "world/ItemContentJson.hpp"
+#include "world/Overloaded.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 namespace object_fps_pvp::world {
 
@@ -25,11 +26,7 @@ LootRange ReadRange(const Json::Value& value, const std::string& at) {
     const auto pair = value.AsArray();
     if (!pair) throw std::runtime_error(at + " is not an array");
     std::vector<std::uint32_t> ends;
-    for (const auto end : pair.value()) {
-        const std::uint64_t number = data::Unsigned(end, at);
-        if (number > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(at + " is too large");
-        ends.push_back(static_cast<std::uint32_t>(number));
-    }
+    for (const auto end : pair.value()) ends.push_back(data::Unsigned32(end, at));
     if (ends.size() != 2) throw std::runtime_error(at + " is not [least, most]");
     if (ends[0] > ends[1]) {
         throw std::runtime_error(at + " [" + std::to_string(ends[0]) + ", " + std::to_string(ends[1]) + "]: the first is more than the second");
@@ -80,9 +77,9 @@ LootEntry ReadEntry(const Json::ObjectView& json, const ItemTables& items, const
 
 // The most items an entry gives when it is picked.
 std::uint32_t MostOf(const LootEntry& entry, const std::span<const LootTable> before) {
-    if (std::holds_alternative<LootItem>(entry.gives)) return 1;
-    if (const auto* other = std::get_if<LootTableRef>(&entry.gives)) return before[other->table].maxItems;
-    return 0;
+    return std::visit(Overloaded{[](const LootNothing&) { return std::uint32_t{0}; }, [](const LootItem&) { return std::uint32_t{1}; },
+                                 [&](const LootTableRef& other) { return before[other.table].maxItems; }},
+                      entry.gives);
 }
 
 // SplitMix64 (Steele, Lea and Flood 2014): the next number of the sequence that begins at state. Whole numbers only, and
@@ -119,17 +116,17 @@ void RollInto(const std::span<const LootTable> tables, const ItemTables& items, 
     for (const LootPool& pool : tables[table].pools) {
         const std::uint32_t rolls = PickIn(pool.rolls, state);
         for (std::uint32_t roll = 0; roll < rolls; ++roll) {
-            const LootEntry& entry = PickEntry(pool, state);
-            if (const auto* item = std::get_if<LootItem>(&entry.gives)) {
-                const std::uint32_t rounds = PickIn(item->rounds, state);
-                const std::uint32_t count = PickIn(item->count, state);
-                std::string reason;
-                std::optional<ItemInstance> instance = PlanInstance(items, item->definition, rounds, count, reason);
-                GYO_ASSERT(instance.has_value() && "ParseLootTable checked both ends of every range");
-                made.push_back(std::move(*instance));
-            } else if (const auto* other = std::get_if<LootTableRef>(&entry.gives)) {
-                RollInto(tables, items, other->table, state, made);
-            }
+            std::visit(Overloaded{[](const LootNothing&) {},
+                                  [&](const LootItem& item) {
+                                      const std::uint32_t rounds = PickIn(item.rounds, state);
+                                      const std::uint32_t count = PickIn(item.count, state);
+                                      std::string reason;
+                                      std::optional<ItemInstance> instance = PlanInstance(items, item.definition, rounds, count, reason);
+                                      GYO_ASSERT(instance.has_value() && "ParseLootTable checked both ends of every range");
+                                      made.push_back(std::move(*instance));
+                                  },
+                                  [&](const LootTableRef& other) { RollInto(tables, items, other.table, state, made); }},
+                       PickEntry(pool, state).gives);
         }
     }
 }
@@ -231,14 +228,19 @@ void HashValue(K::Hasher& h, const LootTable& v) {
         HashValue(h, static_cast<std::uint64_t>(pool.entries.size()));
         for (const LootEntry& entry : pool.entries) {
             HashValue(h, entry.weight);
-            HashValue(h, static_cast<std::uint8_t>(entry.gives.index()));
-            if (const auto* item = std::get_if<LootItem>(&entry.gives)) {
-                HashValue(h, item->definition);
-                HashRange(h, item->rounds);
-                HashRange(h, item->count);
-            } else if (const auto* other = std::get_if<LootTableRef>(&entry.gives)) {
-                HashValue(h, other->table);
-            }
+            // Each kind's number first: a table's index and an item's are not the same thing.
+            std::visit(Overloaded{[&](const LootNothing&) { HashValue(h, 0); },
+                                  [&](const LootItem& item) {
+                                      HashValue(h, 1);
+                                      HashValue(h, item.definition);
+                                      HashRange(h, item.rounds);
+                                      HashRange(h, item.count);
+                                  },
+                                  [&](const LootTableRef& other) {
+                                      HashValue(h, 2);
+                                      HashValue(h, other.table);
+                                  }},
+                       entry.gives);
         }
     }
 }

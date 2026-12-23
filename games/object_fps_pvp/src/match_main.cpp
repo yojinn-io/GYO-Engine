@@ -287,18 +287,16 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the match's settings did not load: " + error);
         return 1;
     }
+    const auto draw = [] {
+        std::random_device device;
+        return std::uint64_t{device()} << 32 | device();
+    };
     // The match's id: the matches service's, else one of its own (never 0).
     std::uint64_t id = matchId.value_or(0);
-    if (id == 0) {
-        std::random_device device;
-        while (id == 0) id = std::uint64_t{device()} << 32 | device();
-    }
+    while (id == 0) id = draw();
     Log(GYO::Engine::Base::LogLevel::Info, "match id " + std::to_string(id));
     // Drawn apart from the id: a Client is told the id.
-    if (!lootSeed) {
-        std::random_device device;
-        lootSeed = std::uint64_t{device()} << 32 | device();
-    }
+    if (!lootSeed) lootSeed = draw();
     Log(GYO::Engine::Base::LogLevel::Info, "loot seed " + std::to_string(*lootSeed));
     auto shared = std::make_shared<const PW::GameContent>(std::move(*content));
     std::size_t expedition = 0;

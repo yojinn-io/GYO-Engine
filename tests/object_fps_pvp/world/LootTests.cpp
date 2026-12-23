@@ -76,6 +76,20 @@ std::unique_ptr<O::Product> TrainingMatch(const std::function<void(PW::WorldOpti
     return match;
 }
 
+// The steps the loot point waits before it places again (a step is a sixtieth of a second, a frame a step).
+int Wait(K::World& world) {
+    const PW::PickupPoint& point = *world.Get<PW::PickupPoint>(kLootPoint);
+    REQUIRE(point.respawn.has_value());
+    return static_cast<int>(point.respawn->seconds * 60.0F);
+}
+
+// The table the loot point places from, in the shipped content's order.
+std::uint32_t PointTable() {
+    const auto table = PW::FindLootTable(ShippedContent()->loot, "training_supply");
+    REQUIRE(table.has_value());
+    return *table;
+}
+
 // What the loot point placed (none: nothing lies there).
 std::vector<Rolled> OnPoint(K::World& world) {
     const PW::PickupSlot* slot = world.Get<PW::PickupSlot>(kLootPoint);
@@ -211,17 +225,17 @@ TEST_CASE("world: loot: each entry comes as often as its weight says, and every 
         ++rolls[Roll(tables, 1, key).size()];
     }
     // The seed is fixed, so this holds always or never: five standard deviations of a count of independent rolls.
-    const auto near = [](const int found, const int of, const double chance) {
+    const auto asExpected = [](const int found, const int of, const double chance) {
         return std::abs(found - of * chance) < 5.0 * std::sqrt(of * chance * (1.0 - chance));
     };
-    CHECK_MESSAGE(near(times["nothing"], kRolls, 0.1), "[pvp-loot-weight] nothing: " << times["nothing"]);
-    CHECK_MESSAGE(near(times["nail_ammo"], kRolls, 0.3), "[pvp-loot-weight] nails: " << times["nail_ammo"]);
-    CHECK_MESSAGE(near(times["nailer_v2"], kRolls, 0.6), "[pvp-loot-weight] the Nailer: " << times["nailer_v2"]);
+    CHECK_MESSAGE(asExpected(times["nothing"], kRolls, 0.1), "[pvp-loot-weight] nothing: " << times["nothing"]);
+    CHECK_MESSAGE(asExpected(times["nail_ammo"], kRolls, 0.3), "[pvp-loot-weight] nails: " << times["nail_ammo"]);
+    CHECK_MESSAGE(asExpected(times["nailer_v2"], kRolls, 0.6), "[pvp-loot-weight] the Nailer: " << times["nailer_v2"]);
     const auto even = [&](const auto& found, const std::size_t least, const std::size_t most, const int of, const char* what) {
         CAPTURE(what);
         CHECK_MESSAGE(found.size() == most - least + 1, "[pvp-loot-range] every number, none outside");
         CHECK_MESSAGE((found.begin()->first == least && found.rbegin()->first == most), "[pvp-loot-range] from the least to the most");
-        for (const auto& [number, seen] : found) CHECK_MESSAGE(near(seen, of, 1.0 / static_cast<double>(most - least + 1)), "[pvp-loot-range] " << number << ": " << seen);
+        for (const auto& [number, seen] : found) CHECK_MESSAGE(asExpected(seen, of, 1.0 / static_cast<double>(most - least + 1)), "[pvp-loot-range] " << number << ": " << seen);
     };
     even(counts, 15, 20, times["nail_ammo"], "count");
     even(rounds, 0, 3, times["nailer_v2"], "rounds");
@@ -290,7 +304,7 @@ TEST_CASE("world: loot: the seed stays at the Match: nothing a Client is told di
     Session two(1, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {}, {}, seeded(0x5eed'0002ULL));
     one.Frames(60);
     two.Frames(60);
-    REQUIRE(one.Match().Resource<PW::LootSeed>()->value == 0x5eed'0001ULL);
+    REQUIRE(one.Match().Resource<PW::LootSeed>()->value == PW::LootSeedOf(0x5eed'0001ULL, 0));
     REQUIRE(OnPoint(one.Match()) != OnPoint(two.Match()));
     // MatchInfo is all the Match says of itself.
     CHECK_MESSAGE(*one.Match().Resource<PW::MatchInfo>() == *two.Match().Resource<PW::MatchInfo>(), "[pvp-loot-seed-told] the Match's word is the same");
@@ -347,9 +361,8 @@ TEST_CASE("world: loot: a pickup point places what its table's roll gives, rolle
     const auto run = [&](const int frames) {
         for (int i = 0; i < frames; ++i) REQUIRE(static_cast<bool>(match->RunFrame()));
     };
-    const auto table = PW::FindLootTable(ShippedContent()->loot, "training_supply");
-    REQUIRE(table.has_value());
-    const auto rolled = [&](const std::uint64_t times) { return Roll(ShippedContent()->loot, *table, {21, PW::LootSource::PickupPoint, kLootPoint, times}); };
+    const int wait = Wait(world);
+    const auto rolled = [&](const std::uint64_t times) { return Roll(ShippedContent()->loot, PointTable(), {PW::LootSeedOf(21, 0), PW::LootSource::PickupPoint, kLootPoint, times}); };
     run(3);
     std::set<std::vector<Rolled>> different;
     for (std::uint64_t times = 0; times < 4; ++times) {
@@ -359,9 +372,9 @@ TEST_CASE("world: loot: a pickup point places what its table's roll gives, rolle
         different.insert(lying);
         REQUIRE(lying.size() == 1);
         world.Despawn(world.Get<PW::PickupSlot>(kLootPoint)->item);
-        run(60 * 9);
+        run(wait - 30);
         CHECK_MESSAGE(OnPoint(world).empty(), "[pvp-loot-point] not before its seconds");
-        run(60 * 2);
+        run(60);
     }
     CHECK_MESSAGE(different.size() > 1, "[pvp-loot-point] not the same each time");
 }
@@ -369,30 +382,32 @@ TEST_CASE("world: loot: a pickup point places what its table's roll gives, rolle
 TEST_CASE("world: loot: a pickup point's roll that gives nothing passes its turn") {
     // The training arena's table: nothing nine times in ten.
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    content->loot = Tables({TableText("training_supply", R"({"rolls": [1, 1], "entries": [{"weight": 9, "nothing": true}, {"weight": 1, "item": "pack_basic"}]})")});
-    constexpr std::uint64_t kSeed = 32;
-    const auto gives = [&](const std::uint64_t times) { return !Roll(content->loot, 0, {kSeed, PW::LootSource::PickupPoint, kLootPoint, times}).empty(); };
+    const std::uint32_t table = PointTable();
+    content->loot[table] =
+        Tables({TableText("training_supply", R"({"rolls": [1, 1], "entries": [{"weight": 9, "nothing": true}, {"weight": 1, "item": "pack_basic"}]})")}).front();
+    constexpr std::uint64_t kSeed = 7;
+    const auto gives = [&](const std::uint64_t times) { return !Roll(content->loot, table, {PW::LootSeedOf(kSeed, 0), PW::LootSource::PickupPoint, kLootPoint, times}).empty(); };
     std::uint64_t first = 0;
     while (!gives(first)) ++first;
     REQUIRE(first >= 1);
     REQUIRE(first <= 4);
     auto match = TrainingMatch([](PW::WorldOptions& options) { options.lootSeed = kSeed; }, content);
     K::World& world = GameWorld(*match);
+    const int wait = Wait(world);
     int frames = 0;
-    while (OnPoint(world).empty() && frames < 60 * 60) {
+    while (OnPoint(world).empty() && frames < wait * 6) {
         REQUIRE(static_cast<bool>(match->RunFrame()));
         ++frames;
     }
     const PW::PickupSlot& slot = *world.Get<PW::PickupSlot>(kLootPoint);
-    CHECK_MESSAGE(slot.placed == first + 1, "[pvp-loot-point-empty] a roll each turn until one gives an item");
-    // Its ten seconds between two rolls (a step is a sixtieth).
-    CHECK_MESSAGE(std::abs(frames - static_cast<int>(first) * 600) <= 5, "[pvp-loot-point-empty] its seconds between them: " << frames << " frames, " << first << " empty");
+    CHECK_MESSAGE(slot.turns == first + 1, "[pvp-loot-point-empty] a roll each turn until one gives an item");
+    CHECK_MESSAGE(std::abs(frames - static_cast<int>(first) * wait) <= 5, "[pvp-loot-point-empty] its seconds between them: " << frames << " frames, " << first << " empty");
 
     // Without a respawn an empty roll is the point's one.
     auto once = TrainingMatch([](PW::WorldOptions& options) { options.lootSeed = kSeed; }, content);
     GameWorld(*once).GetMut<PW::PickupPoint>(kLootPoint)->respawn.reset();
-    for (int i = 0; i < 60 * 15; ++i) REQUIRE(static_cast<bool>(once->RunFrame()));
-    CHECK_MESSAGE(GameWorld(*once).Get<PW::PickupSlot>(kLootPoint)->placed == 1, "[pvp-loot-point-once] once a match");
+    for (int i = 0; i < wait * 3 / 2; ++i) REQUIRE(static_cast<bool>(once->RunFrame()));
+    CHECK_MESSAGE(GameWorld(*once).Get<PW::PickupSlot>(kLootPoint)->turns == 1, "[pvp-loot-point-once] once a match");
 }
 
 TEST_CASE("world: loot: a pickup point names a table that gives at most one item") {

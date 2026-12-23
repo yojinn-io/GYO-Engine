@@ -15,7 +15,6 @@
 #include "object_fps_pvp/world/SceneKinds.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
-#include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -68,21 +67,15 @@ struct PickupPoint final {
 void HashValue(K::Hasher&, const PickupPoint&);
 
 // What a point has placed and when it places next (the authority's; a Client's stays as put): its item while that is
-// on the ground (0: none), the step it may place one (none yet: 0, so the first step places it), and how many times it
-// placed (a roll that gave nothing too: it waits for the next time as if its item had just gone).
+// on the ground (0: none), the step it may place one (none yet: 0, so the first step places it), and how many turns it
+// had (one whose roll gave nothing too: it waits for the next as if its item had just gone).
 struct PickupSlot final {
     K::EntityId item = 0;
     std::uint64_t readyTick = 0;
-    std::uint64_t placed = 0;
+    std::uint64_t turns = 0;
     friend bool operator==(const PickupSlot&, const PickupSlot&) = default;
 };
 void HashValue(K::Hasher&, const PickupSlot&);
-
-// The item a point places, checked against the rules (PlanInstance): its one item, or its table's roll with this key.
-// nullopt: the roll gave nothing. An error (SystemFailed) says why there can be no item: the content names none, or its
-// state does not fit the item.
-[[nodiscard]] GYO::Engine::Base::Result<std::optional<ItemInstance>, K::KernelError> ResolvePickupContent(const GameRules& rules, const PickupPoint& point,
-                                                                                                          const LootKey& key);
 
 // The pickup points: PickupPoint, PickupSlot and SpawnPickups.
 inline constexpr const char* kPickupsKind = "pickups";

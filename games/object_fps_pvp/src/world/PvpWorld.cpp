@@ -2539,7 +2539,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
-        world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : options.lootSeed});
+        const std::uint64_t moves = options.expedition ? options.expedition->moves : 0;
+        world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
         if (end != WorldEnd::Local) {
@@ -2591,8 +2592,8 @@ WT::WorldTimeOptions StepsAfterGenerating() {
     return time;
 }
 
-// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for,
-// whether the Match moves on from it and this World's own loot seed (WorldOptions::expedition).
+// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for
+// and whether the Match moves on from it (WorldOptions::expedition).
 WorldOptions OnProgressLeg(WorldOptions options) {
     if (!options.expedition) return options;
     const ExpeditionProgress& progress = *options.expedition;
@@ -2601,7 +2602,6 @@ WorldOptions OnProgressLeg(WorldOptions options) {
     options.arena = leg.arena;
     options.stage = leg.stage;
     options.expectUsers = progress.expectUsers;
-    options.lootSeed = LootSeedOf(options.lootSeed, progress.moves);
     options.movesOn = LegAfter(expedition, progress.leg).has_value() &&
                       !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.carried;
     return options;

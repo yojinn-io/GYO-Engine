@@ -433,3 +433,13 @@ L16 沿用撤離點的走得到測試（`ExtractionTests.cpp:180`）；它現在
 - **來源種類現在只有擺放點**；寶箱與怪物各由自己的 PR 加一個值。
 - **`SceneReader` 的參數改成結構 `SceneTables`（物品表、戰利品表）**。怪物本體卡的第 1 個 PR 沒有動到這裡，它的第 2 個 PR 加自己的欄位。
 - **更正第 2.8 節**：「Engine 沒有亂數設施」不精確。Engine 沒有**公開的**亂數設施，但已有三份私有的 SplitMix64：`engine/modules/net/src/MemoryLink.cpp`、`engine/modules/net/src/ServerHost.cpp`、`engine/modules/render/src/Effects.cpp`；遊戲這份是第四份。這個 PR 不改 Engine；是否收成一份，交主會話登記到批次表〈後續小事〉（設計審查發現）。
+- **每個 World 的種子都由 `LootSeedOf(抽到的種子, 換段次數)` 推導**，沒有遠征時次數是 0。推導只在 `BuildWorld` 一處，有沒有遠征都一樣（純淨審查第 3 條）。
+
+純淨 Code Review（Fable／high）沒有採納的：
+
+- **第 1 條**（表的型別任何人都能手組，手組錯了 `RollLoot` 會出錯）：現在每張表都經過 `ParseLootTable`，這個遊戲的內容型別也都是這種寫法。只有戰利品表改成封閉型別，反而不一致。
+- **第 4 條**（允許一張表都沒有）：清單不能是空的，和 `items.json` 等其他清單同一條規則（第 2.1 節）。
+- **第 6 條**（種子改用密碼學等級的函式）：第 2.3 節已寫明接受這個限制。
+- **第 8 條的一部分**（錯誤訊息不提 `loot/loot.json`）：這是第 2.1 節定的訊息，寫檔案的人要靠它知道去改哪個清單。
+- **第 9 條的一部分**（`SceneTables::items` 的名字）：主會話已定照這個形狀，怪物本體卡會接著加欄位。
+- **第 10 條**（用 `type` 欄位標明種類）：資料格式是使用者核准的第 2.1 節。

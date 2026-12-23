@@ -16760,8 +16760,8 @@
     "loot-tables-declaration L4"
    ],
    "file": "games/object_fps_pvp/src/world/Loot.cpp",
-   "find": "return before[other->table].maxItems;",
-   "replace": "return before[other->table].maxItems > 0 ? 1 : 0;",
+   "find": "return before[other.table].maxItems;",
+   "replace": "return std::min(before[other.table].maxItems, std::uint32_t{1});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: every pool*",
    "expect": "\\[pvp-loot-max\\]"
@@ -16812,8 +16812,8 @@
     "loot-tables-declaration L6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "LootSeed{end == WorldEnd::Client ? 0 : options.lootSeed}",
-   "replace": "LootSeed{options.lootSeed}",
+   "find": "LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)}",
+   "replace": "LootSeed{LootSeedOf(options.lootSeed, moves)}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: the seed stays*",
    "expect": "\\[pvp-loot-seed-client\\]"
@@ -16825,7 +16825,7 @@
     "loot-tables-declaration L7"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "        ++slot->placed;\n",
+   "find": "        ++slot->turns;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a pickup point places*",

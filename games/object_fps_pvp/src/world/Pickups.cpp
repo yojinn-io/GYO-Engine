@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ItemContentJson.hpp"
+#include "world/Overloaded.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -35,14 +36,18 @@ namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const PickupPoint& v) {
     for (const float value : {v.at.x, v.at.y, v.at.z, v.yaw}) HashValue(h, value);
-    HashValue(h, static_cast<std::uint8_t>(v.content.index()));
-    if (const auto* item = std::get_if<PickupContent>(&v.content)) {
-        HashValue(h, item->definition);
-        HashValue(h, item->rounds);
-        HashValue(h, item->count);
-    } else {
-        HashValue(h, std::get<PickupLoot>(v.content).table);
-    }
+    // Each kind's number first: a table's index and an item's are not the same thing.
+    std::visit(Overloaded{[&](const PickupContent& item) {
+                              HashValue(h, 0);
+                              HashValue(h, item.definition);
+                              HashValue(h, item.rounds);
+                              HashValue(h, item.count);
+                          },
+                          [&](const PickupLoot& loot) {
+                              HashValue(h, 1);
+                              HashValue(h, loot.table);
+                          }},
+               v.content);
     HashValue(h, static_cast<std::uint8_t>(v.respawn ? 1 : 0));
     if (v.respawn) HashValue(h, v.respawn->seconds);
 }
@@ -50,28 +55,34 @@ void HashValue(K::Hasher& h, const PickupPoint& v) {
 void HashValue(K::Hasher& h, const PickupSlot& v) {
     HashValue(h, v.item);
     HashValue(h, v.readyTick);
-    HashValue(h, v.placed);
-}
-
-Base::Result<std::optional<ItemInstance>, K::KernelError> ResolvePickupContent(const GameRules& rules, const PickupPoint& point, const LootKey& key) {
-    const auto refuse = [](const std::string& reason) {
-        return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a pickup point's content is no item: " + reason));
-    };
-    if (const auto* loot = std::get_if<PickupLoot>(&point.content)) {
-        if (loot->table >= rules.loot.size()) return refuse("no loot table has this index");
-        std::vector<ItemInstance> made = RollLoot(rules.loot, TablesOf(rules), loot->table, key);
-        if (made.size() > 1) return refuse("the loot table gave more than one");
-        return made.empty() ? std::optional<ItemInstance>{} : std::optional<ItemInstance>{std::move(made.front())};
-    }
-    const PickupContent& content = std::get<PickupContent>(point.content);
-    if (content.definition >= rules.items.size()) return refuse("no item has this index");
-    std::string reason;
-    std::optional<ItemInstance> made = PlanInstance(rules, content.definition, content.rounds, content.count, reason);
-    if (!made) return refuse(reason);
-    return made;
+    HashValue(h, v.turns);
 }
 
 namespace {
+
+// The item a point places, checked against the rules (PlanInstance): its one item, or its table's roll with this key.
+// nullopt: the roll gave nothing. An error says why there can be no item: the content names none, or its state does not
+// fit the item.
+Base::Result<std::optional<ItemInstance>, K::KernelError> ResolvePickupContent(const GameRules& rules, const PickupPoint& point, const LootKey& key) {
+    using Resolved = Base::Result<std::optional<ItemInstance>, K::KernelError>;
+    const auto refuse = [](const std::string& reason) {
+        return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a pickup point's content is no item: " + reason));
+    };
+    return std::visit(Overloaded{[&](const PickupContent& content) -> Resolved {
+                                     if (content.definition >= rules.items.size()) return refuse("no item has this index");
+                                     std::string reason;
+                                     std::optional<ItemInstance> made = PlanInstance(rules, content.definition, content.rounds, content.count, reason);
+                                     if (!made) return refuse(reason);
+                                     return made;
+                                 },
+                                 [&](const PickupLoot& loot) -> Resolved {
+                                     if (loot.table >= rules.loot.size()) return refuse("no loot table has this index");
+                                     std::vector<ItemInstance> made = RollLoot(rules.loot, TablesOf(rules), loot.table, key);
+                                     if (made.size() > 1) return refuse("the loot table gave more than one");
+                                     return made.empty() ? std::optional<ItemInstance>{} : std::optional<ItemInstance>{std::move(made.front())};
+                                 }},
+                      point.content);
+}
 
 // The authority, FixedUpdate/Update: each point (by ascending id) whose item is no longer on the ground (picked up, or
 // merged into a holder's stacks) frees itself and, when it places again, waits its respawn time; a free point whose time
@@ -93,9 +104,9 @@ K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>
             slot->readyTick = next;
         }
         if (now < slot.Read().readyTick) continue;
-        auto resolved = ResolvePickupContent(*rules, point, LootKey{seed->value, LootSource::PickupPoint, id, slot.Read().placed});
+        auto resolved = ResolvePickupContent(*rules, point, LootKey{seed->value, LootSource::PickupPoint, id, slot.Read().turns});
         if (!resolved) return Base::Err(std::move(resolved).error());
-        ++slot->placed;
+        ++slot->turns;
         const std::optional<ItemInstance>& made = *resolved;
         if (!made) {
             slot->readyTick = next;
@@ -119,9 +130,7 @@ PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& ta
     content.definition = ReadItemNamed(what, tables, at);
     const auto whole = [&](const char* key) -> std::uint32_t {
         if (!data::HasMember(what, key)) return 0;
-        const std::uint64_t value = data::Unsigned(data::Member(what, key), at + "." + key);
-        if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(at + "." + key + " is too large");
-        return static_cast<std::uint32_t>(value);
+        return data::Unsigned32(data::Member(what, key), at + "." + key);
     };
     content.rounds = whole("rounds");
     content.count = whole("count");
