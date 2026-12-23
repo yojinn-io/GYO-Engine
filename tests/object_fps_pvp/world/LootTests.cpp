@@ -76,11 +76,11 @@ std::unique_ptr<O::Product> TrainingMatch(const std::function<void(PW::WorldOpti
     return match;
 }
 
-// The steps the loot point waits before it places again (a step is a sixtieth of a second, a frame a step).
+// The steps the loot point waits before it places again (the tests run a step a frame).
 int Wait(K::World& world) {
     const PW::PickupPoint& point = *world.Get<PW::PickupPoint>(kLootPoint);
     REQUIRE(point.respawn.has_value());
-    return static_cast<int>(point.respawn->seconds * 60.0F);
+    return static_cast<int>(sim::TicksFor(point.respawn->seconds, static_cast<std::uint64_t>(kStep)));
 }
 
 // The table the loot point places from, in the shipped content's order.
