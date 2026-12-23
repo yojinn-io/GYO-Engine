@@ -68,11 +68,11 @@ struct Revealed final {
 void HashValue(K::Hasher& h, const Revealed& v);
 
 // The holders a System reads a search's through, as one parameter (a named struct; target/kernel DI-KS 1): the items
-// lying on the ground and the corpses.
+// lying on the ground and the holders that stand where they are.
 struct SearchHolders final {
-    using ParamFields = K::TypeList<K::Query<K::Read<Item>, K::Read<OnGround>>, K::Query<K::Read<Corpse>>>;
+    using ParamFields = K::TypeList<K::Query<K::Read<Item>, K::Read<OnGround>>, StandingHolders>;
     K::Query<K::Read<Item>, K::Read<OnGround>> ground;
-    K::Query<K::Read<Corpse>> corpses;
+    StandingHolders standing;
 };
 
 // Whether an item of this definition lying on the ground is a holder a player can search: a container.
@@ -80,19 +80,20 @@ struct SearchHolders final {
     return definition < rules.items.size() && !rules.items[definition].container.empty();
 }
 
-// Whether an entity is a holder a player can search: a corpse, or an item lying on the ground that is (SearchableItem).
+// Whether an entity is a holder a player can search: a standing one (StandingSlots), or an item lying on the ground that is
+// (SearchableItem).
 [[nodiscard]] inline bool Searchable(const GameRules& rules, const SearchHolders& holders, const K::EntityId id) {
-    if (holders.corpses.Contains(id)) return true;
+    if (StandingSlots(rules, holders.standing, id)) return true;
     const Item* item = holders.ground.Get<Item>(id);
     return item != nullptr && SearchableItem(rules, item->definition);
 }
 
-// The tree of a holder searchable (Searchable says so): a corpse's (ItemTree::OfCorpse) or a container on the ground's
+// The tree of a holder searchable (Searchable says so): a standing one's (ItemTree::OfStanding) or a container on the ground's
 // (ItemTree::OfGround). Read through held, items and stacks as ItemTree reads them.
 template <class Held, class Items, class Stacks>
 [[nodiscard]] ItemTree SearchedTreeOf(const GameRules& rules, const SearchHolders& holders, const Held& held, const Items& items,
                                       const Stacks& stacks, const K::EntityId holder) {
-    if (const Corpse* corpse = holders.corpses.Get<Corpse>(holder)) return ItemTree::OfCorpse(rules, held, items, stacks, holder, *corpse);
+    if (const auto slots = StandingSlots(rules, holders.standing, holder)) return ItemTree::OfStanding(rules, held, items, stacks, holder, *slots);
     return ItemTree::OfGround(rules, held, items, stacks, holder, holders.ground.Get<Item>(holder)->definition);
 }
 

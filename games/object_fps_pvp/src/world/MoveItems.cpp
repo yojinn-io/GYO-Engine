@@ -69,9 +69,9 @@ using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
 
 using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
-using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Item>, K::Read<OnGround>>, K::Query<K::Read<Corpse>>>;
+using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Item>, K::Read<OnGround>>, StandingHolders>;
 
-// What the step reads its items from: the ground and the corpses, the players' trees and the counts (which only Commit
+// What the step reads its items from: the ground and the standing holders, the players' trees and the counts (which only Commit
 // writes).
 struct ItemReads final {
     using ParamFields = K::TypeList<SearchHolders, PickupHeldQuery, PickupInQuery, MoveStacks>;
@@ -316,7 +316,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
         }
     }
     if (work.empty()) return {};
-    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.corpses);
+    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
     MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
     for (const auto& [actor, todo] : work) {

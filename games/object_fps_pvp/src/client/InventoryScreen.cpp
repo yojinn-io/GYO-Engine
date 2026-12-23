@@ -118,12 +118,12 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
     if (searching->holder == 0) return inventory;
-    // The holder searched: a corpse (its slots its character's: CorpseSlots; no item, so no head) or a container on the
-    // ground (its head the container).
+    // The holder searched: a standing one (world::StandingSlots; no item, so no head) or a container on the ground (its
+    // head the container).
     std::optional<PW::ItemTree> searched;
     std::optional<InventoryItemSnapshot> head;
-    if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {
-        searched.emplace(PW::ItemTree::OfCorpse(*rules, world, world, world, searching->holder, *corpse));
+    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
+        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});

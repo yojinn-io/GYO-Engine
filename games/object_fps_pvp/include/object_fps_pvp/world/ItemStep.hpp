@@ -56,12 +56,12 @@ struct WorldSays final {
 };
 
 // The sources are read as ItemTree::Of reads them (each a Get<T>(id): a System's Queries, or a World): held gives
-// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround, corpses Corpse.
-template <class Held, class Items, class Stacks, class Ground, class Corpses>
+// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround, standing the holders StandingSlots knows.
+template <class Held, class Items, class Stacks, class Ground, class Standing>
 class ItemStep final {
 public:
-    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground, const Corpses& corpses)
-        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground), corpses_(&corpses) {}
+    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground, const Standing& standing)
+        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground), standing_(&standing) {}
 
     // A player's tree, read the first time it is asked for.
     ItemTree& PlayerTree(const K::EntityId player) {
@@ -83,12 +83,12 @@ public:
         Found(lying.inside);
         return &lying;
     }
-    // The tree of a holder a player searches, as the step has left it: a corpse's, or a container's on the ground (none:
+    // The tree of a holder a player searches, as the step has left it: a standing one's, or a container's on the ground (none:
     // no holder, or neither).
     ItemTree* SearchedTree(const K::EntityId holder) {
         if (holder == 0) return nullptr;
-        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {
-            return &Rooted(holder, [&] { return ItemTree::OfCorpse(*rules_, *held_, *items_, *stacks_, holder, *corpse); });
+        if (const auto slots = StandingSlots(*rules_, *standing_, holder)) {
+            return &Rooted(holder, [&] { return ItemTree::OfStanding(*rules_, *held_, *items_, *stacks_, holder, *slots); });
         }
         LyingItem* lying = OnGroundNow(holder);
         if (lying == nullptr || lying->inside.SlotsOf(holder).empty()) return nullptr;
@@ -248,7 +248,7 @@ private:
     const Items* items_;
     const Stacks* stacks_;
     const Ground* ground_;
-    const Corpses* corpses_;
+    const Standing* standing_;
     // The players' trees and the corpses' (a root's id is a player's or a corpse's, never both).
     std::map<K::EntityId, ItemTree> rooted_;
     std::map<K::EntityId, LyingItem> lying_;
