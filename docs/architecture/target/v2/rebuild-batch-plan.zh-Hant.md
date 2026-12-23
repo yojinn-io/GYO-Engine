@@ -278,6 +278,8 @@ Engine 機制
 | **`ledger.py classify` 不檢查 id 存不存在**：id 寫壞時照樣寫入、不報錯，要到 `unclassified` 仍回 1 才發現〔會動到：`tests/common/mutation/ledger.py`〕 | #597 核准頁（2026-12-23） | `v8-arch-gyo2-milestone-2` 合併後：開突變工具小卡 |
 | **SplitMix64 有四份**：Engine 三份私有的，寶箱卡在遊戲裡又寫一份。要不要收成一份、放哪一層 | 寶箱與戰利品表第 1 個 PR 的設計審查（2026-12-23） | `v8-product-pvp-loot-tables` 合併後：核對還在不在，剩的併 object_fps_pvp 的純淨 Code Review |
 | 倉庫要不要設格數上限（例 120 格）：滿了時按 X、撤離帶回的東西放不下各怎麼辦要先定〔會動到：`games/object_fps_pvp/src/client/InventoryScreen.cpp`、`Save.cpp`〕 | 使用者 2026-12-23（`v8-product-pvp-stash-layout-3`，先不設） | `v8-product-pvp-extraction-coop` 合併後：由主會話附一局能帶回多少的數字再問使用者 |
+| Client 內三份相同的「最新值加序號」轉送；倉庫頁與 Tab 共用程式的命名與手勢重複〔會動到：`games/object_fps_pvp/src/client/`〕 | #608 核准頁（2026-12-24） | `v8-product-pvp-pack-window-stash` 合併後：併進背包的「整理、重量」 |
+| 讀不到存檔時 log 寫的是「the save was not written」（`LogSaveFailure` 讀寫共用），改文字；安全屋重連後重新穿上的測試，也要涵蓋 `WornSave.cpp:28` 的初始值 | #608 核准頁（2026-12-24） | 撤離第 3 個 PR（`v8-product-pvp-extraction-coop`）一起做 |
 | UI 設計稿 v5.3 的主選單、暫停、確認框（③），再來大廳、建房、準備、載入（④）：採用畫面、規則不變（決定 `v8-product-pvp-menu-design-v5-3`；稿子在主 checkout `build/evidence/ui-design-frostline-v5.3/`）；動工前列出需要使用者提供的圖檔 | 使用者 2026-12-24 | `v8-product-pvp-settings-page` 合併後：開卡 |
 | 撤離要不要改成站在撤離區內倒數（稿子寫 5 秒，離開就重來），以及出口的方向與距離標記：現在按一次 E 立即撤離，別人沒有機會阻止〔會動到：撤離的規則與 HUD〕 | UI 設計稿 v5.3 第 11 頁；主會話提出、使用者 2026-12-24 選規則先不變 | `v8-product-pvp-extraction-coop` 合併後：由主會話附一局的試玩結果再問使用者 |
 | os.md DI 1 寫 OS 層以外不 include 任何 OS 標頭，但 `plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm` 用了 AppKit 與 QuartzCore（使用者 12-05 決定放 adapter）：條文字面要不要跟 AGENTS §1-5 一樣補上「圖形、音訊的 Platform API 在其 adapter 裡」。改 Design Invariant 要使用者核准〔會動到：`docs/architecture/target/v2/os.md`〕 | #609 第二次敵對式檢查 N1（2026-12-23） | `v8-product-pvp-extraction-coop` 合併後：圖書管理員起草，主會話問使用者 |
