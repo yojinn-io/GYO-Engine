@@ -407,6 +407,20 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
     CHECK(shapes.narrows > kWorlds);
 }
 
+// Recast takes minutes over a region with thousands of corners. A comb with n teeth is one region of 4 n + 4.
+TEST_CASE("surface: a region of more than a thousand corners is cut the second way") {
+    const auto comb = [](const std::int32_t teeth) {
+        const std::int32_t side = 4 * teeth + 2;
+        return Build({{{0, -16, 0}, {side, 0, 6}}}, {{0, -16, 0}, {side, 64, 6}}, {0, 20, 8},
+                     [](const Vec3i cell) { return cell.z < 2 || cell.x % 4 < 2; });
+    };
+    CHECK_FALSE(comb(249).surface.watershedRefused.has_value());
+    const Built more = comb(250);
+    REQUIRE(more.surface.watershedRefused.has_value());
+    CHECK(more.surface.watershedRefused->message == "a region has too many corners");
+    CheckExact(more, 8);
+}
+
 // More pillars than Recast has numbers for regions, in a volume it does take.
 TEST_CASE("surface: more detail than Recast can number is refused") {
     constexpr std::int32_t kPillars = 190;

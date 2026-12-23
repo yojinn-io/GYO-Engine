@@ -273,6 +273,14 @@ TEST_CASE("nav bake: a tile cut the second way says so, with why, where and what
           "(1.375, 0.5, 1.375) to (1.5, 0.5625, 1.5), the polygons are not the cells. To avoid it, move a solid there by a voxel, "
           "or choose another voxel size");
 
+    std::vector<Math::Aabbd> posts{{{0.0, 0.0, 0.0}, {22.0, 0.5, 22.0}}};
+    for (int i = 0; i < 400; ++i) posts.push_back({{i % 20 + 1.0, 0.5, i / 20 + 1.0}, {i % 20 + 1.125, 3.0, i / 20 + 1.125}});
+    const auto large = BakeNav(HumanSource(posts));
+    REQUIRE(large.has_value());
+    CHECK(Nav::ParseNavMesh(large->index)->tiles.front().method == "monotone");
+    REQUIRE(large->notes.size() == 1);
+    CHECK(large->notes.front().ends_with("the usual one (watershed) failed, a region has too many corners. To avoid it, choose another voxel size"));
+
     const std::string directory = (Work("nav_second_way") / "nav").string();
     REQUIRE(SaveNav(directory, *baked).has_value());
     const auto state = CheckNav(directory, source);

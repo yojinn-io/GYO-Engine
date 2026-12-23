@@ -42,6 +42,19 @@
    "expect": "(too many regions|REQUIRE_FALSE|SIGSEGV|SIGBUS|SIGABRT)"
   },
   {
+   "id": "recast-many-corners",
+   "what": "a region with thousands of corners is left to the usual cut, which takes minutes",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "MostCorners(compact) > kMostOutlineCorners) {",
+   "replace": "MostCorners(compact) > kMostOutlineCorners * 100) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a region of more*",
+   "expect": "more\\.surface\\.watershedRefused"
+  },
+  {
    "id": "recast-no-region",
    "what": "a floor narrow all over, of which the usual regions leave out every cell, is given as an empty surface",
    "guards": [

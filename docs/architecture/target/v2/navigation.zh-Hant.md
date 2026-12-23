@@ -137,6 +137,7 @@ Recast 依半徑退開的做法有兩個缺口：凸角的斜方向退得不夠�
   1. 先用 Recast 慣用的 watershed 分區。它的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。
   2. 核對不過，整塊改用 monotone 重切：它的 region 圍不出洞。代價是片又長又窄，路徑可能較長，內插的高度也離地面較遠，所以不當第一選擇。
   3. 還是不過就回錯。region 多到 Recast 編不下時也回錯：它的 monotone 分區不檢查自己的上限（每列的段數、總數 16 位元），超過會讀寫陣列外面。
+  - 一個 region 的外框超過 1,000 個角時，不等 Recast 切完，直接改用第二種：它合併多邊形的時間約是角數的三次方（數字見 `kMostOutlineCorners`）。所以柱子很多的塊路徑可能較長。第二種也會慢：1,600 根一格寬的柱子約 33 秒。
 - **改用第二種時要說**：`bake-nav` 印出哪一塊、哪個位置、為什麼、作者怎麼避免；索引的 `method` 記下 `watershed` 或 `monotone`；`verify-nav` 看到不是 `watershed` 也會說。錯誤與提示的位置來自 `RecastError::where`，工具換成公尺。
 - 相鄰的 region 要給不同的 area（`DistinguishNeighbours`）：Recast 只在 area 不同的邊保留完整的邊界，同 area 的 region 之間會拉直線，切過不能走的格子。
 

@@ -113,6 +113,25 @@ std::optional<CellBox> WhereNoRegion(const rcCompactHeightfield& compact) {
     return where;
 }
 
+// The corners of the region that has the most, round its outside and its holes.
+int MostCorners(const rcCompactHeightfield& compact) {
+    std::vector<int> corners(std::size_t{compact.maxRegions} + 1);
+    const auto same = [&compact](const int x, const int z, const std::uint32_t span, const int direction) {
+        const auto beside = Beside(compact, x, z, span, direction);
+        return beside && compact.spans[*beside].reg == compact.spans[span].reg ? beside : std::nullopt;
+    };
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        for (int side = 0; side < 4 && compact.spans[i].reg != 0; ++side) {
+            if (same(x, z, i, side)) continue;
+            // A piece of outline ends here, in a corner, unless the next cell along has the same side.
+            const int along = (side + 1) % 4;
+            const auto next = same(x, z, i, along);
+            if (!next || same(x + rcGetDirOffsetX(along), z + rcGetDirOffsetY(along), *next, side)) ++corners[compact.spans[i].reg];
+        }
+    });
+    return *std::max_element(corners.begin(), corners.end());
+}
+
 // Whether rcBuildRegionsMonotone can take this many regions. It looks at neither of its limits and goes outside its
 // arrays past them: a row's runs of connected cells, on every storey, against the longer side in cells, and the regions
 // against 16 bits. It numbers them row by row: a run goes on with the number of the run before it
@@ -318,6 +337,12 @@ std::optional<CellBox> WhereParted(const rcCompactHeightfield& compact, const rc
     return parted;
 }
 
+// The corners a watershed region may have. Recast joins an outline's triangles by comparing all of them for every pair it
+// joins (rcBuildPolyMesh), about the cube of their number: 500 corners took 0.5 to 2.5 s, 1000 took 3.5 to 18 s (without
+// holes to round many small ones), 2356 took 92 s. The largest of the maps has 292. Counted, not timed, so that every
+// machine bakes the same.
+constexpr int kMostOutlineCorners = 1000;
+
 enum class Regions : std::uint8_t { Watershed, Monotone };
 
 // The walkable cells into polygons, or why not. Changes the regions and areas of compact.
@@ -335,6 +360,9 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
     if (const auto where = cut ? WhereNoRegion(compact) : std::nullopt) {
         return Base::Err(RecastError(RecastErrorCode::BuildFailed, "cells in no region", "regions",
                                      CellBox{where->minimum + origin, where->maximum + origin}));
+    }
+    if (cut && way == Regions::Watershed && MostCorners(compact) > kMostOutlineCorners) {
+        return Base::Err(RecastError(RecastErrorCode::BuildFailed, "a region has too many corners", "regions"));
     }
     if (!cut || !DistinguishNeighbours(compact)) return failed("regions");
     // No simplification: a straighter outline would lean over cells that were taken away.
