@@ -106,32 +106,35 @@ TEST_CASE("inventory settings: ui/inventory.json gives the tooltip's delay, re-a
 TEST_CASE("inventory settings: where the slots stand: a slot's list and places, the grids' columns, rows and step; a wrong one is an error") {
     const auto text = [&](const std::string& places, const std::string& pocket) {
         const std::string grid = R"({"columns": 6, "rows": 3, "step": [128, 100]})";
-        return R"({"version": 4, "places": {)" + places + R"(}, "carried": {"at": [7, 8], "at_opened": [9, 10]}, "grids": {"pocket": )" + pocket + R"(, "pack": )" +
+        return R"({"version": 4, "places": {)" + places + R"(}, "carried": {"at": [7, 8], "at_opened": [9, 10]}, "corpse": {"pocket": [11, 12], "pack": [13, 14]}, "grids": {"pocket": )" + pocket + R"(, "pack": )" +
                grid + R"(, "opened": )" + grid + "}}";
     };
     const std::string pocket = R"({"columns": 6, "rows": 1, "step": [128, 128]})";
     std::string error;
-    const auto read = ParseInventorySettings(text(R"("primary": {"list": "weapon", "at": [1, 2]}, "backpack": {"list": "gear", "at": [3, 4]})", pocket), error);
+    const auto read = ParseInventorySettings(text(R"("primary": {"list": "weapon", "at": [1, 2], "at_corpse": [5, 6]}, "backpack": {"list": "gear", "at": [3, 4], "at_corpse": [7, 8], "at_searched": [9, 1]})", pocket), error);
     REQUIRE_MESSAGE(read.has_value(), error);
     REQUIRE(read->layout.has_value());
     const InventoryLayout& layout = *read->layout;
     REQUIRE((layout.PlaceOf("primary") != nullptr && layout.PlaceOf("backpack") != nullptr));
-    CHECK((*layout.PlaceOf("primary") == SlotPlace{"primary", SlotList::Weapon, {1, 2}}));
-    CHECK((*layout.PlaceOf("backpack") == SlotPlace{"backpack", SlotList::Gear, {3, 4}}));
+    CHECK((*layout.PlaceOf("primary") == SlotPlace{"primary", SlotList::Weapon, {1, 2}, {5, 6}, std::nullopt}));
+    CHECK_MESSAGE((*layout.PlaceOf("backpack") == SlotPlace{"backpack", SlotList::Gear, {3, 4}, {7, 8}, std::array<float, 2>{9, 1}}), "[pvp-corpse-parts] a corpse's place, and one while searching");
+    CHECK_MESSAGE((layout.corpse == CorpsePlace{{11, 12}, {13, 14}}), "[pvp-corpse-parts]");
     CHECK(layout.PlaceOf("pocket_1") == nullptr);
     CHECK_MESSAGE((layout.carried == CarriedPlace{{7, 8}, {9, 10}}), "[pvp-carried-place]");
     CHECK((layout.pocket == SlotGrid{6, 1, {128, 128}}));
     CHECK(PageSize(layout.pack) == 18U);
     CHECK_MESSAGE((PlaceIn(layout.pack, 8) == std::array<float, 2>{256.0F, 100.0F}), "[pvp-invui-grid] the third of the second row");
     const auto wrong = [&](const std::string& json) { return !ParseInventorySettings(json, error).has_value(); };
-    CHECK(wrong(text(R"("primary": {"list": "pocket", "at": [1, 2]})", pocket)));
-    CHECK(wrong(text(R"("primary": {"list": "weapon"})", pocket)));
-    CHECK(wrong(text(R"("primary": {"list": "weapon", "at": [-1, 2]})", pocket)));
+    CHECK(wrong(text(R"("primary": {"list": "pocket", "at": [1, 2], "at_corpse": [1, 2]})", pocket)));
+    CHECK(wrong(text(R"("primary": {"list": "weapon", "at_corpse": [1, 2]})", pocket)));
+    CHECK_MESSAGE(wrong(text(R"("primary": {"list": "weapon", "at": [1, 2]})", pocket)), "[pvp-corpse-parts] a slot of no place on a corpse");
+    CHECK_MESSAGE(wrong(R"({"version": 4, "corpse": {"pocket": [11, 12], "pack": [13, 14]}})"), "[pvp-corpse-parts] without the rest");
+    CHECK(wrong(text(R"("primary": {"list": "weapon", "at": [-1, 2], "at_corpse": [1, 2]})", pocket)));
     CHECK(wrong(text("", R"({"columns": 0, "rows": 1, "step": [128, 128]})")));
     CHECK(wrong(text("", R"({"columns": 65, "rows": 1, "step": [128, 128]})")));
     CHECK_MESSAGE(wrong(R"({"version": 4, "places": {}})"), "places without the rest");
     CHECK_MESSAGE(wrong(R"({"version": 4, "carried": {"at": [7, 8], "at_opened": [9, 10]}})"), "[pvp-carried-place] the carried without the rest");
-    CHECK_MESSAGE(wrong(text(R"("primary": {"list": "weapon", "at": [1, 2], "at_opened": [3, 4]})", pocket)), "[pvp-carried-place] a slot of the equipment has one place");
+    CHECK_MESSAGE(wrong(text(R"("primary": {"list": "weapon", "at": [1, 2], "at_corpse": [1, 2], "at_opened": [3, 4]})", pocket)), "[pvp-carried-place] no place at the stash");
     for (const char* carried : {R"({"at": [7, 8]})", R"({"at": [7, 8], "at_opened": [9, 10], "at_stash": [1, 2]})"}) {
         std::string json = text("", pocket);
         const std::string good = R"({"at": [7, 8], "at_opened": [9, 10]})";

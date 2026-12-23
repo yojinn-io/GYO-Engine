@@ -137,35 +137,37 @@ TEST_CASE("world: item plans: a pack leaves its place on the back only empty; on
     CHECK_MESSAGE((ground.SlotsOf(Plans::kLying).size() == 18U && ground.SlotsOf(51).empty()), "[pvp-pack-closed] on the ground");
 }
 
-// The user's answer of 2026-12-23 (pvp-pack-rules declaration 6, Q1 A).
-TEST_CASE("world: item plans: the pack worn is dropped with what is in it, and changed for the one a corpse wears, both full") {
+// The user's answers of 2026-12-23 (pvp-pack-rules declaration 6 and 8): a pack leaves the back whole for the ground or for
+// a corpse's back, and comes from one; one's own is put down first.
+TEST_CASE("world: item plans: the pack worn goes to the ground, and from back to back where none is worn, with what is in it; between two holders what is worn is never changed") {
     const Plans p;
     const PW::ItemTree own = p.Own();
     CHECK_MESSAGE(std::holds_alternative<PW::DetachItem>(p.Plan(own, nullptr, Drop(10)).effect), "[pvp-pack-whole] dropped");
-    // The corpse in the lying holder's place: the pack on its back revealed, nails in it.
-    const PW::ItemTree corpse(p.rules, Plans::kLying, p.rules.slots, 0, {{51, kBackpack, p.pack, std::nullopt, Plans::kLying}, {52, 1, p.nails, 10, 51}});
-    CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(own, &corpse, Move(51, Plans::kWearer, kBackpack)).effect), "[pvp-pack-whole] the corpse's put on");
-    CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(own, &corpse, Move(10, Plans::kLying, kBackpack)).effect), "[pvp-pack-whole] the player's put on it");
-    CHECK_MESSAGE(p.Refused(own, &corpse, Move(51, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the corpse's into a pocket");
-}
-
-// Only what a corpse wears is changed for the pack worn: a chest's slot, a corpse's pocket and a container on the ground
-// hold no pack with something in it.
-TEST_CASE("world: item plans: the pack worn with items in it is not changed for the empty one of a chest, of a corpse's pocket or of a container on the ground") {
-    const Plans p;
-    const PW::ItemTree own = p.Own();
-    const std::vector<sim::EquipmentSlot> chest{{"chest_1", "pack"}, {"chest_2", "pack"}};
-    const auto holding = [&](const std::span<const sim::EquipmentSlot> slots, const std::uint32_t depth, const std::uint32_t slot) {
-        return PW::ItemTree(p.rules, Plans::kLying, slots, depth, {{51, slot, p.pack, std::nullopt, Plans::kLying}});
-    };
-    const std::vector<std::pair<PW::ItemTree, std::uint32_t>> places{
-        {holding(chest, 0, 1), 1}, {holding(p.rules.slots, 0, kPocket1), kPocket1}, {holding(p.rules.items[p.pack.definition].container, 1, 1), 1}};
-    for (std::size_t i = 0; i < places.size(); ++i) {
-        CAPTURE(i);
-        const auto& [searched, slot] = places[i];
-        CHECK_MESSAGE(p.Refused(own, &searched, Move(51, Plans::kWearer, kBackpack)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-corpse-only] the empty one put on");
-        CHECK_MESSAGE(p.Refused(own, &searched, Move(10, Plans::kLying, slot)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-corpse-only] the full one put there");
+    const auto wearer = [&](const std::vector<PW::HeldEntry>& held) { return PW::ItemTree(p.rules, Plans::kWearer, p.rules.slots, 0, held); };
+    const auto corpse = [&](const std::vector<PW::HeldEntry>& held) { return PW::ItemTree(p.rules, Plans::kLying, p.rules.slots, 0, held); };
+    const PW::HeldEntry theirs{51, kBackpack, p.pack, std::nullopt, Plans::kLying};
+    const PW::ItemTree full = corpse({theirs, {52, 1, p.nails, 10, 51}});
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(wearer({}), &full, Move(51, Plans::kWearer, kBackpack)).effect), "[pvp-pack-whole] the corpse's put on");
+    const PW::ItemTree bare = corpse({});
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, &bare, Move(10, Plans::kLying, kBackpack)).effect), "[pvp-pack-whole] the player's put on it");
+    CHECK_MESSAGE(p.Refused(own, &full, Move(51, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the corpse's into a pocket");
+    // Both worn: neither way, whatever is in them.
+    const PW::ItemTree empty = corpse({theirs});
+    const PW::ItemTree emptyOwn = wearer({{10, kBackpack, p.pack, std::nullopt, Plans::kWearer}, {20, kPocket1, p.pack, std::nullopt, Plans::kWearer}});
+    for (const auto& [mine, other] : {std::pair{&own, &full}, std::pair{&emptyOwn, &empty}}) {
+        CHECK_MESSAGE(p.Refused(*mine, other, Move(51, Plans::kWearer, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] the corpse's dragged");
+        CHECK_MESSAGE(p.Refused(*mine, other, Move(10, Plans::kLying, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] one's own dragged");
     }
+    // One worn, the other in a pocket or a chest: neither way, from either end.
+    CHECK_MESSAGE(p.Refused(emptyOwn, &empty, Move(51, Plans::kWearer, kPocket1)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] worn there");
+    CHECK_MESSAGE(p.Refused(emptyOwn, &empty, Move(20, Plans::kLying, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] into theirs");
+    const std::vector<sim::EquipmentSlot> slots{{"chest_1", "pack"}};
+    const PW::ItemTree chest(p.rules, Plans::kLying, slots, 0, {{51, 1, p.pack, std::nullopt, Plans::kLying}});
+    CHECK_MESSAGE(p.Refused(emptyOwn, &chest, Move(51, Plans::kWearer, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] a chest's");
+    CHECK_MESSAGE(p.Refused(emptyOwn, &chest, Move(10, Plans::kLying, 1)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] onto a chest's");
+    CHECK_MESSAGE(p.Refused(own, &chest, Move(10, Plans::kLying, 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] one's own, not empty, into a chest");
+    // What neither wears changes places as before.
+    CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(emptyOwn, &chest, Move(51, Plans::kWearer, kPocket1)).effect), "[pvp-worn-not-changed] a pocket's and a chest's");
 }
 
 TEST_CASE("world: item plans: a pack picked up is worn when none is; else an empty one goes into the pockets, then the pack, and one with items in it nowhere") {

@@ -90,7 +90,8 @@ struct TargetSnapshot final {
 };
 // An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box, its item's id
 // (the Frame World draws it in that item's look), the name it reads as and its count (a stack's: how many it holds), and
-// whether the own player could pick it up now (PlanPickup: the Match's rule) -- what the focus card says.
+// whether the own player could pick it up now (PlanPickup: the Match's rule) -- what the focus card says. Until all that
+// is in it is searched it is taken to have something in it: the Match, which knows, may refuse what is worn only.
 struct GroundItemSnapshot final {
     K::EntityId id = 0;
     PW::OnGround lying;
@@ -99,6 +100,8 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
+    // Not fitting for the one the own player wears, which it puts down first: that one's name (empty: not so).
+    std::string wornFirst;
     // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
     bool search = false;
 };

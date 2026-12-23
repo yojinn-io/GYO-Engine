@@ -7039,7 +7039,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
+   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, height).refused;",
    "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
@@ -16838,7 +16838,7 @@
     "pvp-pack-rules-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "slot, place->at);",
+   "find": "slot, place.at);",
    "replace": "slot, layout->places.front().at);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
@@ -18249,71 +18249,6 @@
    "expect": "pvp\\-carried\\-place"
   },
   {
-   "id": "pvp-corpse-pack-any-slot",
-   "what": "what is in any slot of a corpse is worn",
-   "guards": [
-    "pvp-pack-rules-declaration 7.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": " || !rules.slots[slot.slot - 1].wear) continue;",
-   "replace": ") continue;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: what a corpse wears is worn*",
-   "expect": "pvp\\-corpse\\-pack\\-only"
-  },
-  {
-   "id": "pvp-corpse-pack-any-name",
-   "what": "what is in any slot is worn in the first worn slot",
-   "guards": [
-    "pvp-pack-rules-declaration 7.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "slot.name != was->name || slot.holder",
-   "replace": "slot.holder",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: what a corpse wears is worn*",
-   "expect": "pvp\\-corpse\\-pack\\-only"
-  },
-  {
-   "id": "pvp-corpse-pack-cell-only",
-   "what": "a corpse's pack let go on the left goes where it was let go",
-   "guards": [
-    "pvp-pack-rules-declaration 7.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "worn ? worn : released.to",
-   "replace": "released.to",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: a corpse searched shows*",
-   "expect": "pvp\\-corpse\\-pack\\-worn"
-  },
-  {
-   "id": "pvp-corpse-pack-anywhere",
-   "what": "a corpse's pack is worn wherever it is let go",
-   "guards": [
-    "pvp-pack-rules-declaration 7.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "return slot && OnLeftPanel(state, laidOut, point) ? std::move(slot) : std::nullopt;",
-   "replace": "return slot;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: a corpse searched shows*",
-   "expect": "pvp\\-corpse\\-pack\\-(only|said)"
-  },
-  {
-   "id": "pvp-corpse-pack-unsaid",
-   "what": "the drag does not say that it will be worn",
-   "guards": [
-    "pvp-pack-rules-declaration 7.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "present::UiLine::ItemWear, {{\"item\", dragged}}",
-   "replace": "present::UiLine::ItemMissed, {}",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: a corpse searched shows*",
-   "expect": "pvp\\-corpse\\-pack\\-said"
-  },
-  {
    "id": "pvp-carried-unknown-silent",
    "what": "a member of the carried part's place not known is passed over",
    "guards": [
@@ -18364,6 +18299,305 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: another list in the file*",
    "expect": "pvp\\-wear\\-way"
+  },
+  {
+   "id": "pvp-worn-changed",
+   "what": "what is worn changes places with another holder's",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "plan.from != plan.into && (worn(",
+   "replace": "false && (worn(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: the pack worn goes to the ground*",
+   "expect": "pvp\\-worn\\-not\\-changed"
+  },
+  {
+   "id": "pvp-worn-own-kept",
+   "what": "one's own spare pack no longer changes places with the one worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "plan.from != plan.into && (worn(",
+   "replace": "(worn(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: a pack leaves its place*",
+   "expect": "pvp\\-pack\\-pocket"
+  },
+  {
+   "id": "pvp-worn-changed-into",
+   "what": "onto another holder's worn, the two change places",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "(worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))",
+   "replace": "(worn(source, from.in, from.slot))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: the pack worn goes to the ground*",
+   "expect": "pvp\\-worn\\-not\\-changed"
+  },
+  {
+   "id": "pvp-worn-changed-from",
+   "what": "another holder's worn onto a pocket's, the two change places",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "(worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))",
+   "replace": "(worn(into, op.holder, op.slot))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: the pack worn goes to the ground*",
+   "expect": "pvp\\-worn\\-not\\-changed"
+  },
+  {
+   "id": "pvp-wear-said-any-slot",
+   "what": "over a pocket the drag says it will be worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (!slot.wear || !definition",
+   "replace": "if (!definition",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: an item dragged onto one's own slot*",
+   "expect": "pvp\\-wear\\-said"
+  },
+  {
+   "id": "pvp-wear-said-any-item",
+   "what": "nails over the worn slot: the drag says they will be worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "!definition || !sim::GoesIn(rules.items[*definition], slot)) return WearDrop::Nothing;",
+   "replace": "!definition) return WearDrop::Nothing;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: an item dragged onto one's own slot*",
+   "expect": "pvp\\-wear\\-said"
+  },
+  {
+   "id": "pvp-worn-first-own",
+   "what": "one's own spare onto the one worn is refused by the page",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "return theirs ? WearDrop::Taken : WearDrop::Nothing;",
+   "replace": "return theirs || true ? WearDrop::Taken : WearDrop::Nothing;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: an item dragged onto one's own slot*",
+   "expect": "pvp\\-worn\\-first"
+  },
+  {
+   "id": "pvp-worn-first-asked",
+   "what": "another holder's onto one's own worn is asked of the Match: only that the slot is taken is said",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "released.to) == WearDrop::Taken) {",
+   "replace": "released.to) == WearDrop::Taken && released.split) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-worn\\-first"
+  },
+  {
+   "id": "pvp-wear-drag-unsaid",
+   "what": "over the free worn slot the drag does not say that it will be worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "wear != WearDrop::Nothing) {",
+   "replace": "wear == WearDrop::Taken) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-wear\\-said"
+  },
+  {
+   "id": "pvp-worn-first-drag-unsaid",
+   "what": "over one's own worn the drag says that it will be worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "wear == WearDrop::Wears ? present::UiLine::ItemWear :",
+   "replace": "wear != WearDrop::Nothing ? present::UiLine::ItemWear :",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-worn\\-first"
+  },
+  {
+   "id": "pvp-wear-free-cell-unseen",
+   "what": "a free cell under the pointer is not followed: the drag says nothing over it",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "g.hovered = std::move(place.row);",
+   "replace": "g.hovered = place.row && place.row->item ? std::move(place.row) : std::nullopt;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-wear\\-said"
+  },
+  {
+   "id": "pvp-wear-cell-at-stash",
+   "what": "the stash page shows the worn pack's cell",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (inventory.stash || inventory.searched.empty() ||",
+   "replace": "if (inventory.searched.empty() ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: every slot*",
+   "expect": "pvp\\-wear\\-cell"
+  },
+  {
+   "id": "pvp-wear-cell-alone",
+   "what": "with nothing opened the worn pack's cell shows among the pockets too",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (inventory.stash || inventory.searched.empty() ||",
+   "replace": "if (inventory.stash ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: every slot*",
+   "expect": "pvp\\-wear\\-cell"
+  },
+  {
+   "id": "pvp-wear-cell-untitled",
+   "what": "the worn pack's cell has no title",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_wear_shown\", cells.wear);",
+   "replace": "bindings.Set(\"inv_wear_shown\", false);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-corpse-one-grid",
+   "what": "a corpse's slots stand in one grid",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (inventory.corpse && !inventory.searched.empty()) {",
+   "replace": "if (inventory.corpse && inventory.searched.empty()) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse's slots stand*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-corpse-pack-over-pockets",
+   "what": "what is in a corpse's pack stands from its pockets on",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "page.openedPage, false, layout->corpse.pack);",
+   "replace": "page.openedPage, false, layout->corpse.pocket);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse's slots stand*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-corpse-unmarked",
+   "what": "a corpse searched is shown as a container on the ground",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        inventory.corpse = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-corpse-pack-titled",
+   "what": "a corpse that wears no pack has the title of what is in it",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "inventory.corpse && inventory.searched.size() > 1",
+   "replace": "inventory.corpse",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-wear-place-unread",
+   "what": "the place of a slot while a holder is searched is not read",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "if (data::HasMember(json, \"at_searched\")) place",
+   "replace": "if (data::HasMember(json, \"at\")) (void)0; else place",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory settings: where the slots stand*",
+   "expect": "pvp\\-corpse\\-parts"
+  },
+  {
+   "id": "pvp-worn-first-unknown",
+   "what": "before all in it is searched, the prompt says that E picks the pack up",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "unknown ? 2 : 1",
+   "replace": "unknown ? 1 : 1",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp\\-worn\\-first\\-prompt"
+  },
+  {
+   "id": "pvp-worn-first-empty",
+   "what": "an empty pack with room nowhere: the prompt says to put down the one worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "!shown.fits && height > 1 &&",
+   "replace": "!shown.fits &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp\\-worn\\-first\\-prompt"
+  },
+  {
+   "id": "pvp-worn-first-any-slot",
+   "what": "the prompt names what is in a pocket as the one to put down",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "!rules->slots[slot - 1].wear || ",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp\\-worn\\-first\\-prompt"
+  },
+  {
+   "id": "pvp-worn-first-stale",
+   "what": "the prompt stays as it was when only why it does not fit changed",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": " || had->wornFirst != now.wornFirst",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp\\-worn\\-first\\-prompt"
   }
  ]
 }

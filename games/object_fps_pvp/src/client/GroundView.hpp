@@ -24,6 +24,7 @@ struct ShownGroundItem final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
+    std::string wornFirst;
     bool search = false;
 };
 

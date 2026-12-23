@@ -46,6 +46,8 @@ enum class UiLine : std::uint8_t {
     ItemMissed,      // item.missed (a drag released on no slot)
     ItemDrop,        // item.drop: what X does with the item selected (to the ground)
     ItemWear,        // item.wear: {item} (dragged where letting it go wears it)
+    ItemWearTaken,   // item.wear.taken: {item} (dragged there, one's own worn already)
+    ItemWornFirst,   // item.worn_first: {item} (one's own worn, which is put down first)
     ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,

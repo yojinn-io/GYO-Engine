@@ -61,6 +61,7 @@ enum class Reached : std::uint8_t { Own, Searched };
 //   MoveCount   count of a stack goes onto another stack of the same item (the stack it leaves at 0 is gone)
 //   SplitNew    count of a stack becomes a new stack in the holder's free slot
 //   SwapItems   the item and the one in the slot it was put on, each with what is inside it, take each other's place
+//               (not between two holders where either is worn, sim::EquipmentSlot::wear)
 //   DetachItem  the item and what is inside it leave the trees (a drop)
 // None (std::monostate): nothing changes (the item is already in the slot).
 struct PlaceItem final {

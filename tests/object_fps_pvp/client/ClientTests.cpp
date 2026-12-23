@@ -2021,6 +2021,18 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     match.Remove<PW::Stack>(pack);
     match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
     match.Insert(pack, lying);
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const auto putNails = [&](const K::EntityId id) {
+        match.Insert(id, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+        match.Insert(id, PW::ItemIn{pack, 1});
+        match.Insert(id, PW::Stack{25});
+    };
+    const K::EntityId nails = 7'400'001;
+    const K::EntityId worn = 7'400'002;
+    putNails(nails);
+    const auto wear = std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin() + 1;
+    match.Insert(worn, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(worn, PW::ItemIn{own, static_cast<std::uint32_t>(wear)});
     REQUIRE(TurnTo(setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
     // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
@@ -2037,9 +2049,39 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }), "the Match: the own player searches it");
     CHECK_MESSAGE(match.Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] still on the ground");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う" || prompt() == "持ちきれない"; }),
-                  "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() != "[E] 調べる"; }), "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
     CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
+    // One worn already, and nails in this one, which the Client is not told of yet: not that E picks it up.
+    const std::string first = "先に自分のバックパックを下ろしてください";
+    CHECK_MESSAGE((prompt() == first && !match.Get<PW::Revealed>(own)->Has(pack, nails)), "[pvp-worn-first-prompt] until all is searched: " << prompt());
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(pack, nails) && match.Get<PW::Searching>(own)->next == 0; }, 400));
+    setup.Frames(20);
+    CHECK_MESSAGE(prompt() == first, "[pvp-worn-first-prompt] nails in it: " << prompt());
+    // Empty, it is an item like any other; and none worn, it is put on.
+    REQUIRE(match.Despawn(nails));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pvp-worn-first-prompt] an empty one: " << prompt());
+    std::vector<K::EntityId> filling;
+    const auto fill = [&](const K::EntityId holder, const std::vector<object_fps_pvp::sim::EquipmentSlot>& slots) {
+        std::set<std::uint32_t> taken;
+        for (const K::EntityId id : match.Keys<PW::ItemIn>()) {
+            if (match.Get<PW::ItemIn>(id)->holder == holder) taken.insert(match.Get<PW::ItemIn>(id)->slot);
+        }
+        for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
+            if (taken.contains(slot) || !object_fps_pvp::sim::GoesIn(rules.items[*PW::FindItem(rules, "nail_ammo")], slots[slot - 1])) continue;
+            filling.push_back(7'400'100 + filling.size());
+            match.Insert(filling.back(), PW::Item{*PW::FindItem(rules, "nail_ammo")});
+            match.Insert(filling.back(), PW::ItemIn{holder, slot});
+            match.Insert(filling.back(), PW::Stack{60});
+        }
+    };
+    fill(own, rules.slots);
+    fill(worn, rules.items[match.Get<PW::Item>(worn)->definition].container);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-worn-first-prompt] an empty one, and room nowhere: " << prompt());
+    putNails(7'400'003);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == first; }), "[pvp-worn-first-prompt] nails in it again: " << prompt());
+    for (const K::EntityId id : filling) REQUIRE(match.Despawn(id));
+    REQUIRE(match.Despawn(worn));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pvp-i4s-prompt] none worn: " << prompt());
 }
 
 // A corpse in focus (inventory-i4-corpse-search declaration 4.5): not searching it, the card says E searches it; searching
@@ -5760,7 +5802,7 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
 // A corpse searched (inventory-i4-ui declaration 4.4; its slots CorpseSlots, inventory-i4-corpse-search declaration 2): the
 // search's column shows the corpse's slots, its character's, each by its slot line, and what was revealed in them; no
 // head, a corpse being no item.
-TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them; the pack it wears dragged to the left is worn, or changed for one's own, with all in it") {
+TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them; the pack it wears is put on where one's own is worn, with all in it, one's own put down first") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
@@ -5809,7 +5851,8 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     CHECK_MESSAGE((searched.find("[武器 1|]") != std::string::npos && searched.find("[所持品 1|釘 ×25]") != std::string::npos &&
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
-    // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 7.3).
+    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_corpse_shown") == true && PageBinding<bool>(setup, "inv_wear_shown") == true), "[pvp-corpse-parts] a corpse's titles");
+    // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 8).
     const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin()) + 1;
     const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
         match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
@@ -5832,47 +5875,65 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     const K::EntityId first = 7'300'010;
     const K::EntityId second = 7'300'020;
     const auto theirs = [&] { return RowCentre(setup, "inv_opened_cell", wear - 1); };
-    putOn(first, 25);
-    // Onto the corpse's own free pocket it is an item like any other: with something in it, refused.
-    DragFromTo(setup, theirs(), RowCentre(setup, "inv_opened_cell", 3));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return !PageBinding<std::string>(setup, "inv_refused").value_or("").empty(); }), "[pvp-corpse-pack-only] said why");
-    CHECK_MESSAGE(wornBy(first, corpse), "[pvp-corpse-pack-only] let go on the right, it stays");
-    // Held over the left panel, the drag says it will be worn; let go where the page, no pack worn, has no cell.
-    const GYO::Engine::Math::Vec2 left = ElementCentre(setup, "inv_left");
-    const GYO::Engine::Math::Vec2 from = theirs();
+    // After the six pockets, the cell where one's own is worn.
+    const auto mine = [&] { return RowCentre(setup, "inv_pocket_cell", 6); };
+    const auto said = [&] { return PageBinding<std::string>(setup, "inv_refused").value_or(""); };
+    const auto label = [&] { return PageBinding<std::string>(setup, "inv_drag_label").value_or(""); };
     I::MouseButtonInput button;
     button.button = I::MouseButton::Left;
-    button.state = I::ButtonState::Pressed;
-    button.position = from;
-    setup.Next().moves.push_back(I::CursorMoved{from, {}});
-    setup.Frame();
-    setup.Next().buttons.push_back(button);
-    setup.Frame();
-    setup.Next().moves.push_back(I::CursorMoved{{from.x - 20.0F, from.y}, {}});
-    setup.Frames(2);
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("バックパック"), "[pvp-corpse-pack-said] not over the left panel yet");
-    setup.Next().moves.push_back(I::CursorMoved{left, {}});
-    setup.Frames(2);
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("バックパック → 背負う"), "[pvp-corpse-pack-said]");
-    button.state = I::ButtonState::Released;
-    button.position = left;
-    setup.Next().buttons.push_back(button);
-    CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(first, own); }) && whole(first, 25)), "[pvp-corpse-pack-worn] none worn: put on, what is in it with it");
-    // One worn: the two change places, let go on a cell or between them.
+    // The corpse's pack held over a point, then let go there; what the drag says of it.
+    const auto heldOver = [&](const GYO::Engine::Math::Vec2 to) {
+        const GYO::Engine::Math::Vec2 from = theirs();
+        button.state = I::ButtonState::Pressed;
+        button.position = from;
+        setup.Next().moves.push_back(I::CursorMoved{from, {}});
+        setup.Frame();
+        setup.Next().buttons.push_back(button);
+        setup.Frame();
+        setup.Next().moves.push_back(I::CursorMoved{{from.x - 20.0F, from.y}, {}});
+        setup.Frame();
+        setup.Next().moves.push_back(I::CursorMoved{to, {}});
+        setup.Frames(3);
+        std::string says = label();
+        button.state = I::ButtonState::Released;
+        button.position = to;
+        setup.Next().buttons.push_back(button);
+        setup.Frame();
+        return says;
+    };
+    putOn(first, 25);
+    // Any other cell stows it, which one with something in it is not; between the cells, nothing.
+    CHECK_MESSAGE(heldOver(RowCentre(setup, "inv_pocket_cell", 5)) == "バックパック", "[pvp-wear-said] over a pocket");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return said() == "先に中身を全部出さないと動かせない"; }), "[pvp-wear-cell] " << said());
+    CHECK_MESSAGE(heldOver(ElementCentre(setup, "inv_left_title")) == "バックパック", "[pvp-wear-said] over no cell");
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return said() == "枠の上で離してください"; }) && wornBy(first, corpse)), "[pvp-wear-cell] " << said());
+    CHECK_MESSAGE(heldOver(mine()) == "バックパック → 背負う", "[pvp-wear-said]");
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(first, own); }) && whole(first, 25)), "[pvp-wear-cell] put on, what is in it with it");
+    // One worn: said before it is let go, and after; nothing asked, nothing moved.
     putOn(second, 7);
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack").find("釘 ×25") != std::string::npos; }, 400));
-    DragFromTo(setup, theirs(), RowCentre(setup, "inv_pocket_cell", 5));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return wornBy(second, own) && wornBy(first, corpse); }), "[pvp-corpse-pack-swapped] on a cell");
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack").find("釘 ×7") != std::string::npos; }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック]"); }, 400));
     setup.Frames(3);
-    DragFromTo(setup, theirs(), left);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return wornBy(first, own) && wornBy(second, corpse); }), "[pvp-corpse-pack-swapped] between them");
-    CHECK_MESSAGE((whole(first, 25) && whole(second, 7)), "[pvp-corpse-pack-swapped] what is in each with it");
-    // Off the page it goes to the ground, as anything of a corpse.
+    CHECK_MESSAGE(heldOver(mine()) == "バックパック → 背負えない", "[pvp-worn-first]");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return said() == "先に自分のバックパックを下ろしてください"; }), "[pvp-worn-first] " << said());
+    setup.Frames(10);
+    CHECK_MESSAGE((wornBy(first, own) && wornBy(second, corpse)), "[pvp-worn-first] nothing moved");
+    CHECK_MESSAGE(said() == "先に自分のバックパックを下ろしてください", "[pvp-worn-first] nothing asked: no refusal of the Match's in its place: " << said());
+    // One's own put down from its cell, the other is put on.
+    DragFromTo(setup, mine(), OffPage(setup));
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(first) != nullptr; }) && whole(first, 25)), "[pvp-wear-cell] one's own to the ground, whole");
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|]"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, theirs(), mine());
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, own); }) && whole(second, 7)), "[pvp-wear-cell] then the corpse's put on");
+    // Onto the corpse's back, free now; and from there off the page to the ground, as anything of a corpse.
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック]"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, mine(), theirs());
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, corpse); }) && whole(second, 7)), "[pvp-wear-cell] back onto the corpse");
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("[バックパック|バックパック]") != std::string::npos; }, 400));
     setup.Frames(3);
     DragFromTo(setup, theirs(), OffPage(setup));
     CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(second) != nullptr; }) && whole(second, 7)), "[pvp-corpse-pack-ground] whole");
-    CHECK_MESSAGE(wornBy(first, own), "[pvp-corpse-pack-ground] the one worn stays");
 }
 
 TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does not open it") {

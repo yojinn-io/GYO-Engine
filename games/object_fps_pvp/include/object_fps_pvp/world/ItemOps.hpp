@@ -46,7 +46,7 @@ struct ItemOp final {
 //   Cycle        the holder is the item, or inside it
 //   TooDeep      the item's tree would go deeper than kMaxCarriedDepth
 //   SlotTaken    another item is in the slot, nothing of the item goes onto it, and the two do not change places (that
-//                one does not go where the item was; a split changes no places)
+//                one does not go where the item was; one is worn and the other another holder's; a split changes no places)
 //   BadCount     the split's count is not 1 to the stack's count - 1, or the item is not a stack
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,

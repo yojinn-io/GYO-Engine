@@ -173,6 +173,13 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     const Placing back{there->item, there->id, into.HeightOf(there->id)};
     if (op.kind == ItemOpKind::Move && accessToHolder(from.in) == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
     if (op.kind != ItemOpKind::Move) return refuse(ItemRefusal::SlotTaken);
+    // What is worn is not changed for another holder's, whichever of the two is dragged (the user's 2026-12-23): one puts
+    // one's own down first.
+    const auto worn = [](const ItemTree& tree, const K::EntityId holder, const std::uint32_t slot) {
+        const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(holder);
+        return slot <= slots.size() && slots[slot - 1].wear;
+    };
+    if (plan.from != plan.into && (worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))) return refuse(ItemRefusal::SlotTaken);
     if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot)) {
         return refuse(*kept == PlaceProblem::NotEmpty ? ItemRefusal::NotEmpty : ItemRefusal::SlotTaken);
     }

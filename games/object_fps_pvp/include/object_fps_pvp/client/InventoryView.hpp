@@ -60,7 +60,8 @@ struct InventoryRegionSnapshot final {
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
 // requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
-// number its next request takes; stash: what is opened is the stash (the stash page), no search.
+// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse: the holder
+// searched is a corpse.
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
@@ -70,6 +71,7 @@ struct InventorySnapshot final {
     std::optional<world::ItemRequestResult> refusal;
     std::uint64_t next = 0;
     bool stash = false;
+    bool corpse = false;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
 };
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
@@ -94,8 +96,8 @@ struct InventoryRow final {
 // None: gone.
 [[nodiscard]] std::optional<InventoryRow> RowNow(const InventorySnapshot& inventory, const InventoryRow& was);
 
-// The page's lists: the character's weapon slots and its other equipment, its pockets, the slots of the containers it
-// wears, and those of what is opened (the holder it searches; on the stash page, the stash).
+// The page's lists: the character's weapon slots and its other equipment, its pockets (and, while a holder is searched,
+// after them the equipment that has a place there: present::SlotPlace::atSearched), the slots of the containers it wears, and those of what is opened (the holder it searches; on the stash page, the stash).
 enum class InventoryList : std::uint8_t { Weapon, Gear, Pocket, Pack, Opened };
 inline constexpr std::size_t kInventoryLists = static_cast<std::size_t>(InventoryList::Opened) + 1;
 // A list's binding, and the list of a binding (none: not one of the page's).
@@ -114,7 +116,7 @@ struct InventoryPageState final {
 // none), name and count (the same in two: a stack's count or a weapon's rounds, empty when there is none), key (the
 // number key of the slot), filled, selected, waiting (its item waits for a request's result). A list that turns has the
 // rows of its page only; pages: how many there are (from 1), page: the one shown (the last, when it is past it). The
-// stash's page is filled with free rows of slot 0.
+// stash's page is filled with free rows of slot 0. A corpse's slots, its character's, are all on every page; what it wears turns.
 struct InventoryCells final {
     struct List final {
         std::vector<InventoryRow> rows;
@@ -124,6 +126,7 @@ struct InventoryCells final {
     };
     std::array<List, kInventoryLists> lists;
     std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the canvas (none: no layout)
+    bool wear = false;                            // the pockets' list has equipment too
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
 // Without a layout no slot shows, nor the pockets' and the pack's titles.
@@ -154,10 +157,11 @@ struct InventoryDrop final {
 // page: nothing. Whether it may move is the authority's (a refusal comes back as the result).
 [[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onPage, bool split);
 
-// The slot of one's own in which what a body searched wears is worn (its slot of the same name; what is in it now): that
-// of a row of a corpse's worn slot, which the page takes a drag of it to anywhere on the left panel to mean, showing no
-// such slot while something is opened. None: from is not such a row (a container's and a chest's slots are not worn).
-[[nodiscard]] std::optional<InventoryRow> WearSlotOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from);
+// What letting go of a row dragged on another would do to what one wears: nothing (the slot is none of one's own that
+// wears the item, or it changes places with one's own); wears it; or cannot, one's own being worn and the item another
+// holder's (world::PlanMove changes no places there), which the page says before it asks.
+enum class WearDrop : std::uint8_t { Nothing, Wears, Taken };
+[[nodiscard]] WearDrop WearDropOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its
 // rows' holder is stash, their slot the stashed item's place in it plus one. A carried item onto the stash (a row of it
@@ -211,7 +215,8 @@ struct SplitCount final {
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
 // The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged,
 // inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_page,
-// inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_placed (there is
+// inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
+// inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
 // inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
