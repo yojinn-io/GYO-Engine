@@ -59,13 +59,15 @@ struct InventoryRegionSnapshot final {
 // own: the own player's slots (none: no own player); worn: the containers of its tree, each a region, in its tree's
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
-// requests; next: the number its next request takes; stash: what is opened is the stash (the stash page), no search.
+// requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
+// number its next request takes; stash: what is opened is the stash (the stash page), no search.
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
     world::Searching searching;
     std::vector<InventoryRegionSnapshot> searched;
     std::optional<world::ItemRequestResult> last;
+    std::optional<world::ItemRequestResult> refusal;
     std::uint64_t next = 0;
     bool stash = false;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
@@ -120,10 +122,10 @@ struct InventoryCells final {
         std::uint32_t pages = 1;
     };
     std::array<List, kInventoryLists> lists;
-    std::array<std::array<float, 2>, present::kMovedElements.size()> elements{};  // where each of them stands now
+    std::optional<std::array<std::array<float, 2>, present::kMovedElements.size()>> elements;  // where each of them stands now (none: no layout)
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
-// Without a layout no slot shows.
+// Without a layout no slot shows, and none of the elements it places.
 [[nodiscard]] InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines,
                                      const std::optional<present::InventoryLayout>& layout, const InventoryPageState& page);
 
@@ -193,6 +195,8 @@ struct SplitCount final {
 
 // The line of a refusal: refusal.item.<its name in snake_case>, in ItemRefusal's order.
 [[nodiscard]] present::UiLine RefusalLine(world::ItemRefusal refusal) noexcept;
+// The latest refused of recent (oldest first; none: none refused).
+[[nodiscard]] std::optional<world::ItemRequestResult> LastRefused(std::span<const world::ItemRequestResult> recent);
 // What a result says: a refusal's line, or done with part of a stack left where it was, item.left; empty: done whole, or
 // the line is not written (what it says does not show).
 [[nodiscard]] std::string ResultText(const std::optional<world::ItemRequestResult>& result, const present::UiLines& lines);

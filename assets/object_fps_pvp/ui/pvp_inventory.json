@@ -613,6 +613,11 @@
       "preview": true
     },
     {
+      "id": "inv_pack_placed",
+      "type": "boolean",
+      "preview": true
+    },
+    {
       "id": "inv_no_pack",
       "type": "boolean",
       "preview": false
@@ -3015,6 +3020,9 @@
               44
             ]
           },
+          "visible": {
+            "binding": "inv_pack_placed"
+          },
           "text": {
             "literal": "バックパックの中"
           },
@@ -3053,6 +3061,9 @@
               752,
               2
             ]
+          },
+          "visible": {
+            "binding": "inv_pack_placed"
           },
           "color": {
             "color": "edge"

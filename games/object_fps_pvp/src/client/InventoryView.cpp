@@ -127,7 +127,8 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         list.rows.push_back(InventoryRow{slot.holder, slot.slot, in});
     };
     const present::InventoryLook look = LookOf(inventory);
-    for (std::size_t i = 0; i < cells.elements.size(); ++i) cells.elements[i] = layout->elements[i].In(look);
+    auto& elements = cells.elements.emplace();
+    for (std::size_t i = 0; i < elements.size(); ++i) elements[i] = layout->elements[i].In(look);
     if (inventory.own) {
         std::uint32_t pocket = 0;
         for (const InventorySlotSnapshot& slot : inventory.own->slots) {
@@ -201,6 +202,11 @@ present::UiLine RefusalLine(const PW::ItemRefusal refusal) noexcept {
     return present::UiLine::RefusalNoSuchSlot;
 }
 
+std::optional<PW::ItemRequestResult> LastRefused(const std::span<const PW::ItemRequestResult> recent) {
+    const auto found = std::find_if(recent.rbegin(), recent.rend(), [](const PW::ItemRequestResult& result) { return result.refused.has_value(); });
+    return found != recent.rend() ? std::optional(*found) : std::nullopt;
+}
+
 std::string ResultText(const std::optional<PW::ItemRequestResult>& result, const present::UiLines& lines) {
     if (!result) return {};
     std::optional<std::string> said;
@@ -223,29 +229,35 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     Ui::UiBindings bindings;
     const InventoryCells::List& pack = cells.Of(InventoryList::Pack);
     const InventoryCells::List& opened = cells.Of(InventoryList::Opened);
-    const bool something = !inventory.searched.empty();
+    const present::InventoryLook look = LookOf(inventory);
+    const bool stash = look == present::InventoryLook::Stash;
+    const bool something = look != present::InventoryLook::Worn;
     bindings.Set("inv_pack_paged", pack.pages > 1);
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    for (std::size_t i = 0; i < cells.elements.size(); ++i) {
+    const bool placed = cells.elements.has_value();
+    const auto elements = cells.elements.value_or(decltype(cells.elements)::value_type{});
+    for (std::size_t i = 0; i < elements.size(); ++i) {
         const std::string name = "inv_at_" + std::string(present::kMovedElements[i]);
-        bindings.Set(name + "_x", static_cast<double>(cells.elements[i][0]));
-        bindings.Set(name + "_y", static_cast<double>(cells.elements[i][1]));
+        bindings.Set(name + "_x", static_cast<double>(elements[i][0]));
+        bindings.Set(name + "_y", static_cast<double>(elements[i][1]));
     }
-    bindings.Set("inv_page", std::string(inventory.stash ? "stash" : something ? "searched" : "worn"));
+    bindings.Set("inv_page", std::string(stash ? "stash" : something ? "searched" : "worn"));
     bindings.Set("inv_worn_shown", !something);
-    bindings.Set("inv_own_shown", !inventory.stash);
+    bindings.Set("inv_own_shown", placed && !stash);
+    bindings.Set("inv_pack_placed", placed);
     bindings.Set("inv_opened_shown", something);
     // A corpse or the stash is no item: its title alone says it.
-    const std::optional<InventoryItemSnapshot> container = something ? inventory.searched.front().item : std::nullopt;
+    const std::optional<InventoryItemSnapshot> container = !inventory.searched.empty() ? inventory.searched.front().item : std::nullopt;
     bindings.Set("inv_opened_title", container ? ItemText(lines, *container) : std::string());
-    bindings.Set("inv_no_pack", inventory.own.has_value() && inventory.worn.empty());
+    bindings.Set("inv_no_pack", placed && inventory.own.has_value() && inventory.worn.empty());
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);
     bindings.Set("inv_search_running", progress.has_value());
     bindings.Set("inv_search_percent", static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0)));
-    bindings.Set("inv_result", ResultText(inventory.last, lines));
+    // What was done; a refusal is the gestures' to say (inv_refused).
+    bindings.Set("inv_result", inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines));
     return bindings;
 }
 

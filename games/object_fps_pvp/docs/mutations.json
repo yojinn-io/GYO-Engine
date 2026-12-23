@@ -12644,8 +12644,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));\n",
-   "replace": "        shown.result = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines);\n",
+   "find": "        shown = StashOf(*rules, std::move(moved->save), std::move(said));\n",
+   "replace": "        shown.result = std::move(said);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -16721,7 +16721,7 @@
     "pvp-inventory-ui-layout-declaration 6.1 J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set(\"inv_result\", gesture.said->text);\n",
+   "find": "                g.refused = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the weapon in hand*",
@@ -16864,8 +16864,8 @@
     "pvp-stash-layout-declaration J1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "layout->elements[i].In(look);",
-   "replace": "layout->elements[i].In(present::InventoryLook::Worn);",
+   "find": "elements[i] = layout->elements[i].In(look);",
+   "replace": "elements[i] = layout->elements[i].In(present::InventoryLook::Worn);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page*",
    "expect": "pvp\\-stash\\-sides"
@@ -16877,8 +16877,8 @@
     "pvp-stash-layout-declaration J1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "static_cast<double>(cells.elements[i][1])",
-   "replace": "static_cast<double>(cells.elements[i][0])",
+   "find": "static_cast<double>(elements[i][1])",
+   "replace": "static_cast<double>(elements[i][0])",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-stash\\-elements"
@@ -16929,8 +16929,8 @@
     "pvp-stash-layout-declaration J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "bindings.Set(\"inv_own_shown\", !inventory.stash);",
-   "replace": "bindings.Set(\"inv_own_shown\", true);",
+   "find": "bindings.Set(\"inv_own_shown\", placed && !stash);",
+   "replace": "bindings.Set(\"inv_own_shown\", placed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-pack\\-only"
@@ -16942,8 +16942,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (moved->refused) gesture->refused = shown.result;\n",
-   "replace": "",
+   "find": "gesture->refused = std::exchange(said, {});",
+   "replace": "said.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-refused\\-said"
@@ -16968,8 +16968,8 @@
     "pvp-stash-layout-declaration J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (g.laid && now.last && now.last != g.shown.last) {",
-   "replace": "if (now.last && now.last != g.shown.last) {",
+   "find": "if (g.laid && now.refusal &&",
+   "replace": "if (now.refusal &&",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: dragging an item asks*",
    "expect": "pvp\\-stash\\-refused\\-said"
@@ -17025,6 +17025,71 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-stash\\-noted"
+  },
+  {
+   "id": "pvp-stash-refused-past-request",
+   "what": "a refusal stays after the next request",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    g.ops.push_back(op);\n    g.refused.clear();\n",
+   "replace": "    g.ops.push_back(op);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: X drops*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-behind-done",
+   "what": "a refusal is lost behind a result come after it",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "std::find_if(recent.rbegin(), recent.rend(), [](const PW::ItemRequestResult& result) { return result.refused.has_value(); });",
+   "replace": "recent.empty() || !recent.back().refused ? recent.rend() : recent.rbegin();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: of the results*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-twice",
+   "what": "a refusal is said on the bottom bar too",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines)",
+   "replace": "ResultText(inventory.last, lines)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-noted-result",
+   "what": "the log tells a request refused as done",
+   "guards": [
+    "pvp-stash-layout-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
+   "find": "result.refused ? \" refused: \" + std::string(present::LineId(RefusalLine(*result.refused))) : \" done\"",
+   "replace": "\" done\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-noted"
+  },
+  {
+   "id": "pvp-stash-no-layout-corner",
+   "what": "without a layout the titles stand at the corner",
+   "guards": [
+    "pvp-stash-layout-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_pack_placed\", placed);",
+   "replace": "bindings.Set(\"inv_pack_placed\", true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-elements"
   },
   {
    "id": "pvp-invui-data-gun-no-pocket",
