@@ -15,7 +15,8 @@ Do not read, and do not use as evidence:
 - configuration: build files (`CMakeLists.txt`, `*.cmake`), CI workflows,
   tool and editor settings, `.claude/`;
 - environment: platform, machine or CI state; do not build or run anything;
-- guards: scripts or tests whose job is to scan the tree for rule violations.
+- guards: scripts or tests whose job is to scan the tree for rule violations,
+  except a guard that is itself in the given scope: review it as code.
 
 Read only code (implementation and tests) in the given scope, and the code it
 depends on. For a git range use `git diff` or `git show --format=` (content
