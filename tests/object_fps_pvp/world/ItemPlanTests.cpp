@@ -91,11 +91,12 @@ TEST_CASE("world: item plans: PlanMove refuses in ItemRefusal's order, from what
     CHECK_MESSAGE(refusal(Split(11, Plans::kWearer, kPocket1 + 1, 0)) == PW::ItemRefusal::BadCount, "[plan-bad-count] none");
     CHECK(refusal(Split(11, Plans::kWearer, kPocket1 + 1, 50)) == PW::ItemRefusal::BadCount);
     CHECK(refusal(Split(14, 10, 3, 1)) == PW::ItemRefusal::BadCount);
-    CHECK_MESSAGE(refusal(Move(11, 10, 2)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] another item");
+    CHECK_MESSAGE(refusal(Move(11, 10, 2)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] another item, which does not go in a pocket");
+    CHECK_MESSAGE(refusal(Move(15, 10, 2)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] the pouch it is in does not go into itself");
     CHECK_MESSAGE(refusal(Split(11, Plans::kWearer, kPocket1, 5)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] a split onto itself");
     const PW::ItemTree full = p.Own(60);
-    CHECK_MESSAGE(p.Refused(full, nullptr, Move(12, Plans::kWearer, kPocket1)) == PW::ItemRefusal::SlotTaken,
-                  "[plan-slot-taken] a full stack takes none");
+    CHECK_MESSAGE(p.Refused(full, nullptr, Split(12, Plans::kWearer, kPocket1, 5)) == PW::ItemRefusal::SlotTaken,
+                  "[plan-slot-taken] a full stack takes none, and a split changes no places");
     // Searching nothing: the pack on the ground is out of reach.
     CHECK(std::holds_alternative<PW::NotHeld>(p.Decide(own, nullptr, Move(51, Plans::kWearer, kPocket1 + 1))));
     CHECK(p.Refused(own, nullptr, Move(11, Plans::kLying, 3)) == PW::ItemRefusal::OutOfReach);
@@ -115,6 +116,10 @@ TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the hold
     CHECK_MESSAGE((std::holds_alternative<PW::MovePlan>(fits) && std::holds_alternative<PW::PlaceItem>(std::get<PW::MovePlan>(fits).effect)),
                   "[plan-too-deep] 7 + 1 fits");
     CHECK_MESSAGE(p.Refused(tree, nullptr, Move(101, 106, 1)) == PW::ItemRefusal::Cycle, "[check-place-order] a cycle before too deep");
+    // The one there would go too deep where the item was, though the item fits: they do not change places.
+    held.push_back({107, 1, p.nails, 5, 106});
+    const PW::ItemTree full(p.rules, Plans::kWearer, p.rules.slots, 0, held);
+    CHECK_MESSAGE(p.Refused(full, nullptr, Move(107, 100, 2)) == PW::ItemRefusal::SlotTaken, "[plan-slot-taken] 7 + 2 > 8");
 }
 
 TEST_CASE("world: item plans: PlanMove's effects") {
@@ -141,6 +146,19 @@ TEST_CASE("world: item plans: PlanMove's effects") {
         PW::ItemTree split = p.Own();
         plan = p.Plan(split, nullptr, Split(12, Plans::kWearer, kPocket1, 25));
         CHECK_MESSAGE((std::get<PW::MoveCount>(plan.effect).count == 10 && plan.left == 15), "[plan-split-merge] what fits");
+    }
+    SUBCASE("onto an item it adds nothing to, each going where the other was: they change places") {
+        const auto swapped = [&](const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op) {
+            const PW::MovePlan plan = p.Plan(own, searched, op);
+            const PW::SwapItems* swap = std::get_if<PW::SwapItems>(&plan.effect);
+            REQUIRE_MESSAGE(swap != nullptr, "[plan-swap]");
+            CHECK_MESSAGE(swap->item == op.item, "[plan-swap]");
+            return swap->with;
+        };
+        CHECK_MESSAGE(swapped(p.Own(60), nullptr, Move(12, Plans::kWearer, kPocket1)) == 11U, "[plan-swap] stacks of the same item, the one there full");
+        CHECK_MESSAGE(swapped(p.Own(), nullptr, Move(12, 14, 1)) == 15U, "[plan-swap] another item, one container down");
+        const PW::ItemTree lying = p.Lying();
+        CHECK_MESSAGE(swapped(p.Own(), &lying, Move(14, Plans::kLying, 1)) == 51U, "[plan-swap] with the holder searched");
     }
     SUBCASE("a split into a free slot makes a stack; a drop detaches the item") {
         PW::ItemTree own = p.Own();
@@ -173,7 +191,7 @@ TEST_CASE("world: item plans: CheckPlace gives PlanPickup and PlanMove the same 
     const PickedUp pickup = Spread(PW::PlanPickup(own, 900, p.pouch, std::nullopt, 1));
     CHECK_MESSAGE((pickup.into == 10 && pickup.slot == 3), "[check-place] the pickup's first free place");
     CHECK(std::holds_alternative<PW::PlaceItem>(p.Plan(own, nullptr, Move(15, 10, 3)).effect));
-    CHECK(p.Refused(own, nullptr, Move(15, 10, 1)) == PW::ItemRefusal::SlotTaken);
+    CHECK(std::holds_alternative<PW::SwapItems>(p.Plan(own, nullptr, Move(15, 10, 1)).effect));
     CHECK(p.Refused(own, nullptr, Move(15, Plans::kWearer, kPrimary)) == PW::ItemRefusal::WrongKind);
     CHECK_MESSAGE(PW::CheckPlace(own, PW::Placing{p.pouch, 14, 2}, 15, 1) == PW::PlaceProblem::Cycle, "[check-place] its own id");
 }

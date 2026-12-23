@@ -107,10 +107,11 @@ TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped 
     const std::vector<std::string> slots{"pocket_1", "pocket_2", "armor_2"};
     CHECK_MESSAGE(LeftOutSlots(lines, slots) == std::vector<std::string>{"the line slot.pocket_2 (the slot's name does not show)"}, "[pvp-i4u-slot-left-out]");
     const UiLines shipped = Read(Shipped("ui/lines.json"));
-    const std::vector<std::string> shippedSlots{"primary", "secondary", "pocket_1", "pocket_2", "pocket_3", "pocket_4", "backpack",
-                                                "pack_1",  "pack_2",    "pack_3",   "pack_4",   "pack_5",   "pack_6"};
+    std::vector<std::string> shippedSlots{"primary",  "secondary", "pocket_1", "pocket_2", "pocket_3",
+                                          "pocket_4", "pocket_5",  "pocket_6", "backpack"};
+    for (int n = 1; n <= 18; ++n) shippedSlots.push_back("pack_" + std::to_string(n));
     CHECK_MESSAGE(LeftOutSlots(shipped, shippedSlots).empty(), "[pvp-i4u-slot-line] the shipped slots");
-    CHECK(SlotLabel(shipped, "pack_6") == std::optional<std::string>{"バッグ 6"});
+    CHECK(SlotLabel(shipped, "pack_18") == std::optional<std::string>{"バッグ 18"});
     const std::vector<std::pair<std::string, std::string>> refused = {
         {LinesText({{"slot.", "x"}}), "lines[0]: the line 'slot.' names no slot"},
         {LinesText({{"slot.Pocket", "x"}}), "lines[0]: the line 'slot.Pocket' names no slot"},

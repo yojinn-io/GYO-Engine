@@ -279,7 +279,7 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(nailer->id == "nailer_v2");
     CHECK_MESSAGE(nailer->name == (ItemLine{"item.nailer_v2.name", "ネイラー"}), "[pvp-item-name-read]");
     CHECK_MESSAGE(!nailer->description.has_value(), "[pvp-item-description-read] none written");
-    CHECK(nailer->slots == (std::vector<std::string>{"primary", "pack"}));
+    CHECK(nailer->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK_MESSAGE(nailer->container.empty(), "[pvp-item-container-read] not a container");
     CHECK_MESSAGE(nailer->weaponPath == std::optional<std::string>{"nailer_v2/weapon.json"}, "[pvp-item-read]");
     CHECK_MESSAGE(!nailer->weapon.has_value(), "[pvp-item-read] the weapon's index is the content's to resolve");
@@ -293,11 +293,11 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
-    // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
+    // The AK (weapon-switch declaration 0.6): a weapon slot, its own rounds.
     const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
     REQUIRE_MESSAGE(ak.has_value(), error);
     CHECK(ak->name.text == "パッチウッド AK");
-    CHECK(ak->slots == (std::vector<std::string>{"secondary", "pack"}));
+    CHECK(ak->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
     const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
     REQUIRE_MESSAGE(rifle.has_value(), error);
@@ -305,7 +305,7 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(rifle->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(rifle->stack == std::optional<std::uint32_t>{60});
     CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
-    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, six slots of the pack kind inside.
+    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, eighteen slots of the pack kind inside.
     const auto pack = ParseItem(ReadShipped("items/pack_basic/item.json"), error);
     REQUIRE_MESSAGE(pack.has_value(), error);
     CHECK(pack->id == "pack_basic");
@@ -313,9 +313,9 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(pack->slots == std::vector<std::string>{"backpack"});
     CHECK(!pack->weaponPath.has_value());
     CHECK(!pack->stack.has_value());
-    const std::vector<EquipmentSlot> inside = {{"pack_1", "pack"}, {"pack_2", "pack"}, {"pack_3", "pack"},
-                                               {"pack_4", "pack"}, {"pack_5", "pack"}, {"pack_6", "pack"}};
-    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] six slots in order");
+    std::vector<EquipmentSlot> inside;
+    for (int n = 1; n <= 18; ++n) inside.push_back({"pack_" + std::to_string(n), "pack"});
+    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] eighteen slots in order");
 }
 
 TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, names one twice or none is refused") {
@@ -394,6 +394,7 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
         {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "slot 'pack_1' has wield"},
         {ItemText{.weapon = "", .container = R"([{"name": "", "kind": "pack"}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": ""}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": ")" + std::string(33, 'n') + R"(", "kind": "pack"}])"},
