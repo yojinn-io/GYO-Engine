@@ -973,8 +973,8 @@
       "what": "the summaries of earlier runs, which hold most of the times, are not read",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "root.glob(\"*/summary.json\")",
-      "replace": "()",
+      "find": "for path in root.glob(\"*/summary.json\"):",
+      "replace": "for path in ():",
       "expect": "(?:FAIL|ERROR): test_the_plan_says_how_long_each_mutant_is_expected_to_take",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -983,8 +983,8 @@
       "what": "the summaries' median stands over the newest ledger line, though the runner got faster",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "for key, record in ledger.latest(records).items()}",
-      "replace": "for key, record in ledger.latest(records).items() if key not in seen}",
+      "find": "for key, record in newest.items()}\n    return seconds",
+      "replace": "for key, record in newest.items() if key not in seen}\n    return seconds",
       "expect": "(?:FAIL|ERROR): test_the_newest_ledger_line_wins_over_the_summaries_median",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },

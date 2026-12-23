@@ -226,8 +226,8 @@
    "id": "hh-docs-change-builds",
    "what": "a change only under docs/ is built",
    "file": "build/ci/local/local_check.py",
-   "find": "    if not changed or ci_scope.docs_only(changed):\n        entry[\"build\"] = \"exempt\"",
-   "replace": "    if not changed:\n        entry[\"build\"] = \"exempt\"",
+   "find": "    if builds_nothing(repository.changed(base, \"HEAD\")):\n",
+   "replace": "    if not repository.changed(base, \"HEAD\"):\n",
    "command": [
     "{python}",
     "-B",
