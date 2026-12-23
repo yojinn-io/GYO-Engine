@@ -416,16 +416,16 @@ TEST_CASE("world: wear: the own Client sees one change of the weapon in hand a l
     const std::uint32_t nailer = *PW::FindItem(rules, "nailer_v2") + 1;
     const std::uint32_t ak = *PW::FindItem(rules, "patchwood_ak") + 1;
     using Kinds = std::vector<std::uint32_t>;
-    CHECK_MESSAGE(through({Entry("nailer_v2", "primary", 12, 0)}) == Kinds{0, nailer}, "[pvp-wear-no-flash] a gun bought");
+    CHECK_MESSAGE((through({Entry("nailer_v2", "primary", 12, 0)}) == Kinds{0, nailer}), "[pvp-wear-no-flash] a gun bought");
     CHECK_MESSAGE(through(List{Entry("nailer_v2", "primary", 12, 0)} + Pack({Entry("patchwood_ak", "pack_1", 30, 0)})) == Kinds{nailer},
                   "[pvp-wear-no-flash] another into the backpack");
     CHECK_MESSAGE(through(List{Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "secondary", 30, 0)} + Pack({})) == Kinds{nailer},
                   "[pvp-wear-no-flash] equipped beside the one in hand");
     CHECK_MESSAGE(through(List{Entry("patchwood_ak", "primary", 30, 0), Entry("nailer_v2", "secondary", 12, 0)} + Pack({})) == Kinds{nailer},
                   "[pvp-wear-no-flash] the two change places");
-    CHECK_MESSAGE(through(List{Entry("patchwood_ak", "secondary", 30, 0)} + Pack({Entry("nailer_v2", "pack_1", 12, 0)})) == Kinds{nailer, ak},
+    CHECK_MESSAGE((through(List{Entry("patchwood_ak", "secondary", 30, 0)} + Pack({Entry("nailer_v2", "pack_1", 12, 0)})) == Kinds{nailer, ak}),
                   "[pvp-wear-no-flash] another in its place");
-    CHECK_MESSAGE(through(Pack({Entry("nailer_v2", "pack_1", 12, 0), Entry("patchwood_ak", "pack_2", 30, 0)})) == Kinds{ak, 0},
+    CHECK_MESSAGE((through(Pack({Entry("nailer_v2", "pack_1", 12, 0), Entry("patchwood_ak", "pack_2", 30, 0)})) == Kinds{ak, 0}),
                   "[pvp-wear-no-flash] put back into the backpack");
 }
 

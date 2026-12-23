@@ -9674,6 +9674,25 @@ TEST_CASE("client: worn save: a single player comes into the safehouse with the 
     CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-no-write] the save as it was");
 }
 
+TEST_CASE("client: worn save: an item the game does not know stays in the save, the others are worn") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = EmptyHanded();
+    start.carried = {{"railgun", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}, {"nail_ammo", "pocket_2", 0, 40}};
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const std::vector<PW::CarriedItem> known(start.carried.begin() + 1, start.carried.end());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == known; }), "[pvp-wear-unknown] the items it knows");
+    setup.Frames(100);
+    CHECK_MESSAGE(PW::CarriedOf(solo, own) == known, "[pvp-wear-unknown] and still those");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-unknown] the save as it was");
+}
+
 TEST_CASE("client: worn save: a save that does not read: the player comes in empty-handed, the game goes on") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -10341,7 +10360,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drop_label") == "倉庫へ", "[pvp-wear-x] X says where it goes");
     TapKey(setup, I::KeyCode::X);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return stage.Save().stash.size() == 2; }, 30), "[pvp-wear-x] the gun into the stash");
-    CHECK_MESSAGE(stage.Save().stash.back() == PC::StashedItem{"nailer_v2", 12, 0}, "[pvp-wear-x] with its rounds");
+    CHECK_MESSAGE((stage.Save().stash.back() == PC::StashedItem{"nailer_v2", 12, 0}), "[pvp-wear-x] with its rounds");
     TapKey(setup, I::KeyCode::X);
     setup.Frames(3);
     CHECK_MESSAGE(stage.Save().stash.size() == 2, "[pvp-wear-x] nothing selected any more: X again does nothing");
