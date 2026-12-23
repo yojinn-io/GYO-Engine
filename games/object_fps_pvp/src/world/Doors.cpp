@@ -114,10 +114,7 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables
         shape.swing = data::Finite(data::Member(data, "swing"), "swing");
         if (shape.swing == 0.0F || std::abs(shape.swing) > std::numbers::pi_v<float>) throw std::runtime_error("swing is not 0 < |swing| <= pi");
         state.open = data::Boolean(data::Member(data, "open"), "open") ? 1 : 0;
-        shape.color = data::Vector3(data::Member(data, "color"), "color");
-        for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
-            if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-        }
+        shape.color = data::Color(data::Member(data, "color"), "color");
         if (data::HasMember(data, "reach")) reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     } catch (const std::runtime_error& failure) {
         error = failure.what();

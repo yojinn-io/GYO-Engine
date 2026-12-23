@@ -10,6 +10,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     AdmissionTokenTests.cpp
     AnimationTests.cpp
     ArenaTests.cpp
+    CharacterFileTests.cpp
     ConfigTests.cpp
     ControlsTests.cpp
     DoorPictureTests.cpp
