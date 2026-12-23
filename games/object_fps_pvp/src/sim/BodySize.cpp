@@ -14,6 +14,7 @@ std::optional<BodySize> ParseBodySize(const std::string_view characterText, std:
         const auto character = data::AsObject(document.Root(), "the character");
         BodySize body;
         const auto json = data::AsObject(data::Member(character, "body"), "body");
+        data::OnlyMembers(json, {"height", "radius", "eye_height", "crouch_height", "crouch_eye_height"}, "body");
         const auto size = [&json](const std::string_view member) { return data::Positive(data::Member(json, member), member); };
         body.height = size("height");
         body.radius = size("radius");

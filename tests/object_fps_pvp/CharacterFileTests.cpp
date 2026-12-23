@@ -136,7 +136,10 @@ TEST_CASE("PvP characters: what a character file of the players' kind and of ano
         {true, {{"version", "8"}}, "unsupported version"},
         {true, {{"version", "10"}}, "unsupported version"},
         {true, {{"body", ""}}, "missing member body"},
+        {true, {{"movement", ""}}, "missing member movement"},
         {false, {{"movement", "{}"}}, "missing member mode"},
+        // A misspelt member is not the same as none.
+        {false, {{"movment", R"({"mode": "walk"})"}}, "the character takes no 'movment'"},
         {true, {{"equipment_slots", ""}}, "missing member equipment_slots"},
         {true, {{"default_weapon", ""}}, "missing member default_weapon"},
         // A model is all of its members or none of them.

@@ -273,6 +273,7 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
     for (const std::string member : {"height", "radius", "eye_height", "crouch_height", "crouch_eye_height"}) bad({{member, ""}}, "missing member " + member);
     CHECK_MESSAGE(!ParseBodySize(R"({"version": 2})", error).has_value(), "[pvp-body-refused] no body");
     CHECK(error == "missing member body");
+    bad({{"crouch_hieght", "1.2"}}, "body takes no 'crouch_hieght'");
     bad({{"height", "0"}}, "height");
     bad({{"radius", "-0.25"}}, "radius");
     bad({{"eye_height", "1.9"}}, "an eye is above the top of its body");

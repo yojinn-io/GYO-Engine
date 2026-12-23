@@ -413,9 +413,13 @@ struct GameRules final {
     std::uint64_t sceneDigest = 0;
 };
 
-// The kind of character of a number: the one place an entity's kind is looked up (CharacterTable::Of).
+// The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
 [[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const CharacterKindId kind) {
     return rules.characters.Of(kind.value);
+}
+// A corpse's: the kind of the one that died.
+[[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const Corpse& corpse) {
+    return rules.characters.Of(corpse.character);
 }
 [[nodiscard]] inline CharacterKindId PlayerKind(const GameRules& rules) { return CharacterKindId{rules.characters.player}; }
 

@@ -10459,4 +10459,9 @@ TEST_CASE("client: kinds: a player of a kind the content does not have is not sh
     REQUIRE_MESSAGE(known != nullptr, "[mb-kind-frame-world]");
     CHECK_MESSAGE(known->value == 200, "[mb-kind-frame-world] the kind reaches the Frame World");
     CHECK_MESSAGE(setup.Client().Get<PC::Overhead>(rival) == nullptr, "[mb-kind-unknown-client]");
+    // Nor anywhere else: a part of a body that was not posed would lie at the origin.
+    for (int i = 0; i < 4; ++i) {
+        CHECK_MESSAGE(BodyParts(setup).empty(), "[mb-kind-unknown-body] frame " << i);
+        setup.Frames(1);
+    }
 }

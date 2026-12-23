@@ -147,7 +147,7 @@ K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpse
     corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {
         auto known = kept->byKind.find(corpse.character);
         if (known == kept->byKind.end()) {
-            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(rules->characters.Of(corpse.character))).first;
+            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;
         }
         const CorpseShape& shape = known->second;
         commands.Insert(id, CorpsePose(shape, corpse));

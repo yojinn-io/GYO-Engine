@@ -146,13 +146,14 @@
 |---|---|---|---|
 | `body.height`、`radius`、`eye_height` | 照舊 | 有 | 必填 |
 | `body` 的兩個蹲下高度 | 照舊 | 不寫 | 兩個一起寫或一起不寫；不寫＝不會蹲 |
-| `movement` | 照舊，加 `"mode": "walk"` | 不寫 | 不寫＝不會動。現在只認得 `walk`，其他值拒絕 |
+| `movement` | 照舊，加 `"mode": "walk"` | 不寫 | `player` 指的那一種必填；其他不寫＝不會動。現在只認得 `walk`，其他值拒絕 |
 | `health`（總血量、部位表） | 照舊 | 有 | 必填 |
 | `model_asset_id` 等四個模型與動畫欄位 | 照舊 | 不寫 | 四個一起寫或一起不寫 |
 | `blocks`（新）：每個部位的顏色 | 不可寫 | 有 | 沒有模型時必填，部位要剛好對上 |
 | `default_weapon`、`equipment_slots` | 照舊 | 不寫 | `player` 指的那一種必填，其他可省略 |
 | `remains_seconds`（新） | 不可寫 | 有 | 死後留多久；`player` 以外必填，至少 0.5（理由在第 4.4 節） |
 
+- 最上層與 `body` 不認得的欄位一律拒絕：「不寫」有意思之後，打錯名字會安靜地變成另一種角色（設計審查 S2）。
 - `hitbox.json` 格式不變（版本 2）。沒有模型的種類，形狀只能掛在實體上，而且只能是盒子，因為這批只會畫盒子。球和膠囊等到有人要用再加，載入時會說明原因。
 - `CharacterRig` 拆成兩層：`CharacterDefinition` 放每一種都有的東西，`rig` 是可以沒有的一格，只放模型與動畫。整張表是 `CharacterTable`，由 `LoadCharacters` 讀。
 - `characterDigest` 改算整張表（照編號）與 `player`。`blocks` 不進 digest，和門、靶子的顏色一樣只是畫面。
@@ -371,10 +372,10 @@ CI 判斷不了畫面與手感。起視窗前會先問：
 
 | 之後的批 | 這批留給它的 |
 |---|---|
-| M2 大腦、移動 | `movement.mode`、生成表加 `brain`；每種移動方式一個 System，只處理種類選了它的實體；`StepBody` 現在吃 `PlayerBody`＋`PlayerInput`，由 M2 抽出共用的部分。怪物跨 0.5 m（尋路卡 Q1-A）也在 M2 |
+| M2 大腦、移動 | `movement` 省略的數值現在補玩家的（3 m/s、會跳），而且寫不出「會走、不會跳」，由 M2 定（設計審查 N2）；`movement.mode`、生成表加 `brain`；每種移動方式一個 System，只處理種類選了它的實體；`StepBody` 現在吃 `PlayerBody`＋`PlayerInput`，由 M2 抽出共用的部分。怪物跨 0.5 m（尋路卡 Q1-A）也在 M2 |
 | M3 尋路接線 | 頻寬的決定、怪物與門 |
 | M4 掉落 | 死亡的唯一出口、`Corpse::character`；`LeaveOnCorpse` 由 M4 改成也收怪物（第 4.4 節） |
-| 有模型的怪物 | `rig` 那一格；`LoadCharacterRig` 的狀態與片段仍是玩家專用的，由那一批處理 |
+| 有模型的怪物 | `LoadCharacterRig` 同時收解析結果與原文，改收一個小的「模型來源」（設計審查 N4）；`rig` 那一格；`LoadCharacterRig` 的狀態與片段仍是玩家專用的，由那一批處理 |
 
 | 並行的卡 | 會一起改到的檔 | 先後 |
 |---|---|---|

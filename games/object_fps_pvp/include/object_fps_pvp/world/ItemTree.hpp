@@ -50,7 +50,7 @@ using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
 // A corpse's slot list: its kind's.
 [[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) {
-    return rules.characters.Of(corpse.character).equipmentSlots;
+    return KindOf(rules, corpse).equipmentSlots;
 }
 
 class ItemTree final {

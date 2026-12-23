@@ -17544,6 +17544,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: the characters' digest*",
    "expect": "mb\\-digest\\-colors"
+  },
+  {
+   "id": "mb-character-any-member",
+   "what": "a misspelt member of a character file is let by",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"model_asset_id\",",
+   "replace": "        if (false) data::OnlyMembers(json, {\"version\", \"model_asset_id\",",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP characters: what a character file*",
+   "expect": "mb\\-character\\-refused"
+  },
+  {
+   "id": "mb-player-still",
+   "what": "the players' character may be one that does not move",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "if (player || data::HasMember(json, \"movement\"))",
+   "replace": "if (data::HasMember(json, \"movement\"))",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP characters: what a character file*",
+   "expect": "mb\\-character\\-refused"
+  },
+  {
+   "id": "mb-body-any-member",
+   "what": "a misspelt member of a body is let by",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/BodySize.cpp",
+   "find": "        data::OnlyMembers(json,",
+   "replace": "        if (false) data::OnlyMembers(json,",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP body:*",
+   "expect": "pvp\\-body\\-refused"
+  },
+  {
+   "id": "mb-unposed-player-body",
+   "what": "a player that was not posed is given a body all the same",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!posed(player)) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: kinds: a player of a kind*",
+   "expect": "mb\\-kind\\-unknown\\-body"
   }
  ]
 }

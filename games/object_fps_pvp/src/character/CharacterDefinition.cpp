@@ -160,9 +160,12 @@ std::optional<CharacterDefinition> ParseCharacter(const std::string_view text, c
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the character");
         if (data::Integer(data::Member(json, "version"), "version") != 9) throw std::runtime_error("unsupported version");
+        // A member left out has a meaning (it does not move, does not crouch, has no slots): a misspelt one is refused.
+        data::OnlyMembers(json, {"version", "model_asset_id", "animation_profile_asset_id", "bone_masks_asset_id", "animation_binding", "body", "movement",
+                                 "default_weapon", "equipment_slots", "health", "blocks", "remains_seconds"}, "the character");
         CharacterDefinition kind;
         kind.bodySize = Taken(sim::ParseBodySize(text, error), error);
-        if (data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, error), error);
+        if (player || data::HasMember(json, "movement")) kind.movementAbility = Taken(sim::ParseMovementAbility(text, error), error);
         sim::CharacterHealth health = Taken(sim::ParseHealth(text, error), error);
         kind.stats = health.stats;
         kind.parts = std::move(health.parts);

@@ -279,7 +279,8 @@ struct ViewmodelPart final {
 // Each shown player's animation (the Client's own: port declaration PV6), and the first-person weapon's state.
 struct ClientCharacters final {
     static constexpr bool kInSummary = false;
-    // Each shown player's locomotion and fades of the animation profile, as the Match keeps them (PlayerMotion).
+    // Each shown player's and corpse's locomotion and fades of the animation profile, as the Match keeps them
+    // (PlayerMotion): exactly the ones posed this frame, so AddCharacters gives a body to these alone.
     std::map<K::EntityId, PW::PlayerMotion> motions;
     // The buffers posing a player takes, for the character they were made for.
     character::KeptPoser poser;
@@ -992,10 +993,10 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         input.yaw = corpse.yaw;
         input.dead = true;
         input.lifeSeconds = static_cast<double>(corpse.tick) * static_cast<double>(step) / 1e9;
-        poseOne(id, rules->characters.Of(corpse.character), input);
+        poseOne(id, PW::KindOf(*rules, corpse), input);
         characters->corpses.insert(id);
     });
-    // The hit shapes of each body's kind, from the same pose when it has one (the shapes the Match judges a shot on: port
+    // The hit shapes of each body's kind, from the same pose (the shapes the Match judges a shot on: port
     // inventory PV2): the middle of the one the label hangs from, and a living player's every shape for the crosshair (a
     // shot passes the dead: JudgeShots). A corpse has neither.
     characters->heads.clear();
@@ -1068,11 +1069,16 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         }
         return {};
     };
+    // One that was not posed (its kind has no model, or is none of the content's) has no body: its parts would lie at the
+    // origin until the next frame takes them away.
+    const auto posed = [&characters](const K::EntityId id) { return characters->motions.contains(id); };
     for (const K::EntityId corpse : characters->corpses) {
+        if (!posed(corpse)) continue;
         if (K::SystemResult given = giveBody(corpse); !given) return given;
     }
     for (const K::EntityId player : players.Entities()) {
         if (players.Get<PW::Owner>(player)->userId == user->userId && !departure->cutsceneShows) continue;
+        if (!posed(player)) continue;
         if (K::SystemResult given = giveBody(player); !given) return given;
         // The weapon it holds (none, or one without a third-person model: nothing in its hand).
         const HeldView* holding = helds.Get<HeldView>(player);
