@@ -11488,7 +11488,7 @@
    "what": "an item inside a container is placed by the character's slots",
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
    "find": "        PlanLevel(rules, userId, entry.contents, self, definition->container, \"container\", plan, next);",
-   "replace": "        PlanLevel(rules, userId, entry.contents, self, rules.slots, \"container\", plan, next);",
+   "replace": "        PlanLevel(rules, userId, entry.contents, self, rules.characters.Player().equipmentSlots, \"container\", plan, next);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan walks the tree*",
    "expect": "pvp\\-i4d\\-plan\\-tree",
