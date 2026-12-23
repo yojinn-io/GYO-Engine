@@ -293,7 +293,7 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
     CHECK_MESSAGE(match.Ask(player, Move(fifty, kChest, 13)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-chest-slots] twelve slots, no more");
 
     CHECK_MESSAGE(match.Ask(player, Move(chestNails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] nails are no weapon");
-    CHECK_MESSAGE(match.Ask(player, Move(gun, player, kPocket1)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] a gun in a pocket");
+    CHECK_MESSAGE(match.Ask(player, Move(gun, player, kBackpack)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] a gun on the back");
     CHECK_MESSAGE(match.Ask(player, Move(chestPack, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-chest-any-chest-only] a pack in the hands");
     CHECK_MESSAGE(!match.Ask(player, Move(gun, player, kPrimary)).refused, "back in its own slot");
     CHECK_MESSAGE(!match.Ask(player, Move(ownPack, player, kBackpack)).refused, "back on the back");
