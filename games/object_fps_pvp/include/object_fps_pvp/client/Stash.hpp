@@ -25,8 +25,9 @@ namespace object_fps_pvp::client {
 // Why nothing moved: no item at that place of its list; the rules know no such item; its state is not one of the
 // item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
 // stack of its kind with room. Into a chosen slot: no such slot (or no such holder); the slot's kind is none the item
-// goes in; the item's tree would go too deep there; another item is in the slot.
-enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken };
+// goes in; the item's tree would go too deep there; another item is in the slot. NotEmpty: a container the character
+// wears leaves its slot, for another or for the stash, only with nothing in it (world::HoldsIn).
+enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken, NotEmpty };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {
     StashRefusalCode code = StashRefusalCode::NoEntry;
@@ -46,13 +47,13 @@ struct StashMove final {
 };
 
 // The carried list's item at index put away into the stash.
-[[nodiscard]] StashMove PutAway(const PlayerSave& save, std::size_t index);
+[[nodiscard]] StashMove PutAway(const world::GameRules& rules, const PlayerSave& save, std::size_t index);
 // The carried item at item (the indices that reach it in the carried list, a container's contents too) put away.
-[[nodiscard]] StashMove PutAway(const PlayerSave& save, std::span<const std::size_t> item);
+[[nodiscard]] StashMove PutAway(const world::GameRules& rules, const PlayerSave& save, std::span<const std::size_t> item);
 
 // The carried item at item moved whole, what is inside it with it, into the slot named slot of the carried holder at
-// holder (as TakeOutTo's; the indices as the list is before the move). Onto another item: CarriedPlacer::PutOnto (left:
-// what stays of a stack). Into itself or what is inside it: no such slot.
+// holder (as TakeOutTo's; the indices as the list is before the move), as CarriedPlacer::Move moves it (left: what stays
+// of a stack).
 [[nodiscard]] StashMove MoveCarried(const world::GameRules& rules, const PlayerSave& save, std::span<const std::size_t> item,
                                     std::span<const std::size_t> holder, std::string_view slot);
 
@@ -61,16 +62,17 @@ struct StashMove final {
 
 // The stash's item at index taken out whole into the slot named slot of the carried holder at holder (the indices that
 // reach it in the carried list; none: the character). Onto another item there: a stack
-// of the same item takes what fits (left: what stays in the stash), else that item is put in its place in the stash.
+// of the same item takes what fits (left: what stays in the stash), else that item is put in its place in the stash. A
+// container with items in it that holds none in that slot comes out empty: they stay in the stash, each on its own.
 [[nodiscard]] StashMove TakeOutTo(const world::GameRules& rules, const PlayerSave& save, std::size_t index, std::span<const std::size_t> holder,
                                   std::string_view slot);
 
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
 // that does not read is not written (its failure); a write that fails, its failure. shown: the item (its id in the item
 // table) the player was shown at that place; another there now (the file written since) is refused: NoEntry.
-[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
-[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item,
-                                                                              std::string_view shown);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const world::GameRules& rules, std::size_t index);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const world::GameRules& rules,
+                                                                              std::span<const std::size_t> item, std::string_view shown);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> MoveCarriedInSave(const std::string& path, const world::GameRules& rules,
                                                                                   std::span<const std::size_t> item,
                                                                                   std::span<const std::size_t> holder, std::string_view slot,

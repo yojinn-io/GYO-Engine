@@ -140,7 +140,9 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
             }
         }
     }
-    const auto turn = [&](const InventoryList to, const std::vector<InventoryRegionSnapshot>& regions, const present::SlotGrid& grid, const std::uint32_t asked) {
+    // filled: the page's cells past the last slot are drawn too, as cells of no slot (0).
+    const auto turn = [&](const InventoryList to, const std::vector<InventoryRegionSnapshot>& regions, const present::SlotGrid& grid, const std::uint32_t asked,
+                          const bool filled) {
         std::vector<const InventorySlotSnapshot*> slots;
         for (const InventoryRegionSnapshot& region : regions) {
             for (const InventorySlotSnapshot& slot : region.slots) slots.push_back(&slot);
@@ -152,14 +154,14 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         for (std::size_t i = std::size_t{list.page} * size; i < slots.size() && i < (std::size_t{list.page} + 1) * size; ++i) {
             add(to, *slots[i], present::PlaceIn(grid, static_cast<std::uint32_t>(i % size)));
         }
-        // The stash has no slots of its own to show as free: its page is filled with cells of no slot (0).
-        if (look != present::InventoryLook::Stash || to != InventoryList::Opened || regions.empty()) return;
+        if (!filled || regions.empty()) return;
         while (list.rows.size() < size) {
             add(to, InventorySlotSnapshot{regions.front().holder, 0, {}, std::nullopt}, present::PlaceIn(grid, static_cast<std::uint32_t>(list.rows.size())));
         }
     };
-    turn(InventoryList::Pack, inventory.worn, layout->pack, page.packPage);
-    turn(InventoryList::Opened, inventory.searched, layout->opened, page.openedPage);
+    turn(InventoryList::Pack, inventory.worn, layout->pack, page.packPage, false);
+    // The stash has no slots of its own to show as free: its page is filled.
+    turn(InventoryList::Opened, inventory.searched, layout->opened, page.openedPage, look == present::InventoryLook::Stash);
     return cells;
 }
 
@@ -204,6 +206,7 @@ present::UiLine RefusalLine(const PW::ItemRefusal refusal) noexcept {
     case PW::ItemRefusal::BadCount: return present::UiLine::RefusalBadCount;
     case PW::ItemRefusal::NotRevealed: return present::UiLine::RefusalNotRevealed;
     case PW::ItemRefusal::WornFromSave: return present::UiLine::RefusalWornFromSave;
+    case PW::ItemRefusal::NotEmpty: return present::UiLine::RefusalNotEmpty;
     }
     return present::UiLine::RefusalNoSuchSlot;
 }
@@ -251,14 +254,15 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     }
     bindings.Set("inv_page", std::string(stash ? "stash" : something ? "searched" : "worn"));
     bindings.Set("inv_worn_shown", !something);
-    bindings.Set("inv_weapon_shown", placed && !stash);
+    bindings.Set("inv_equipment_shown", placed && !stash);
     bindings.Set("inv_placed", placed);
     bindings.Set("inv_opened_shown", something);
     // A corpse is no item: its title alone says it. The stash says how many items it has.
     const std::optional<InventoryItemSnapshot> container = !inventory.searched.empty() ? inventory.searched.front().item : std::nullopt;
     std::string title = container ? ItemText(lines, *container) : std::string();
     if (stash && !inventory.searched.empty()) {
-        title = present::Say(lines, present::UiLine::StashCount, {{"count", std::to_string(inventory.searched.front().slots.size())}}).value_or(std::string());
+        const auto items = std::ranges::count_if(inventory.searched.front().slots, [](const InventorySlotSnapshot& slot) { return slot.item.has_value(); });
+        title = present::Say(lines, present::UiLine::StashCount, {{"count", std::to_string(items)}}).value_or(std::string());
     }
     bindings.Set("inv_opened_title", std::move(title));
     bindings.Set("inv_no_pack", placed && inventory.own.has_value() && inventory.worn.empty());

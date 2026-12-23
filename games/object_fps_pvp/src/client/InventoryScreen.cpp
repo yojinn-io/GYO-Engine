@@ -720,6 +720,7 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     case StashRefusalCode::Cycle: return said(PW::ItemRefusal::Cycle);
     case StashRefusalCode::TooDeep: return said(PW::ItemRefusal::TooDeep);
     case StashRefusalCode::SlotTaken: return said(PW::ItemRefusal::SlotTaken);
+    case StashRefusalCode::NotEmpty: return said(PW::ItemRefusal::NotEmpty);
     }
     return {};
 }
@@ -764,7 +765,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.to.holder);
     if (!item || !holder) return;
     auto moved = [&]() -> Base::Result<StashMove, SaveFailure> {
-        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item, drop.from.item->item);
+        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, rules, *item, drop.from.item->item);
         if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
         return MoveCarriedInSave(path, rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();

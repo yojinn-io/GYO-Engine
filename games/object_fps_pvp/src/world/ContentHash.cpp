@@ -144,6 +144,7 @@ void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
     HashValue(h, v.name);
     HashValue(h, v.kind);
     HashValue(h, static_cast<std::uint8_t>(v.wield ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.wear ? 1 : 0));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {

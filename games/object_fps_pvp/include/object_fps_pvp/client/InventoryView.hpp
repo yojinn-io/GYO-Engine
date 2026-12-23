@@ -205,7 +205,7 @@ struct SplitCount final {
 // The lists of a page's cells set in its bindings (BindingOf).
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
 // The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged, inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_left_page,
-// inv_worn_shown and inv_opened_shown (the left panel: the equipment, or the holder searched), inv_weapon_shown
+// inv_worn_shown and inv_opened_shown (the left panel: the equipment, or the holder searched), inv_equipment_shown
 // (not at the stash), inv_placed (there is a layout), inv_no_pack (no container worn), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
 // step); t: SearchClock.

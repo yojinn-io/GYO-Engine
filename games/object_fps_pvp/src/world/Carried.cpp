@@ -20,6 +20,11 @@ std::size_t CarriedHeight(const std::span<const CarriedItem> list) {
 
 bool CanWield(const GameRules& rules, const std::uint32_t slot) { return slot != 0 && slot <= rules.slots.size() && rules.slots[slot - 1].wield; }
 
+bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot) {
+    if (slot != nullptr && slot->wear) return true;
+    return std::none_of(rules.slots.begin(), rules.slots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(item, own); });
+}
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -112,6 +117,10 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
         }
         if (!entry.contents.empty() && definition->container.empty()) {
             refuse("contents for an item that is not a container");
+            continue;
+        }
+        if (!entry.contents.empty() && !HoldsIn(rules, *definition, &*slot)) {
+            refuse("contents for a container that is not worn");
             continue;
         }
         PlannedItem item;

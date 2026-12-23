@@ -608,7 +608,7 @@
       "preview": true
     },
     {
-      "id": "inv_weapon_shown",
+      "id": "inv_equipment_shown",
       "type": "boolean",
       "preview": true
     },
@@ -1844,6 +1844,9 @@
               632
             ]
           },
+          "visible": {
+            "binding": "inv_equipment_shown"
+          },
           "binding": "inv_gear",
           "max_items": 8,
           "item_step": [
@@ -2150,7 +2153,7 @@
             ]
           },
           "visible": {
-            "binding": "inv_weapon_shown"
+            "binding": "inv_equipment_shown"
           },
           "binding": "inv_weapon",
           "max_items": 4,
@@ -3807,7 +3810,7 @@
               "cases": {
                 "worn": "バックパックを背負っていない（商人がくれる）",
                 "searched": "バックパックを背負っていない（商人がくれる）",
-                "stash": "上の枠にバックパックを入れると、ここにも入れられます（商人がくれる）"
+                "stash": "バックパックを背負っていない（背負うのは Tab で）"
               }
             }
           },

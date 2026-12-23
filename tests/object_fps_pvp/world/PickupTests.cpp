@@ -849,6 +849,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         return tree;
     };
     std::uint64_t requestNumber = 0;
+    std::set<std::pair<K::EntityId, std::uint32_t>> packsCarried;  // the slots of the players' own a pack was in, not worn
     // The engine's own output (the standard fixes it), not a distribution (each library has its own).
     std::mt19937 random(20261201U);
     const auto unit = [&random] { return static_cast<float>(random() >> 8U) / 16777216.0F; };
@@ -947,6 +948,12 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 const auto& kinds = rules.items[match.Get<PW::Item>(id)->definition].slots;
                 REQUIRE_MESSAGE(std::find(kinds.begin(), kinds.end(), list[in->slot - 1].kind) != kinds.end(),
                                 "[pu-conservation] (b) a slot not of its kinds, frame " << frame);
+                // A pack with items in it is worn, or lies on the ground (pvp-pack-rules declaration 1).
+                if (const PW::HeldItems* inside = match.Get<PW::HeldItems>(id); inside != nullptr && !inside->empty()) {
+                    REQUIRE_MESSAGE((holderItem == nullptr && list[in->slot - 1].wear), "[pvp-pack-closed] items in a pack not worn, frame " << frame);
+                } else if (std::find(packs.begin(), packs.end(), id) != packs.end() && !list[in->slot - 1].wear) {
+                    packsCarried.insert({id, in->slot});
+                }
                 std::uint32_t depth = 1;
                 for (const PW::ItemIn* up = in; match.Get<PW::Item>(up->holder) != nullptr; up = match.Get<PW::ItemIn>(up->holder)) {
                     REQUIRE_MESSAGE(up->holder != id, "[pu-conservation] (g) an item inside itself, frame " << frame);
@@ -967,6 +974,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
     const std::vector<PW::ItemRequestResult>& results = match.Resource<ItemDriver>()->results;
     const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
+    CHECK_MESSAGE(!packsCarried.empty(), "[pvp-pack-pocket] a pack carried, not worn");
     CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());
     // (f) Both Clients have what the Match has, each item where the Match has it -- save what is inside a container whose
     // tree is not its player's (inventory-i4-move declaration 4.6) and what a corpse holds (inventory-i4-death

@@ -30,12 +30,13 @@ struct Placing final {
 };
 
 // Why an item does not go into a holder's slot, checked in this order:
-//   NoSuchSlot  the holder has no such slot (or is no holder in the tree)
-//   WrongKind   the slot's kind is none the item goes in
+//   NoSuchSlot  the holder has no such slot (or is no holder in the tree, or a container not worn: ItemTree::SlotsOf)
+//   WrongKind   the slot's kind is none the item goes in (an item the rules do not know goes in none)
+//   NotEmpty    the item has others in it, and has none in that slot (world::HoldsIn)
 //   Cycle       the holder is the item or inside it
 //   TooDeep     the item's tree would go deeper than kMaxCarriedDepth from there
 //   Taken       another item is in the slot
-enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, Taken };
+enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, NotEmpty, Cycle, TooDeep, Taken };
 
 // The one check of a place: the first problem in the order above (none: the item goes there).
 [[nodiscard]] std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, K::EntityId holder, std::uint32_t slot);
@@ -102,7 +103,8 @@ enum class PickupRefusal : std::uint8_t { NoSlot = 0, NoRoom = 1 };
 // What picking an item up does (the one rule: the authority's pickup, the Client's prompt, a merchant's and the stash's
 // placing into a save; inventory-i2 declaration 4.5, inventory-i4-move declaration 4.4), through the places in their
 // order (ItemTree::Places):
-//   - an item that does not stack goes whole into the first free place of a kind it goes in;
+//   - an item that does not stack goes whole into the first free place of a kind it goes in, a container first into one
+//     where it holds items (world::HoldsIn: a pack is worn before it is put in a pocket);
 //   - a stack adds its rounds to the holder's stacks of the same item, in the places' order, each up to the item's
 //     stack; what is left goes whole into the first free place of its kinds; what is left after that stays where it
 //     was (the same entity, its count the rest).

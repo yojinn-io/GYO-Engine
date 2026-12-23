@@ -109,13 +109,19 @@ struct CarriedPlan final {
 // item's, its holder (the character at the top, the container it is inside) has no slot of its name, the item does not
 // go in that kind of slot, an earlier entry of the holder took the slot, rounds is above the magazine's capacity or
 // given to an item without a magazine, count is 0 or above the stack for a stackable item or given to one that does not
-// stack, or it has contents but is not a container. A refused entry is refused with what is inside it (one refusal).
+// stack, or it has contents but is not a container or cannot have them in that slot (HoldsIn). A refused entry is refused with what is inside it (one refusal).
 [[nodiscard]] CarriedPlan PlanCarried(const GameRules& rules, std::uint64_t userId, std::span<const CarriedItem> list);
 
 // Whether a weapon in this slot of the character can be held in hand (EquipmentSlot::wield): the one rule for a select, a
 // weapon picked up, an entry and a respawn. A weapon in another slot (a pocket) is carried until it is moved. Slot 0 is no
 // slot: false.
 [[nodiscard]] bool CanWield(const GameRules& rules, std::uint32_t slot);
+
+// Whether an item of this definition can have others in it while it is in the slot (nullptr: in none, as in the stash):
+// one the character can wear (it goes in a slot of EquipmentSlot::wear) only in such a slot; any other container
+// anywhere. Off the body such a container is empty and takes nothing; on the ground it is in no holder and this is not
+// asked.
+[[nodiscard]] bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot);
 
 // The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
 // player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held
