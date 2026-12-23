@@ -2040,10 +2040,19 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
 }
 
-// A corpse in focus (inventory-i4-corpse-search declaration 4.5): not searching it, the card says E searches it; searching
-// it, that it is being searched (the line has no key: E does nothing then); no info line. A lines file without the
-// searching line leaves the card's action empty while searching (focus-card declaration 3.3).
-TEST_CASE("client: a corpse is prompted to search; while searching it, that it is searched; its line left out, nothing") {
+namespace {
+
+// The keys and pages the inventory's cases use (below).
+bool CanvasShown(Setup& setup, std::string_view canvas);
+void TapTab(Setup& setup);
+void TapE(Setup& setup);
+
+} // namespace
+
+// A corpse in focus (inventory-i4-corpse-search declaration 4.5): the card says E searches it; no info line. E searches it
+// and opens the inventory (v8-product-pvp-corpse-open, the user's A); closed, the search goes on, the card says the same
+// and E opens it again. A lines file without the search's line leaves the card's action empty (focus-card declaration 3.3).
+TEST_CASE("client: a corpse is prompted to search; E searches it and opens the inventory; closed, E opens it again; its line left out, nothing") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
@@ -2078,10 +2087,21 @@ TEST_CASE("client: a corpse is prompted to search; while searching it, that it i
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }), "the Match: the own player searches it");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "調べている"; }), "[pvp-i4cs-searching-key] searching it: " << prompt());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-corpse-opens] the same press opens the inventory");
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400), "Tab closes it");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "closed, the search goes on");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-corpse-prompt] while it is searched too: " << prompt());
     CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
-    // Without the searching line: nothing to say while searching it.
-    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Searching)].reset();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "the game has the pointer again");
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-corpse-opens] E again: open again");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "still searched");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }));
+    // Without the search's line: nothing to say.
+    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Search)].reset();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-i4cs-prompt] the line left out: " << prompt());
     CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{corpse}, "the corpse is still the focus");
 }
@@ -5727,7 +5747,6 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
-    TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));

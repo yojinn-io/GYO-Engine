@@ -15828,17 +15828,30 @@
    "expect": "pvp-i4cs-own-reach"
   },
   {
-   "id": "pvp-i4cs-searching-key",
-   "what": "the corpse the own player searches is prompted to search",
+   "id": "pvp-corpse-e-opens-none",
+   "what": "E at a corpse searches it but opens no page",
+   "guards": [
+    "pvp-loot-tables-declaration 9 (v8-product-pvp-corpse-open)"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": " || corpses.Contains(*card->target));",
+   "replace": " || (corpses.Contains(*card->target) && false));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a corpse is prompted*",
+   "expect": "pvp\\-corpse\\-opens"
+  },
+  {
+   "id": "pvp-corpse-no-prompt",
+   "what": "the card says nothing at a corpse",
    "guards": [
     "inventory-i4-corpse-search-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/client/CorpseView.cpp",
-   "find": "present::Say(lines->lines, present::UiLine::Searching, {})",
-   "replace": "present::Say(lines->lines, present::UiLine::Search, {{\"key\", key}})",
+   "find": "!corpses.Contains(*card.Read().target)) return {};",
+   "replace": "corpses.Contains(*card.Read().target)) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a corpse is prompted*",
-   "expect": "pvp-i4cs-searching-key"
+   "expect": "pvp\\-i4cs\\-prompt"
   },
   {
    "id": "pvp-i4cs-box-fallback",
@@ -17787,8 +17800,8 @@
     "pvp-loot-tables-declaration 0"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "controls.Read().tabPressed || (used != nullptr && used->fixture.kind == FixtureKind::Chest);",
-   "replace": "controls.Read().tabPressed;",
+   "find": "((used != nullptr && used->fixture.kind == FixtureKind::Chest) || ",
+   "replace": "(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest*",
    "expect": "pvp\\-chest\\-opens"

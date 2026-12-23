@@ -2810,7 +2810,6 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
-    RegisterCorpseViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});

@@ -46,10 +46,8 @@ TEST_CASE("UI lines: the shipped file says every line the game knows; a line's p
     CHECK_MESSAGE(Say(lines, UiLine::DeployTogether, {{"key", "E"}, {"ready", "1"}, {"needed", "2"}}) ==
                       std::optional<std::string>{"[E] 出発する（1/2 人）"},
                   "[pvp-ui-lines-say] several, each in its place");
-    CHECK_MESSAGE(Say(lines, UiLine::Searching, {}) == std::optional<std::string>{"調べている"}, "[pvp-i4cs-searching-key] a corpse being searched");
     // Each id is its line's.
     CHECK(LineId(UiLine::DoorOpen) == "prompt.door.open");
-    CHECK(LineId(UiLine::Searching) == "prompt.searching");
     CHECK(LineId(UiLine::ItemRounds) == "item.rounds");
 }
 
@@ -81,7 +79,6 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
         {LinesText({{"prompt.pickup", ""}}), "lines[0].text is 1 to 256 bytes"},
         {LinesText({{"prompt.pickup", std::string(257, 't')}}), "lines[0].text is 1 to 256 bytes"},
         {LinesText({{"prompt.pickup.full", "[{key}] 拾えない"}}), "lines[0].text: the line 'prompt.pickup.full' has no placeholder {key}"},
-        {LinesText({{"prompt.searching", "[{key}] 調べている"}}), "lines[0].text: the line 'prompt.searching' has no placeholder {key}"},
         {LinesText({{"item.count", "{name} ×{rounds}"}}), "has no placeholder {rounds}"},
         {LinesText({{"prompt.pickup", "{key"}}), "lines[0].text has a { that opens no placeholder"},
         {LinesText({{"prompt.pickup", "{{key}"}}), "has a { that opens no placeholder"},
