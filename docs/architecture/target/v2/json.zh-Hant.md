@@ -19,7 +19,7 @@ Engine 讀寫 JSON 的唯一入口：GYO 自己的介面（`Document`、`Value`�
 守衛：`gyo_json_tests`（`ReadTests.cpp`、`NumberTests.cpp`）；本機 JSONTestSuite 的判定（宣告判定 3）。
 
 <a id="j-3"></a>
-**J-3 數字走原文路、三平台同值。** 讀出的數值只由本 Module 的轉換得到：小數 fast_float、整數 `std::from_chars`；不用函式庫自帶的數字轉換，也不用平台的 `strtod`。同一份文字在 L1 三平台得到逐位元相同的值（determinism §4.7a 的契約資料解析路徑）。整數讀取只收整數字面（`1.0`、`1e2` 是 `WrongKind`）；`-0` 讀成 `-0.0`（小數）與 `0`（整數，含無號）；`AsUint64` 讀負數是 `NumberOutOfRange`。
+**J-3 數字走原文路、跨平台同值。** 讀出的數值只由本 Module 的轉換得到：小數 fast_float、整數 `std::from_chars`；不用函式庫自帶的數字轉換，也不用平台的 `strtod`。同一份文字在 linux-x64、windows-x64、macos-arm64 得到逐位元相同的值；合併前由 L1 檢查前兩個，macos-arm64 只在選用的 workflow 有結果時檢查（determinism §4.7a 的契約資料解析路徑）。整數讀取只收整數字面（`1.0`、`1e2` 是 `WrongKind`）；`-0` 讀成 `-0.0`（小數）與 `0`（整數，含無號）；`AsUint64` 讀負數是 `NumberOutOfRange`。
 守衛：`json.vectors.generate`＋`gyo_json_vector_tests`（調查的全部數字向量 210,050 個，在 L1 重生並以 SHA-256 確認是同一組）；`NumberTests.cpp`。
 
 <a id="j-4"></a>

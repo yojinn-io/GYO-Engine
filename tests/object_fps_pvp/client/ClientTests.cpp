@@ -5417,15 +5417,25 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     setup.Frames(3);
     CHECK_MESSAGE(refused() == "枠の上で離してください", "[pvp-stash-missed] " << refused());
     // Dragged off the page: dropped.
+    setup.holdMatch = true;
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
-    // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted).
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PocketWaits(setup, 0) || boxesHeld() == 3U; }), "[pvp-i4u-predict] asked");
+    // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted). The mark
+    // comes in the frame it is asked, before the page's lists are made again: looked at some frames later.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PocketWaits(setup, 0); }), "[pvp-i4u-predict] asked");
+    setup.Frames(5);
     CHECK_MESSAGE((PocketWaits(setup, 0) && row(0) == "釘 ×60"), "[pvp-i4u-predict] still in its slot, marked: " << OwnRowsOf(setup));
+    setup.holdMatch = false;
     CHECK_MESSAGE(FramesUntil(setup, [&] { return boxesHeld() == 3U; }), "[pvp-i4u-drop] the Match dropped it: " << boxesHeld());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0).empty(); }), "[pvp-i4u-drop] the page follows: " << OwnRowsOf(setup));
+    const auto noted = [&](const std::string_view end) {
+        const std::lock_guard lock(ItemNotes::mutex);
+        return std::ranges::any_of(notes.lines, [&](const std::string& line) { return line.ends_with(end); });
+    };
+    CHECK_MESSAGE(noted(" asked: nail_ammo from pocket_1 to the ground"), "[pvp-stash-noted] " << notes.Last());
     // Pocket 2's box onto pocket 1: moved there.
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0) == "釘 ×60" && row(1).empty(); }), "[pvp-i4u-move] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(noted(" asked: nail_ammo from pocket_2 to pocket_1"), "[pvp-stash-noted] " << notes.Last());
     // Dragged past the drag's threshold and released on its own slot: nothing moves.
     const GYO::Engine::Math::Vec2 own1 = RowCentre(setup, "inv_pocket_cell", 0);
     DragFromTo(setup, {own1.x - 12.0F, own1.y - 12.0F}, {own1.x + 12.0F, own1.y + 12.0F});
@@ -7682,15 +7692,20 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     const std::string before = FileText(path);
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
-    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
-                                         [stage = *training](PW::WorldOptions& options) {
-                                             HandInMatch()(options);
-                                             options.stage = stage;
-                                         });
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
-    CHECK_MESSAGE(!WearSaid([&] { setup->Frames(64 * 2); }), "[pvp-wear-not-said] nor said to be worn");
+    std::unique_ptr<Setup> setup;
+    // From the game's first frame on.
+    const bool said = WearSaid([&] {
+        setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                        [stage = *training](PW::WorldOptions& options) {
+                                            HandInMatch()(options);
+                                            options.stage = stage;
+                                        });
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+        setup->Frames(64 * 2);
+    });
+    CHECK_MESSAGE(!said, "[pvp-wear-not-said] nor said to be worn");
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
@@ -9888,8 +9903,17 @@ TEST_CASE("client: worn save: a save that does not read: the player comes in emp
         broken << "{ not a save";
     }
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
-    SoloSafehouse(setup);
-    setup.Frames(30);
+    const bool said = WearSaid([&] {
+        SoloSafehouse(setup);
+        setup.Frames(30);
+    });
+    CHECK_MESSAGE(!said, "[pvp-wear-unreadable] no list to say");
+    // It was read as the player came in, and why it does not read was logged then: not again every frame.
+    {
+        const LogNotes notes("the save was not written (the items worn)");
+        setup.Frames(10);
+        CHECK_MESSAGE(notes.Last().empty(), "[pvp-wear-unreadable] read once: " << notes.Last());
+    }
     CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())).empty(), "[pvp-wear-unreadable] empty-handed");
     CHECK_MESSAGE(FileText(path) == "{ not a save", "[pvp-wear-unreadable] not written");
 }
@@ -10379,6 +10403,16 @@ TEST_CASE("client: stash: a pack of two pages opens at its first and turns; a mo
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 1), RowCentre(setup, "inv_pack_cell", 2));
     REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[2], "item") == "釘 ×40"; }));
     CHECK_MESSAGE(text("inv_detail_name").empty(), "[pvp-invui-select] moved: its place may name another now: " << text("inv_detail_name"));
+    // In Tab, where 装備 is offered for the gun selected: turning the page is not 装備.
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    OpenInventoryPage(setup);
+    ClickAt(setup, RowCentre(setup, "inv_pack_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }));
+    const std::string before = FileText(stage.path);
+    ClickAt(setup, ElementCentre(setup, "inv_pack_next"));
+    REQUIRE(FramesUntil(setup, [&] { return text("inv_pack_page") == "2 / 2"; }, 20));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-wear-tab] a page turned moves nothing");
 }
 
 TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {

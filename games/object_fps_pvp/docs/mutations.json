@@ -16958,7 +16958,7 @@
    "find": "std::to_string(items)",
    "replace": "std::to_string((static_cast<void>(items), opened.rows.size()))",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: empty, it shows*",
+   "cases": "client: stash: empty? it shows*",
    "expect": "pvp\\-stash\\-count"
   },
   {
@@ -16972,7 +16972,7 @@
    "replace": "said.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
-   "expect": "pvp\\-stash\\-refused\\-said"
+   "expect": "st\\-page\\-refused"
   },
   {
    "id": "pvp-stash-refused-kept",

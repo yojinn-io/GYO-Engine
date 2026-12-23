@@ -1,0 +1,123 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the navigation Module (docs/architecture/target/v2/navigation.zh-Hant.md): the clauses of navigation-declaration section 8, batch 1, that are the Module's. The clause \"neighbours name each other\" became rule T6 (nav-side-twice): neighbours are not written in the data. The other rules are left to the mutants generated from the changed lines.",
+ "mutants": [
+  {
+   "id": "nav-version",
+   "what": "N2: data of another version is read",
+   "guards": [
+    "navigation NV-3"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "if (*version != kNavMeshVersion) {",
+   "replace": "if (false) {",
+   "target": "gyo_navigation_tests",
+   "cases": "index rule N2*",
+   "expect": "CHECK\\( Index\\(&IndexText::version, \"0\"\\) == \"N2 version\" \\)"
+  },
+  {
+   "id": "nav-convex",
+   "what": "T5: a polygon with a corner bent inwards is read",
+   "guards": [
+    "navigation NV-3"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "if (turn < 0) return false;",
+   "replace": "",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T5*",
+   "expect": "CHECK\\( TileRefusal\\(tile\\.Text\\(\\)\\) == \"T5 polygons\\[0\\]\" \\)"
+  },
+  {
+   "id": "nav-side-twice",
+   "what": "T6: two polygons have the same side in the same direction, so who is beside whom is not one answer",
+   "guards": [
+    "navigation NV-3"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "if (!edges.emplace(polygon[i], polygon[(i + 1) % polygon.size()]).second) {",
+   "replace": "if (!edges.emplace(polygon[i], polygon[(i + 1) % polygon.size()]).second && false) {",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T6*",
+   "expect": "== \"T6 polygons\\[2\\]\\[0\\]\""
+  },
+  {
+   "id": "nav-tile-of-another-index",
+   "what": "Build: a tile whose text is not the one the index names is taken",
+   "guards": [
+    "navigation NV-3"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": " || tile.textSha256 != entry.sha256",
+   "replace": "",
+   "target": "gyo_navigation_tests",
+   "cases": "Build*",
+   "expect": "REQUIRE_FALSE\\( other\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "nav-unreachable-as-goal",
+   "what": "a path that does not reach the goal says it does",
+   "guards": [
+    "navigation NV-4"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "PathEnd end = PathEnd::NearestReachable;",
+   "replace": "PathEnd end = PathEnd::Goal;",
+   "target": "gyo_navigation_tests",
+   "cases": "path: a goal that cannot*",
+   "expect": "== \"NearestReachable "
+  },
+  {
+   "id": "nav-limit-as-unreachable",
+   "what": "a search the limit ended says the goal cannot be reached",
+   "guards": [
+    "navigation NV-4"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "end = PathEnd::SearchLimit;",
+   "replace": "end = PathEnd::NearestReachable;",
+   "target": "gyo_navigation_tests",
+   "cases": "path: the limit*",
+   "expect": "limited\\(1\\) == \"SearchLimit"
+  },
+  {
+   "id": "nav-start-reach",
+   "what": "a start farther from the surface than the reach is moved onto it",
+   "guards": [
+    "navigation-declaration 5.1"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "if (SidewaysSquared(on, point) > sideways || ",
+   "replace": "if (",
+   "target": "gyo_navigation_tests",
+   "cases": "path: starts and ends*",
+   "expect": "== \"StartNotWalkable\""
+  },
+  {
+   "id": "nav-funnel-turn",
+   "what": "the funnel does not turn at a corner on the left",
+   "guards": [
+    "navigation-declaration 5.2"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "turn(Math::Vec3d(funnel.left), leftAt, i);\n                continue;",
+   "replace": "",
+   "target": "gyo_navigation_tests",
+   "cases": "path: turns at the inner*",
+   "expect": "1,0,1"
+  },
+  {
+   "id": "nav-link-physics",
+   "what": "NV-1: the Module links physics_3d",
+   "guards": [
+    "navigation NV-1"
+   ],
+   "file": "engine/modules/navigation/CMakeLists.txt",
+   "find": "target_link_libraries(gyo_navigation PUBLIC GYO::Base GYO::Math)",
+   "replace": "target_link_libraries(gyo_navigation PUBLIC GYO::Base GYO::Math GYO::Physics3d)",
+   "target": "gyo_navigation_tests",
+   "expect": "gyo_navigation links",
+   "expect_build_failure": true
+  }
+ ]
+}

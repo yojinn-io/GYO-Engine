@@ -330,6 +330,21 @@ function(gyo_plugin_selection prefix output)
     set(${output} "${selected}" PARENT_SCOPE)
 endfunction()
 
+# Asks the build to add these Plugins (and what they depend on), for a target
+# that links a library-only Plugin directly: gyo_product_units takes only
+# Plugins with a unit. Called while games and tools are configured, before the
+# build layer selects the Plugins (build/cmake/GyoBuild.cmake).
+function(gyo_request_plugins)
+    get_property(order GLOBAL PROPERTY GYO_UNITS_ORDER)
+    foreach(name IN LISTS ARGN)
+        get_property(kind GLOBAL PROPERTY GYO_UNITS_${name}_KIND)
+        if(NOT name IN_LIST order OR NOT kind STREQUAL "Plugin")
+            message(FATAL_ERROR "gyo_request_plugins: '${name}' is no Plugin of config/plugins.csv")
+        endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY GYO_PLUGINS_REQUESTED ${ARGN})
+endfunction()
+
 # The engine Module <name> (target gyo_<name>) links its registered
 # dependencies: depends PUBLIC (INTERFACE for an interface library),
 # private_depends PRIVATE. Third-party links stay in the module's CMakeLists.
