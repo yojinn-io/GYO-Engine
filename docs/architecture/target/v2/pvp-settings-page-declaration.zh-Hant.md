@@ -325,7 +325,10 @@
 
 ### 11.2 參考
 
-本機的 `doom3-files`、`source-sdk-2013-files` 只有怪物相關的檔，沒有控制台。控制台的檔在 GitHub 上讀，用同一個固定 commit（Doom 3 `a9c49da5a`、Source `3e957b70b`），沒有存到本機。只取概念，沒有抄程式。
+本機的 `doom3-files`、`source-sdk-2013-files` 只有怪物相關的檔，沒有控制台。控制台的檔在 GitHub 上讀，沒有存到本機。只取概念，沒有抄程式。固定的 commit：
+
+- Doom 3：`id-Software/DOOM-3` `a9c49da5afb18201d31e3f0a429a037e56ce2b9a`，檔在 `neo/framework/`。
+- Source SDK 2013：`ValveSoftware/source-sdk-2013` `3e957b70b167929f120360115d359d1ecb4c1699`；`convar.h`、`iconvar.h` 在 `src/public/tier1/`，`convar.cpp` 在 `src/tier1/`。
 
 | 題 | Doom 3（`neo/framework/`） | Source SDK 2013 | 這裡 |
 |---|---|---|---|
@@ -346,6 +349,8 @@
 - 框線投影到 HUD 的 2D 層，一個 `Shape2d` 畫完；命中形狀用準星在用的那一份（`ClientCharacters::shapes`）；操作的物取自 Sim World 的碰撞形狀，焦點就是 `FindInteraction` 的結果。只用 Client 本來就有的資料。
 
 **規模**：對 `#592` 的 `46e0c0455` 加 1,913 行（程式與 UI 文件 1,139、測試 484、突變清單 290），不含這份宣告（370 行）。動手前估 1,750 行。不改 Engine。
+
+**不拆**：命令列、它的變數與框線是一件事，拆開的任何一半都不能用也不能看；宣告占 370 行。這個 PR 的上限訂 2,500 行（主會話 2026-12-23）。
 
 ### 11.4 和前面幾節的關係
 
