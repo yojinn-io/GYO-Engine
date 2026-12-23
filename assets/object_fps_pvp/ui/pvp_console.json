@@ -338,7 +338,7 @@
             ]
           },
           "text": {
-            "literal": "閉じる（F1）"
+            "literal": "閉じる（~ キー）"
           },
           "point_size": 20,
           "text_color": {

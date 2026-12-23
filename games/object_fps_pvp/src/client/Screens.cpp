@@ -116,7 +116,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
     bindings.Set("mouse_sensitivity", settings.mouseSensitivity);
-    bindings.Set("developer_mode", std::string(settings.developerMode ? "開発者モード: オン（ゲーム中に F1）" : "開発者モード: オフ"));
+    bindings.Set("developer_mode", std::string(settings.developerMode ? "開発者モード: オン（~ キー）" : "開発者モード: オフ"));
 }
 
 // MenuPage.Enter.Main / Exit.Main.

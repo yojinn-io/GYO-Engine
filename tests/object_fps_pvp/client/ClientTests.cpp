@@ -6356,7 +6356,7 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     CHECK(setup.Binding("developer_mode") == "開発者モード: オフ");
     for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（ゲーム中に F1）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（~ キー）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
@@ -6385,15 +6385,15 @@ OutlineCount Outlines(Setup& setup) {
     return count;
 }
 
-void TapF1(Setup& setup) {
-    setup.Press(I::KeyCode::F1);
-    setup.Next().keys.push_back(Key(I::KeyCode::F1, I::ButtonState::Released));
+void TapConsoleKey(Setup& setup) {
+    setup.Press(I::KeyCode::Backquote);
+    setup.Next().keys.push_back(Key(I::KeyCode::Backquote, I::ButtonState::Released));
     setup.Frames(2);
 }
 
 } // namespace
 
-TEST_CASE("client: the developer console: F1 opens it only in the developer mode; its hit shapes stay on after it closes") {
+TEST_CASE("client: the developer console: its key opens it only in the developer mode; its hit shapes stay on after it closes") {
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
@@ -6401,12 +6401,12 @@ TEST_CASE("client: the developer console: F1 opens it only in the developer mode
     RivalBefore(setup, 4.0F);
     // The mode off: no console, and a check left on shows nothing.
     setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = true;
-    TapF1(setup);
+    TapConsoleKey(setup);
     CHECK_MESSAGE(setup.Root() == 0, "[pvp-console-mode-off] no console");
     CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-mode-off] nothing drawn");
     setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = false;
     setup.Client().ResourceMut<PC::ClientSettings>()->developerMode = true;
-    TapF1(setup);
+    TapConsoleKey(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-console-pointer] the pointer is the player's");
     CHECK(setup.Binding("hit_shapes") == "当たり判定の枠: オフ");
@@ -6417,7 +6417,7 @@ TEST_CASE("client: the developer console: F1 opens it only in the developer mode
     CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
     CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-hit-shapes] the other player's shapes are drawn");
     CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-one-each] the other check stays off");
-    TapF1(setup);
+    TapConsoleKey(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
     CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-stays-on] drawn in the game");
 }

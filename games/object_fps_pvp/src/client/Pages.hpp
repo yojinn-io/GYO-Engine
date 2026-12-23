@@ -22,7 +22,7 @@ enum class MenuPage : std::uint8_t { Main, Settings };
 // declaration 4.11); Talk and Shop: a merchant's talk and its shop (merchant declaration 4.1); Stash: the stash page
 // (safehouse phase 1 declaration section 4); Inventory: the own player's inventory, opened by Tab while playing
 // (inventory-i4-ui declaration 4.1); Round: the box of the round a single player came back from, between the loading
-// screen and the game (client/RoundPage.hpp); Console: the developer mode's, opened by F1 while playing
+// screen and the game (client/RoundPage.hpp); Console: the developer mode's, opened by its key while playing
 // (client/DeveloperConsole.hpp).
 enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Inventory, Round, Console };
 

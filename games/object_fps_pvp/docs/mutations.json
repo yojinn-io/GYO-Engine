@@ -16638,7 +16638,7 @@
   },
   {
    "id": "pvp-console-without-mode",
-   "what": "F1 opens the console with the developer mode off",
+   "what": "the key opens the console with the developer mode off",
    "guards": [
     "pvp-settings-page-declaration revision 1"
    ],
@@ -16646,7 +16646,7 @@
    "find": "if (controls->consolePressed && settings->developerMode)",
    "replace": "if (controls->consolePressed)",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: F1 opens it*",
+   "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-mode-off"
   },
   {
@@ -16659,7 +16659,7 @@
    "find": "return settings.developerMode && settings.showHitShapes;",
    "replace": "return settings.showHitShapes;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: F1 opens it*",
+   "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-mode-off"
   },
   {
@@ -16672,7 +16672,7 @@
    "find": "SaveSettingsFile(*file, settings.Read())",
    "replace": "SaveSettingsFile(SettingsFile{}, settings.Read())",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: F1 opens it*",
+   "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-saved"
   },
   {
