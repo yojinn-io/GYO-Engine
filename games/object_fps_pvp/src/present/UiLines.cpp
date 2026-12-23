@@ -45,6 +45,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"item.drop", {}, 0},
     {"item.wear", {"item"}, 1},
     {"item.wear.taken", {"item"}, 1},
+    {"item.not_here", {"item"}, 1},
     {"item.worn_first", {"item"}, 1},
     {"item.put_away", {}, 0},
     {"refusal.item.no_player", {}, 0},

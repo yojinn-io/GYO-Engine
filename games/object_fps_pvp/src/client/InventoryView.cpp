@@ -332,6 +332,22 @@ WearDrop WearDropOf(const PW::GameRules& rules, const InventorySnapshot& invento
     return theirs ? WearDrop::Taken : WearDrop::Nothing;
 }
 
+bool OverWrongKind(const PW::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to) {
+    if (!from.item || !to || (from.holder == to->holder && from.slot == to->slot)) return false;
+    const std::optional<std::uint32_t> definition = PW::FindItem(rules, from.item->item);
+    const std::vector<sim::EquipmentSlot>* slots = nullptr;
+    const bool character = (inventory.own && inventory.own->holder == to->holder) ||
+                           (inventory.corpse && !inventory.searched.empty() && inventory.searched.front().holder == to->holder);
+    if (character) slots = &rules.slots;
+    for (const std::vector<InventoryRegionSnapshot>* regions : {&inventory.worn, &inventory.searched}) {
+        for (const InventoryRegionSnapshot& region : *regions) {
+            const std::optional<std::uint32_t> container = region.holder == to->holder && region.item ? PW::FindItem(rules, region.item->item) : std::nullopt;
+            if (container) slots = &rules.items[*container].container;
+        }
+    }
+    return definition && slots != nullptr && to->slot != 0 && to->slot <= slots->size() && !sim::GoesIn(rules.items[*definition], (*slots)[to->slot - 1]);
+}
+
 StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const std::optional<InventoryList> list,
                       const GYO::Kernel::EntityId stash) {
     if (!from.item || from.slot == 0) return {};

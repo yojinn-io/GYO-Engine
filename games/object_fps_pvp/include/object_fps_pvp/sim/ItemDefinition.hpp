@@ -9,7 +9,7 @@
 //   { "version": 4, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }
 //   { "version": 4, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
-//     "slots": ["backpack", "pocket", "pack"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
+//     "slots": ["backpack", "pocket"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
 //     "ground": { "size": [0.4, 0.5, 0.25] } }
 //
 // id is stable across versions (what a save and the list a player enters with name); name, what the player reads it as,

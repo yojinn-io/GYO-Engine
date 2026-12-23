@@ -586,6 +586,35 @@ TEST_CASE("client: inventory: an item dragged onto one's own slot that wears it 
     CHECK_MESSAGE(drop(PC::InventoryRow{1, slot, pack}, wear) == PC::WearDrop::Nothing, "[pvp-worn-first] onto itself");
 }
 
+TEST_CASE("client: inventory: over a slot its item does not go in, a drag says so: a pack over any pack's, nails over a weapon's; over its own, the stash's, or none, not") {
+    const PW::GameRules rules = ShippedRules();
+    const auto item = [](const GYO::Kernel::EntityId id, const char* name) {
+        PC::InventoryItemSnapshot made = Item(id, name, std::nullopt);
+        made.item = name;
+        return made;
+    };
+    PC::InventorySnapshot inventory;
+    inventory.own = ShippedOwn();
+    inventory.worn = {Filled(5, 18)};
+    inventory.worn[0].item = item(5, "pack_basic");
+    inventory.searched = {ShippedOwn(), Filled(7, 18)};
+    inventory.searched[0].holder = 6;
+    inventory.searched[1].item = item(7, "pack_basic");
+    inventory.corpse = true;
+    const PC::InventoryRow pack{1, 3, item(51, "pack_basic")};
+    const PC::InventoryRow nails{1, 4, item(52, "nail_ammo")};
+    const auto wrong = [&](const PC::InventoryRow& from, const GYO::Kernel::EntityId holder, const std::uint32_t slot) {
+        return PC::OverWrongKind(rules, inventory, from, PC::InventoryRow{holder, slot, std::nullopt});
+    };
+    CHECK_MESSAGE((wrong(pack, 5, 1) && wrong(pack, 7, 18)), "[pvp-not-here-said] a pack over a pack's");
+    CHECK_MESSAGE((wrong(nails, 1, 1) && wrong(nails, 6, 1)), "[pvp-not-here-said] nails over a weapon's, a corpse's too");
+    CHECK_MESSAGE((!wrong(pack, 1, 4) && !wrong(pack, 6, 3) && !wrong(nails, 5, 1) && !wrong(nails, 7, 1)), "[pvp-not-here-said] where they go");
+    CHECK_MESSAGE(!wrong(PC::InventoryRow{5, 2, item(53, "pack_basic")}, 5, 2), "[pvp-not-here-said] over its own slot");
+    CHECK_MESSAGE((!PC::OverWrongKind(rules, inventory, pack, std::nullopt) && !wrong(pack, 5, 0) && !wrong(pack, 5, 19)), "[pvp-not-here-said] over none");
+    inventory.corpse = false;
+    CHECK_MESSAGE(!wrong(nails, 6, 1), "[pvp-not-here-said] a holder whose slots are not known (the stash)");
+}
+
 TEST_CASE("client: stash page: a drag released asks what StashDropOf says: onto the stash put away, a stashed item onto a carried slot taken out, a carried one moved") {
     constexpr GYO::Kernel::EntityId stash = 999;
     const PC::InventoryRow box{1, 3, Item(4, "釘", 60U)};

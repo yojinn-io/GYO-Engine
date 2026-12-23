@@ -305,12 +305,12 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(rifle->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(rifle->stack == std::optional<std::uint32_t>{60});
     CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
-    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, and carried as other items; eighteen slots of the pack kind inside.
+    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, and a pocket; eighteen slots of the pack kind inside.
     const auto pack = ParseItem(ReadShipped("items/pack_basic/item.json"), error);
     REQUIRE_MESSAGE(pack.has_value(), error);
     CHECK(pack->id == "pack_basic");
     CHECK(pack->name.text == "バックパック");
-    CHECK(pack->slots == (std::vector<std::string>{"backpack", "pocket", "pack"}));
+    CHECK_MESSAGE(pack->slots == (std::vector<std::string>{"backpack", "pocket"}), "[pvp-pack-not-nested] no pack's slot");
     CHECK(!pack->weaponPath.has_value());
     CHECK(!pack->stack.has_value());
     std::vector<EquipmentSlot> inside;

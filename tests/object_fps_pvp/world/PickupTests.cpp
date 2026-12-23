@@ -948,7 +948,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 const auto& kinds = rules.items[match.Get<PW::Item>(id)->definition].slots;
                 REQUIRE_MESSAGE(std::find(kinds.begin(), kinds.end(), list[in->slot - 1].kind) != kinds.end(),
                                 "[pu-conservation] (b) a slot not of its kinds, frame " << frame);
-                // A pack with items in it is worn, or lies on the ground (pvp-pack-rules declaration 1).
+                // A pack with items in it is worn, or lies on the ground (pvp-pack-rules declaration 1); none is in another.
+                REQUIRE_MESSAGE((holderItem == nullptr || std::find(packs.begin(), packs.end(), id) == packs.end()), "[pvp-pack-not-nested] frame " << frame);
                 if (const PW::HeldItems* inside = match.Get<PW::HeldItems>(id); inside != nullptr && !inside->empty()) {
                     REQUIRE_MESSAGE((holderItem == nullptr && list[in->slot - 1].wear), "[pvp-pack-closed] items in a pack not worn, frame " << frame);
                 } else if (std::find(packs.begin(), packs.end(), id) != packs.end() && !list[in->slot - 1].wear) {

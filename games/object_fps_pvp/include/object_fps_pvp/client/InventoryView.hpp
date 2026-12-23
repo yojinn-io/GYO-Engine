@@ -162,6 +162,9 @@ struct InventoryDrop final {
 // holder's (world::PlanMove changes no places there), which the page says before it asks.
 enum class WearDrop : std::uint8_t { Nothing, Wears, Taken };
 [[nodiscard]] WearDrop WearDropOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
+// Whether the row dragged is over another slot that its item does not go in (sim::GoesIn), which the page says before it
+// is let go; false for a holder whose slots the page does not know (the stash).
+[[nodiscard]] bool OverWrongKind(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its
 // rows' holder is stash, their slot the stashed item's place in it plus one. A carried item onto the stash (a row of it

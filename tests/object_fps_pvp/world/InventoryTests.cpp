@@ -1314,7 +1314,7 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     const std::vector<std::pair<PW::CarriedItem, std::string>> bad = {
         {Entry("ghost", "pack_2", 0, 0), "no item has this id"},
         {Entry("nail_ammo", "pocket_1", 0, 10), "the container has no slot of this name"},
-        {Entry("pack_basic", "pack_2", 0, 0, {Entry("nail_ammo", "pack_1", 0, 1)}), "contents for a container that is not worn"},
+        {Entry("pack_basic", "pack_2", 0, 0), "the item does not go in a slot of kind 'pack'"},
         {Entry("nail_ammo", "pack_1", 0, 10), "an earlier entry took the slot"},
         {Entry("nail_ammo", "pack_2", 0, 61), "count is not from 1 to the item's stack"},
         {Entry("nailer_v2", "pack_2", 13, 0), "more rounds than the magazine holds"},
@@ -1353,8 +1353,8 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     REQUIRE_MESSAGE(plan.items.size() == 1U, "[pvp-i4d-plan-keep-children] nothing inside the refused container is made");
     CHECK(plan.items.front().item.definition == ItemIndex(rules.items, "nailer_v2"));
     CHECK(plan.active.slot == 1U);
-    CHECK_MESSAGE(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("pack_basic", "pack_2", 0, 0)}), Entry("pack_basic", "pocket_1", 0, 0)}).refused.empty(),
-                  "[pvp-pack-refused-entry] empty ones are carried");
+    CHECK_MESSAGE(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0), Entry("pack_basic", "pocket_1", 0, 0)}).refused.empty(),
+                  "[pvp-pack-refused-entry] an empty one is carried");
     // Refused for its kind, before what it holds is looked at: nothing inside made either.
     const PW::CarriedPlan kind = PW::PlanCarried(rules, 7, List{Entry("pack_basic", "primary", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60)})});
     REQUIRE(kind.refused.size() == 1U);

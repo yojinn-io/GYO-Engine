@@ -18598,6 +18598,84 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground*",
    "expect": "pvp\\-worn\\-first\\-prompt"
+  },
+  {
+   "id": "pvp-not-here-container",
+   "what": "over a pack's slot the drag does not say that a pack does not go in",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (container) slots = &rules.items[*container].container;",
+   "replace": "static_cast<void>(container);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: over a slot its item does not go in*",
+   "expect": "pvp\\-not\\-here\\-said"
+  },
+  {
+   "id": "pvp-not-here-corpse",
+   "what": "over a corpse's weapon slot the drag does not say that nails do not go in",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "(inventory.corpse && !inventory.searched.empty() && ",
+   "replace": "(false && ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: over a slot its item does not go in*",
+   "expect": "pvp\\-not\\-here\\-said"
+  },
+  {
+   "id": "pvp-not-here-stash",
+   "what": "a stash's place is taken for a character's slot",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "(inventory.corpse && !inventory.searched.empty() && ",
+   "replace": "(!inventory.searched.empty() && ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: over a slot its item does not go in*",
+   "expect": "pvp\\-not\\-here\\-said"
+  },
+  {
+   "id": "pvp-not-here-itself",
+   "what": "over its own slot the drag says that the item does not go in",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "|| (from.holder == to->holder && from.slot == to->slot)) return false;",
+   "replace": ") return false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: over a slot its item does not go in*",
+   "expect": "pvp\\-not\\-here\\-said"
+  },
+  {
+   "id": "pvp-not-here-unsaid",
+   "what": "over a slot it does not go in the drag says only what is dragged",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "} else if (gesture.drag && OverWrongKind(",
+   "replace": "} else if (gesture.asking && OverWrongKind(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-not\\-here\\-said"
+  },
+  {
+   "id": "pvp-pack-nested-again",
+   "what": "a pack goes into a pack",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "assets/object_fps_pvp/items/pack_basic/item.json",
+   "find": "\"slots\": [\"backpack\", \"pocket\"]",
+   "replace": "\"slots\": [\"backpack\", \"pocket\", \"pack\"]",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans: a pack picked up is worn when none is*",
+   "expect": "pvp\\-pack\\-not\\-nested"
   }
  ]
 }

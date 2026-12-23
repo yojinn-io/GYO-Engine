@@ -87,8 +87,7 @@
       "name": "バックパック",
       "slots": [
         "backpack",
-        "pocket",
-        "pack"
+        "pocket"
       ],
       "container": [
         {

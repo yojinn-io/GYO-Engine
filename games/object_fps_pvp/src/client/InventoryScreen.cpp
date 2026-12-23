@@ -443,6 +443,8 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     if (const WearDrop wear = gesture.drag ? WearDropOf(rules, gesture.shown, gesture.drag->from, gesture.hovered) : WearDrop::Nothing; wear != WearDrop::Nothing) {
         const present::UiLine line = wear == WearDrop::Wears ? present::UiLine::ItemWear : present::UiLine::ItemWearTaken;
         dragged = present::Say(lines.lines, line, {{"item", dragged}}).value_or(dragged);
+    } else if (gesture.drag && OverWrongKind(rules, gesture.shown, gesture.drag->from, gesture.hovered)) {
+        dragged = present::Say(lines.lines, present::UiLine::ItemNotHere, {{"item", dragged}}).value_or(dragged);
     }
     bindings.Set("inv_drag_label", std::move(dragged));
     bindings.Set("inv_split_open", gesture.asking.has_value());

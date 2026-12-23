@@ -144,8 +144,8 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
     };
     const std::string id65(65, 'a');
     // The backpack's slots, as each file writes them.
-    const std::string packInDatabase = "\"slots\": [\n        \"backpack\",\n        \"pocket\",\n        \"pack\"\n      ]";
-    const std::string packShipped = "\"slots\": [\"backpack\", \"pocket\", \"pack\"]";
+    const std::string packInDatabase = "\"slots\": [\n        \"backpack\",\n        \"pocket\"\n      ]";
+    const std::string packShipped = "\"slots\": [\"backpack\", \"pocket\"]";
     const std::vector<Rule> rules{
         {"id", "\"id\": \"nail_ammo\"", "\"id\": \"" + id65 + "\"", "nail_ammo/item.json", "\"id\": \"nail_ammo\"",
          "\"id\": \"" + id65 + "\""},

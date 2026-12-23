@@ -2061,22 +2061,19 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     REQUIRE(match.Despawn(nails));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pvp-worn-first-prompt] an empty one: " << prompt());
     std::vector<K::EntityId> filling;
-    const auto fill = [&](const K::EntityId holder, const std::vector<object_fps_pvp::sim::EquipmentSlot>& slots) {
-        std::set<std::uint32_t> taken;
-        for (const K::EntityId id : match.Keys<PW::ItemIn>()) {
-            if (match.Get<PW::ItemIn>(id)->holder == holder) taken.insert(match.Get<PW::ItemIn>(id)->slot);
-        }
-        for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
-            if (taken.contains(slot) || !object_fps_pvp::sim::GoesIn(rules.items[*PW::FindItem(rules, "nail_ammo")], slots[slot - 1])) continue;
-            filling.push_back(7'400'100 + filling.size());
-            match.Insert(filling.back(), PW::Item{*PW::FindItem(rules, "nail_ammo")});
-            match.Insert(filling.back(), PW::ItemIn{holder, slot});
-            match.Insert(filling.back(), PW::Stack{60});
-        }
-    };
-    fill(own, rules.slots);
-    fill(worn, rules.items[match.Get<PW::Item>(worn)->definition].container);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-worn-first-prompt] an empty one, and room nowhere: " << prompt());
+    // (Every pocket: what of the player's own slots nails go in.)
+    std::set<std::uint32_t> taken;
+    for (const K::EntityId id : match.Keys<PW::ItemIn>()) {
+        if (match.Get<PW::ItemIn>(id)->holder == own) taken.insert(match.Get<PW::ItemIn>(id)->slot);
+    }
+    for (std::uint32_t slot = 1; slot <= rules.slots.size(); ++slot) {
+        if (taken.contains(slot) || !object_fps_pvp::sim::GoesIn(rules.items[*PW::FindItem(rules, "nail_ammo")], rules.slots[slot - 1])) continue;
+        filling.push_back(7'400'100 + slot);
+        match.Insert(filling.back(), PW::Item{*PW::FindItem(rules, "nail_ammo")});
+        match.Insert(filling.back(), PW::ItemIn{own, slot});
+        match.Insert(filling.back(), PW::Stack{60});
+    }
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-pack-not-nested] an empty one, and room only in the one worn: " << prompt());
     putNails(7'400'003);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == first; }), "[pvp-worn-first-prompt] nails in it again: " << prompt());
     for (const K::EntityId id : filling) REQUIRE(match.Despawn(id));
@@ -5918,6 +5915,9 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Frames(10);
     CHECK_MESSAGE((wornBy(first, own) && wornBy(second, corpse)), "[pvp-worn-first] nothing moved");
     CHECK_MESSAGE(said() == "先に自分のバックパックを下ろしてください", "[pvp-worn-first] nothing asked: no refusal of the Match's in its place: " << said());
+    // Into the one worn neither: a pack goes in no pack.
+    CHECK_MESSAGE(heldOver(RowCentre(setup, "inv_pack_cell", 5)) == "バックパック → 入らない", "[pvp-not-here-said]");
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return said() == "その枠には入らない"; }) && wornBy(second, corpse)), "[pvp-pack-not-nested] " << said());
     // One's own put down from its cell, the other is put on.
     DragFromTo(setup, mine(), OffPage(setup));
     CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(first) != nullptr; }) && whole(first, 25)), "[pvp-wear-cell] one's own to the ground, whole");
