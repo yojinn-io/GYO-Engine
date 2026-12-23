@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 
 #include <algorithm>
@@ -64,17 +65,26 @@ StashRefusalCode RefusalOf(const PW::PlaceProblem problem) {
     return StashRefusalCode::NoSuchSlot;
 }
 
-// A move from one carried slot to another (CarriedPlacer::Move) has no other refusals: it reaches the carried tree alone.
+// Of a move from one carried slot to another (CarriedPlacer::Move). The last ones are the World's alone: a player's state,
+// its reach, a search and a count asked, which a save has none of.
 StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     switch (refusal) {
     case PW::ItemRefusal::Gone: return StashRefusalCode::NoEntry;
+    case PW::ItemRefusal::NoSuchSlot: return StashRefusalCode::NoSuchSlot;
     case PW::ItemRefusal::WrongKind: return StashRefusalCode::WrongKind;
     case PW::ItemRefusal::NotEmpty: return StashRefusalCode::NotEmpty;
     case PW::ItemRefusal::Cycle: return StashRefusalCode::Cycle;
     case PW::ItemRefusal::TooDeep: return StashRefusalCode::TooDeep;
     case PW::ItemRefusal::SlotTaken: return StashRefusalCode::SlotTaken;
-    default: return StashRefusalCode::NoSuchSlot;
+    case PW::ItemRefusal::NoPlayer:
+    case PW::ItemRefusal::NotPlaying:
+    case PW::ItemRefusal::NotAlive:
+    case PW::ItemRefusal::OutOfReach:
+    case PW::ItemRefusal::BadCount:
+    case PW::ItemRefusal::NotRevealed:
+    case PW::ItemRefusal::WornFromSave: break;
     }
+    GYO_UNREACHABLE();
 }
 
 // Whether a carried item goes into the stash as it is: one that holds others only where it is worn goes empty.

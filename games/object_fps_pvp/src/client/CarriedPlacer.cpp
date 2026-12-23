@@ -1,5 +1,7 @@
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <utility>
 #include <variant>
@@ -117,8 +119,9 @@ MovedItem CarriedPlacer::Move(const std::span<const std::size_t> item, const std
                                   std::swap(moved, with);
                                   std::swap(moved.slot, with.slot);
                               },
-                              // In the slot already; a move makes no other effect.
-                              [](const std::monostate&) {}, [](const PW::SplitNew&) {}, [](const PW::DetachItem&) {}},
+                              [](const std::monostate&) {},  // in the slot already
+                              // A move neither splits nor drops.
+                              [](const PW::SplitNew&) { GYO_UNREACHABLE(); }, [](const PW::DetachItem&) { GYO_UNREACHABLE(); }},
                plan.effect);
     Index();
     return MovedItem{std::nullopt, plan.left};
