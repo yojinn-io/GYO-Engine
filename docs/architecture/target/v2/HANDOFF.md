@@ -6,15 +6,14 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 ## 現況
 
-（2026-12-22 主會話更新；master `a9fc8e5f7`）
+（2026-12-23 主會話更新；master `e28c10593`）
 
 - **方針**：做新功能，照 `-1222-features-round1` 的順序。第 1 輪：撤離與回程、部位傷害資料化；第 2 輪：怪物本體與大腦（M1、M2）、尋路（N1、M3）、寶箱與戰利品表（I7）、怪物掉落（M4）；第 3 輪：任務白板與解謎（先研究）、Boss。設定頁重整＋開發者模式可隨時並行。先放著：#518、場景編輯器、#429 門。
-- **進行中的卡**（都是 Opus 5.6／high，12-22 開）：撤離與回程（`local_669329e6`，`v8-product-pvp-extraction-loop`，12-22 動工前核准，分三個 PR：單人（#591 已合併）→生存（進行中）→合作）；重生時方向閃一下（`local_d611b5f8`，`v8-product-pvp-respawn-yaw`，PR #595 草稿，合併排在 #592 之後）；尋路（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，12-23 動工前核准，三批，第 1 批實作中）。怪物本體 M1（`local_f6654239`，`v8-product-pvp-monster-body`，12-23 開卡；宣告 `7b2d18ae6` 主會話審過，**等使用者核准動工與 Q1**（怪物死後方塊怎麼收，建議 A 變暗 3 秒後消失）；第 1 個 PR 等 #592 合併）。
-- **待開卡（brief 已寫好，等使用者的下一則訊息開；app 不讓別的回合開卡）**：寶箱與戰利品表 I7（`v8-product-pvp-loot-tables`）、設定頁重整與開發者模式（`v8-product-pvp-settings-page`）；brief 在主 checkout `build/evidence/pending-card-briefs/`。
+- **進行中的卡**（都是 Opus 5.6／high，12-22 開）：撤離與回程（`local_669329e6`，`v8-product-pvp-extraction-loop`，12-22 動工前核准，分三個 PR：單人（#591 已合併）→生存（進行中）→合作）；重生時方向閃一下（`local_d611b5f8`，`v8-product-pvp-respawn-yaw`，PR #595，L1 綠、突變已分類，只差 Mac 段；合併排在 #592 之前）；尋路（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，12-23 動工前核准，三批，第 1 批實作中）。怪物本體 M1（`local_f6654239`，`v8-product-pvp-monster-body`，12-23 開卡；宣告 `7b2d18ae6`，12-23 動工前核准、Q1-A，實作中；第 1 個 PR 等 #592 合併）；寶箱與戰利品表 I7（`local_c9520fc2`，`v8-product-pvp-loot-tables`，12-23 開卡，寫宣告中）；設定頁重整與開發者模式（`local_e1961310`，`v8-product-pvp-settings-page`，12-23 開卡，寫宣告中）。
 - **harness**：方案 #528 的批次與 #576、#579、#581 都已合併，流程照 `card-flow.zh-Hant.md`；#585 起不寫 dev_log（第 4.7 節）。各批的內容在合併列與冷庫（代號 `v8-arch-gyo2-harness-*`）。留到以後：Mac 的 `CCACHE_BASEDIR` 與 push 關卡改擋（功能之後）。**里程碑 23/23，已到**：全量突變 `milestone-1` 12-23 02:41 起在 Linux 主機跑（對象 `a9fc8e5f7`、6427 條、5 段各 2.3 核，留 4 核給本機檢查；使用者原話「如果Linux閒置的好，現在跑全量可以嗎」；估到 12-23 下午，保守上限到晚上）。**接下來**：`collect` → `classify` → 存活與舊的未分類（#558、#579，`local_611010c9`）分類完 → `miss-rate` → `snapshot --previous`（另開 PR）→ 清點 → `tools/milestones.json` 追加一筆；`miss-rate` 要在追加之前跑。指令與估時：主 checkout `build/evidence/v8-arch-gyo2-harness-mutation-tool-fixes/milestone-estimate/`。
 - **冷庫的一次性搬家**：**已完成**（使用者 12-21 定在 ledger 合併後，`-1221-cold-migration-after-ledger`）。名單是圖書管理員定案（移 950、留 312；主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`）。第 1 步 #567 標記 949 件（1 件原本已有同一個標記）；第 2 步 #568 `tools/cold_store.py move` 一次搬 950 件、712 個代號，索引 `docs/cold-index.tsv`（`commit` 欄都是 `2aba71e9f`）；#569 圖書管理員改 `docs/architecture/README.md` 那行。查舊文件用 `tools/cold_lookup.py <代號或原路徑>`。
 - **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。架構健檢會話的記憶檔（約 72 KB、大半過時）：使用者 12-21 指示由那個會話下次開工時自己整理，提示寫在它的記憶檔開頭。
-- **等回報**：上面的卡；harness 審核的後續小卡（`local_8a1e0f9c`，`v8-arch-gyo2-harness-audit-followups`，12-22 動工前核准、實作完成；#594 已合併，跟上後開 PR）；加上背包與裝備畫面改版（`local_1d21ee17`，`v8-product-pvp-inventory-ui-layout`，12-22 動工前核准、實作中；PR #592，含互換機制，使用者已試過並同意檢查通過後合併；排在 #591 之後）。macOS 選配卡與 mutation.selection 卡已封存、遠端分支已刪（12-22 使用者）。
+- **等回報**：上面的卡；harness 審核的後續小卡（`local_8a1e0f9c`，#597 已合併，等最後回報後搬宣告、封存）；突變分段按時間平均（`local_611010c9`，`v8-arch-gyo2-harness-mutation-balance`，PR #598，規則類，跟上 master 中）；加上背包與裝備畫面改版（`local_1d21ee17`，`v8-product-pvp-inventory-ui-layout`，12-22 動工前核准、實作中；PR #592，含互換機制，使用者已試過並同意檢查通過後合併；補測試後的 Linux 段已過；#595 合併後跟上，並在最後的 head 全部重跑突變）。macOS 選配卡與 mutation.selection 卡已封存、遠端分支已刪（12-22 使用者）。
 - **開著的 PR**：#518、#429 延後。
 - **其他已合併**：#561 Windows CRT 複製的競爭條件（同一產品的多個 target 平行寫同一個執行時檔；`GyoRuntimeDeployment.cmake` 的 CRT、`--native`、`--runtime` 三處加順序，測試 `cmake.RuntimeDeployment`）。起因：#556 合併後的 push run 50717992076 Windows 偶發失敗；同 run 的 macOS 失敗是 runner 連不上 codeload.github.com。 #563、#564、#565：標號格式（決定 `-1221-label-format`，本文在 `card-flow.zh-Hant.md` 第 2 節）。 #570：常駐文件的漢字標號換成固定格式。
 - **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」（使用者 12-22 定排在功能之後，`-1222-basedir-after-features`）。文件段已改成會擋（記成不通過）。
@@ -22,7 +21,8 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 - **分支與工作樹的清理**（12-21 使用者核准）：遠端只留 `master`、`gyo2`（受保護、鎖定，使用者定留著）與 #518、#429 的分支；已合併的遠端分支 36 條、本地分支約 380 條、工作樹 22 棵、本地多出的 snapshot tag 439 個已刪。只在本地、master 或冷庫文件引用其 commit 的分支，以及沒合併也沒 PR 的舊分支與 spike、演示分支，共 16 條，推成 tag `archive/<分支名>` 後刪（例：狀態機宣告修訂 8 引用的 `claude/gyo2-state-machine-520d19` 25c3949b → `archive/gyo2-state-machine-520d19`；pointrun 演示 → `archive/pointrun-demo-tmp`）；文件裡寫的分支名找不到時，先查同名的 `archive/` tag。
 - **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條＋`merge_step.py catalogs`）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。卡片工作樹裡的證據，合併前由主會話複製到主 checkout（`-1221-evidence-copy-before-merge`）。
 - **觸發已到、還沒開卡**（條件是「搬 master 之後」，#539 起到齊；主會話 12-22 才列給使用者，建議排在功能第 1 輪之後）：Engine 模組的設計審核、macOS 全螢幕關 VSync 約 56 FPS、過場接上景深、編譯警告旗標收成共用函式；另有遊戲改用 Engine 預設字型（觸發 12-17 到齊）。
-- **等使用者的**：怪物本體的動工核准與 Q1；harness 後續小卡與分段改善（`-harness-mutation-balance`）的「合併」，兩個都還在收尾。S2 會用到安全屋的 Goxel 圖，能不能先用現有的圖等撤離卡的宣告查完再問。
+- **Mac**：12-23 04:10～約 13:18 停擺（新編譯的程式啟動不了），已恢復；起因推斷是除錯器開的授權視窗，Mac 上不用 lldb（〈後續小事〉「lldb」列）。大型建置同時一張，順序：尋路的增量建置 → #595 → 其餘由主會話排。
+- **等使用者的**：分段改善（`v8-arch-gyo2-harness-mutation-balance`，#598）的「合併」，跟上 master、L1 重跑後再問；撤離第 2 個 PR 看畫面。
 
 ## 決定（使用者）
 
@@ -85,3 +85,5 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 | `v8-arch-gyo2-1223-backpack-extract-exclusive` | **背包和撤離互斥；背包頁不顯示這一局的剩餘時間**（2026-12-23 使用者，原話「背包打開時你按不了撤離，撤離時，你開不了背包。」）。現況已大致如此（`OpenInventory` 的 `DepartureStaying()`；背包開著按 E 沒作用），#592 補兩個方向的測試與 E 送出到確認之間的空檔。剩餘時間：背包頁不透明，會蓋住 HUD 的「残り」；使用者同日決定不在背包頁顯示（原話「背包裡不需要」），是 `-1222-extraction-approved` Q3-A「一直顯示剩餘時間」的例外，不是缺陷。 |
 | `v8-arch-gyo2-1223-merge-594` | **合併 #594 突變工具的修補（規則類）**（2026-12-22「CI 綠了就合併 #594」、12-23「B」；條件：CI 綠、Windows `mutation.selection` 60 s 內）。merge `a9fc8e5f7`；核准頁＝PR 說明；L1 兩個必過平台綠（run 51116677653，head `88883b8bb`，含當時的 master `b8dec3282`）；`mutation.selection` 23.52 s（第一輪 69.09 s 超過停止條件，只改測試減少 git 子程序；第二輪因測試檔名含雙引號在 Windows 失敗，拿掉）。突變：條款全 killed；Linux 175 條殺 173、存活 2 已登記；上限切掉 183 條，其中改動行 101，69 條沒有人跑過（全量只跑清單、補不到，由該卡另外在 Mac 上跑）。敵對式檢查 blocker 0（`899a4e69b`），之後的差異由主會話讀過。`rule-class` 3、`catalogs` 0、文件段 0、merge-tree 乾淨。用修好的選取回頭比對 #587：漏驗 0 行。 |
 | `v8-arch-gyo2-1223-night-push` | **夜間盡量往前推，開卡直接開**（2026-12-23 使用者睡前，原話「我去睡覺了，你盡量往前推，開卡直接開就好」）。主會話的讀法：照常設授權合併非規則類、排主機與 Mac、審宣告、派工；上段的動工前核准、規則類的合併、看得到的畫面、下載、起視窗仍等使用者醒來。 |
+| `v8-arch-gyo2-1223-merge-597` | **合併 #597 harness 審核的後續（規則類）**（2026-12-23 使用者，原話「合併」）。merge `e28c10593`；核准頁＝PR 說明，沒有待決；L1 兩個必過平台綠（run 51150012486，head `4d9c89f44`，含 `4bbc781be`）；敵對式檢查兩次、差異主會話讀過。`rule-class` 3、`catalogs` 0、文件段 0、merge-tree 乾淨。把 `-1223-standing-open-archive-mac` 的三項授權寫進 card-flow。方案與規則效果表（代號 `v8-arch-gyo2-harness`）同時搬冷庫。 |
+| `v8-product-pvp-monster-body-approved` | **怪物本體 M1：動工前核准；Q1-A**（2026-12-23 使用者，原話「怪物本體，可以動工了。」；主會話問的是「讓怪物本體卡照 A 動工嗎」；依據宣告 `7b2d18ae6`）。Q1：怪物死後的方塊 A 變暗、3 秒後消失←選／B 0.5 秒／C 留到重生。血量 150、弱點 2 倍、只放訓練場；怪物一律會受傷，不受「不傷玩家」規則影響。 |
