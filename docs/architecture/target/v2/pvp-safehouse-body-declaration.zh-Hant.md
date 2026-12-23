@@ -297,7 +297,7 @@ Tab     選槍，按「装備」        存檔：背包格 → 空的武器格  
 
 用 `entry.carried`、`held() == heldBefore`、`"safehouse"`、`empty-handed` 等字樣搜過 `tests/object_fps_pvp`〔讀〕，要改的是上表這些。只跟著改寫檔名或格式的另有 `RuleLayerTests.cpp:166`、`:353`、`:356`、`:397`、`:415` 與 `WorldTestSupport.hpp:798`。訓練圖的 `HandInTests.cpp:331-344`、`ClientTests.cpp:3799`、`:7472` 不變。搜尋靠字樣，可能有漏；漏掉的算進第 5.5 節第 3 項。
 
-實作時多出 1 條：`ClientTests` 的「client: inventory: single player: the search's column…」在安全屋開 Tab 看搜尋欄。安全屋的 Tab 現在讀存檔、沒有搜尋欄，所以改用不穿存檔的安全屋（`entry` 是 `none`）來測，守的性質不變。
+實作時多出 2 條（第 5.5 節第 3 項的上限是 5）。一是 `SafehouseTests` 的「a stage where players take no damage」在安全屋開一槍：安全屋現在不能開槍，改用不穿存檔的安全屋開那一槍，守的「場地規則不受傷」不變。二是`ClientTests` 的「client: inventory: single player: the search's column…」在安全屋開 Tab 看搜尋欄。安全屋的 Tab 現在讀存檔、沒有搜尋欄，所以改用不穿存檔的安全屋（`entry` 是 `none`）來測，守的性質不變。
 
 `docs/mutations.json` 裡 `find` 引用到舊寫法的條目（至少 `:9806`）跟著改寫，屬核對清單。
 

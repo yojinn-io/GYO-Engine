@@ -22,6 +22,7 @@
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
+#include "object_fps_pvp/world/WearItems.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
@@ -9703,6 +9704,7 @@ TEST_CASE("client: worn save: an item the game does not know stays in the save, 
 
 TEST_CASE("client: worn save: a save that does not read: the player comes in empty-handed, the game goes on") {
     TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
     const std::string path = PC::SavePath(directory.Utf8());
     {
         std::ofstream broken(path, std::ios::binary);
@@ -10285,7 +10287,10 @@ struct WornStage {
     }
     // The save says what the World's player wears, and nothing lies on the ground.
     void CheckWorn(const std::string& after) {
-        CHECK_MESSAGE(FramesUntil(*setup, [&] { return Worn() == Save().carried; }), "[pvp-wear-way] worn: " << after);
+        // The save's list in the slots' order, as what is worn is listed.
+        const auto said = [&] { return PW::WornList(*World().Resource<PW::GameRules>(), 1, Save().carried); };
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return Worn() == said(); }), "[pvp-wear-way] worn: " << after);
+        CHECK_MESSAGE(said().size() == Save().carried.size(), "[pvp-wear-way] all of it: " << after);
         setup->Frames(5);
         std::size_t ground = 0;
         for (const K::EntityId id : World().Entities()) ground += World().Get<PW::Item>(id) != nullptr && World().Get<PW::OnGround>(id) != nullptr ? 1 : 0;

@@ -369,7 +369,10 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     const Shot field = ShootOnce(ShippedContent(), Stage("field"));
     CHECK(field.hp == full - 25'000);
     CHECK(field.hits == 1);
-    const Shot safe = ShootOnce(ShippedContent(), Stage("safehouse"));
+    // Where the save's items are worn no gun fires (WearTests): the shot is on a safehouse where none are.
+    auto armed = std::make_shared<PW::GameContent>(*ShippedContent());
+    armed->rules.stages[Stage("safehouse")].layer.tables.entry.carried = sim::CarriedEntry::None;
+    const Shot safe = ShootOnce(armed, Stage("safehouse"));
     CHECK_MESSAGE(safe.hp == full, "[pvp-safe-no-shot-damage] a shot takes no HP in the safehouse");
     CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Player, "[pvp-safe-no-shot-damage] the shot still meets the player");
     CHECK(safe.shot.damage == 0);
