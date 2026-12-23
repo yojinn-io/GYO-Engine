@@ -1,9 +1,14 @@
 #include "client/ItemRequestsSent.hpp"
 
 #include "client/SystemMounts.hpp"
+#include "gyo/GameConfig.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "world/Wielding.hpp"
 
+#include "engine/base/Log.hpp"
+
+#include <algorithm>
 #include <random>
 #include <string>
 #include <utility>
@@ -42,8 +47,14 @@ std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& 
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }
 
+// Each request's result comes here once, whether or not a page shows it: into the log too.
 void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
-    std::erase_if(requests.pending, [&result](const PW::ItemRequest& sent) { return sent.request == result.request; });
+    const auto sent = std::find_if(requests.pending.begin(), requests.pending.end(), [&](const PW::ItemRequest& each) { return each.request == result.request; });
+    if (sent != requests.pending.end()) {
+        const std::string why = result.refused ? " refused: " + std::string(present::LineId(RefusalLine(*result.refused))) : " done";
+        Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "items: item " + std::to_string(sent->op.item) + why);
+        requests.pending.erase(sent);
+    }
     requests.recent.push_back(result);
     if (requests.recent.size() > kRecentItemResults) requests.recent.erase(requests.recent.begin());
 }

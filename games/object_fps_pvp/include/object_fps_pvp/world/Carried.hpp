@@ -122,10 +122,19 @@ struct CarriedPlan final {
 // in hand).
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 
+// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it. A new state
+// is one PlanWear tells two items of a kind apart by too (world/WearItems.cpp).
+template <class Insert>
+void InsertStates(const PlannedItem& item, const K::EntityId id, Insert&& insert) {
+    if (item.weapon) insert(id, WeaponTiming{});
+    if (item.magazine) insert(id, *item.magazine);
+    if (item.stack) insert(id, *item.stack);
+}
+
 // What a plan's items are made of, the one mapping both ways of making them use: each item, in the plan's order (a
 // container before what is inside it), is spawned with its Item and its ItemIn (spawn(Item, ItemIn) -> Result<EntityId,
 // KernelError>; its holder the player or the container made for its parent), then given what its kind has
-// (insert(entity, component)): a weapon its WeaponTiming, one with a magazine its Magazine, a stackable item its Stack.
+// (InsertStates): a weapon its WeaponTiming, one with a magazine its Magazine, a stackable item its Stack.
 template <class Spawn, class Insert>
 GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& plan, const K::EntityId holder, Spawn&& spawn, Insert&& insert) {
     std::vector<K::EntityId> made;
@@ -135,9 +144,7 @@ GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& p
         auto id = spawn(item.item, ItemIn{item.parent ? made[*item.parent] : holder, item.slot});
         if (!id) return GYO::Engine::Base::Err(std::move(id).error());
         made.push_back(*id);
-        if (item.weapon) insert(*id, WeaponTiming{});
-        if (item.magazine) insert(*id, *item.magazine);
-        if (item.stack) insert(*id, *item.stack);
+        InsertStates(item, *id, insert);
     }
     return {};
 }
