@@ -13690,8 +13690,8 @@
     "inventory-i4-corpse-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
-   "find": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {\n",
-   "replace": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(0)) {\n",
+   "find": "        if (const auto slots = StandingSlots(*rules_, *standing_, holder)) {\n",
+   "replace": "        if (const auto slots = StandingSlots(*rules_, *standing_, 0)) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a corpse*",
    "expect": "pvp-i4cs-corpse-not-searchable"
@@ -13764,13 +13764,13 @@
   },
   {
    "id": "pvp-i4m-show-ground-container",
-   "what": "what is inside a container on the ground is taken as a player's (the container's holder looked up among the held items only)",
+   "what": "what is inside a container on the ground is taken as a player's (what lies on the ground counts as one)",
    "guards": [
     "inventory-i4-move-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const bool inside = anyItem.Contains(root);",
-   "replace": "        const bool inside = items.Get<Item>(root) != nullptr;",
+   "find": "{ return revealed.Contains(holder); };",
+   "replace": "{ return revealed.Contains(holder) || ground.Contains(holder); };",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match and two Clients*",
    "expect": "pvp-i4m-show-contents"
@@ -14017,8 +14017,8 @@
     "inventory-i4-death-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (inside || corpses.Contains(root)) contained.emplace_back(id, root);",
-   "replace": "        if (inside) contained.emplace_back(id, root);",
+   "find": "        if (items.Contains(holder) || !isPlayer(root)) contained.emplace_back(id, root);",
+   "replace": "        if (items.Contains(holder)) contained.emplace_back(id, root);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: corpses: every Client sees*",
    "expect": "pvp-i4death-corpse-hidden"
@@ -15756,7 +15756,7 @@
     "inventory-i4-corpse-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
-   "find": "    if (holders.corpses.Contains(id)) return true;\n",
+   "find": "    if (StandingSlots(rules, holders.standing, id)) return true;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a corpse*",
