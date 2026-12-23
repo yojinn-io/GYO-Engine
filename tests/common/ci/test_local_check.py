@@ -365,6 +365,19 @@ class CheckTests(WorkspaceTest):
         entry, _, _ = self.run_check({"result": "passed"}, {"result": "passed"})
         self.assertTrue(entry["passed"])
 
+    def test_a_degraded_check_that_ends_beside_another_is_no_failure(self):
+        self.code_change()
+        beside = {"tree": self.ws.repository.tree(), "branch": self.ws.repository.branch(), "passed": True,
+                  "build": "degraded", "linux": {"result": "degraded"}}
+
+        def linux_segment(*_):
+            self.ws.records.append("records", beside)
+            return {"result": "degraded"}
+        with mock.patch.object(local_check, "mac_segment", return_value={"result": "passed"}), \
+             mock.patch.object(local_check, "linux_segment", side_effect=linux_segment):
+            entry = local_check.check(self.ws.repository, None, self.ws.records)
+        self.assertEqual((entry["build"], entry["passed"]), ("degraded", True))
+
     def test_a_failure_on_another_branch_takes_back_the_degraded_pass(self):
         self.code_change()
         tree, branch = self.ws.repository.tree(), self.ws.repository.branch()

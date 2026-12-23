@@ -41,7 +41,7 @@
 
 ### (4) Mac 起不了新程式時的替代路徑
 
-- **`local_check.py run --only linux`**：跑文件段與 Linux 段。紀錄寫 `mac: not run`、`build: linux-only`、`passed: false`，所以 push 關卡與沿用都不會把它當通過。結束碼：Linux 段過 3（不是 0，免得被當成通過）、失敗或主機不可用 1。同分支已有完整通過的紀錄時照樣沿用（結束碼 0）；只有「主機不可用」的紀錄不沿用，Linux 段照跑。「主機不可用」的那次原本記成通過；之後同一棵樹的 Linux 段若失敗，那筆通過就作廢，push 關卡與沿用都不再認它。Linux 段失敗過的樹，之後遇到主機不可用也記成失敗，不會變回「主機不可用、通過」；別的分支上的失敗一樣算。push 關卡只認完全相同的樹：只差文件的舊 commit 不會跟著作廢。
+- **`local_check.py run --only linux`**：跑文件段與 Linux 段。紀錄寫 `mac: not run`、`build: linux-only`、`passed: false`，所以 push 關卡與沿用都不會把它當通過。結束碼：Linux 段過 3（不是 0，免得被當成通過）、失敗或主機不可用 1。同分支已有完整通過的紀錄時照樣沿用（結束碼 0）；只有「主機不可用」的紀錄不沿用，Linux 段照跑。「主機不可用」的那次原本記成通過；之後同一棵樹的 Linux 段若失敗，那筆通過就作廢，push 關卡與沿用都不再認它。Linux 段失敗過的樹，之後遇到主機不可用也記成失敗，不會變回「主機不可用、通過」；別的分支上的失敗一樣算。push 關卡只認完全相同的樹：只差文件的舊 commit 不會跟著作廢。另有兩處照現狀：(a) 失敗後 `--only linux` 通過，不算解除，要一次完整的 `run`；(b) 沿用只看最近 `reuse_window` 筆，更早的失敗不再算。
 - **`container_run.py plan --in-container`**：在 Linux 主機的容器裡 clone、configure、跑同一支 `plan`，把 `plan.json` 拿回來，之後的 `start` 照舊。台帳與各次的 `summary.json` 先送進去，選取的順序與估時才會和本機一樣。做法照 `respawn-yaw` 卡的 `plan_in.sh`（實際用過）。用完即刪容器與 volume；head 要先 push（`start` 本來就要）。
 - **驗收**：同一個 head 本機與容器各產一份 plan，`selection` 相同。Mac 與 Linux 的建置目標不同，若有差異逐條說明，不算失敗。
 

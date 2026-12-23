@@ -638,9 +638,10 @@ def check(repository: Repository, host: Host, records: Records, only_linux=False
         entry["build"], entry["reused"] = reused["build"], reused["tree"]
     else:
         entry.update((linux_alone if only_linux else build_segments)(repository, host, logs, records))
-        # A host out of reach does not take back its last word: with no build to stand on, the latest is a failure.
-        if entry["build"] == "degraded" and latest_build(repository, tree, branch, records):
-            entry["build"] = "failed"
+        if entry["build"] == "degraded":  # a host out of reach does not take back its last word
+            latest = latest_build(repository, tree, branch, records)
+            if latest and linux_failed(latest):
+                entry["build"] = "failed"
     entry["passed"] = entry["build"] in (*BUILT, "exempt") and not documents_block(entry)
     records.append("records", entry)
     return entry
