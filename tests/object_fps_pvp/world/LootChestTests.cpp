@@ -451,7 +451,8 @@ TEST_CASE("world: loot chest: a Local World fills and searches a chest in the sa
 }
 
 TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object; its box, slots and table are in the scene digest, its color is not") {
-    const PW::GameContent& content = *KnownChest(kBefore);
+    const auto known = KnownChest(kBefore);  // held: the references below are into it
+    const PW::GameContent& content = *known;
     const PW::SceneTables tables{.items = {content.weapons, content.items}, .loot = content.loot};
     const auto text = [](const std::string& more, const std::string& color = "[0.4, 0.3, 0.2]") {
         return R"({"version": 1, "id": "room", "objects": [{"id": 501, "set": "chests", "data": {"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [1.0, 0.6, 0.6], "color": )" +
