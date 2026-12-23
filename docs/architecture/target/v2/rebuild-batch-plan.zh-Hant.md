@@ -487,6 +487,7 @@ Engine 機制
 | **Mac 起不了新程式時，本機檢查與突變的 `plan` 都沒有替代路徑**：`local_check.py run` 沒有只跑 Linux 段的選項；`container_run.py plan` 一定要在本機跑 cmake configure。12-23 停擺時各卡都另寫腳本。做法候選：加 `--only linux`（紀錄照實寫 Mac 未跑、不算通過）、`plan` 可在 toolchain 容器裡跑 | #595 卡的最後回報（2026-12-23） | 下一次動 `build/ci/local/local_check.py` 或 `tests/common/mutation/container_run.py` 的批，或 Mac 再次停擺時 |
 | ~~**使用者直接在卡片上下的指示，主會話要等那張卡那一回合結束才知道**~~ **已完成**（card-flow 第 2、5.1 節）| 使用者提問（2026-12-23） | — |
 | **「使用者直接下的決定當下告訴主會話」要不要加 hook 提醒**：現在只有文字。做法候選：卡片會話的 `UserPromptSubmit` 提醒一行；代價是每句都提醒，分不出哪句是決定 | 主會話 2026-12-23（使用者「照建議」） | 文字規則寫進 card-flow 之後，再發生一次卡片沒轉告的時候 |
+| **SplitMix64 有四份**：Engine 三份私有的，寶箱卡在遊戲裡又寫一份。要不要收成一份、放哪一層 | 寶箱與戰利品表第 1 個 PR 的設計審查（2026-12-23） | 出現第五份，或下一次動 Engine 那三份之一的批 |
 | **已合併的 #558（1 條）與 #579（11 條）有存活突變沒分類**：用新版 `ledger.py unclassified` 對現有台帳分支實跑時看到；沒分類完，漏抓率不算數 | harness 審核後續卡的宣告（2026-12-22，主 checkout `build/evidence/v8-arch-gyo2-harness-audit-followups/unclassified-probe.txt`） | 突變工具修補合併後、里程碑的突變全量之前 |
 | **只宣告 macOS 的 Go service 或 `release_evidence` 會報錯，只有 macOS 的遊戲卻是略過**：兩種處理不一致；現在沒有這樣宣告的產品 | #586 macOS 選配的純淨審查 3 與最後回報（2026-12-22） | 第一個只宣告 macOS 的 service 或實機證據出現時 |
 | **releasing 文件寫 `object_fps_pvp` 宣告了兩項實機證據，實際沒有**：`docs/releasing.zh-Hant.md:146`、`:307`、`:321`（日文版同），master 上沒有任何 JSON 含 `release_evidence`，也沒有這個遊戲的 `checks.json`；照文件操作會和實際不符 | #586 卡的最後回報（範圍外發現，2026-12-22） | 下次改 `docs/releasing.*`，或下次發 `object_fps_pvp` 之前 |
