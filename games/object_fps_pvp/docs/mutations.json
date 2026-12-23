@@ -9362,7 +9362,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (plan.refused) return;",
-   "replace": "    if (plan.refused) {\n        if (auto record = step.players.GetMut<PickupRecord>(used.actor)) record->tick = used.tick;\n        return;\n    }",
+   "replace": "    if (plan.refused) {\n        if (auto record = step.players.GetMut<PickupRecord>(actor)) record->tick = tick;\n        return;\n    }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup that moves*",
    "expect": "pickup-record-refused"
