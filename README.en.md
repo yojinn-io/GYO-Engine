@@ -76,5 +76,6 @@ Games are selected by `games.csv` and tools by `tools.csv`, never inferred from 
 - [Error-handling contract (Result / Error / Assert)](docs/architecture/error-handling.md)
 - [Register of cross-component rules](docs/cross-component-rules.md)
 - [Registering and selecting tools](docs/tool_projects.md)
+- Release guide ([日本語](docs/releasing.ja.md), [繁體中文](docs/releasing.zh-Hant.md))
 
 The enabled games are `object_connect`, a 2D puzzle game, and `object_fps_pvp`, a networked shooter. They are independent projects: deleting either leaves the engine and the other products working.

@@ -291,6 +291,8 @@ Engine 機制
 | **不可發布的工具的 `--runtime` 也寫同一目錄**：`GyoTools.cmake:117-124` 的不可發布工具輸出到 `_tools/<tool>/bin`；同一個工具有兩個以上這種執行檔時，它們的 `--runtime` 寫同一個目錄、彼此沒有順序（#561 修的是產品目錄）。現在有沒有這種工具：未確認〔會動到：`gyo_copy_runtime_dlls`〕 | #561（`v8-arch-gyo2-win-crt-copy-race`）宣告第 5 節，2026-12-21 | `v8-product-pvp-extraction-coop` 合併後：開建置小卡（警告旗標） |
 | **game 的非主執行檔不在 `--runtime` 的鏈上**：`GyoGameProject.cmake:97`、`:172` 的非主執行檔輸出到該目錄的 `bin`，不在 #561 的依賴鏈上。現在唯一的非主執行檔（object_fps_pvp 的 match）已登記進產品，還沒觸發〔會動到：`gyo_copy_runtime_dlls`〕 | #561 宣告第 5 節、審查 nit 3，2026-12-21 | `v8-product-pvp-extraction-coop` 合併後：開建置小卡（警告旗標） |
 | **milestone-1 期間被上限切掉的自動突變沒有抽跑**：重放選取得到 411 條（#545 92、#549 15、#576 304），從沒有跑過；規則（card-flow 第 9 節）從下一個里程碑起算，不會回頭跑到它們。照同一個做法抽最多 200 條〔會動到：`tests/common/mutation/`〕 | 里程碑 `milestone-1` 報告第 1 節（2026-12-23） | `v8-arch-gyo2-milestone-1` 合併後：開突變工具小卡 |
+| **`object_fps_pvp` 複製後建不起來**：第二支程式 `match` 的 `gyo_install_product_target` 與 `add_dependencies` 寫死遊戲名，改用 `${GYO_GAME_ID}`；改好後把 `docs/creating_games.md`〈Manual copy〉的例外拿掉〔會動到：`games/object_fps_pvp/CMakeLists.txt`〕 | 圖書管理員 `v8-docs-librarian-leftovers` 的審查（2026-12-23） | `v8-product-pvp-extraction-coop` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
+| **工具與 UI、渲染的說明文件還是 master 的舊內容**：`docs/tool_projects.md`、`docs/ui_toolchain.md`、`docs/rendering_architecture` 兩語版（`GYO_APPS`、`projects.csv`、`GYO::Engine`、舊 shader 路徑）；`docs/checkup/architecture/README.md` 判準 3、4 仍以已移除的 framework 為準；`docs/framework/` 三份的程式已不在 | 同上 | `v8-product-pvp-extraction-coop` 合併後：交圖書管理員 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 

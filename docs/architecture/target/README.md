@@ -128,7 +128,7 @@
 | runtime-composition | DI 3 | 世界內容只經 Loading 進來（〔2026-12-23 加註〕這一半已被 [O-14](v2/orchestration.zh-Hant.md) 取代，`v8-arch-gyo2-world-gen`）；Player 與 Peer 是不同實體 | 新；entity-model §5.2 已加修訂註 |
 | naming | DI 1～3 | namespace 與目錄對應；詞性；禁止舊角色後綴 | 新 |
 | naming | DI 4 | 名字是概念的 tag；Engine 的名字只指 Engine 的概念（分層由 runtime-composition §4 引用） | 相容並加嚴：承接 `docs/architecture.md`〈Layers〉check 1；「名字乾淨不等於概念乾淨」一句是新增（使用者 2026-11-13） |
-| assets | DI 1～3 | 沒有資產總管物件；載入是外部服務、依請求序套用；內容身分是 (c) | 取代 `docs/architecture.md` 的 `AssetManager` 一句 |
+| assets | DI 1～3 | 沒有資產總管物件；載入是外部服務、依請求序套用；內容身分是 (c)（〔2026-12-23 加註〕已由 [asset](v2/asset.zh-Hant.md) 的條文取代，`v8-arch-gyo2-asset`） | 取代 `docs/architecture.md` 的 `AssetManager` 一句 |
 | 產品 `docs/object_fps_pvp/target/entity-model.zh-Hant.md` | E-3、E-7、E-12 | 配發策略；沒有孤兒元件；Tick 內不改成員 | 相容（措辭更新）：entity-model 同號條 |
 
 ### 資料契約（不屬於任何部件；已實作，位於 `docs/architecture/`）

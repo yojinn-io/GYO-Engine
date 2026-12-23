@@ -36,7 +36,8 @@ GYO-Engine/
 ```
 
 Dependencies point down only: products (games, tools, examples) use Plugins and the engine; Plugins use the engine; the
-engine includes neither. Nothing the engine ships names a product. The dependencies between Modules and Plugins are the
+engine includes neither. Nothing the engine ships names a product. A plugin ABI and dynamic loading stay forbidden
+(user, 2026-11-11, `v8-arch-kernel-delta-approved`). The dependencies between Modules and Plugins are the
 `depends` and `private_depends` columns of `config/modules.csv` and `config/plugins.csv`. The build links Modules from
 them, and the orchestration layer checks those of the units a Product carries.
 
@@ -47,9 +48,10 @@ Where a new piece goes is decided by the documents the [entry](architecture/READ
 [naming](architecture/target/naming.zh-Hant.md) Design Invariant 4 (a name in the engine refers only to the engine's own
 concepts). The Framework layer this section once described was removed with its code.
 
-The owner of a data format follows from what the format describes. A format that describes one asset, or one capability
-in the engine's own words, belongs to the Module that reads it (for example `gyo.ui` to `ui`). A format that says what
-things mean to one product belongs to that product. A document that needs both answers is two documents.
+The owner of a data format follows from what the format describes. A format that describes one asset belongs to the engine
+(user, 2026-11-04); a format that says what things mean to one product belongs to that product. A document that needs
+both answers is two documents. How assets combine was the Framework's to describe; formats of that kind that use only the
+engine's own words (`gyo.timeline`, `gyo.animation_rules`) are in Modules today.
 
 ## Build and project management
 
@@ -94,8 +96,8 @@ what is beside its executable. The catalog's Data Contract and the rules of proc
 
 - Tests are in `tests/`, not in the engine or the games (a Plugin's own tests are in its directory, and Go tests beside
   their package). No test source or macro enters a shipped program.
-- A pull request must pass L1 on linux-x64 and windows-x64 (`.github/workflows/cross-platform.yml`): every enabled game,
-  the default tools and the tests. macos-arm64 runs the same steps after a merge and blocks nothing
+- A pull request must pass the `CI gate` check (`.github/workflows/cross-platform.yml`). It runs L1 on linux-x64 and
+  windows-x64: every enabled game, the default tools and the tests. A change of documents only skips L1. macos-arm64 runs the same steps after a merge and blocks nothing
   (`.github/workflows/macos.yml`).
 - A release is prepared for one train, `tools` or one game, and its archives hold no engine SDK and no source. See the
   release guide ([日本語](releasing.ja.md), [繁體中文](releasing.zh-Hant.md)).

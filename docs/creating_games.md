@@ -74,8 +74,8 @@ cmake --preset dev -DGYO_GAMES=my_game -DGYO_TOOLS=
 cmake --build --preset dev --target gyo_my_game
 ```
 
-The runnable game is `build/target/my_game/bin/gyo_my_game` (with `.exe` on Windows), beside its libraries and
-`assets/my_game`. It can be started from any working directory. Use separate build trees and output roots
+The runnable game is `build/target/my_game/bin/gyo_my_game` (with `.exe` on Windows, beside the runtime DLLs), next
+to `assets/my_game`. It can be started from any working directory. Use separate build trees and output roots
 (`GYO_OUTPUT_ROOT`) for two configurations of the same game at once.
 
 ## Content
@@ -141,12 +141,15 @@ enables. An ordinary build of the game does not need Go. `games/object_fps_pvp` 
 3. Add a row for `my_variant` to `config/games.csv`.
 4. Build with `-DGYO_GAMES=my_variant`.
 
-The target names, the game's identity and its asset directory follow the new directory name, so no source change is
-needed. C++ namespaces and asset ids can stay as they are.
+The target names, the game's identity and its asset directory follow the new directory name, so a
+game like `object_connect` needs no source change. `games/object_fps_pvp/CMakeLists.txt` names the game itself for its
+second program, `match` (`gyo_install_product_target` and the `add_dependencies` after it): change both lines in a copy.
+C++ namespaces and asset ids can stay as they are.
 
 ## Tests
 
 Tests of the game are optional and go in `tests/my_game/`; checks run on the packaged game go in
-`build/acceptance/my_game/`. Both are added when the game is selected and the directory has a `CMakeLists.txt`. Do not
-put test code in the game's own directory. A game without its own checks still gets the common package checks.
+`build/acceptance/my_game/`. With `BUILD_TESTING` on, the build adds `tests/my_game/` when it has a `CMakeLists.txt`.
+With packaging on, it reads `build/acceptance/my_game/checks.json`; that directory needs a `CMakeLists.txt` only when a
+check has its own program (a probe). Do not put test code in the game's own directory. A game without its own checks still gets the common package checks.
 Releases: [日本語](releasing.ja.md), [繁體中文](releasing.zh-Hant.md).
