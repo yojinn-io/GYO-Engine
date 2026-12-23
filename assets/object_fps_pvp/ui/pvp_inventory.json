@@ -31,7 +31,8 @@
     "accent_text": "#FFFFFFFF",
     "waiting": "#5B728880",
     "bar": "#1A2B42FF",
-    "bar_text": "#EAF1FAFF"
+    "bar_text": "#EAF1FAFF",
+    "refused": "#B3261EFF"
   },
   "actions": [
     {
@@ -97,7 +98,7 @@
           "waiting": false
         },
         {
-          "x": 424.0,
+          "x": 360.0,
           "y": 0.0,
           "label": "武器 2",
           "item": "",
@@ -522,7 +523,77 @@
       "preview": 50
     },
     {
-      "id": "inv_left_page",
+      "id": "inv_at_weapon_x",
+      "type": "number",
+      "preview": 136
+    },
+    {
+      "id": "inv_at_weapon_y",
+      "type": "number",
+      "preview": 784
+    },
+    {
+      "id": "inv_at_pocket_label_x",
+      "type": "number",
+      "preview": 1056
+    },
+    {
+      "id": "inv_at_pocket_label_y",
+      "type": "number",
+      "preview": 152
+    },
+    {
+      "id": "inv_at_pocket_x",
+      "type": "number",
+      "preview": 1056
+    },
+    {
+      "id": "inv_at_pocket_y",
+      "type": "number",
+      "preview": 208
+    },
+    {
+      "id": "inv_at_pack_rule_x",
+      "type": "number",
+      "preview": 1056
+    },
+    {
+      "id": "inv_at_pack_rule_y",
+      "type": "number",
+      "preview": 337
+    },
+    {
+      "id": "inv_at_pack_label_x",
+      "type": "number",
+      "preview": 1056
+    },
+    {
+      "id": "inv_at_pack_label_y",
+      "type": "number",
+      "preview": 344
+    },
+    {
+      "id": "inv_at_pack_x",
+      "type": "number",
+      "preview": 1056
+    },
+    {
+      "id": "inv_at_pack_y",
+      "type": "number",
+      "preview": 400
+    },
+    {
+      "id": "inv_at_pack_pager_x",
+      "type": "number",
+      "preview": 1624
+    },
+    {
+      "id": "inv_at_pack_pager_y",
+      "type": "number",
+      "preview": 345
+    },
+    {
+      "id": "inv_page",
       "type": "enum",
       "values": [
         "worn",
@@ -533,6 +604,16 @@
     },
     {
       "id": "inv_worn_shown",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "inv_weapon_shown",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "inv_placed",
       "type": "boolean",
       "preview": true
     },
@@ -552,6 +633,11 @@
       "preview": ""
     },
     {
+      "id": "inv_refused",
+      "type": "string",
+      "preview": ""
+    },
+    {
       "id": "inv_equip_shown",
       "type": "boolean",
       "preview": true
@@ -560,6 +646,11 @@
       "id": "inv_drop_shown",
       "type": "boolean",
       "preview": true
+    },
+    {
+      "id": "inv_drop_label",
+      "type": "string",
+      "preview": "捨てる"
     },
     {
       "id": "inv_result",
@@ -838,11 +929,11 @@
           },
           "text": {
             "select": {
-              "binding": "inv_left_page",
+              "binding": "inv_page",
               "cases": {
                 "worn": "装備",
-                "searched": "調べている物",
-                "stash": "倉庫"
+                "searched": "身につけている物",
+                "stash": "バックパック"
               }
             }
           },
@@ -870,11 +961,11 @@
               0
             ],
             "position": [
-              320,
+              1268,
               64
             ],
             "size_delta": [
-              560,
+              160,
               44
             ]
           },
@@ -967,12 +1058,19 @@
               60
             ],
             "size_delta": [
-              500,
+              230,
               48
             ]
           },
           "text": {
-            "literal": "バックパック"
+            "select": {
+              "binding": "inv_page",
+              "cases": {
+                "worn": "バックパック",
+                "searched": "調べている物",
+                "stash": "倉庫"
+              }
+            }
           },
           "point_size": 34,
           "text_color": {
@@ -2039,13 +2137,20 @@
               0
             ],
             "position": [
-              72,
-              784
+              {
+                "binding": "inv_at_weapon_x"
+              },
+              {
+                "binding": "inv_at_weapon_y"
+              }
             ],
             "size_delta": [
-              832,
+              704,
               160
             ]
+          },
+          "visible": {
+            "binding": "inv_weapon_shown"
           },
           "binding": "inv_weapon",
           "max_items": 4,
@@ -2079,7 +2184,7 @@
                   }
                 ],
                 "size_delta": [
-                  408,
+                  344,
                   160
                 ]
               },
@@ -2265,7 +2370,7 @@
                       12
                     ],
                     "size_delta": [
-                      336,
+                      272,
                       32
                     ]
                   },
@@ -2300,7 +2405,7 @@
                       52
                     ],
                     "size_delta": [
-                      376,
+                      312,
                       60
                     ]
                   },
@@ -2337,7 +2442,7 @@
                       116
                     ],
                     "size_delta": [
-                      376,
+                      312,
                       34
                     ]
                   },
@@ -2404,16 +2509,16 @@
               0
             ],
             "position": [
-              112,
+              1056,
               144
             ],
             "size_delta": [
               752,
-              496
+              624
             ]
           },
           "binding": "inv_opened",
-          "max_items": 24,
+          "max_items": 30,
           "item_step": [
             0,
             0
@@ -2673,12 +2778,12 @@
               0
             ],
             "position": [
-              112,
-              684
+              1672,
+              64
             ],
             "size_delta": [
-              248,
-              56
+              184,
+              44
             ]
           },
           "visible": {
@@ -2706,8 +2811,8 @@
                   0
                 ],
                 "size_delta": [
-                  56,
-                  56
+                  44,
+                  44
                 ]
               },
               "text": {
@@ -2743,12 +2848,12 @@
                   0
                 ],
                 "position": [
-                  56,
+                  44,
                   0
                 ],
                 "size_delta": [
-                  136,
-                  56
+                  96,
+                  44
                 ]
               },
               "text": {
@@ -2778,12 +2883,12 @@
                   0
                 ],
                 "position": [
-                  192,
+                  140,
                   0
                 ],
                 "size_delta": [
-                  56,
-                  56
+                  44,
+                  44
                 ]
               },
               "text": {
@@ -2821,12 +2926,12 @@
               0
             ],
             "position": [
-              384,
-              684
+              1436,
+              64
             ],
             "size_delta": [
-              330,
-              56
+              230,
+              44
             ]
           },
           "visible": {
@@ -2866,13 +2971,20 @@
               0
             ],
             "position": [
-              1056,
-              152
+              {
+                "binding": "inv_at_pocket_label_x"
+              },
+              {
+                "binding": "inv_at_pocket_label_y"
+              }
             ],
             "size_delta": [
               400,
               44
             ]
+          },
+          "visible": {
+            "binding": "inv_placed"
           },
           "text": {
             "literal": "所持品"
@@ -2901,13 +3013,20 @@
               0
             ],
             "position": [
-              1056,
-              344
+              {
+                "binding": "inv_at_pack_label_x"
+              },
+              {
+                "binding": "inv_at_pack_label_y"
+              }
             ],
             "size_delta": [
               400,
               44
             ]
+          },
+          "visible": {
+            "binding": "inv_placed"
           },
           "text": {
             "literal": "バックパックの中"
@@ -2936,13 +3055,20 @@
               0
             ],
             "position": [
-              1056,
-              337
+              {
+                "binding": "inv_at_pack_rule_x"
+              },
+              {
+                "binding": "inv_at_pack_rule_y"
+              }
             ],
             "size_delta": [
               752,
               2
             ]
+          },
+          "visible": {
+            "binding": "inv_placed"
           },
           "color": {
             "color": "edge"
@@ -2965,13 +3091,20 @@
               0
             ],
             "position": [
-              1056,
-              208
+              {
+                "binding": "inv_at_pocket_x"
+              },
+              {
+                "binding": "inv_at_pocket_y"
+              }
             ],
             "size_delta": [
               752,
               112
             ]
+          },
+          "visible": {
+            "binding": "inv_placed"
           },
           "binding": "inv_pocket",
           "max_items": 12,
@@ -3231,8 +3364,12 @@
               0
             ],
             "position": [
-              1056,
-              400
+              {
+                "binding": "inv_at_pack_x"
+              },
+              {
+                "binding": "inv_at_pack_y"
+              }
             ],
             "size_delta": [
               752,
@@ -3497,8 +3634,12 @@
               0
             ],
             "position": [
-              1624,
-              345
+              {
+                "binding": "inv_at_pack_pager_x"
+              },
+              {
+                "binding": "inv_at_pack_pager_y"
+              }
             ],
             "size_delta": [
               184,
@@ -3645,8 +3786,12 @@
               0
             ],
             "position": [
-              1056,
-              400
+              {
+                "binding": "inv_at_pack_x"
+              },
+              {
+                "binding": "inv_at_pack_y"
+              }
             ],
             "size_delta": [
               752,
@@ -3657,7 +3802,14 @@
             "binding": "inv_no_pack"
           },
           "text": {
-            "literal": "バックパックを背負っていない（商人がくれる）"
+            "select": {
+              "binding": "inv_page",
+              "cases": {
+                "worn": "バックパックを背負っていない（商人がくれる）",
+                "searched": "バックパックを背負っていない（商人がくれる）",
+                "stash": "上の枠にバックパックを入れると、ここにも入れられます（商人がくれる）"
+              }
+            }
           },
           "point_size": 20,
           "text_color": {
@@ -3790,6 +3942,43 @@
           "point_size": 20,
           "text_color": {
             "color": "muted"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center",
+          "text_overflow": "ellipsis",
+          "line_break": "word_boundary"
+        },
+        {
+          "type": "text",
+          "id": "inv_refused",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              1040,
+              862
+            ],
+            "size_delta": [
+              590,
+              66
+            ]
+          },
+          "text": {
+            "binding": "inv_refused"
+          },
+          "point_size": 22,
+          "text_color": {
+            "color": "refused"
           },
           "horizontal_align": "left",
           "vertical_align": "center",
@@ -4183,7 +4372,7 @@
               },
               "pickable": false,
               "text": {
-                "literal": "捨てる"
+                "binding": "inv_drop_label"
               },
               "point_size": 22,
               "text_color": {

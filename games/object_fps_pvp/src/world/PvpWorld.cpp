@@ -9,6 +9,7 @@
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/WearItems.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
 #include "world/Wielding.hpp"
@@ -702,6 +703,9 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         if (!wielded->rules.magazine) {
             if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
+        } else if (rules->tables.entry.Wears()) {
+            // The rounds worn are a copy of the save's: none is fired, clicked for or reloaded.
+            return;
         } else if (auto magazineCell = magazines.GetMut<Magazine>(wielded->state)) {
             const sim::MagazineRules& magazine = *wielded->rules.magazine;
             std::uint32_t rounds = magazineCell.Read().rounds;
@@ -971,7 +975,8 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
                 if (!weapon) continue;
                 if (auto timing = timings.GetMut<WeaponTiming>(item); timing && !(timing.Read() == WeaponTiming{})) timing.Get() = WeaponTiming{};
                 auto magazine = magazines.GetMut<Magazine>(item);
-                if (weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
+                // A magazine worn is a copy of the save's: it stays as the save has it.
+                if (!rules->tables.entry.Wears() && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;
             }
         }
         const ActiveItem first = ActiveItem::Holding(FirstWeaponSlot(*rules, holding));
@@ -1245,6 +1250,18 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
             continue;
         }
         state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};
+    }
+    return {};
+}
+
+// Match, Main/Update after SeatPlayers: the list a Client says its player wears (WearCarried), for the user of a connection
+// that controls a player; one of a connection that no longer does (a newer one of the user took over) is not taken.
+K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, K::Res<SeatedPlayers> seated, K::Res<O::WorldGeneration> generation,
+                              K::ResMut<WornLists> worn) {
+    // They wait, unread, with the connections SeatPlayers holds while the World generates.
+    if (generation->Generating()) return {};
+    for (const N::FromPeer<WearCarried>* list : lists.Read()) {
+        if (seated->byPeer.contains(list->peer)) worn->byUser[list->userId] = list->message.items;
     }
     return {};
 }
@@ -2518,6 +2535,14 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // and wire ids stay.
     A::AuthorityEntry(setup).Component<PartHealth>("PartHealth");
     if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
+    // What the players wear of the save (pvp-safehouse-body declaration 4.3), after all of the above: every authority number
+    // and wire id before it stays.
+    RegisterWearItems(setup);
+    if (networked) {
+        K::SystemOptions wear = FrameSystem("TakeWornLists", update, N::OnServer());
+        wear.mounts.front().after = {SeatPlayersSystem{}};
+        r.AddSystem<&TakeWornLists>(std::move(wear));
+    }
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -2530,7 +2555,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(MatchSeats{options.seats});
         SeatedPlayers seated;
         // The Match seats a connection once its hand-in came when the stage takes the carried items.
-        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.carried;
+        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.Takes();
         seated.handInTimeoutSeconds = options.handInTimeoutSeconds;
         world.SetResource(std::move(seated));
         world.SetResource(MapLoad{});
@@ -2602,7 +2627,7 @@ WorldOptions OnProgressLeg(WorldOptions options) {
     options.stage = leg.stage;
     options.expectUsers = progress.expectUsers;
     options.movesOn = LegAfter(expedition, progress.leg).has_value() &&
-                      !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.carried;
+                      !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.Takes();
     return options;
 }
 

@@ -107,7 +107,7 @@ void HashValue(GYO::Kernel::Hasher& h, const SearchRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.order));
 }
 
-void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried ? 1 : 0)); }
+void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }
 

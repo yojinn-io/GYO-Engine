@@ -59,14 +59,17 @@ struct InventoryRegionSnapshot final {
 // own: the own player's slots (none: no own player); worn: the containers of its tree, each a region, in its tree's
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
-// requests; next: the number its next request takes.
+// requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
+// number its next request takes; stash: what is opened is the stash (the stash page), no search.
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
     world::Searching searching;
     std::vector<InventoryRegionSnapshot> searched;
     std::optional<world::ItemRequestResult> last;
+    std::optional<world::ItemRequestResult> refusal;
     std::uint64_t next = 0;
+    bool stash = false;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
 };
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
@@ -110,7 +113,8 @@ struct InventoryPageState final {
 // (its place in the list), label (its slot.<name> line, empty when not written), item (the item as it reads; empty:
 // none), name and count (the same in two: a stack's count or a weapon's rounds, empty when there is none), key (the
 // number key of the slot), filled, selected, waiting (its item waits for a request's result). A list that turns has the
-// rows of its page only; pages: how many there are (from 1), page: the one shown (the last, when it is past it).
+// rows of its page only; pages: how many there are (from 1), page: the one shown (the last, when it is past it). The
+// stash's page is filled with free rows of slot 0.
 struct InventoryCells final {
     struct List final {
         std::vector<InventoryRow> rows;
@@ -119,9 +123,10 @@ struct InventoryCells final {
         std::uint32_t pages = 1;
     };
     std::array<List, kInventoryLists> lists;
+    std::optional<std::array<std::array<float, 2>, present::kMovedElements.size()>> elements;  // where each of them stands now (none: no layout)
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
-// Without a layout no slot shows.
+// Without a layout no slot shows, and none of the elements it places.
 [[nodiscard]] InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLines& lines,
                                      const std::optional<present::InventoryLayout>& layout, const InventoryPageState& page);
 
@@ -191,6 +196,8 @@ struct SplitCount final {
 
 // The line of a refusal: refusal.item.<its name in snake_case>, in ItemRefusal's order.
 [[nodiscard]] present::UiLine RefusalLine(world::ItemRefusal refusal) noexcept;
+// The latest refused of recent (oldest first; none: none refused).
+[[nodiscard]] std::optional<world::ItemRequestResult> LastRefused(std::span<const world::ItemRequestResult> recent);
 // What a result says: a refusal's line, or done with part of a stack left where it was, item.left; empty: done whole, or
 // the line is not written (what it says does not show).
 [[nodiscard]] std::string ResultText(const std::optional<world::ItemRequestResult>& result, const present::UiLines& lines);
@@ -198,8 +205,8 @@ struct SplitCount final {
 // The lists of a page's cells set in its bindings (BindingOf).
 void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells);
 // The page's bindings (assets/object_fps_pvp/ui/pvp_inventory.json) but for its lists (SetCells): inv_pack_paged, inv_pack_page, inv_opened_paged and inv_opened_page (a list of more than one page, and "page / pages"), inv_left_page,
-// inv_worn_shown and inv_opened_shown (the left panel: the equipment, or the holder searched), inv_no_pack (no container
-// worn), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
+// inv_worn_shown and inv_opened_shown (the left panel: the equipment, or the holder searched), inv_weapon_shown
+// (not at the stash), inv_placed (there is a layout), inv_no_pack (no container worn), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
 // step); t: SearchClock.
 [[nodiscard]] GYO::Engine::Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const InventoryCells& cells, const present::UiLines& lines,

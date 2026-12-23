@@ -1,14 +1,23 @@
 {
-  "version": 2,
+  "version": 3,
   "tooltip": { "delay_seconds": 0.5, "rearm_pixels": 5, "offset_pixels": [16, 16] },
   "places": {
     "primary": { "list": "weapon", "at": [0, 0] },
-    "secondary": { "list": "weapon", "at": [424, 0] },
-    "backpack": { "list": "gear", "at": [680, 20], "at_opened": [672, 504] }
+    "secondary": { "list": "weapon", "at": [360, 0] },
+    "backpack": { "list": "gear", "at": [680, 20], "at_opened": [720, 16], "at_stash": [48, 192] }
+  },
+  "elements": {
+    "weapon": { "at": [136, 784], "at_opened": [64, 144] },
+    "pocket_label": { "at": [1056, 152], "at_opened": [112, 312], "at_stash": [112, 152] },
+    "pocket": { "at": [1056, 208], "at_opened": [112, 368], "at_stash": [112, 208] },
+    "pack_rule": { "at": [1056, 337], "at_opened": [112, 497], "at_stash": [112, 473] },
+    "pack_label": { "at": [1056, 344], "at_opened": [112, 504], "at_stash": [112, 480] },
+    "pack": { "at": [1056, 400], "at_opened": [112, 560], "at_stash": [112, 536] },
+    "pack_pager": { "at": [1624, 345], "at_opened": [680, 505], "at_stash": [680, 481] }
   },
   "grids": {
     "pocket": { "columns": 6, "rows": 1, "step": [128, 128] },
     "pack": { "columns": 6, "rows": 3, "step": [128, 128] },
-    "opened": { "columns": 6, "rows": 4, "step": [128, 128] }
+    "opened": { "columns": 6, "rows": 5, "step": [128, 128] }
   }
 }

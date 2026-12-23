@@ -6141,7 +6141,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                if (weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;",
+   "find": "                if (!rules->tables.entry.Wears() && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;",
    "replace": "                static_cast<void>(magazine);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a respawn fills*",
@@ -9803,7 +9803,7 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.carried;",
+   "find": "        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.Takes();",
    "replace": "        seated.waitForHandIn = end == WorldEnd::Match;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: training: on a stage that takes nothing*",
@@ -12644,8 +12644,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));\n",
-   "replace": "        shown.result = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines);\n",
+   "find": "        shown = StashOf(rules, std::move(moved->save), std::move(said), shown.inventory.stash);\n",
+   "replace": "        shown.result = std::move(said);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -12657,7 +12657,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (origin->takesCarried) {",
+   "find": "    if (origin.takesCarried) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: where the stage takes*",
@@ -15652,8 +15652,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
-   "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, *rules, drop.from.slot - 1);",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
+   "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, rules, drop.from.slot - 1);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -16721,7 +16721,7 @@
     "pvp-inventory-ui-layout-declaration 6.1 J4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set(\"inv_result\", gesture.said->text);\n",
+   "find": "                g.refused = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the weapon in hand*",
@@ -16755,12 +16755,12 @@
   },
   {
    "id": "pvp-invui-discard-at-stash",
-   "what": "the stash page offers X",
+   "what": "the stash page offers X for an item of the stash",
    "guards": [
     "pvp-inventory-ui-layout-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    bindings.Set(\"inv_drop_shown\", false);",
+   "find": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected && gesture.page.selected->holder != kStashHolder);",
    "replace": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected.has_value());",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: more than a page*",
@@ -16851,11 +16851,310 @@
     "pvp-inventory-ui-layout-declaration 6.1 J5"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "inventory.searched.empty() ? place->at : place->atOpened",
-   "replace": "place->at",
+   "find": "place->place.In(look)",
+   "replace": "place->place.In(present::InventoryLook::Worn)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page*",
    "expect": "pvp\\-invui\\-canvas"
+  },
+  {
+   "id": "pvp-stash-elements-stay",
+   "what": "what is carried stays on the right while something is opened there",
+   "guards": [
+    "pvp-stash-layout-declaration J1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "elements[i] = layout->elements[i].In(look);",
+   "replace": "elements[i] = layout->elements[i].In(present::InventoryLook::Worn);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page*",
+   "expect": "pvp\\-stash\\-sides"
+  },
+  {
+   "id": "pvp-stash-elements-axis",
+   "what": "an element's x is given as its y",
+   "guards": [
+    "pvp-stash-layout-declaration J1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "static_cast<double>(elements[i][1])",
+   "replace": "static_cast<double>(elements[i][0])",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-elements"
+  },
+  {
+   "id": "pvp-stash-elements-unknown-silent",
+   "what": "a place written for an element that does not move is not told",
+   "guards": [
+    "pvp-stash-layout-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "if (std::ranges::find(kMovedElements, member.key) == kMovedElements.end()) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory settings: where the slots stand*",
+   "expect": "pvp\\-stash\\-elements"
+  },
+  {
+   "id": "pvp-stash-data-page-24",
+   "what": "a page of what is opened is four rows, a corpse takes two",
+   "guards": [
+    "pvp-stash-layout-declaration J3"
+   ],
+   "file": "assets/object_fps_pvp/ui/inventory.json",
+   "find": "\"opened\": { \"columns\": 6, \"rows\": 5",
+   "replace": "\"opened\": { \"columns\": 6, \"rows\": 4",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots than its page turns*",
+   "expect": "pvp\\-stash\\-page"
+  },
+  {
+   "id": "pvp-stash-equip-out-of-sight",
+   "what": "装備 at the stash puts a gun in a slot the page does not show",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (inventory.stash || !inventory.own ||",
+   "replace": "if (!inventory.own ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: 装備 takes the first free slot*",
+   "expect": "pvp\\-stash\\-no\\-equip"
+  },
+  {
+   "id": "pvp-stash-own-shown",
+   "what": "the weapons show at the stash",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_weapon_shown\", placed && !stash);",
+   "replace": "bindings.Set(\"inv_weapon_shown\", placed);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-no\\-weapons"
+  },
+  {
+   "id": "pvp-stash-pockets-hidden",
+   "what": "the pockets do not show at the stash",
+   "guards": [
+    "pvp-stash-layout-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_placed\", placed);",
+   "replace": "bindings.Set(\"inv_placed\", placed && !stash);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-pockets"
+  },
+  {
+   "id": "pvp-stash-grid-unfilled",
+   "what": "the stash's page shows no free cells",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "        while (list.rows.size() < size) {",
+   "replace": "        while (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-stash\\-grid"
+  },
+  {
+   "id": "pvp-stash-grid-searched",
+   "what": "what is searched is filled with free cells too",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "        if (look != present::InventoryLook::Stash || to != InventoryList::Opened || regions.empty()) return;",
+   "replace": "        if (to != InventoryList::Opened || regions.empty()) return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-stash\\-page"
+  },
+  {
+   "id": "pvp-stash-count-page",
+   "what": "the stash's count is of its page's cells, not its items",
+   "guards": [
+    "pvp-stash-layout-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "std::to_string(inventory.searched.front().slots.size())",
+   "replace": "std::to_string(opened.rows.size())",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: empty? it shows*",
+   "expect": "pvp\\-stash\\-count"
+  },
+  {
+   "id": "pvp-stash-refused-unsaid",
+   "what": "a move the save refuses is not said by the item",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "g.refused = std::exchange(said, {});",
+   "replace": "said.clear();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "st\\-page\\-refused"
+  },
+  {
+   "id": "pvp-stash-refused-kept",
+   "what": "a refusal stays after a click",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "                    g.refused.clear();\n                    if (PagePlace place",
+   "replace": "                    if (PagePlace place",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-old",
+   "what": "the inventory opened again says the last refusal again",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (g.laid && now.refusal &&",
+   "replace": "if (now.refusal &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-missed-unsaid",
+   "what": "a drag released on no slot of the stash page is not said",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "!released.to && !back) Miss(g, released.from, lines->lines);",
+   "replace": "!released.to && !back) static_cast<void>(lines);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-missed-back",
+   "what": "a stashed item let go over the stash is told as missed",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "!released.to && !back) Miss(",
+   "replace": "!released.to) Miss(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-missed-inventory-unsaid",
+   "what": "a drag released on no slot of the inventory is not said",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "} else if (!released.to) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-missed"
+  },
+  {
+   "id": "pvp-stash-noted-done",
+   "what": "the log tells a refused move as done",
+   "guards": [
+    "pvp-stash-layout-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "moved->refused ? std::string(\" refused: \") + ToString(moved->refused->code) : \" done\"",
+   "replace": "\" done\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player opens it at the stash chest*",
+   "expect": "pvp\\-stash\\-noted"
+  },
+  {
+   "id": "pvp-stash-refused-past-request",
+   "what": "a refusal stays after the next request",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    g.ops.push_back(op);\n    g.refused.clear();\n",
+   "replace": "    g.ops.push_back(op);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: X drops*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-behind-done",
+   "what": "a refusal is lost behind a result come after it",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "std::find_if(recent.rbegin(), recent.rend(), [](const PW::ItemRequestResult& result) { return result.refused.has_value(); });",
+   "replace": "recent.empty() || !recent.back().refused ? recent.rend() : recent.rbegin();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: of the results*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-refused-twice",
+   "what": "a refusal is said on the bottom bar too",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines)",
+   "replace": "ResultText(inventory.last, lines)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-refused\\-said"
+  },
+  {
+   "id": "pvp-stash-noted-result",
+   "what": "the log tells a request refused as done",
+   "guards": [
+    "pvp-stash-layout-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
+   "find": "result.refused ? \" refused: \" + std::string(present::LineId(RefusalLine(*result.refused))) : \" done\"",
+   "replace": "\" done\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item asks*",
+   "expect": "pvp\\-stash\\-noted"
+  },
+  {
+   "id": "pvp-stash-no-layout-corner",
+   "what": "without a layout the titles stand at the corner",
+   "guards": [
+    "pvp-stash-layout-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "bindings.Set(\"inv_placed\", placed);",
+   "replace": "bindings.Set(\"inv_placed\", true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-stash\\-elements"
+  },
+  {
+   "id": "pvp-stash-gone-other-line",
+   "what": "another item at the place by now is said as no free slot",
+   "guards": [
+    "pvp-stash-layout-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "return say(UiLine::StashNoEntry, {});",
+   "replace": "return say(UiLine::StashNoSlot, {});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: another item at the place by now*",
+   "expect": "pvp\\-stash\\-gone\\-said"
   },
   {
    "id": "pvp-invui-data-gun-no-pocket",
@@ -17337,6 +17636,396 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-invui\\-whole\\-screen"
+  },
+  {
+   "id": "pvp-wear-digest",
+   "what": "worn reads as none in the digest",
+   "guards": [
+    "pvp-safehouse-body-declaration J1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "static_cast<std::uint8_t>(v.carried));",
+   "replace": "static_cast<std::uint8_t>(v.carried == EntryRules{}.carried || v.carried == sim::CarriedEntry::Worn ? 0 : 1));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: entry: carried is in the rules digest; a Client of a stage that takes otherwise than the Match's is a rules mismatch*",
+   "expect": "pvp\\-stage\\-entry\\-digest"
+  },
+  {
+   "id": "pvp-wear-data-safehouse",
+   "what": "the shipped safehouse does not wear the save's items",
+   "guards": [
+    "pvp-safehouse-body-declaration J1"
+   ],
+   "file": "assets/object_fps_pvp/stages/safehouse.json",
+   "find": "\"rules/entry_worn.json\"",
+   "replace": "\"rules/entry_empty.json\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: safehouse: the shipped stage*",
+   "expect": "pvp\\-wear\\-shipped"
+  },
+  {
+   "id": "pvp-wear-no-draw",
+   "what": "a weapon that comes into a weapon slot is not taken out",
+   "guards": [
+    "pvp-safehouse-body-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "    if (first) taken.Send(WeaponTaken{player, first->second, now});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: an empty-handed player says a list*",
+   "expect": "pvp\\-wear\\-hand"
+  },
+  {
+   "id": "pvp-wear-made-anew",
+   "what": "an item that changes its slot is made anew",
+   "guards": [
+    "pvp-safehouse-body-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "    match(alike);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: the way from the stash*",
+   "expect": "pvp\\-wear\\-same"
+  },
+  {
+   "id": "pvp-wear-count-made-anew",
+   "what": "a stack whose count changes is made anew",
+   "guards": [
+    "pvp-safehouse-body-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "return item.stack && have.entry.count && have.entry.item == item.item && inPlace(item, have);",
+   "replace": "return item.stack && !item.stack && have.entry.count && inPlace(item, have);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: what the list does not change*",
+   "expect": "pvp\\-wear\\-count"
+  },
+  {
+   "id": "pvp-wear-gone-kept",
+   "what": "what the list no longer has stays",
+   "guards": [
+    "pvp-safehouse-body-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "for (const K::EntityId item : wear.gone) despawn.Entity(item);",
+   "replace": "static_cast<void>(despawn);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: an empty-handed player says a list*",
+   "expect": "pvp\\-wear\\-list"
+  },
+  {
+   "id": "pvp-wear-drawn-again",
+   "what": "a list that leaves the weapon in hand draws it again",
+   "guards": [
+    "pvp-safehouse-body-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "            if (made[i] == inHand) continue;\n",
+   "replace": "            static_cast<void>(inHand);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: what the list does not change*",
+   "expect": "pvp\\-wear\\-still"
+  },
+  {
+   "id": "pvp-wear-hand-stays",
+   "what": "the hand does not go with its weapon to another slot",
+   "guards": [
+    "pvp-safehouse-body-declaration J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "if (made[i] == weapon && InHandSlot(rules, plan.items[i])) return",
+   "replace": "if (made[i] == weapon && false) return",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: two weapons change places*",
+   "expect": "pvp\\-wear\\-swap"
+  },
+  {
+   "id": "pvp-wear-refused-all",
+   "what": "a list with an entry the rules refuse is not worn at all",
+   "guards": [
+    "pvp-safehouse-body-declaration J12"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "        lists->byUser.erase(user);\n",
+   "replace": "        lists->byUser.erase(user);\n        if (!plan.refused.empty()) continue;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: an entry the rules refuse*",
+   "expect": "pvp\\-wear\\-refused"
+  },
+  {
+   "id": "pvp-wear-elsewhere",
+   "what": "a list said on a stage that wears none is worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J13"
+   ],
+   "file": "games/object_fps_pvp/src/world/WearItems.cpp",
+   "find": "    if (!rules->tables.entry.Wears()) {\n        lists->byUser.clear();",
+   "replace": "    if (false) {\n        lists->byUser.clear();",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: on a stage that takes*",
+   "expect": "pvp\\-wear\\-elsewhere"
+  },
+  {
+   "id": "pvp-wear-fires",
+   "what": "a weapon worn fires and reloads",
+   "guards": [
+    "pvp-safehouse-body-declaration J7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        } else if (rules->tables.entry.Wears()) {\n",
+   "replace": "        } else if (false) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: in the safehouse no shot*",
+   "expect": "pvp\\-wear\\-no\\-fire"
+  },
+  {
+   "id": "pvp-wear-requests",
+   "what": "a request moves what is worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J7"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            } else if (worn) {\n",
+   "replace": "            } else if (false) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: in the safehouse no shot*",
+   "expect": "pvp\\-wear\\-no\\-request"
+  },
+  {
+   "id": "pvp-wear-picks-up",
+   "what": "E picks an item up where the save's items are worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J7"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        if (!worn) {\n",
+   "replace": "        if (true) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: in the safehouse nothing on the ground*",
+   "expect": "pvp\\-wear\\-no\\-pickup"
+  },
+  {
+   "id": "pvp-wear-respawn-fills",
+   "what": "a respawn fills a magazine worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (!rules->tables.entry.Wears() && weapon->magazine",
+   "replace": "if (weapon->magazine",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: in the safehouse nothing on the ground*",
+   "expect": "pvp\\-wear\\-respawn"
+  },
+  {
+   "id": "pvp-wear-rounds-seen",
+   "what": "every Client is told every magazine's rounds",
+   "guards": [
+    "pvp-safehouse-body-declaration J8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "net.Replicate<Magazine>(\"Magazine\", MagazineCodec(), {.privateComponent = true});",
+   "replace": "net.Replicate<Magazine>(\"Magazine\", MagazineCodec());",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: two Clients*",
+   "expect": "pvp\\-wear\\-hidden"
+  },
+  {
+   "id": "pvp-wear-old-connection",
+   "what": "a list of a connection taken over is worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J10"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (seated->byPeer.contains(list->peer)) worn->byUser",
+   "replace": "static_cast<void>(seated);\n        worn->byUser",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: wear: a newer connection*",
+   "expect": "pvp\\-wear\\-reconnect"
+  },
+  {
+   "id": "pvp-wear-not-said-again",
+   "what": "a list the World did not take is not said again",
+   "guards": [
+    "pvp-safehouse-body-declaration J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "} else if (real->elapsed - now.lastSent <",
+   "replace": "} else if (true || real->elapsed - now.lastSent <",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: a single player comes into the safehouse*",
+   "expect": "pvp\\-wear\\-resend"
+  },
+  {
+   "id": "pvp-wear-unreadable-written",
+   "what": "a save that does not read is written over",
+   "guards": [
+    "pvp-safehouse-body-declaration J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "            LogSaveFailure(\"the items worn\", save.error());\n",
+   "replace": "            static_cast<void>(WriteSave(origin->savePath, PlayerSave{}));\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: a save that does not read*",
+   "expect": "pvp\\-wear\\-unreadable"
+  },
+  {
+   "id": "pvp-wear-shop-unsaid",
+   "what": "what the merchant gave is not worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (given && !given->refused) WearWritten(worn.Get()",
+   "replace": "if (false) WearWritten(worn.Get()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: in a multiplayer safehouse the shop*",
+   "expect": "pvp\\-wear\\-shop"
+  },
+  {
+   "id": "pvp-wear-stash-unsaid",
+   "what": "what a page of the save moved is not worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        WearWritten(worn, moved->save.carried);",
+   "replace": "        static_cast<void>(worn);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: a gun from the stash into the pack*",
+   "expect": "pvp\\-wear\\-way"
+  },
+  {
+   "id": "pvp-wear-tab-equip",
+   "what": "装備 in the safehouse's Tab does nothing",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "            drop = StashDrop{StashDropKind::Move, *g.page.selected, *equip.to};\n",
+   "replace": "            static_cast<void>(equip);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: a gun from the stash into the pack*",
+   "expect": "pvp\\-wear\\-tab"
+  },
+  {
+   "id": "pvp-wear-tab-stash",
+   "what": "the safehouse's Tab shows the stash",
+   "guards": [
+    "pvp-safehouse-body-declaration J2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "r.AddSystem<&EnterSavePage<false>>",
+   "replace": "r.AddSystem<&EnterSavePage<true>>",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: a gun from the stash into the pack*",
+   "expect": "pvp\\-wear\\-tab"
+  },
+  {
+   "id": "pvp-wear-x-nothing",
+   "what": "X on a page of the save does nothing",
+   "guards": [
+    "pvp-safehouse-body-declaration J14"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        drop = StashDrop{StashDropKind::PutAway, *now.page.selected, {}};\n",
+   "replace": "        static_cast<void>(now);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: X in the safehouse*",
+   "expect": "pvp\\-wear\\-x"
+  },
+  {
+   "id": "pvp-wear-x-label",
+   "what": "X in the safehouse says it drops the item",
+   "guards": [
+    "pvp-safehouse-body-declaration J14"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "present::UiLine::ItemPutAway, {}",
+   "replace": "present::UiLine::ItemDrop, {}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: X in the safehouse*",
+   "expect": "pvp\\-wear\\-x"
+  },
+  {
+   "id": "pvp-wear-put-away-twice",
+   "what": "an item put away stays carried too",
+   "guards": [
+    "pvp-safehouse-body-declaration J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    AddToStash(move.save, *taken);\n    move.item = move.save.stash.back();\n",
+   "replace": "    AddToStash(move.save, *taken);\n    move.save.carried = save.carried;\n    move.item = move.save.stash.back();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: any order of moves*",
+   "expect": "pvp\\-wear\\-conserved"
+  },
+  {
+   "id": "pvp-wear-refused-said-again",
+   "what": "a list with an entry the rules refuse is said again and again",
+   "guards": [
+    "pvp-safehouse-body-declaration J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "worn->expected = PW::WornList(*rules, origin->user, *now.list);",
+   "replace": "worn->expected = *now.list;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: an item the game does not know*",
+   "expect": "pvp\\-wear\\-unknown"
+  },
+  {
+   "id": "pvp-wear-said-elsewhere",
+   "what": "the save's items are said to be worn on a stage that wears none",
+   "guards": [
+    "pvp-safehouse-body-declaration J13"
+   ],
+   "file": "games/object_fps_pvp/src/client/WornSave.cpp",
+   "find": "if (!origin->wearsCarried || !sim->connected",
+   "replace": "if (!sim->connected",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a multiplayer game on the training stage reads*",
+   "expect": "pvp\\-wear\\-not\\-said"
+  },
+  {
+   "id": "pvp-wear-written-back",
+   "what": "what a single player wears in the safehouse is written to the save when it leaves",
+   "guards": [
+    "pvp-safehouse-body-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!origin.takesCarried) return round;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: a single player sets off*",
+   "expect": "pvp\\-safe\\-client\\-save"
+  },
+  {
+   "id": "pvp-wear-behind-selected",
+   "what": "a move refused on another list than the one shown keeps what is selected",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (!moved || moved->save != shown.save) g.page",
+   "replace": "if (!moved || !moved->refused) g.page",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: another list in the file*",
+   "expect": "pvp\\-wear\\-behind"
+  },
+  {
+   "id": "pvp-wear-behind-unsaid",
+   "what": "the list a refused move read is not worn",
+   "guards": [
+    "pvp-safehouse-body-declaration J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        WearWritten(worn, moved->save.carried);",
+   "replace": "        if (!moved->refused) WearWritten(worn, moved->save.carried);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: worn save: another list in the file*",
+   "expect": "pvp\\-wear\\-way"
   }
  ]
 }

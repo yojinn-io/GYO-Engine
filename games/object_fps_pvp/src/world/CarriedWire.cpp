@@ -112,6 +112,10 @@ N::Codec<HandInCarried> HandInCarriedCodec() {
             [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 2};
 }
 
+N::Codec<WearCarried> WearCarriedCodec() {
+    return {[](N::NetWriter& w, const WearCarried& v) { WriteItems(w, v.items); }, [](N::NetReader& r, WearCarried& v) { return ReadItems(r, v.items); }, 1};
+}
+
 // The Peer is not on the wire (the recipient's); a Client reads 0. Its encoding is version 1's; a refused entry's index
 // is now a place in pre-order, read only with HandInCarried's version 2 (one hand-in: the two ends never mix them).
 N::Codec<CarriedReceived> CarriedReceivedCodec() {
