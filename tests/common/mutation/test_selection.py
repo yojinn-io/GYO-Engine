@@ -1,8 +1,11 @@
 """selection.py: which mutants a change runs (v8-arch-gyo2-harness-mutation-select). Each test writes a base
 and a head commit of its own into a git repository the module shares (Store), and a build model by hand (what the CMake
 File API would say)."""
+import collections
+import functools
 import gc
 import json
+import re
 import subprocess
 import tempfile
 import types
@@ -61,6 +64,17 @@ def mutant(identifier, **fields):
     return {"id": identifier, "what": "w", "file": "src/lib.cpp", "target": "t_tests", "expect": "x", **fields}
 
 
+class Written(selection.Repository):
+    """The shared store's reader: it knows the files of a commit a Repo wrote, so no git process lists them (two per
+    selection, and a process starts slowly on Windows). StoreFiles holds what it knows to what git lists."""
+    def __init__(self, root):
+        super().__init__(root)
+        self.written = {}
+
+    def _files(self, commit):
+        return self.written[commit] if commit in self.written else super()._files(commit)
+
+
 class Store:
     """A git repository whose commits one `git fast-import` writes and one selection.Repository reads. Every test of
     the module shares one (Store.shared): a repository per test, with its init, add, commit and rev-parse, was two
@@ -70,7 +84,8 @@ class Store:
     message holds the Repo's branch), everything the reader keeps is kept by commit, and nothing is checked out."""
     # In the working tree and the index, never in a commit: a selection that reads either, not the commits it is given,
     # finds these and fails.
-    DECOYS = ("src/lib.cpp", "src/lib.hpp", "tests/t/LibTests.cpp", "cat/mutations.json", "decoy/only_in_the_index.cpp")
+    DECOYS = ("src/lib.cpp", "src/lib.hpp", "tests/t/LibTests.cpp", "cat/mutations.json",
+              "decoy/only_in_the_index.cpp", "decoy/one space.txt")
     _shared = None
 
     def __init__(self):
@@ -78,6 +93,8 @@ class Store:
         self.root = Path(self.directory.name)
         self.branches = 0
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        with open(self.root / ".git" / "config", "a", encoding="utf-8") as config:
+            config.write("[diff]\n\trenames = false\n")  # what the user's git is set to must not matter
         for path in self.DECOYS:
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text("decoy\n", encoding="utf-8")
@@ -85,7 +102,7 @@ class Store:
         # unpackLimit 0: a small pack stays a pack, without a git process per checkpoint that unpacks it.
         self.importer = subprocess.Popen(["git", "-C", str(self.root), "-c", "fastimport.unpackLimit=0", "fast-import",
                                           "--quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.repository = selection.Repository(self.root)
+        self.repository = Written(self.root)
 
     @classmethod
     def shared(cls):
@@ -110,9 +127,9 @@ class Store:
         self.branches += 1
         return f"line{self.branches}"
 
-    def commit(self, branch, files):
-        """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written, or removed
-        where the content is None."""
+    def commit(self, branch, files, modes=()):
+        """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written (a plain file
+        unless `modes` has the path), or removed where the content is None."""
         ref = message = branch.encode()  # the message keeps equal commits of two branches apart
         request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> 1700000000 +0000\ndata %d\n%s\n"
                    % (ref, len(message), message)]
@@ -121,7 +138,8 @@ class Store:
                 request.append(b"D %s\n" % path.encode())
                 continue
             data = (content if isinstance(content, str) else json.dumps(content)).encode()
-            request.append(b"M 100644 inline %s\ndata %d\n%s\n" % (path.encode(), len(data), data))
+            mode = dict(modes).get(path, "100644").encode()
+            request.append(b"M %s inline %s\ndata %d\n%s\n" % (mode, path.encode(), len(data), data))
         # The checkpoint writes the commit where other git processes find it; the mark's id is printed after it.
         request.append(b"\ncheckpoint\nget-mark :1\n")
         try:
@@ -145,12 +163,17 @@ class Repo:
         self.root, self.repository = self.store.root, self.store.repository
         self.paths = set()
 
-    def commit(self, files):
+    def commit(self, files, modes=()):
         removed = {path for path, content in files.items() if content is None}
         if removed - self.paths:  # fast-import removes a path that is not there without a word
             raise FileNotFoundError(f"not in the last commit, so not to be removed: {sorted(removed - self.paths)}")
-        self.paths = (self.paths | set(files)) - removed
-        return self.store.commit(self.branch, files)
+        added = set(files) - removed
+        # As git does: a file in the place of a directory takes away what was under it, and the other way round.
+        self.paths = added | {path for path in self.paths - removed
+                              if not any(path.startswith(a + "/") or a.startswith(path + "/") for a in added)}
+        commit = self.store.commit(self.branch, files, modes)
+        self.repository.written[commit] = frozenset(self.paths)
+        return commit
 
 
 def catalog(*mutants, build=None):
@@ -193,6 +216,8 @@ class Lines(Case):
         self.assertEqual(result.reasons[("cat/mutations.json", "on")][0].kind, "line")
 
     def test_a_catalog_under_a_path_that_is_not_ascii_is_read(self):
+        listed = functools.partial(selection.Repository._files, self.repo.repository)
+        self.enterContext(mock.patch.object(self.repo.repository, "files", listed))  # as git lists them
         mutants = catalog(mutant("on", find="value > high", replace="value >= high"))
         result = self.change({"données/mutations.json": mutants},
                              {"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // clamped")})
@@ -231,6 +256,21 @@ class Lines(Case):
         with self.assertRaises(selection.Unresolved) as stopped:
             self.change({"cat/mutations.json": mutants, "src/old.cpp": "int a;\n"}, {"src/old.cpp": None})
         self.assertIn("gone", str(stopped.exception))
+
+
+    def test_a_renamed_file_counts_only_the_lines_it_changed(self):
+        base = self.repo.commit(BASE_FILES)
+        head = self.repo.commit({"src/lib.cpp": None, "src/moved.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
+        result = self.select(base, head, model(library_sources=("src/moved.cpp",)))
+        self.assertEqual([m["find"] for m in result.auto["mutants"]], ["    return count > 3 && count < 9;\n"])
+
+    def test_a_file_a_commit_does_not_have_is_none_whatever_its_name(self):
+        base = self.repo.commit(BASE_FILES)
+        for path in Store.DECOYS[4:]:  # both in the working tree and the index
+            with self.subTest(path):
+                self.assertTrue((self.repo.root / path).exists())
+                self.assertIsNone(self.repo.repository.text(base, path))
+        self.assertEqual(self.repo.repository.text(base, "src/lib.hpp"), BASE_FILES["src/lib.hpp"])
 
 
 class Entries(Case):
@@ -287,6 +327,19 @@ class Tests(Case):
                              {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n"})
         self.assertEqual(self.chosen(result), {"a", "b"})
 
+    def test_a_quoted_include_is_the_file_beside_its_includer(self):
+        # Two directories have a Support.hpp of their own: a change of one touches no test of the other.
+        head = self.repo.commit({
+            "tests/t/LibTests.cpp": '#include "Support.hpp"\n#include "../common/Clock.hpp"\n#include <Support.hpp>\n',
+            "tests/z/Z.cpp": '#include "Support.hpp"\n#include "lib.hpp"\n',
+            "tests/t/Support.hpp": "", "tests/z/Support.hpp": "", "tests/common/Clock.hpp": "",
+            "other/common/Clock.hpp": "", "src/lib.hpp": ""})
+        with selection.Repository(self.repo.root) as repository:
+            includes = repository.includes(head)
+        self.assertEqual(includes["tests/z/Z.cpp"], {"tests/z/Support.hpp", "src/lib.hpp"})
+        self.assertEqual(includes["tests/t/LibTests.cpp"],
+                         {"tests/t/Support.hpp", "tests/common/Clock.hpp", "tests/z/Support.hpp"})
+
     def test_a_fixture_touches_every_case_of_its_test_executable(self):
         mutants = self.cases(("a", "alpha"), ("g", "Gamma*"))
         result = self.change({"cat/mutations.json": mutants}, {"tests/t/data/golden.txt": "2\n"})
@@ -305,6 +358,57 @@ class Tests(Case):
                              {"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")},
                              snapshot=snapshot)
         self.assertEqual(self.chosen(result), {"wide"})
+
+    def test_a_killer_renamed_since_falls_back_to_the_entrys_cases(self):
+        # The snapshot says a case of an old name killed both; the case of the new name is emptied.
+        mutants = self.cases(("wide", "*"), ("narrow", "Gamma*"))
+        snapshot = {("cat/mutations.json", i): {"alpha as it was named"} for i in ("wide", "narrow")}
+        result = self.change({"cat/mutations.json": mutants},
+                             {"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "")}, snapshot=snapshot)
+        self.assertEqual(self.chosen(result), {"wide"})
+
+    def test_a_killer_this_change_renames_is_still_the_killer(self):
+        mutants = self.cases(("killed", "Gamma*"),)
+        result = self.change({"cat/mutations.json": mutants},
+                             {"tests/t/LibTests.cpp": TESTS.replace('"alpha"', '"alpha two"')},
+                             snapshot={("cat/mutations.json", "killed"): {"alpha"}})
+        self.assertEqual(self.chosen(result), {"killed"})
+
+    def test_a_command_with_a_case_that_changed_itself_is_not_put_with_those_a_helper_reaches(self):
+        # The first command's case is only reached, the second's changed.
+        both = mutant("both", find="    return value;\n", replace="x\n", command=["{exe:t_tests}", "-tc=alpha"],
+                      then=[["{exe:t_tests}", "-tc=Gamma*"]])
+        result = self.change({"cat/mutations.json": catalog(both)},
+                             {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n",
+                              "tests/t/LibTests.cpp": TESTS.replace("Clamp(5, 3) == 3", "Clamp(6, 3) == 3")})
+        [reason] = result.reasons[("cat/mutations.json", "both")]
+        self.assertEqual((reason.through, "Gamma" in reason.detail), ("", True))
+
+    def test_a_snapshot_of_a_commit_this_clone_does_not_have_gives_no_killers(self):
+        line = {"catalog": "cat/mutations.json", "id": "wide", "outcome": "killed", "killed_by": ["Gamma [tag]"]}
+        base = self.repo.commit({
+            **BASE_FILES, "tests/common/mutation/history/snapshot.jsonl": json.dumps(line) + "\n",
+            "tests/common/mutation/history/summary.json": {"catalogs_at": "0" * 40},
+            "cat/mutations.json": self.cases(("wide", "*"))})
+        head = self.repo.commit({"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")})
+        result = selection.select(self.repo.repository, base, head, model(), settings_=SETTINGS)
+        self.assertEqual(self.chosen(result), {"wide"})
+
+    def test_the_killers_of_an_edited_entry_are_not_used(self):
+        same, edited = self.cases(("same", "*"), ("edited", "*"))["mutants"]
+        then = self.repo.commit({**BASE_FILES, "cat/mutations.json": catalog(same, edited)})
+        lines = "".join(json.dumps({"catalog": "cat/mutations.json", "id": i, "outcome": "killed",
+                                    "killed_by": ["Gamma [tag]"]}) + "\n" for i in ("same", "edited"))
+        weakened = {"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")}
+        found = {}
+        for name, summary in (("dated", {"catalogs_at": then}), ("undated", {})):
+            base = self.repo.commit({
+                "tests/t/LibTests.cpp": TESTS, "tests/common/mutation/history/snapshot.jsonl": lines,
+                "tests/common/mutation/history/summary.json": summary,
+                "cat/mutations.json": catalog({**same, "what": "said again"}, {**edited, "replace": "other\n"})})
+            head = self.repo.commit(weakened)
+            found[name] = self.chosen(selection.select(self.repo.repository, base, head, model(), settings_=SETTINGS))
+        self.assertEqual(found, {"dated": {"edited"}, "undated": {"same", "edited"}})
 
     def test_a_target_without_cases_is_chosen_by_any_changed_case_of_it(self):
         mutants = catalog(mutant("whole", find="    return value;\n", replace="x\n"))
@@ -380,6 +484,22 @@ class Generated(Case):
                              {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, build=build)
         self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"own_tests"})
 
+    def test_a_product_only_a_smoke_run_builds_is_listed_as_untested(self):
+        main = "int main(int count, char**) {\n    return count > 2;\n}\n"
+        build = model(extra_targets=[executable("app", "src", "src/main.cpp")],
+                      tests=[("t", ["/b/tests/t/t_tests"]), ("app.smoke", ["/b/app", "--smoke"])])
+        result = self.change({"src/main.cpp": main}, {"src/main.cpp": main.replace("> 2", "> 3")}, build=build)
+        self.assertEqual((result.untested, result.auto["mutants"]), ({"src/main.cpp": [2]}, []))
+        self.assertTrue(any("src/main.cpp" in line for line in result.summary()))
+
+    def test_a_product_header_only_tests_include_gets_mutants(self):
+        header = "inline bool Few(int n) {\n    return n < 2;\n}\n"
+        result = self.change({"src/few.hpp": header, "tests/t/LibTests.cpp": '#include "few.hpp"\n' + TESTS},
+                             {"src/few.hpp": header.replace("< 2", "< 3")})
+        self.assertEqual([(m["file"], m["target"]) for m in result.auto["mutants"]], [("src/few.hpp", "t_tests")])
+        self.assertEqual(result.to_json()["checked_by"], {"src/few.hpp": ["t_tests"]})
+        self.assertIn("  generated mutants of src/few.hpp run t_tests", result.summary())
+
     def app(self, depends=("lib", "extra")):
         return model(extra_targets=[
             selection.Target("aaa_app", "EXECUTABLE", "apps", frozenset({"apps/main.cpp"}), frozenset(depends),
@@ -393,8 +513,9 @@ class Generated(Case):
         self.assertEqual(result.outside_tests, {})
 
     def test_a_generated_mutant_that_runs_an_executable_outside_the_test_directories_is_listed(self):
-        build = self.app()
-        build = selection.BuildModel([t for t in build.targets.values() if t.name != "t_tests"], build.tests)
+        # A test with a main of its own: CTest runs it without arguments.
+        build = selection.BuildModel([t for t in self.app().targets.values() if t.name != "t_tests"],
+                                     [("app", ["/b/apps/aaa_app"])])
         result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, build=build)
         self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"aaa_app"})
         self.assertEqual(result.outside_tests, {"src/lib.cpp": "aaa_app"})
@@ -437,6 +558,25 @@ class Generated(Case):
         self.assertIn("no_such_tests", str(stopped.exception))
         self.assertNotIn("win_only_tests", str(stopped.exception))
 
+    def test_an_executable_a_later_command_names_is_one_the_build_must_have(self):
+        then = mutant("lost", find="return value", replace="return 0", command=["{exe:t_tests}"],
+                      then=[["{exe:no_such_tests}"]])
+        with self.assertRaises(selection.Unresolved) as stopped:
+            self.change({}, {"cat/mutations.json": catalog(then)})
+        self.assertIn("no_such_tests", str(stopped.exception))
+
+    def test_an_executable_only_a_later_command_names_is_a_test_executable(self):
+        # CTest runs it with arguments, so only the catalog says it is one.
+        later = mutant("later", find="return value", replace="return 0", command=["{python}", "check.py"],
+                       then=[["{exe:own_tests}", "-tc=own"]])
+        own = '#include "lib.hpp"\nTEST_CASE("own") {\n    CHECK(1);\n}\n'
+        build = model(extra_targets=[selection.Target(
+            "own_tests", "EXECUTABLE", "tests/own", frozenset({"tests/own/Own.cpp"}), frozenset({"lib"}),
+            frozenset({"/b/own_tests"}))])
+        result = self.change({"cat/mutations.json": catalog(later), "tests/own/Own.cpp": own},
+                             {"tests/own/Own.cpp": own.replace("CHECK(1)", "CHECK(2)")}, build=build)
+        self.assertEqual(self.chosen(result), {"later"})
+
     def test_a_line_a_catalog_mutant_covers_gets_no_generated_one(self):
         mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n"))
         result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"),
@@ -444,12 +584,196 @@ class Generated(Case):
         self.assertEqual(result.auto["mutants"], [])
         self.assertIn("on", self.chosen(result))
 
+    def test_a_line_only_another_platforms_catalog_mutant_covers_gets_a_generated_one(self):
+        mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", platforms=["win32"]),
+                          mutant("everywhere", find="    return value;\n", replace="y\n"))
+        change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"), "cat/mutations.json": mutants}
+        chosen = self.change({}, change, platform="darwin").auto["mutants"]
+        self.assertEqual([selection.runs_on(m, "darwin") for m in chosen], [True])
+        self.repo = Repo()
+        self.assertNotIn("auto", self.change({}, change, platform="win32").run)
+
+    def test_every_changed_line_of_an_untested_file_is_listed_whether_it_has_an_operator_or_not(self):
+        main = "int main(int count, char**) {\n    Start();\n    return count > 2;\n}\n"
+        build = model(extra_targets=[executable("app", "src", "src/main.cpp")],
+                      tests=[("t", ["/b/tests/t/t_tests"]), ("app.smoke", ["/b/app", "--smoke"])])
+        for head, lines in ((main.replace("Start()", "StartWithoutChecks()"), [2]),
+                            (main.replace("    Start();\n", ""), [1, 2]),
+                            (main.replace("Start()", "Run()").replace("> 2", "> 3"), [2, 3])):
+            with self.subTest(head):
+                self.repo = Repo()
+                result = self.change({"src/main.cpp": main}, {"src/main.cpp": head}, build=build)
+                self.assertEqual(result.untested, {"src/main.cpp": lines})
+
+    def test_the_changed_lines_of_code_no_mutant_changes_are_listed(self):
+        mutants = catalog(mutant("on", find="    total = n + 1;", replace="x"))
+        changed = (LIBRARY.replace("std::string Label(int n) {", "std::string Label(int m) {")
+                   .replace("count > 2 &&", "count > 3 &&").replace("int total = 0;", "long total = 0; // wide")
+                   .replace("total = n + 1;", "total = n + 1; // one"))
+        result = self.change({"cat/mutations.json": mutants}, {"src/lib.cpp": changed})
+        # Line 7 has a generated mutant, line 14 one of its own, line 15 a catalog mutant: only line 9 has none.
+        self.assertEqual(result.to_json()["no_mutant"], {"src/lib.cpp": [9]})
+        self.assertTrue(any("no mutant changes: 1 in 1 files" in line for line in result.summary()))
+        self.repo = Repo()
+        self.assertEqual(self.change({}, {"src/lib.cpp": LIBRARY.replace("    return value;\n", "")}).no_mutant,
+                         {"src/lib.cpp": [3, 4]})
+        self.repo = Repo()
+        self.assertEqual(self.change({}, {"src/lib.cpp": "// a comment\n" + LIBRARY}).no_mutant, {})
+        self.repo = Repo()
+        self.assertEqual(self.change({"src/lib.cpp": "// a comment\n" + LIBRARY}, {"src/lib.cpp": LIBRARY}).no_mutant,
+                         {})
+
+    def test_code_that_went_is_listed_by_the_code_around_it_whatever_lies_between(self):
+        source = "int a = 1;\n\n// of b\nint b = 2;\n\n// of c\nint c = 3;\n"
+        for gone, head in (("deleted between blank and comment lines", source.replace("// of b\nint b = 2;\n", "")),
+                           ("turned into a comment", source.replace("int b", "// int b"))):
+            with self.subTest(gone):
+                self.repo = Repo()
+                result = self.change({"src/lib.cpp": source}, {"src/lib.cpp": head})
+                lines = [n for n, line in enumerate(head.split("\n"), 1) if line.startswith("int")]
+                self.assertEqual(result.no_mutant, {"src/lib.cpp": lines})
+
+    def test_a_generated_mutant_the_platform_would_skip_is_listed_not_chosen(self):
+        on = mutant("on", find="    return value;\n", replace="x\n", platforms=["darwin"])
+        files = {"cat/mutations.json": catalog(on)}
+        change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}
+        result = self.change(files, change, platform="linux")
+        self.assertNotIn("auto", result.run)
+        self.assertEqual((result.to_json()["other_platform"], result.not_built), ({"src/lib.cpp": [7]}, {}))
+        self.assertTrue(any("run on another platform only: src/lib.cpp" in line for line in result.summary()))
+        self.repo = Repo()
+        self.assertEqual(len(self.change(files, change, platform="darwin").run["auto"]), 1)
+
+    def test_a_changed_file_no_mutant_is_generated_for_is_listed(self):
+        mutants = catalog(mutant("own", file="tool/b.go", find="var b = 2", replace="var b = 0"))
+        result = self.change({"tool/a.go": "var a = 1\n", "cat/mutations.json": mutants, "tool/b.go": "var b = 1\n"},
+                             {"tool/a.go": "var a = 2\n", "docs/a.txt": "x\n", "src/README.md": "x\n",
+                              "tests/t/data/golden.txt": "2\n", "tool/b.go": "var b = 2\n"})
+        self.assertEqual(result.to_json()["no_language"], ["tool/a.go"])
+        self.assertTrue(any("tool/a.go" in line for line in result.summary()))
+
     def test_a_line_a_clause_entry_covers_gets_no_generated_one(self):
         mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", guards=["decl 3"]))
         result = self.change({"cat/mutations.json": mutants},
                              {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, clauses=["decl 3"])
         self.assertEqual(result.layers[("cat/mutations.json", "on")], "clause")
         self.assertEqual(result.auto["mutants"], [])
+
+
+class FakeRepository:
+    """The files of one commit, read without git."""
+
+    def __init__(self, files):
+        self.contents, self.root = files, Path("/repository")
+
+    def files(self, commit):
+        return frozenset(self.contents)
+
+    def text(self, commit, path):
+        return self.contents.get(path)
+
+    def catalogs(self, commit):
+        return {p: c["mutants"] for p, c in self.contents.items() if selection.is_catalog(p)}
+
+    def includes(self, commit):
+        named = {Path(p).name: p for p in self.contents}
+        return collections.defaultdict(set, {
+            p: {named[i] for i in re.findall(r'#include "([^"]+)"', c) if i in named}
+            for p, c in self.contents.items() if p.endswith(selection.CXX)})
+
+
+def executable(name, directory, *sources, depends=("lib",)):
+    return selection.Target(name, "EXECUTABLE", directory, frozenset(sources), frozenset(depends),
+                            frozenset({f"/b/{name}"}))
+
+
+class CxxTarget(unittest.TestCase):
+    """Which executable the generated mutants of a C++ file run."""
+
+    def run_of(self, files, *executables, tests=None, library="src/lib.cpp", without=()):
+        """The Run of `library` in a build of t_tests and `executables` (all but `without`), each run by CTest without
+        arguments unless `tests` says otherwise."""
+        build = model(extra_targets=executables, library_sources=(library,))
+        build = selection.BuildModel(
+            [t for t in build.targets.values() if t.name not in without],
+            [("t", ["/b/tests/t/t_tests"])] + ([(e.name, [f"/b/{e.name}"]) for e in executables] if tests is None
+                                               else tests))
+        repository = FakeRepository({**BASE_FILES, library: LIBRARY, **files})
+        with mock.patch.object(selection, "read_diff", lambda *_: selection.Diff("b", "h")):
+            chooser = selection.Chooser(repository, "b", "h", build, SETTINGS, {})
+        return selection.Cxx().target_of(chooser, library)
+
+    def target(self, *arguments, **options):
+        return self.run_of(*arguments, **options).fields["target"]
+
+    def test_a_program_that_needs_arguments_is_no_target(self):
+        # It holds no case and CTest gives it arguments: run bare it fails, and the whole batch with it.
+        tool = executable("a_tool", "src", "src/tool.cpp")
+        for command in (["/b/a_tool", "--check"], ["/usr/bin/cmake", "-DTOOL=/b/a_tool", "-P", "cli.cmake"]):
+            with self.subTest(command):
+                tests = [("tool.cli", command)]
+                self.assertEqual(self.target({}, tool, tests=tests), "t_tests")
+                self.assertIsNone(self.run_of({}, tool, tests=tests, without=("t_tests",)))
+
+    def test_a_test_run_without_arguments_or_cases_is_one(self):
+        # A test with a main of its own.
+        self.assertEqual(self.target({"src/t/main.cpp": "int main() { return Ready(3); }\n"},
+                                     executable("own_main", "src", "src/t/main.cpp")), "own_main")
+
+    def test_one_without_cases_gives_way_to_a_test_that_includes_the_file(self):
+        # A probe of one thing includes it nearest; it stays the choice where the other includes nothing of it.
+        probe = executable("probe", "tests/t", "tests/t/probe.cpp")
+        files = {"tests/t/probe.cpp": '#include "lib.hpp"\nint main() { return Ready(3); }\n'}
+        far = {"tests/t/LibTests.cpp": '#include "Far.hpp"\nTEST_CASE("one") {}\n', "tests/t/Far.hpp":
+               '#include "lib.hpp"\n'}
+        self.assertEqual(self.target({**files, **far}, probe), "t_tests")
+        self.assertEqual(self.target({**files, "tests/t/LibTests.cpp": 'TEST_CASE("one") {}\n'}, probe), "probe")
+
+    def test_a_suite_with_a_main_of_its_own_is_no_probe(self):
+        suite = executable("suite", "tests/t", "tests/t/main.cpp", "tests/t/Lib.cpp")
+        self.assertEqual(self.target({
+            "tests/t/main.cpp": "int main() { return RunLib(); }\n", "tests/t/Lib.cpp": '#include "lib.hpp"\n',
+            "tests/t/LibTests.cpp": '#include "Far.hpp"\nTEST_CASE("one") {}\n',
+            "tests/t/Far.hpp": '#include "lib.hpp"\n'}, suite), "suite")
+
+    def test_the_executable_of_the_files_own_directory_is_chosen(self):
+        # Of tests/lib/deep and one with fewer dependencies elsewhere, the first shares two directories with the file.
+        more = selection.Target("more", "STATIC_LIBRARY", "more", frozenset(), frozenset({"lib"}))
+        case = 'TEST_CASE("one") {}\n'
+        self.assertEqual(self.target({"tests/lib/deep/A.cpp": case, "tests/other/B.cpp": case}, more,
+                                     executable("z_deep", "tests/lib/deep", "tests/lib/deep/A.cpp", depends=("more",)),
+                                     executable("a_other", "tests/other", "tests/other/B.cpp"),
+                                     library="src/lib/deep/lib.cpp"), "z_deep")
+
+    def test_an_include_breaks_the_tie_of_directories(self):
+        cases = "".join(f'TEST_CASE("case {n}") {{}}\n' for n in range(4))
+        self.assertEqual(self.target({
+            "tests/t/LibTests.cpp": 'TEST_CASE("none of it") {}\n',
+            "tests/z/Z.cpp": '#include "lib.hpp"\nTEST_CASE("one") {}\n',
+            "tests/a/A.cpp": '#include "around.hpp"\n' + cases, "tests/a/around.hpp": '#include "lib.hpp"\n'},
+            executable("z_near", "tests/z", "tests/z/Z.cpp"), executable("a_far", "tests/a", "tests/a/A.cpp")), "z_near")
+
+    def test_the_cases_break_the_tie_of_includes(self):
+        source = '#include "lib.hpp"\n'
+        self.assertEqual(self.target({
+            "tests/z/Z.cpp": source + "".join(f'TEST_CASE("case {n}") {{}}\n' for n in range(9)),
+            "tests/t/LibTests.cpp": source + 'TEST_CASE("one") {}\n'},
+            executable("z_more", "tests/z", "tests/z/Z.cpp")), "z_more")
+
+    def test_a_command_entry_teaches_no_target(self):
+        for fields in ({"command": ["{python}", "check.py", "{exe:probe}"]}, {"expect_build_failure": True}):
+            with self.subTest(fields):
+                self.assertEqual(self.target({"cat/mutations.json": catalog(
+                    mutant("c", find="    return value;\n", replace="x\n", target="probe", **fields))},
+                    executable("probe", "tests/probe", "tests/probe/main.cpp"),
+                    tests=[("probe", ["/usr/bin/python3", "check.py", "/b/probe"])]), "t_tests")
+
+    def test_it_runs_on_the_platforms_all_the_files_catalog_mutants_name(self):
+        on = [mutant(f"d{n}", find="    return value;\n", replace=f"{n}\n", platforms=["darwin"]) for n in range(2)]
+        more = mutant("more", find="    return value;\n", replace="x\n")
+        for mutants, platforms in ((on, ["darwin"]), ([*on, more], None), ([*on, {**more, "platforms": ["win32"]}], None)):
+            with self.subTest(platforms=platforms, mutants=len(mutants)):
+                self.assertEqual(self.run_of({"cat/mutations.json": catalog(*mutants)}).platforms, platforms)
 
 
 class Languages(Case):
@@ -470,6 +794,9 @@ class Languages(Case):
                 number: ("return", line.replace("exit 0", "exit 1"), False)
                 for number, line in enumerate(text.split("\n"), 1) if "exit 0" in line})
 
+        def reads(self, text):
+            return True
+
         def code_lines(self, text):
             return {n for n, line in enumerate(text.split("\n"), 1) if line and not line.startswith("#")}
 
@@ -485,7 +812,7 @@ class Languages(Case):
     def test_a_file_of_a_language_object_gets_its_mutants_its_way(self):
         with mock.patch.object(selection, "LANGUAGES", (selection.Cxx(), self.StandIn())):
             result = self.change({"tool.sh": "#!/bin/sh\nexit 0\n"},
-                                 {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+                                 {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"}, platform="linux")
         auto = result.auto["mutants"]
         self.assertEqual([(m["find"], m["replace"], m["target"], m["platforms"]) for m in auto],
                          [("true && exit 0\n", "true && exit 1\n", "t_tests", ["linux"])])
@@ -507,6 +834,34 @@ class Cap(Case):
                          (["l1", "l2", "l3", "t1"], ["l4", "l5"]))
         self.assertEqual(selection.capped(4, ["l1", "l2", "l3"], ["t1", "t2", "t3"], 0.75),
                          (["l1", "l2", "l3", "t1"], ["t2", "t3"]))
+
+    def test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches(self):
+        # By their names the ones only reached would take the whole cap.
+        reached = [mutant(f"a{n:02}", cases="beta*") for n in range(20)]
+        for path, text in (("tests/t/Support.hpp", '#include "lib.hpp"\nint Twice(int value);\n'),
+                           ("tests/t/data/golden.txt", "2\n")):
+            with self.subTest(path):
+                result = self.change(
+                    {"cat/mutations.json": catalog(*reached, mutant("z", cases="alpha"), mutant("zz", cases="*"))},
+                    {path: text, "tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})
+                self.assertEqual(result.cap, 14)
+                self.assertEqual(result.run["cat/mutations.json"], ["z", "zz", *(f"a{n:02}" for n in range(12))])
+                self.assertEqual(result.to_json()["cut"],
+                                 [{"catalog": "cat/mutations.json", "id": f"a{n:02}", "through": path}
+                                  for n in range(12, 20)])
+                self.assertIn(f"  cut, reached only through {path}: 8", result.summary())
+                self.assertIn(f"which uses {path}, changed", str(result.reasons[("cat/mutations.json", "a00")][0]))
+
+    def test_changed_lines_over_the_cap_are_said_first(self):
+        def of(count):
+            return self.change({"cat/mutations.json": catalog(*(
+                mutant(f"m{n}", find="return value;", replace=f"return {n};") for n in range(count)))},
+                {"src/lib.cpp": LIBRARY.replace("return value;", "return value;  ")})
+        over, within = of(9), of(7)
+        self.assertEqual(over.cap, 7)
+        self.assertEqual(over.summary()[0],
+                         "CHANGED LINES NOT CHECKED: 2 mutants on changed lines are over the cap and do not run")
+        self.assertTrue(within.summary()[0].startswith("change "))
 
     def test_the_cap_counts_program_files_and_the_clauses_of_this_change_are_outside_it(self):
         old = [mutant(f"old{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha", guards=["decl 1"])
@@ -542,6 +897,17 @@ class Cap(Case):
                               "tests/t/data/golden.txt": "2\n", "src/notes.txt": "x\n"})
         self.assertEqual(result.files, 2)
         self.assertEqual(result.cap, 14)
+
+    def test_a_data_file_with_catalog_mutants_counts(self):
+        rules = '{\n  "limit": 3,\n  "other": 4\n}\n'
+        mutants = catalog(mutant("limit", file="assets/rules.json", find='"limit": 3', replace='"limit": 4'))
+        own = {"mutants": [{"id": "z", "file": "assets/own.json", "find": "a", "replace": "b"}]}
+        result = self.change({"cat/mutations.json": mutants, "assets/rules.json": rules, "assets/plain.json": "{}",
+                              "own/mutations.json": own, "assets/own.json": "a"},
+                             {"assets/rules.json": rules.replace('"limit": 3,', '"limit": 3 ,'),
+                              "assets/plain.json": "[]", "assets/own.json": "a "})
+        self.assertEqual((result.files, result.cap), (1, 7))
+        self.assertEqual(self.chosen(result), {"limit"})
 
     def test_an_entry_edited_off_the_changed_lines_goes_before_a_mutant_whose_test_changed(self):
         # More mutants whose test changed than the cap (the catalog and the test file: 2 files, 14) takes.
@@ -607,82 +973,21 @@ class Settled(Case):
         self.assertIn("not at the head", str(stopped.exception))
 
 
-class Reuse(Case):
-    def ledger(self, directory, records, classifications=()):
-        branch = Path(directory) / "main"
-        branch.mkdir(parents=True, exist_ok=True)
-        with open(branch / "run.jsonl", "w", encoding="utf-8") as file:
-            for record in records:
-                file.write(json.dumps({"time": "2026-12-21T00:00:00.000000Z", "outcome": "killed",
-                                       "catalog": "cat/mutations.json", "platform": "macos-arm64",
-                                       **record}) + "\n")
-        with open(branch / "classifications.jsonl", "w", encoding="utf-8") as file:
-            for entry in classifications:
-                file.write(json.dumps({"time": "2026-12-21T00:00:01.000000Z", "catalog": "cat/mutations.json",
-                                       **entry}) + "\n")
-
-    def test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since(self):
-        mutants = catalog(mutant("kept", find="value > high", replace="value >= high"),
-                          mutant("redo", find="count > 2 && count < 9", replace="count > 2 || count < 9"),
-                          mutant("open", find="return value", replace="return 0"))
-        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        changed = LIBRARY.replace("value = high;", "value = high; // a").replace("return value;", "return value; // b")
-        changed = changed.replace("count < 9;", "count < 9; // c")
-        earlier = self.repo.commit({"src/lib.cpp": changed})
-        later = self.repo.commit({"src/lib.cpp": changed.replace("count < 9; // c", "count < 9; // d")})
-        mutants_later = {m["id"]: m for m in json.loads(
-            self.repo.repository.text(later, "cat/mutations.json"))["mutants"]}
-        self.assertEqual(set(mutants_later), {"kept", "redo", "open"})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
-                                  {"id": "open", "head": earlier, "outcome": "survived"}])
-            result = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
-            unclassified = set(result.reused)
-            self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
-                                  {"id": "open", "head": earlier, "outcome": "survived"}],
-                        [{"id": "open", "head": earlier, "classification": "equivalent"}])
-            classified = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
-        self.assertEqual(unclassified, {("cat/mutations.json", "kept")})
-        self.assertEqual(set(classified.reused), {("cat/mutations.json", "kept"), ("cat/mutations.json", "open")})
-        self.assertIn("redo", self.chosen(classified))
-        self.assertNotIn("kept", self.chosen(classified))
-
-
-    def test_a_result_of_another_platform_is_not_reused(self):
-        mutants = catalog(mutant("kept", find="value > high", replace="value >= high"))
-        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        earlier = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")})
-        later = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")
-                                 .replace("count < 9;", "count < 9; // c")})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"id": "kept", "head": earlier, "platform": "linux-x64"}])
-            elsewhere = self.select(base, later, ledger_root=ledgers, branch="main",
-                                         platform="darwin")
-            here = self.select(base, later, ledger_root=ledgers, branch="main",
-                                    platform="linux")
-        self.assertEqual(elsewhere.reused, {})
-        self.assertEqual(set(here.reused), {("cat/mutations.json", "kept")})
-
-    def test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed(self):
-        base = self.repo.commit(BASE_FILES)
-        source = LIBRARY.replace("count > 2 &&", "count > 3 &&")
-        earlier = self.repo.commit({"src/lib.cpp": source})
-        first = self.select(base, earlier, reuse=False)
-        (identifier,) = first.run["auto"]
-        weakened = self.repo.commit({"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")})
-        unrelated = self.repo.commit({"README.md": "x\n"})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": earlier,
-                                   "platform": "macos-arm64"}])
-            after_test = self.select(base, weakened, ledger_root=ledgers, branch="main",
-                                          platform="darwin")
-            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": weakened,
-                                   "platform": "macos-arm64"}])
-            after_other = self.select(base, unrelated, ledger_root=ledgers, branch="main",
-                                           platform="darwin")
-        self.assertEqual(after_test.reused, {})
-        self.assertIn(identifier, after_test.run["auto"])
-        self.assertEqual(set(after_other.reused), {("auto", identifier)})
+class StoreFiles(Case):
+    def test_the_files_the_store_knows_are_those_git_lists(self):
+        commits = [self.repo.commit({**BASE_FILES, "donn\u00e9es/a b.txt": "1\n", "dir/x.txt": "1\n",
+                                     "file": "1\n", "run.sh": "1\n", "link": "run.sh"},
+                                    {"run.sh": "100755", "link": "120000"}),
+                   self.repo.commit({"src/lib.cpp": None, "src/renamed.cpp": LIBRARY}),
+                   self.repo.commit({"dir": "1\n", "file/x.txt": "1\n"}),
+                   self.repo.commit({"run.sh": "1\n", "link": "2\n"}, {"run.sh": "100644", "link": "100755"})]
+        with selection.Repository(self.repo.root) as git:
+            for number, commit in enumerate(commits):
+                with self.subTest(number):
+                    self.assertIn(commit, self.repo.repository.written)
+                    self.assertEqual(self.repo.repository.files(commit), git.files(commit))
+        self.assertEqual(self.repo.paths, set(BASE_FILES) - {"src/lib.cpp"} | {
+            "src/renamed.cpp", "donn\u00e9es/a b.txt", "dir", "file/x.txt", "run.sh", "link"})
 
 
 class Closing(Case):
@@ -802,7 +1107,7 @@ class Reply(unittest.TestCase):
         self.assertEqual(model.targets["t_tests"].dependencies, frozenset({"lib"}))
         self.assertEqual(model.holding["tests/t/LibTests.cpp"], {"t_tests"})
         self.assertEqual(model.test_executables, {"t_tests"})
-        self.assertEqual(model.test_executables_of("lib"), {"t_tests"})
+        self.assertEqual(model.dependents_of({"lib"}) & model.test_executables, {"t_tests"})
 
     def test_a_reply_of_more_than_one_configuration_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
