@@ -5743,11 +5743,7 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
-    auto* combat = match.GetMut<PW::PlayerCombat>(own);
-    combat->hp = 0;
-    combat->life = sim::LifeState::Dead;
-    combat->lifeTick = match.Resource<WT::Tick>()->value;
-    combat->respawnTick = combat->lifeTick + 100'000;  // no respawn while this case looks
+    KillAt(match, own, 100'000);  // no respawn while this case looks
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }), "[pvp-i4u-death-closes]");
     TapTab(setup);
     setup.Frames(5);
@@ -9951,6 +9947,17 @@ TEST_CASE("client: departure: multiplayer: with the inventory open E at the gate
     TapE(*setup);
     CHECK_MESSAGE((!opens(60) && Prompt(*setup) == DeployPrompt(1, 2)), "[pvp-invui-exit-asked]");
     CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] waiting for the other");
+    shut();
+    // E, dead at once, and E again while dead (those controls go to no step): the next life's Tab opens it.
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
+    TapE(*setup);
+    KillAt(match, own, 30);
+    const auto shown = [&] { return setup->Client().Get<PW::PlayerCombat>(PlayerOf(setup->Client(), 1)); };
+    REQUIRE(FramesUntil(*setup, [&] { return shown()->life == sim::LifeState::Dead; }, 30));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return shown()->life == sim::LifeState::Alive && shown()->lives == life; }, 90));
+    CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] the next life");
 }
 
 TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out by dragging; each move written, the rest of the save as it was") {
