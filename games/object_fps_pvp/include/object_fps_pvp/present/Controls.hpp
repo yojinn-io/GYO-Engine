@@ -89,6 +89,8 @@ struct StepInput final {
     // Not the player's: the own player has set off and its Client is ready to go on (what comes next has loaded, its
     // cutscene is over: cutscene product-deploy-shot revision 3, section 8.5); carried to the authority as ready is.
     bool readyToGo = false;
+    // Not the player's: the presses of E at a way out so far (this step's too), for the Client's own answer; not sent.
+    std::uint32_t exitsAsked = 0;
 
     // The presses (jump, fire, reload, interact, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the

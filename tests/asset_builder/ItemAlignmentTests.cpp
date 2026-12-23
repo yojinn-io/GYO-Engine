@@ -78,21 +78,23 @@ struct Fixture final {
 
 std::string Shipped(const std::string& path) { return Lf(ReadText(kShipped / "items" / path)); }
 
-// pack_basic's six container slots as the database writes them and as its shipped file does.
+constexpr int kPackSlots = 18;
+
+// pack_basic's container slots as the database writes them and as its shipped file does.
 std::string DatabaseContainer() {
     std::string text = "\"container\": [\n";
-    for (int slot = 1; slot <= 6; ++slot) {
+    for (int slot = 1; slot <= kPackSlots; ++slot) {
         text += "        {\n          \"name\": \"pack_" + std::to_string(slot) + "\",\n          \"kind\": \"pack\"\n        }";
-        text += slot < 6 ? ",\n" : "\n";
+        text += slot < kPackSlots ? ",\n" : "\n";
     }
     return text + "      ]";
 }
 
 std::string ShippedContainer() {
     std::string text = "\"container\": [\n";
-    for (int slot = 1; slot <= 6; ++slot) {
+    for (int slot = 1; slot <= kPackSlots; ++slot) {
         text += "    { \"name\": \"pack_" + std::to_string(slot) + "\", \"kind\": \"pack\" }";
-        text += slot < 6 ? ",\n" : "\n";
+        text += slot < kPackSlots ? ",\n" : "\n";
     }
     return text + "  ]";
 }
