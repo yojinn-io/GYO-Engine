@@ -5,7 +5,7 @@
 // the scene stands it, and the focus card says what the interaction key would do: PromptDeploy at a deploy gate (how
 // many of the players there have set off), PromptMerchants at a merchant (its talk: the merchant's pages, S3),
 // PromptStash at a stash chest (the stash page, S4), PromptExtract at an extraction point and PromptChests at a loot chest
-// (its search, as a corpse's).
+// (its search, which opens the inventory).
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"

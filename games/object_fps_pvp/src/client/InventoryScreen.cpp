@@ -472,7 +472,8 @@ void Follow(PageRoots& roots, const Ui::UiBindings& now) {
 // The real time in seconds (the tooltip's: a pause does not hold it).
 double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.elapsed) * 1e-9; }
 
-// Playing: Tab opens the inventory, while the own player is alive (not once set off: DepartureStaying). The inventory and
+// Playing: Tab opens the inventory, and so does E at a loot chest (the same press begins its search in the World), while
+// the own player is alive (not once set off: DepartureStaying). The inventory and
 // going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame, Tab opens none (and is
 // not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
@@ -480,7 +481,8 @@ K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientV
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
     if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
-    if (controls.Read().tabPressed && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
+    const bool asked = controls.Read().tabPressed || (used != nullptr && used->fixture.kind == FixtureKind::Chest);
+    if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
 

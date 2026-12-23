@@ -150,13 +150,6 @@ void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::
     if (card.Read().info != info) card->info = std::move(info);
 }
 
-void WriteSearchCard(K::ResMut<FocusCard>& card, const present::UiLines& lines, const bool searching) {
-    const std::optional<std::string> action = searching ? present::Say(lines, present::UiLine::Searching, {})
-                                                        : present::Say(lines, present::UiLine::Search, {{"key", std::string(kInteractKey.name)}});
-    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
-    WriteCard(card, action.value_or(std::string()), {});
-}
-
 K::SystemOptions FocusPrompt(std::string name) {
     K::SystemOptions options = InFrameUpdate(std::move(name));
     options.mounts.front().sets.push_back(FocusPromptSet{});

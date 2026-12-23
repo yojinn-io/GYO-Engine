@@ -103,8 +103,8 @@ struct GroundItemSnapshot final {
     bool search = false;
 };
 // A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
-// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, a gate's count while the Match sends it
-// (none: not now), and whether the own player searches it (a loot chest: the prompt, as a corpse's).
+// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
+// it (none: not now).
 enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
 struct FixtureSnapshot final {
     K::EntityId id = 0;
@@ -112,7 +112,6 @@ struct FixtureSnapshot final {
     PW::FixtureShape shape;
     std::string merchant;
     std::optional<PW::DeployState> deploy;
-    bool searching = false;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
 // searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).

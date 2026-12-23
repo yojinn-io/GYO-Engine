@@ -15782,8 +15782,8 @@
     "inventory-i4-corpse-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
-   "find": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);",
-   "replace": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 1);",
+   "find": "        return Of(rules, held, items, stacks, holder, slots, 0);",
+   "replace": "        return Of(rules, held, items, stacks, holder, slots, 1);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: from a corpse*",
    "expect": "pvp-i4cs-corpse-depth-one"
@@ -15991,8 +15991,8 @@
     "inventory-i4-corpse-search-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {",
-   "replace": "    if (const auto* corpse = FindComponent<PW::Corpse>(world, K::EntityId{0})) {",
+   "find": "    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {",
+   "replace": "    if (const auto slots = PW::StandingSlots(*rules, world, K::EntityId{0})) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse searched*",
    "expect": "pvp-i4u-search-corpse"
@@ -17189,8 +17189,8 @@
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "controls.Read().tabPressed && answered && OwnAlive",
-   "replace": "controls.Read().tabPressed && OwnAlive",
+   "find": "asked && answered && OwnAlive",
+   "replace": "asked && OwnAlive",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure: multiplayer: with the inventory open E*",
    "expect": "pvp\\-invui\\-exit\\-asked"
@@ -17571,6 +17571,240 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-invui\\-whole\\-screen"
+  },
+  {
+   "id": "pvp-chest-key-no-id",
+   "what": "every chest rolls with the same key: two chests of one table hold the same",
+   "guards": [
+    "pvp-loot-tables-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/LootChests.cpp",
+   "find": "LootKey{seed->value, LootSource::Chest, id, 0}",
+   "replace": "LootKey{seed->value, LootSource::Chest, 0, 0}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: the first step*",
+   "expect": "pvp\\-chest\\-fill"
+  },
+  {
+   "id": "pvp-chest-key-source",
+   "what": "a chest rolls as a pickup point does",
+   "guards": [
+    "pvp-loot-tables-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/LootChests.cpp",
+   "find": "LootKey{seed->value, LootSource::Chest, id, 0}",
+   "replace": "LootKey{seed->value, LootSource::PickupPoint, id, 0}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: the first step*",
+   "expect": "pvp\\-chest\\-fill"
+  },
+  {
+   "id": "pvp-chest-fill-again",
+   "what": "a chest is filled in every step",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/LootChests.cpp",
+   "find": "        state->filled = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: the first step*",
+   "expect": "pvp\\-chest\\-fill\\-once"
+  },
+  {
+   "id": "pvp-chest-show-standing",
+   "what": "what a chest holds is not hidden: the Clients see it",
+   "guards": [
+    "pvp-loot-tables-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (items.Contains(holder) || !isPlayer(root)) contained.emplace_back(id, root);",
+   "replace": "        if (items.Contains(holder)) contained.emplace_back(id, root);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a Match and two Clients*",
+   "expect": "pvp\\-chest\\-hidden"
+  },
+  {
+   "id": "pvp-chest-reveal-shared",
+   "what": "a connection is shown what a chest's search revealed to any player",
+   "guards": [
+    "pvp-loot-tables-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;\n",
+   "replace": "        const Revealed* found = nullptr;\n        for (const K::EntityId any : revealed.Entities()) {\n            if (!revealed.Get<Revealed>(any)->items.empty()) found = revealed.Get<Revealed>(any);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a Match and two Clients*",
+   "expect": "pvp\\-chest\\-reveal\\-shared"
+  },
+  {
+   "id": "pvp-chest-conservation-count",
+   "what": "a count that a move into or out of a chest changed is not written",
+   "guards": [
+    "pvp-loot-tables-declaration 5.1 L12"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            stacks.GetMut<Stack>(change.item)->count = *now.count;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: conservation*",
+   "expect": "pvp\\-chest\\-conservation"
+  },
+  {
+   "id": "pvp-chest-not-standing",
+   "what": "a chest is not a holder that stands and is searched",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
+   "find": "    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: E starts a search*",
+   "expect": "pvp\\-chest\\-searchable"
+  },
+  {
+   "id": "pvp-chest-any-everywhere",
+   "what": "any item goes into any slot, a player's too",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/ItemDefinition.hpp",
+   "find": "    return slot.any || std::find(",
+   "replace": "    return slot.any || !item.slots.empty() || std::find(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: any item*",
+   "expect": "pvp\\-chest\\-any\\-chest\\-only"
+  },
+  {
+   "id": "pvp-chest-any-none",
+   "what": "a chest's slots take no kind of item",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": ", .kind = \"chest\", .any = true}",
+   "replace": ", .kind = \"chest\"}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: any item*",
+   "expect": "pvp\\-chest\\-any"
+  },
+  {
+   "id": "pvp-chest-slots-all",
+   "what": "a chest has the most slots, whatever its scene says",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    return std::span(all).first(chest.slots);",
+   "replace": "    return std::span(all);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: any item*",
+   "expect": "pvp\\-chest\\-slots"
+  },
+  {
+   "id": "pvp-chest-overfull",
+   "what": "a table that may give one item more than the chest has slots is taken",
+   "guards": [
+    "pvp-loot-tables-declaration 5.1 L15"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "most > slots) {",
+   "replace": "most > slots + 1) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp\\-chest\\-read"
+  },
+  {
+   "id": "pvp-chest-slots-unbounded",
+   "what": "a chest of more slots than the most is taken",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "slots == 0 || slots > kMaxChestSlots)",
+   "replace": "slots == 0)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp\\-chest\\-read"
+  },
+  {
+   "id": "pvp-chest-digest-no-slots",
+   "what": "the scene digest does not say how many slots a chest has",
+   "guards": [
+    "pvp-loot-tables-declaration 2.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    HashValue(h, v.slots);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp\\-chest\\-digest"
+  },
+  {
+   "id": "pvp-chest-digest-no-table",
+   "what": "the scene digest does not say which table fills a chest",
+   "guards": [
+    "pvp-loot-tables-declaration 2.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    HashValue(h, v.table);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp\\-chest\\-digest"
+  },
+  {
+   "id": "pvp-chest-data-walled-in",
+   "what": "a chest of the shipped map stands where no player gets to",
+   "guards": [
+    "pvp-loot-tables-declaration 5.1 L16"
+   ],
+   "file": "assets/object_fps_pvp/scenes/kiriyu_extraction_250m.json",
+   "find": "\"at\": [104.15, 0.5, 93.0]",
+   "replace": "\"at\": [110.15, 0.5, 93.0]",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid's map*",
+   "expect": "pvp\\-chest\\-walk"
+  },
+  {
+   "id": "pvp-chest-not-gathered",
+   "what": "the Client's picture has no loot chest",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "    Gather<PW::LootChest>(world, FixtureKind::Chest, net, fixtures);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a loot chest*",
+   "expect": "pvp\\-chest\\-drawn"
+  },
+  {
+   "id": "pvp-chest-e-opens-none",
+   "what": "E at a loot chest searches it but opens no page",
+   "guards": [
+    "pvp-loot-tables-declaration 0"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "controls.Read().tabPressed || (used != nullptr && used->fixture.kind == FixtureKind::Chest);",
+   "replace": "controls.Read().tabPressed;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a loot chest*",
+   "expect": "pvp\\-chest\\-opens"
+  },
+  {
+   "id": "pvp-chest-no-prompt",
+   "what": "the card says nothing at a loot chest",
+   "guards": [
+    "pvp-loot-tables-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "    PromptAt(shown, *lines, card, FixtureKind::Chest, present::UiLine::Search);\n",
+   "replace": "    static_cast<void>(shown), static_cast<void>(lines), static_cast<void>(card);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a loot chest*",
+   "expect": "pvp\\-chest\\-prompt"
   }
  ]
 }
