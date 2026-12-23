@@ -44,7 +44,7 @@ TEST_CASE("world: item tree: Of reads a player's tree once, each item in its rea
     CHECK((tree.Within(inner, pack) && tree.Within(pack, pack) && !tree.Within(pack, inner)));
     // The places: the character's slots (the root's depth), then the pack's, then the pouch's (each its holder's depth).
     const std::vector<PW::HeldPlace> places = tree.Places();
-    REQUIRE(places.size() == rules.slots.size() + 6 + 1);
+    REQUIRE(places.size() == rules.slots.size() + 18 + 1);
     CHECK((places[kBackpack - 1].holder == player && places[kBackpack - 1].depth == 0));
     CHECK((places[rules.slots.size()].holder == pack && places[rules.slots.size()].depth == 1));
     CHECK_MESSAGE((places.back().holder == inner && places.back().depth == 2), "[tree-places] a holder's places at the holder's depth");

@@ -1,2 +1,14 @@
-{ "version": 1,
-  "tooltip": { "delay_seconds": 0.5, "rearm_pixels": 5, "offset_pixels": [16, 16] } }
+{
+  "version": 2,
+  "tooltip": { "delay_seconds": 0.5, "rearm_pixels": 5, "offset_pixels": [16, 16] },
+  "places": {
+    "primary": { "list": "weapon", "at": [0, 0] },
+    "secondary": { "list": "weapon", "at": [424, 0] },
+    "backpack": { "list": "gear", "at": [680, 20], "at_opened": [672, 504] }
+  },
+  "grids": {
+    "pocket": { "columns": 6, "rows": 1, "step": [128, 128] },
+    "pack": { "columns": 6, "rows": 3, "step": [128, 128] },
+    "opened": { "columns": 6, "rows": 4, "step": [128, 128] }
+  }
+}

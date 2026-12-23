@@ -2,6 +2,7 @@
 
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
+#include "client/FixtureView.hpp"
 #include "client/GameOrigin.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
@@ -20,6 +21,7 @@
 #include "engine/picking/Events.hpp"
 #include "engine/state_machine/Names.hpp"
 #include "engine/ui/UiNode.hpp"
+#include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
@@ -91,6 +93,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (own == 0) return inventory;
     std::set<K::EntityId> waiting;
     if (const auto* requests = FindResource<ClientItemRequests>(world)) {
+        inventory.next = requests->next;
         for (const PW::ItemRequest& request : requests->pending) waiting.insert(request.op.item);
         if (!requests->recent.empty()) inventory.last = requests->recent.back();
     }
@@ -135,12 +138,15 @@ InventorySnapshot InventoryOf(K::World& world) {
 
 namespace {
 
-// The pages' gestures (inventory-i4-ui declaration 4.3, 4.5). rows: each list's rows as the page last wrote them (what
-// is laid out, so what the picking hits: a list item's index is its row there). drag: the item dragged, from its row,
-// and whether Shift was held as it began. released: a drag released, not yet taken by the page (where: the row it was
-// released on, the list, whether on the page at all). pointer: where the pointer is (the window's logical pixels;
-// none: not known yet). asking: a split's count box open, the Split it asks and the count chosen. hovered: the row
-// the pointer rests on and the element under it. tooltip: its wait. ops: those asked, not yet taken by the exchange.
+// The pages' gestures (inventory-i4-ui declaration 4.3, 4.5). shown: the inventory as the page last wrote it, and cells
+// its cells (what is laid out, so what the picking hits: a list item's index is its row there); page: what the player
+// chose of it, laid what it was then (none: nothing written yet); opened: the holder opened then. drag: the item
+// dragged, from its row, and whether Shift was held as it began. released: a drag released, not yet taken by the page
+// (where: the row it was released on, the list, whether on the page at all). pointer: where the pointer is (the window's
+// logical pixels; none: not known yet). asking: a split's count box open, the Split it asks and the count chosen.
+// hovered: the row the pointer rests on and the element under it. tooltip: its wait. ops: those asked, not yet taken by
+// the exchange. asked: those whose request the picture does not have yet, by the number it will take (seen: the number
+// next as it was asked). said: what the page itself says, until a result other than after comes.
 struct InventoryGesture final {
     static constexpr bool kInSummary = false;
     struct Drag final {
@@ -159,7 +165,20 @@ struct InventoryGesture final {
         SplitCount count;
         std::uint32_t chosen = 1;
     };
-    std::array<std::vector<InventoryRow>, 3> rows;
+    struct Asked final {
+        K::EntityId item = 0;
+        std::uint64_t seen = 0;
+        std::uint64_t number = 0;
+    };
+    struct Said final {
+        std::string text;
+        std::optional<PW::ItemRequestResult> after;
+    };
+    InventorySnapshot shown;
+    InventoryCells cells;
+    InventoryPageState page;
+    std::optional<InventoryPageState> laid;
+    K::EntityId opened = 0;
     std::optional<Drag> drag;
     std::optional<Release> released;
     std::optional<M::Vec2> pointer;
@@ -168,12 +187,15 @@ struct InventoryGesture final {
     K::EntityId hoveredElement = 0;
     present::TooltipWait tooltip;
     std::vector<PW::ItemOp> ops;
+    std::vector<Asked> asked;
+    std::optional<Said> said;
 };
 
-// The presentation (the tooltip's settings, the items' looks), held for the screen.
+// The presentation (the page's settings, the items' looks) and the page's document, held for the screen.
 struct InventoryPresentation final {
     static constexpr bool kInSummary = false;
     std::shared_ptr<const PresentationContent> presentation;
+    GYO::Engine::Asset::Handle<Ui::UiAsset> document;
 };
 
 // The stash page's save as the page shows it: the save; its inventory (own and worn: the carried tree, each carried
@@ -269,7 +291,7 @@ bool OwnAlive(const ClientView& view, const K::Query<K::Read<PW::PlayerCombat>>&
     return combat != nullptr && combat->life == sim::LifeState::Alive;
 }
 
-// Where on the page an element is: the row of one of its lists it is in (none: no row; rows: as last written), the
+// Where on the page an element is: the row of one of its lists it is in (none: no row; cells: as last written), the
 // list it is in (a row or between them; none: in none), and whether it is on the page at all (one of the overlay's
 // elements: a list, the panel, a title). From the element up along ChildOf to the first list.
 struct PagePlace final {
@@ -277,8 +299,7 @@ struct PagePlace final {
     std::optional<InventoryList> list;
     bool onPage = false;
 };
-PagePlace PlaceOf(const K::EntityId element, const std::span<const K::EntityId> path, const UiNodes& nodes,
-                  const std::array<std::vector<InventoryRow>, 3>& rows) {
+PagePlace PlaceOf(const K::EntityId element, const std::span<const K::EntityId> path, const UiNodes& nodes, const InventoryCells& cells) {
     PagePlace place;
     std::optional<std::size_t> row;
     // True once the walk is over (a list reached).
@@ -290,7 +311,7 @@ PagePlace PlaceOf(const K::EntityId element, const std::span<const K::EntityId> 
         if (node->element->type != Ui::UiElementType::FixedStepList) return false;
         place.list = InventoryListOf(node->element->binding);
         if (place.list && row) {
-            const std::vector<InventoryRow>& shown = rows[static_cast<std::size_t>(*place.list)];
+            const std::vector<InventoryRow>& shown = cells.Of(*place.list).rows;
             if (*row < shown.size()) place.row = shown[*row];
         }
         return true;
@@ -302,59 +323,103 @@ PagePlace PlaceOf(const K::EntityId element, const std::span<const K::EntityId> 
     return place;
 }
 
-// Each list's rows of an inventory as its page writes them (ColumnOf), by InventoryList.
-std::array<std::vector<InventoryRow>, 3> RowsOf(const InventorySnapshot& inventory, const present::UiLines& lines) {
-    std::array<std::vector<InventoryRow>, 3> rows;
-    for (const InventoryList list : {InventoryList::Own, InventoryList::Worn, InventoryList::Search}) {
-        rows[static_cast<std::size_t>(list)] = ColumnOf(RegionsIn(inventory, list), lines).rows;
+// The inventory laid out as the page's cells, when it or what the player chose of the page changed since the last time;
+// true: it did. The items asked about whose request is not in the picture yet are marked as waiting too; the item
+// selected is followed to where it went, and gone is no longer selected; another holder opened shows its first page.
+bool LayOut(InventoryGesture& g, const InventorySnapshot& inventory, const present::UiLines& lines, const std::optional<present::InventoryLayout>& layout) {
+    // Below the number seen, the numbers are another World's: the op went with the one it was asked of.
+    std::erase_if(g.asked, [&](const InventoryGesture::Asked& asked) { return inventory.next > asked.number || inventory.next < asked.seen; });
+    std::optional<InventorySnapshot> marked;
+    if (!g.asked.empty()) {
+        marked = inventory;
+        const auto mark = [&](InventoryRegionSnapshot& region) {
+            for (InventorySlotSnapshot& slot : region.slots) {
+                if (slot.item && std::any_of(g.asked.begin(), g.asked.end(), [&](const auto& asked) { return asked.item == slot.item->id; })) {
+                    slot.item->waiting = true;
+                }
+            }
+        };
+        if (marked->own) mark(*marked->own);
+        std::for_each(marked->worn.begin(), marked->worn.end(), mark);
+        std::for_each(marked->searched.begin(), marked->searched.end(), mark);
     }
-    return rows;
+    const InventorySnapshot& now = marked ? *marked : inventory;
+    const K::EntityId opened = now.searched.empty() ? 0 : now.searched.front().holder;
+    if (std::exchange(g.opened, opened) != opened) g.page.openedPage = 0;
+    if (g.page.selected) g.page.selected = RowNow(now, *g.page.selected);
+    if (g.laid && *g.laid == g.page && g.shown == now) return false;
+    g.shown = now;
+    g.cells = CellsOf(g.shown, lines, layout, g.page);
+    g.page.packPage = g.cells.Of(InventoryList::Pack).page;
+    g.page.openedPage = g.cells.Of(InventoryList::Opened).page;
+    g.laid = g.page;
+    return true;
 }
 
-// The item in the slot a row is of, as the rows have it now (none: gone, or the slot free).
-const InventoryItemSnapshot* ItemNow(const std::array<std::vector<InventoryRow>, 3>& rows, const InventoryRow& of) {
-    for (const std::vector<InventoryRow>& list : rows) {
-        for (const InventoryRow& row : list) {
-            if (row.holder == of.holder && row.slot == of.slot) return row.item ? &*row.item : nullptr;
-        }
+// Asks an op, unless a request of its item is not answered yet: the item may be about to go (a second drop, a second
+// move from where it no longer is).
+void Ask(InventoryGesture& g, const PW::ItemOp& op) {
+    const InventorySlotSnapshot* slot = FindSlotOf(g.shown, op.item);
+    if (slot != nullptr && slot->item->waiting) return;
+    if (std::any_of(g.asked.begin(), g.asked.end(), [&](const InventoryGesture::Asked& asked) { return asked.item == op.item; })) return;
+    const std::uint64_t number = g.asked.empty() ? g.shown.next : std::max(g.shown.next, g.asked.back().number + 1);
+    g.asked.push_back({op.item, g.shown.next, number});
+    g.ops.push_back(op);
+    g.said.reset();
+}
+
+// A list turned a page by its ◀ and ▶ (past an end: LayOut keeps it).
+void TurnPage(InventoryPageState& page, const std::string_view action) {
+    const auto back = [](std::uint32_t& at) { at -= at > 0 ? 1 : 0; };
+    if (action == "pvp.pack_prev") back(page.packPage);
+    if (action == "pvp.pack_next") ++page.packPage;
+    if (action == "pvp.opened_prev") back(page.openedPage);
+    if (action == "pvp.opened_next") ++page.openedPage;
+}
+
+// What the page says of an item: its label and, when its look has one, its description.
+present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const present::UiLines& lines, const PW::GameRules& rules,
+                                  const PresentationContent& presentation) {
+    if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
+        return present::TooltipOf(lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
     }
-    return nullptr;
+    present::TooltipContent content;
+    content.label = present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
+    return content;
 }
 
 // The gestures' bindings added to a page's: inv_dragging, inv_drag_x, inv_drag_y and inv_drag_label (the dragged item
 // following the pointer), inv_split_open, inv_split_fraction and inv_split_count (the count box), inv_tip_shown,
 // inv_tip_x, inv_tip_y and inv_tip_text (the tooltip: its label, and its description on the next line; placed by the
-// size it was laid out at).
+// size it was laid out at), inv_detail_name and inv_detail_text (the item selected) and inv_equip_shown (装備 offered).
 Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines, const PW::GameRules& rules, const InventoryGesture& gesture,
                             const Ui::UiRootState* state, const LaidOut& laidOut, const PresentationContent& presentation, const double now) {
     const Ui::UiDocument* document = state != nullptr ? state->spawnedDocument.get() : nullptr;
     std::optional<M::Vec2> at;
     if (document != nullptr && gesture.pointer) at = CanvasPoint(*state, document->designCanvas.size, *gesture.pointer);
-    const auto label = [&](const InventoryItemSnapshot& item) {
-        return present::ItemLabel(lines.lines, item.name, item.rounds, item.count.value_or(0));
-    };
+    present::TooltipContent detail;
+    if (gesture.page.selected) detail = ContentOf(*gesture.page.selected->item, lines.lines, rules, presentation);
+    bindings.Set("inv_detail_name", detail.label);
+    bindings.Set("inv_detail_text", detail.description.value_or(std::string()));
+    bindings.Set("inv_equip_shown", EquipOf(rules, gesture.shown, gesture.page.selected).offered);
     const bool dragging = gesture.drag.has_value() && at.has_value();
     bindings.Set("inv_dragging", dragging);
     bindings.Set("inv_drag_x", static_cast<double>(at ? at->x : 0.0F));
     bindings.Set("inv_drag_y", static_cast<double>(at ? at->y : 0.0F));
-    bindings.Set("inv_drag_label", gesture.drag ? label(*gesture.drag->from.item) : std::string());
+    bindings.Set("inv_drag_label", gesture.drag ? ContentOf(*gesture.drag->from.item, lines.lines, rules, presentation).label : std::string());
     bindings.Set("inv_split_open", gesture.asking.has_value());
     bindings.Set("inv_split_fraction", gesture.asking ? FractionOf(gesture.asking->count, gesture.asking->chosen) : 0.0);
     bindings.Set("inv_split_count", static_cast<std::int64_t>(gesture.asking ? gesture.asking->chosen : 0));
     // The tooltip: shown once the wait is over, at the pointer, flipped by its laid-out size.
     const std::optional<present::TooltipSettings>& settings = presentation.inventory.tooltip;
     // The hovered slot's item as the page shows it now (not as it was when the pointer came to rest).
-    const InventoryItemSnapshot* hoveredItem = gesture.hovered ? ItemNow(gesture.rows, *gesture.hovered) : nullptr;
+    const InventorySlotSnapshot* hoveredSlot = gesture.hovered ? FindSlot(gesture.shown, gesture.hovered->holder, gesture.hovered->slot) : nullptr;
+    const InventoryItemSnapshot* hoveredItem = hoveredSlot != nullptr && hoveredSlot->item ? &*hoveredSlot->item : nullptr;
     const bool tip = settings && !dragging && !gesture.asking && at && hoveredItem != nullptr && present::TooltipShows(gesture.tooltip, now, *settings);
     std::array<float, 2> place{};
     present::TooltipContent content;
     if (tip) {
-        const InventoryItemSnapshot& item = *hoveredItem;
-        if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
-            content = present::TooltipOf(lines.lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
-        } else {
-            content.label = label(item);
-        }
+        content = ContentOf(*hoveredItem, lines.lines, rules, presentation);
         std::array<float, 2> size{};
         const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(document->designCanvas.size, state->viewport);
         for (const auto& [id, entity] : state->nodes) {
@@ -372,20 +437,25 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     return bindings;
 }
 
-// The inventory page's own bindings (InventoryBindings), inv_stash false (its titles: the inventory's).
-Ui::UiBindings InventoryPageBindings(const ShownInventory& shown, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
-    Ui::UiBindings bindings = InventoryBindings(shown.inventory, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_stash", false);
+// The inventory page's own bindings: InventoryBindings, inv_drop_shown (X drops the item selected), and inv_result what
+// the page itself said last, if no result came since.
+Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
+    Ui::UiBindings bindings =
+        InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
+    bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
+    if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set("inv_result", gesture.said->text);
     return bindings;
 }
 
-// The stash page's own bindings: its lists (InventoryBindings: the right one the stash, always shown, nothing searched),
-// inv_stash true (its titles: the stash's), inv_result what the last move says.
-Ui::UiBindings StashPageBindings(const ShownStash& shown, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
-    Ui::UiBindings bindings = InventoryBindings(shown.inventory, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
-    bindings.Set("inv_stash", true);
-    bindings.Set("inv_searching", true);
-    bindings.Set("inv_result", shown.result);
+// The stash page's own bindings: InventoryBindings (what is opened: the stash, nothing searched), its title the stash's,
+// inv_drop_shown false (there is no ground here), inv_result what the last move says.
+Ui::UiBindings StashPageBindings(const InventoryGesture& gesture, const std::string& result, const InterfaceLines& lines, const ClientView& view,
+                                 const PW::GameRules& rules) {
+    Ui::UiBindings bindings =
+        InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
+    bindings.Set("inv_left_page", std::string("stash"));
+    bindings.Set("inv_drop_shown", false);
+    bindings.Set("inv_result", result);
     return bindings;
 }
 
@@ -402,34 +472,46 @@ void Follow(PageRoots& roots, const Ui::UiBindings& now) {
 // The real time in seconds (the tooltip's: a pause does not hold it).
 double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.elapsed) * 1e-9; }
 
-// Playing: Tab opens the inventory, while the own player is alive (not once set off: DepartureStaying).
-K::SystemResult OpenInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                              K::ResMut<GamePageRequest> page) {
-    if (controls->tabPressed && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
+// Playing: Tab opens the inventory, while the own player is alive (not once set off: DepartureStaying). The inventory and
+// going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame, Tab opens none (and is
+// not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
+K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
+                              K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::ResMut<GamePageRequest> page) {
+    const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
+    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
+    const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
+    if (controls.Read().tabPressed && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
 
+// No gesture under way: where the pointer is stays known, and the ops asked still go, their items still waiting.
+InventoryGesture Afresh(InventoryGesture& was) {
+    InventoryGesture next;
+    next.pointer = was.pointer;
+    next.ops = std::move(was.ops);
+    next.asked = std::move(was.asked);
+    return next;
+}
+
 // GamePage.Enter.Inventory: no gesture under way; the page as the last picture has it.
-K::SystemResult EnterInventory(K::Res<OverlayDocument> overlay, K::Res<ShownInventory> shown, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
-                               K::Res<PW::GameRules> rules, K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation,
+K::SystemResult EnterInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
+                               K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation,
                                K::Res<WT::RealTime> real, OverlayRoots roots) {
     InventoryGesture& g = gesture.Get();
-    InventoryGesture next;
-    next.rows = RowsOf(shown->inventory, lines->lines);
-    next.pointer = g.pointer;
-    next.ops = std::move(g.ops);
-    g = std::move(next);
-    PutOverlay(roots, *overlay, "inventory",
-               WithGestures(InventoryPageBindings(*shown, *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut, *presentation->presentation,
-                            RealSeconds(*real)));
+    g = Afresh(g);
+    LayOut(g, shown->inventory, lines->lines, presentation->presentation->inventory.layout);
+    Ui::UiBindings bindings = WithGestures(InventoryPageBindings(g, *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut,
+                                           *presentation->presentation, RealSeconds(*real));
+    SetCells(bindings, g.cells);
+    PutOverlay(roots, presentation->document, "inventory", std::move(bindings));
     return {};
 }
 
 // A page (the inventory or the stash): the picking's events of the page (the Mouse's left button). A drag begun at an
 // item's slot is followed; released, it is left for the page (released) with where: the elements under the pointer as
 // the button went up (PointerReleased, then DragEnded: picking's order), the dragged one among them (picking sends it no
-// Dropped: an entity is never its own drop target). The row the pointer rests on is followed for the tooltip. While the
-// count box is open no drag begins.
+// Dropped: an entity is never its own drop target). A click on an item selects it. The row the pointer rests on is followed for
+// the tooltip. While the count box is open no drag begins and nothing is selected.
 K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes nodes, K::ResMut<InventoryGesture> gesture,
                            K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real) {
     const std::vector<const P::PickingMessage*> read = messages.Read();
@@ -445,13 +527,18 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
                 g.pointer = event.location.position;
                 if constexpr (std::is_same_v<Event, P::DragStarted>) {
                     if (event.button != P::PointerButton::Primary || g.asking) return;
-                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.rows);
+                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
                     if (place.row && place.row->item && place.row->slot != 0) {
                         g.drag = InventoryGesture::Drag{std::move(*place.row), event.modifiers.Has(GYO::Engine::Input::KeyModifier::Shift)};
                     }
+                } else if constexpr (std::is_same_v<Event, P::PointerClicked>) {
+                    if (event.button != P::PointerButton::Primary || g.asking) return;
+                    if (PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells); place.row && place.row->item) {
+                        g.page.selected = std::move(place.row);
+                    }
                 } else if constexpr (std::is_same_v<Event, P::PointerReleased>) {
                     if (event.button != P::PointerButton::Primary || !g.drag) return;
-                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.rows);
+                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
                     if (!releasedList) releasedList = place.list;
                     if (!releasedOn && place.row) releasedOn = std::move(place.row);
                     releasedOnPage = releasedOnPage || place.onPage;
@@ -463,7 +550,7 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
                     releasedList.reset();
                     releasedOnPage = false;
                 } else if constexpr (std::is_same_v<Event, P::PointerWentOver>) {
-                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.rows);
+                    PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
                     g.hoveredElement = event.target;
                     g.hovered = place.row && place.row->item ? std::move(place.row) : std::nullopt;
                 } else if constexpr (std::is_same_v<Event, P::PointerWentOut>) {
@@ -488,32 +575,46 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
 }
 
 // Inventory: a drag released asks what DropOf says (a split: its count box first). The count box open: the slider
-// picks the count, 確定 asks the Split of it, 取消 closes the box.
-K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::ResMut<InventoryGesture> gesture) {
+// picks the count, 確定 asks the Split of it, 取消 closes the box. 装備 asks the item selected to the slot EquipOf gives (all
+// taken: the page says so), X its Drop (neither with the box open; X not during a drag). ◀ and ▶ turn a list's page.
+K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
+                           K::Res<InterfaceLines> lines, K::ResMut<InventoryGesture> gesture) {
     if (gesture.Read().released) {
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         const InventoryDrop drop = DropOf(released.from, released.to, released.onPage, released.split);
         if (drop.kind == InventoryDropKind::Send) {
-            g.ops.push_back(drop.op);
+            Ask(g, drop.op);
         } else if (drop.kind == InventoryDropKind::AskCount) {
             const SplitCount count = *SplitCountOf(released.from.item->count);
             g.asking = InventoryGesture::CountAsk{drop.op, count, count.initial};
         }
     }
     for (const Ui::UiAction* action : actions.Read()) {
-        if (!gesture.Read().asking) continue;
         InventoryGesture& g = gesture.Get();
+        TurnPage(g.page, action->action);
+        if (!g.asking) {
+            const InventoryEquip equip = action->action == "pvp.equip" ? EquipOf(*rules, g.shown, g.page.selected) : InventoryEquip{};
+            if (equip.to) {
+                Ask(g, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = g.page.selected->item->id, .holder = equip.to->holder, .slot = equip.to->slot});
+            } else if (equip.offered) {
+                g.said = InventoryGesture::Said{present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string()), g.shown.last};
+            }
+            continue;
+        }
         if (action->action == "pvp.split_count") {
             if (const double* fraction = std::get_if<double>(&action->payload)) g.asking->chosen = CountAt(g.asking->count, *fraction);
         } else if (action->action == "pvp.split_ok") {
             PW::ItemOp op = g.asking->op;
             op.count = g.asking->chosen;
-            g.ops.push_back(op);
+            Ask(g, op);
             g.asking.reset();
         } else if (action->action == "pvp.split_cancel") {
             g.asking.reset();
         }
+    }
+    if (const InventoryGesture& now = gesture.Read(); controls->discardPressed && !now.asking && !now.drag && now.page.selected) {
+        Ask(gesture.Get(), PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = now.page.selected->item->id});
     }
     return {};
 }
@@ -538,71 +639,89 @@ K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientVie
 K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
                               K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                               PageRoots roots) {
-    gesture->rows = RowsOf(shown->inventory, lines->lines);
-    Follow(roots, WithGestures(InventoryPageBindings(*shown, *lines, *view, *rules), *lines, *rules, gesture.Read(), roots.Get<Ui::UiRootState>(kOverlay),
-                               laidOut, *presentation->presentation, RealSeconds(*real)));
+    InventoryGesture& g = gesture.Get();
+    const bool laid = LayOut(g, shown->inventory, lines->lines, presentation->presentation->inventory.layout);
+    Ui::UiBindings bindings = WithGestures(InventoryPageBindings(g, *lines, *view, *rules), *lines, *rules, g, roots.Get<Ui::UiRootState>(kOverlay), laidOut,
+                                           *presentation->presentation, RealSeconds(*real));
+    if (laid) SetCells(bindings, g.cells);
+    Follow(roots, bindings);
     return {};
 }
 
 // GamePage.Enter.Stash: the save read, no result yet (or why it does not read); no gesture under way.
-K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
+K::SystemResult EnterStash(K::Res<GameOrigin> origin, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
                            K::Res<PW::GameRules> rules, K::ResMut<ShownStash> stash, K::ResMut<InventoryGesture> gesture, LaidOut laidOut,
                            K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, OverlayRoots roots) {
     stash.Get() = ReadStash(*rules, origin->savePath);
     InventoryGesture& g = gesture.Get();
-    InventoryGesture next;
-    next.rows = RowsOf(stash->inventory, lines->lines);
-    next.pointer = g.pointer;
-    next.ops = std::move(g.ops);
-    g = std::move(next);
-    PutOverlay(roots, *overlay, "inventory",
-               WithGestures(StashPageBindings(stash.Read(), *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut, *presentation->presentation,
-                            RealSeconds(*real)));
+    g = Afresh(g);
+    LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
+    Ui::UiBindings bindings = WithGestures(StashPageBindings(g, stash->result, *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut,
+                                           *presentation->presentation, RealSeconds(*real));
+    SetCells(bindings, g.cells);
+    PutOverlay(roots, presentation->document, "inventory", std::move(bindings));
     return {};
 }
 
-// What a refused move of item says: a slot's refusal as the item ops' (refusal.item lines), the save's own as before.
+// What a refused move of item says: a slot's refusal as the item ops' (refusal.item lines), the save's own its refusal.stash line.
 std::string StashRefusalText(const StashRefusal& refusal, const std::string& item, const present::UiLines& lines) {
-    const auto said = [&](const PW::ItemRefusal like) { return present::Say(lines, RefusalLine(like), {}).value_or(std::string()); };
+    using present::UiLine;
+    const auto say = [&](const UiLine line, const std::initializer_list<present::Filled> values) {
+        return present::Say(lines, line, values).value_or(std::string());
+    };
+    const auto said = [&](const PW::ItemRefusal like) { return say(RefusalLine(like), {}); };
     switch (refusal.code) {
-    case StashRefusalCode::NoEntry: return "選んだ物がありません";
-    case StashRefusalCode::UnknownItem: return "「" + item + "」はこのゲームの物ではありません";
-    case StashRefusalCode::BadState: return "「" + item + "」の状態が合いません（" + refusal.detail + "）";
-    case StashRefusalCode::NoSlot: return "空いている枠がありません";
-    case StashRefusalCode::NoRoom: return "入る場所がありません";
+    case StashRefusalCode::NoEntry: return say(UiLine::StashNoEntry, {});
+    case StashRefusalCode::UnknownItem: return say(UiLine::StashUnknownItem, {{"item", item}});
+    case StashRefusalCode::BadState: return say(UiLine::StashBadState, {{"item", item}, {"reason", refusal.detail}});
+    case StashRefusalCode::NoSlot: return say(UiLine::StashNoSlot, {});
+    case StashRefusalCode::NoRoom: return say(UiLine::StashNoRoom, {});
     case StashRefusalCode::NoSuchSlot: return said(PW::ItemRefusal::NoSuchSlot);
     case StashRefusalCode::WrongKind: return said(PW::ItemRefusal::WrongKind);
     case StashRefusalCode::Cycle: return said(PW::ItemRefusal::Cycle);
     case StashRefusalCode::TooDeep: return said(PW::ItemRefusal::TooDeep);
     case StashRefusalCode::SlotTaken: return said(PW::ItemRefusal::SlotTaken);
     }
-    return "動かせません";
+    return {};
 }
 
 // What a move says: where the item went (put away: the stash; else its slot, by its label), or why nothing moved.
 std::string StashMoveText(const StashMove& moved, const bool away, const PW::GameRules& rules, const present::UiLines& lines) {
     if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item, lines);
     const std::string item = present::ItemLabel(lines, present::ItemName(rules.items, moved.item.item), moved.item.rounds, moved.item.count);
-    if (away) return item + " → 倉庫";
-    std::string text = item + " →";
-    for (std::size_t s = 0; s < moved.slots.size(); ++s) {
-        text += (s == 0 ? " " : ", ") + present::SlotLabel(lines, moved.slots[s]).value_or(moved.slots[s]);
-    }
-    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
-    return text;
+    if (away) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
+    // Dragged or equipped to one slot.
+    const std::string& slot = moved.slots.front();
+    const std::string label = present::SlotLabel(lines, slot).value_or(slot);
+    return present::Say(lines, present::UiLine::StashMoved, {{"item", item}, {"slot", label}}).value_or(std::string());
 }
 
 // Stash: a drag released does what StashDropOf says to the save (one read and, when it moved, one write); the page then
-// shows the save the move left and what it says. A stage that takes the carried items moves nothing.
-K::SystemResult MoveInStash(K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash,
+// shows the save the move left and what it says. A stage that takes the carried items moves nothing. 装備 takes the item
+// selected to the slot EquipOf gives (all taken: the page says so). ◀ and ▶ turn a list's page.
+K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<ShownStash> stash,
                             K::ResMut<InventoryGesture> gesture) {
-    if (!gesture.Read().released) return {};
-    const InventoryGesture::Release released = *std::exchange(gesture->released, std::nullopt);
-    const StashDrop drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
+    StashDrop drop;
+    if (gesture.Read().released) {
+        const InventoryGesture::Release released = *std::exchange(gesture->released, std::nullopt);
+        drop = StashDropOf(released.from, released.to, released.list, kStashHolder);
+    }
+    for (const Ui::UiAction* action : actions.Read()) {
+        InventoryGesture& g = gesture.Get();
+        TurnPage(g.page, action->action);
+        if (action->action != "pvp.equip" || drop.kind != StashDropKind::Nothing) continue;
+        const InventoryEquip equip = EquipOf(*rules, g.shown, g.page.selected);
+        if (equip.to) {
+            const bool stashed = g.page.selected->holder == kStashHolder;
+            drop = StashDrop{stashed ? StashDropKind::TakeOut : StashDropKind::Move, *g.page.selected, *equip.to};
+        } else if (equip.offered) {
+            stash->result = present::Say(lines->lines, RefusalLine(PW::ItemRefusal::SlotTaken), {}).value_or(std::string());
+        }
+    }
     if (drop.kind == StashDropKind::Nothing) return {};
     ShownStash& shown = stash.Get();
     if (origin->takesCarried) {
-        shown.result = "ここでは使えません";
+        shown.result = present::Say(lines->lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
         return {};
     }
     const std::string& path = origin->savePath;
@@ -614,22 +733,19 @@ K::SystemResult MoveInStash(K::Res<GameOrigin> origin, K::Res<PW::GameRules> rul
     };
     // The name of a carried holder's slot.
     const auto slotOf = [&](const InventoryRow& row) -> std::string {
-        for (const InventoryRegionSnapshot& region : RegionsIn(shown.inventory, InventoryList::Own)) {
-            if (region.holder == row.holder && row.slot <= region.slots.size()) return region.slots[row.slot - 1].name;
-        }
-        for (const InventoryRegionSnapshot& region : RegionsIn(shown.inventory, InventoryList::Worn)) {
-            if (region.holder == row.holder && row.slot <= region.slots.size()) return region.slots[row.slot - 1].name;
-        }
-        return {};
+        const InventorySlotSnapshot* slot = FindSlot(shown.inventory, row.holder, row.slot);
+        return slot != nullptr ? slot->name : std::string();
     };
     const std::optional<std::span<const std::size_t>> item = drop.kind == StashDropKind::TakeOut ? std::span<const std::size_t>{} : pathOf(drop.from.item->id);
     const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.to.holder);
     if (!item || !holder) return {};
     auto moved = [&]() -> Base::Result<StashMove, SaveFailure> {
-        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item);
-        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to));
-        return MoveCarriedInSave(path, *rules, *item, *holder, slotOf(drop.to));
+        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item, drop.from.item->item);
+        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
+        return MoveCarriedInSave(path, *rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();
+    // The items' ids are their places in the list: after a move, the one selected may name another.
+    if (!moved || !moved->refused) gesture->page.selected.reset();
     if (moved) {
         shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));
     } else {
@@ -641,12 +757,12 @@ K::SystemResult MoveInStash(K::Res<GameOrigin> origin, K::Res<PW::GameRules> rul
     return {};
 }
 
-// Stash: Esc goes back to the game (which takes the pointer as the box goes: EnterPlaying); during a drag it ends the
-// drag only. Before the frame's picking events, as CloseInventory.
+// Stash: Tab or Esc goes back to the game (which takes the pointer as the box goes: EnterPlaying); during a drag Esc
+// ends the drag only. Before the frame's picking events, as CloseInventory.
 K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
     if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
-    } else if (controls->escapePressed) {
+    } else if (controls->tabPressed || controls->escapePressed) {
         page->Request(GamePage::Playing);
     }
     return {};
@@ -656,9 +772,12 @@ K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRe
 K::SystemResult ShowStash(K::Res<ShownStash> stash, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
                           K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
                           PageRoots roots) {
-    gesture->rows = RowsOf(stash->inventory, lines->lines);
-    Follow(roots, WithGestures(StashPageBindings(*stash, *lines, *view, *rules), *lines, *rules, gesture.Read(), roots.Get<Ui::UiRootState>(kOverlay), laidOut,
-                               *presentation->presentation, RealSeconds(*real)));
+    InventoryGesture& g = gesture.Get();
+    const bool laid = LayOut(g, stash->inventory, lines->lines, presentation->presentation->inventory.layout);
+    Ui::UiBindings bindings = WithGestures(StashPageBindings(g, stash->result, *lines, *view, *rules), *lines, *rules, g,
+                                           roots.Get<Ui::UiRootState>(kOverlay), laidOut, *presentation->presentation, RealSeconds(*real));
+    if (laid) SetCells(bindings, g.cells);
+    Follow(roots, bindings);
     return {};
 }
 
@@ -687,7 +806,8 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.AddSystem<&ShowStash>(InUpdate("object_fps_pvp.ShowStash", {DragStashSystem{}, MoveInStashSystem{}}, {SM::InState<GamePage, GamePage::Stash>()}));
     setup.Prepare([presentation = std::move(presentation)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(InventoryGesture{});
-        world.SetResource(InventoryPresentation{presentation});
+        world.SetResource(InventoryPresentation{
+            presentation, world.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<Ui::UiAsset>(GYO::Engine::Asset::AssetId("object_fps_pvp.ui.inventory_page"))});
         world.SetResource(ShownStash{});
         return {};
     });
