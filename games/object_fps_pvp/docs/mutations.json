@@ -16998,7 +16998,7 @@
    "replace": "said.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
-   "expect": "pvp\\-stash\\-refused\\-said"
+   "expect": "st\\-page\\-refused"
   },
   {
    "id": "pvp-stash-refused-kept",
