@@ -19,10 +19,6 @@ std::string_view HelpOf(const ConsoleEntry& entry) {
     return std::visit([](const auto& e) { return e.help; }, entry);
 }
 
-ConsoleAccess AccessOf(const ConsoleEntry& entry) {
-    return std::visit([](const auto& e) { return e.access; }, entry);
-}
-
 std::vector<std::string_view> Words(std::string_view line) {
     std::vector<std::string_view> words;
     while (true) {
@@ -112,11 +108,11 @@ ConsoleRegistry DeveloperRegistry() {
     ConsoleRegistry registry;
     registry.Add(ConsoleVariable{"show_hitboxes", "弾が当たる形を赤い枠で見せる（0/1）", ConsoleAccess::WhenAllowed, &ClientSettings::showHitShapes});
     registry.Add(ConsoleVariable{"show_usables", "操作できる物を黄の枠、いま E で使える物を緑の枠で見せる（0/1）", ConsoleAccess::WhenAllowed,
-                                 &ClientSettings::showReachables});
+                                 &ClientSettings::showInteractables});
     registry.Add(ConsoleVariable{"developer", "開発者モード（0/1）。0 にすると、次は設定の画面で入れるまで、コンソールは開かない", ConsoleAccess::Always,
                                  &ClientSettings::developerMode});
-    registry.Add(ConsoleCommand{"help", "使える名前を並べる。help 名前 で一つだけ", ConsoleAccess::Always, Help});
-    registry.Add(ConsoleCommand{"clear", "表示を消す", ConsoleAccess::Always, [](const ConsoleCall& call) { call.log.Clear(); }});
+    registry.Add(ConsoleCommand{"help", "使える名前を並べる。help 名前 で一つだけ", Help});
+    registry.Add(ConsoleCommand{"clear", "表示を消す", [](const ConsoleCall& call) { call.log.Clear(); }});
     return registry;
 }
 
@@ -133,11 +129,8 @@ void RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& righ
         return;
     }
     const std::span<const std::string_view> arguments = std::span(words).subspan(1);
-    const bool allowed = AccessOf(*entry) == ConsoleAccess::Always || rights.checks;
     if (const auto* variable = std::get_if<ConsoleVariable>(entry)) {
-        RunVariable(*variable, arguments, allowed, settings, log);
-    } else if (!allowed) {
-        log.Print(std::string(NameOf(*entry)) + " は、このゲームでは使えません");
+        RunVariable(*variable, arguments, variable->access == ConsoleAccess::Always || rights.checks, settings, log);
     } else {
         std::get<ConsoleCommand>(*entry).run(ConsoleCall{arguments, registry, log});
     }

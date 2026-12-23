@@ -53,6 +53,18 @@ K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::I
     return {};
 }
 
+// Sim (or Solo) World, Main/Update: the colliders FindInteraction's ray meets, the Interactable ones of them, however far.
+K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, K::ResMut<GatheredInteractables> gathered) {
+    if (!gathered.Read().wanted && gathered.Read().things.empty()) return {};
+    std::vector<InteractableSnapshot>& things = gathered->things;
+    things.clear();
+    if (!gathered.Read().wanted) return {};
+    colliders.ForEach([&](const K::EntityId id, const GYO::Engine::Physics3d::Collider& collider, const T::Transform& at) {
+        if (targets.Contains(id)) things.push_back(InteractableSnapshot{id, collider.shape, GYO::Engine::Physics3d::Pose{at.translation, at.rotation}});
+    });
+    return {};
+}
+
 // Frame World, Main/Update: each door's picture (a box of its leaf, its origin at the hinge) swings toward the state
 // the Sim World has for it; a door the Sim World has no state for stands as it was.
 K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> doors, K::Query<K::Write<T::Transform>> placed,
@@ -110,9 +122,12 @@ K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> aft
 
 void BuildInteractionFocus(O::WorldSetup& setup) {
     setup.Registrar().Resource<InteractionFocus>({.name = "object_fps_pvp.InteractionFocus"});
+    setup.Registrar().Resource<GatheredInteractables>({.name = "object_fps_pvp.GatheredInteractables"});
     setup.Registrar().AddSystem<&FocusInteraction>(InFrameUpdate("object_fps_pvp.FocusInteraction"));
+    setup.Registrar().AddSystem<&GatherInteractables>(InFrameUpdate("object_fps_pvp.GatherInteractables"));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(InteractionFocus{});
+        world.SetResource(GatheredInteractables{});
         return {};
     });
 }
@@ -138,17 +153,6 @@ std::optional<K::EntityId> FocusOf(const K::World& world) {
     if (!world.Types().ResourceIdOf<InteractionFocus>()) return std::nullopt;
     const InteractionFocus* focus = world.Resource<InteractionFocus>();
     return focus != nullptr ? focus->target : std::nullopt;
-}
-
-std::vector<ReachableSnapshot> ReachablesOf(K::World& world) {
-    std::vector<ReachableSnapshot> reachables;
-    for (const K::EntityId id : world.Keys<PW::Interactable>()) {
-        const auto* collider = world.Get<GYO::Engine::Physics3d::Collider>(id);
-        const auto* at = world.Get<T::Transform>(id);
-        if (collider == nullptr || at == nullptr || world.Get<K::ChildOf>(id) != nullptr) continue;
-        reachables.push_back(ReachableSnapshot{id, collider->shape, GYO::Engine::Physics3d::Pose{at->translation, at->rotation}});
-    }
-    return reachables;
 }
 
 void RegisterDoorViewTypes(O::WorldSetup& setup) {

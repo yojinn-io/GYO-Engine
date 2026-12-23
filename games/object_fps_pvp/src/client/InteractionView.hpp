@@ -28,13 +28,19 @@ namespace object_fps_pvp::client {
 // A sound at a place in the world, for PlaySounds (a door's state that changes).
 using PlacedCue = std::pair<present::SoundCue, GYO::Engine::Math::Vec3>;
 
-// Sim and Solo Worlds: the focus (InteractionFocus) and its System.
+// Sim and Solo Worlds: what the interaction key can use as FindInteraction's ray meets it, gathered while it is wanted (the
+// developer console shows it).
+struct GatheredInteractables final {
+    static constexpr bool kInSummary = false;
+    bool wanted = false;
+    std::vector<InteractableSnapshot> things;
+};
+
+// Sim and Solo Worlds: the focus (InteractionFocus), GatheredInteractables, and their Systems.
 void BuildInteractionFocus(O::WorldSetup& setup);
 // Of the Sim (or Solo) World, for its picture: every entity with a DoorShape, by ascending id; the focus.
 [[nodiscard]] std::vector<DoorSnapshot> DoorsOf(K::World& world);
 [[nodiscard]] std::optional<K::EntityId> FocusOf(const K::World& world);
-// ... and every Interactable with a collider not under a parent (what FindInteraction's ray can meet).
-[[nodiscard]] std::vector<ReachableSnapshot> ReachablesOf(K::World& world);
 
 // Frame World: the resources (in every screen, with the other Frame types; the focus card and the interface's texts
 // too), and the Systems (the game screen).

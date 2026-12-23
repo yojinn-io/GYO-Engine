@@ -9,7 +9,7 @@
 //
 //   {"version": 1, "resolution": [1920, 1080], "windowMode": "windowed" | "borderless", "vsync": true,
 //    "name": "...", "performanceOverlay": false, "mouseSensitivity": 1.0,
-//    "developerMode": false, "showHitShapes": false, "showReachables": false}
+//    "developerMode": false, "showHitShapes": false, "showInteractables": false}
 //   (name and what follows it: optional; mouseSensitivity absent: 1, a positive number otherwise; the others absent:
 //    false)
 
@@ -53,10 +53,10 @@ struct ClientSettings final {
     // settings page offers is the page's.
     double mouseSensitivity = 1.0;
     // The developer mode: in a game, the key left of 1 opens the console (client/Console.hpp). What the console was told
-    // to show is kept while the mode is off, and shown only while it is on (ShowsHitShapes, ShowsReachables).
+    // to show is kept while the mode is off, and shown only while it is on (ShowsCheck).
     bool developerMode = false;
     bool showHitShapes = false;
-    bool showReachables = false;
+    bool showInteractables = false;
     friend bool operator==(const ClientSettings&, const ClientSettings&) = default;
 };
 

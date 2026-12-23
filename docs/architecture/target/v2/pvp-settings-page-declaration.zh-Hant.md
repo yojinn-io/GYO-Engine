@@ -333,23 +333,23 @@
 | 題 | Doom 3（`neo/framework/`） | Source SDK 2013 | 這裡 |
 |---|---|---|---|
 | 登記 | 變數、命令各一張表；命令帶函式、旗標、說明（`CmdSystem.h:80`） | 變數與命令同一個基底（`convar.h:99, 261, 318`） | 一張表，兩種項目 |
-| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | `ConsoleAccess::WhenAllowed`，看 `DeveloperRights` |
+| 限制類 | 旗標 `CVAR_CHEAT`、`CMD_FL_CHEAT`（`CVarSystem.h:97`、`CmdSystem.h:50`）；設值時看 `net_allowCheats`（`CVarSystem.cpp:317`） | `FCVAR_CHEAT`：單人、除錯或伺服器開 `sv_cheats` 才能用（`iconvar.h:51`） | 變數的 `ConsoleAccess::WhenAllowed`，看 `DeveloperRights`；命令還沒有需要限制的，不加 |
 | 只打名稱 | 印現值、預設值、說明（`CVarSystem.cpp:734-755`） | 同（`convar.cpp:1377`） | 同 |
 | 歷史、補完 | 64 行、上下鍵（`Console.cpp:42, 610-625`）；補到共同開頭（`EditField.cpp:39-58`） | 補完函式（`convar.cpp:616`） | 同 Doom 3 |
 
-**偏離**：兩家只在「設值」時擋。這裡畫框時也看 `DeveloperRights`，因為值存在設定檔裡，單人時開著、再進不允許的對戰，只擋設值就擋不住。
+**偏離**：兩家在設值時擋，不再允許時把標了旗標的變數重設回預設值（Doom 3 `ResetFlaggedVariables`，`CVarSystem.h:249`、`async/AsyncClient.cpp:989`、`async/AsyncServer.cpp:173`；Source `RevertFlaggedConVars`，`src/public/icvar.h:95`）。這裡設值時也擋，但不重設：值存在設定檔裡，改成畫框時再看 `DeveloperRights`。玩家回到單人時，自己的設定還在。
 
 ### 11.3 做法
 
 - **限制的插入點**：Frame World 的 Resource `DeveloperRights`，現在一律允許。之後由 Match 決定時，只要有人寫這個值；登記、執行、畫框都已經看它。
 - **輸入的那一行由控制台自己管**：讀 `input` 的 `KeyboardInput`、`TextCommitted`，用 `TextInputRequest` 開文字輸入。不用 `gyo.ui` 的 `text_field`：它要先按 Enter 才開始編輯，送出就結束編輯，編輯中的內容約定只由 `world_ui` 寫。
-- **輸入法**：組字中的內容顯示在輸入行的 `[ ]` 裡。組字期間的按鍵屬於輸入法，送出拼音的那個 Enter 不會執行命令（順序照 `world_ui` 的 `MapUiInput`）。
+- **輸入法**：組字中的內容顯示在輸入行的 `[ ]` 裡。組字期間的按鍵屬於輸入法，送出拼音的那個 Enter 不會執行命令（順序照 `world_ui` 的 `MapUiInput`）。例外是控制台鍵：組字中按下也會關掉，因為日文鍵盤的同一個鍵是輸入法的切換鍵，擋掉會更難關。
 - **輸出**：`gyo.ui` 沒有捲動區。控制台自己留最近 200 行，把要看的那一段放進一個文字。
 - **遊戲的輸入**：控制台是畫面上的一個框，照現有的規則拿走滑鼠與按鍵（同背包頁）。遊戲不停，單人也不停；多人時照常會被打。
 - **鍵**：照實體位置（SDL 掃描碼 `GRAVE`，`KeyCode::Backquote`）。這個鍵打出的 `` ` ``、`~` 不進輸入行。
-- 框線投影到 HUD 的 2D 層，一個 `Shape2d` 畫完；命中形狀用準星在用的那一份（`ClientCharacters::shapes`）；操作的物取自 Sim World 的碰撞形狀，焦點就是 `FindInteraction` 的結果。只用 Client 本來就有的資料。
+- 框線投影到 HUD 的 2D 層，一個 `Shape2d` 畫完；命中形狀用準星在用的那一份（`ClientCharacters::shapes`）；操作的物取自 Sim World 的碰撞形狀，焦點就是 `FindInteraction` 的結果，黃框用它的同一個查詢（`world::Colliders`）收集。只用 Client 本來就有的資料。
 
-**規模**：對 `#592` 的 `46e0c0455` 加 1,993 行（程式與 UI 文件 1,161、測試 516、突變清單 316），不含這份宣告（約 380 行）。動手前估 1,750 行。不改 Engine。
+**規模**：對 `#592` 的 `46e0c0455` 加 2,020 行（程式與 UI 文件 1,171、測試 533、突變清單 316），不含這份宣告（約 380 行）。動手前估 1,750 行。不改 Engine。
 
 **不拆**：命令列、它的變數與框線是一件事，拆開的任何一半都不能用也不能看；宣告占約 380 行。這個 PR 的上限訂 2,500 行（主會話 2026-12-23）。
 
@@ -369,8 +369,10 @@
 ### 11.6 限制、未確認、後續
 
 - 命中由 Match 判定，用的是射擊者當時看到的時間點。邊緣附近的命中可能和畫面上的框不同。
+- 只有在遊戲中（`GamePage::Playing`）能叫出：背包、商人、倉庫、暫停、讀取的頁面上按鍵沒有反應。換畫面後，輸出與歷史會清掉。
+- 輸入法的候選窗不在輸入行旁邊：沒有把輸入行的位置告訴系統。看畫面後再決定要不要補。
 - 自己的命中形狀不畫：第一人稱沒有擺自己身體的姿勢。
 - 框會透過牆看到，多人也一樣。
 - **未確認**：日文鍵盤的同一個鍵是「半角／全角」。SDL 照掃描碼 0x29 給 `GRAVE`，按下就送事件，不等放開（`SDL_windowsevents.c:1546-1567`、`scancodes_windows.h:70`）；Windows 會不會同時切換輸入法、會不會不送放開，源碼看不出來。Windows 看畫面時要試：開、關各按數次。Mac 的日文鍵盤 1 的左邊沒有鍵，叫不出來。
-- **後續**（登記到〈後續小事〉）：由 Match 決定 `DeveloperRights`。觸發：第一次讓外部的人連線試玩之前。
-- **Engine 的缺口**（只列出）：`text_field` 不能由程式開始編輯、送出後不能繼續編輯、不能由程式換內容；`gyo.ui` 沒有捲動區。
+- **後續**（登記到〈後續小事〉）：由 Match 決定 `DeveloperRights`；現在每次建畫面都先設成允許，到時多人的初值要改成不允許。觸發：第一次讓外部的人連線試玩之前。
+- **Engine 的缺口**（只列出）：`text_field` 不能由程式開始編輯、送出後不能繼續編輯、不能由程式換內容；`gyo.ui` 沒有捲動區；「照時間合併按鍵、組字、送出的文字」只在 `world_ui` 裡面，控制台只能自己再寫一份。

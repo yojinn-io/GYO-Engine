@@ -29,18 +29,15 @@ struct DeveloperRights final {
     bool checks = true;
 };
 
-// The outlines to draw: asked for, in the developer mode, and allowed. The values are kept in the settings file, so
+// Whether a check is shown: asked for, in the developer mode, and allowed. The values are kept in the settings file, so
 // refusing to set them is not enough: one set in another game is not shown here either.
-[[nodiscard]] constexpr bool ShowsHitShapes(const ClientSettings& settings, const DeveloperRights& rights) noexcept {
-    return settings.developerMode && settings.showHitShapes && rights.checks;
-}
-[[nodiscard]] constexpr bool ShowsReachables(const ClientSettings& settings, const DeveloperRights& rights) noexcept {
-    return settings.developerMode && settings.showReachables && rights.checks;
+[[nodiscard]] constexpr bool ShowsCheck(const ClientSettings& settings, const DeveloperRights& rights, bool ClientSettings::*const check) noexcept {
+    return settings.developerMode && settings.*check && rights.checks;
 }
 
 enum class ConsoleAccess : std::uint8_t {
     Always,
-    WhenAllowed,  // set or run only while DeveloperRights::checks (Source's FCVAR_CHEAT, Doom 3's CVAR_CHEAT)
+    WhenAllowed,  // set only while DeveloperRights::checks (Source's FCVAR_CHEAT, Doom 3's CVAR_CHEAT)
 };
 
 // The lines printed, the newest last; the oldest go past kLines.
@@ -78,7 +75,6 @@ struct ConsoleVariable final {
 struct ConsoleCommand final {
     std::string_view name;
     std::string_view help;
-    ConsoleAccess access = ConsoleAccess::Always;
     std::function<void(const ConsoleCall&)> run;
 };
 using ConsoleEntry = std::variant<ConsoleVariable, ConsoleCommand>;
@@ -87,8 +83,6 @@ using ConsoleEntry = std::variant<ConsoleVariable, ConsoleCommand>;
 
 class ConsoleRegistry final {
 public:
-    static constexpr bool kInSummary = false;
-
     // A name is one entry's (a second one of it is a programmer's error).
     void Add(ConsoleEntry entry);
     [[nodiscard]] const ConsoleEntry* Find(std::string_view name) const;

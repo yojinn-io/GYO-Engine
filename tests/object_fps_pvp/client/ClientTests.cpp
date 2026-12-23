@@ -555,6 +555,16 @@ struct Setup final {
     }
 };
 
+// Tab until the element has the focus: a case that needs a button, not its place in the page's order.
+void TabTo(Setup& setup, const std::string_view element) {
+    const auto focused = [&] {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        return state != nullptr && state->focused && state->focused == state->Node(element);
+    };
+    for (int i = 0; i < 20 && !focused(); ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(focused(), "no focus by Tab on " << element);
+}
+
 // HUD texts drawn as pictures (HP, ammo, status).
 std::size_t TextPictures(K::World& world) {
     std::size_t n = 0;
@@ -6000,9 +6010,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
     CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
-    setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
-    setup.Press(I::KeyCode::Tab);  // the developer mode, left as it is
-    setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
@@ -6038,8 +6046,8 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 7; ++i) setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 戻る
+    TabTo(setup, "settings_back");
+    setup.Press(I::KeyCode::Enter);
     setup.Load();
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
@@ -6098,8 +6106,7 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     setup.Press(I::KeyCode::ArrowLeft);
     CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);  // past the developer mode
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
@@ -6158,9 +6165,9 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     resized.clear();
-    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Press(I::KeyCode::Enter);
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, setup.Binding("settings_status"));
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-apply-physical] " << resized.front().x);
@@ -6331,7 +6338,7 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     std::string error;
     PC::ClientSettings chosen;
     chosen.developerMode = true;
-    chosen.showReachables = true;
+    chosen.showInteractables = true;
     const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
     CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
@@ -6343,8 +6350,8 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
     const auto without = PC::DecodeSettings(old + "}", error);
     REQUIRE_MESSAGE(without.has_value(), error);
-    CHECK_MESSAGE((!without->developerMode && !without->showHitShapes && !without->showReachables), "[pvp-settings-developer-old]");
-    for (const std::string_view key : {"developerMode", "showHitShapes", "showReachables"}) {
+    CHECK_MESSAGE((!without->developerMode && !without->showHitShapes && !without->showInteractables), "[pvp-settings-developer-old]");
+    for (const std::string_view key : {"developerMode", "showHitShapes", "showInteractables"}) {
         CAPTURE(key);
         CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + ",\"" + std::string(key) + "\":1}", error).has_value(), "[pvp-settings-developer-type]");
     }
@@ -6358,12 +6365,12 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
     CHECK(setup.Binding("developer_mode") == "開発者モード: オフ");
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "developer_mode");
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（1 の左のキー）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // apply
+    TabTo(setup, "apply");
+    setup.Press(I::KeyCode::Enter);
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
     CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
@@ -6374,7 +6381,7 @@ namespace {
 // How many vertices of each color the developer console's outlines have this frame.
 struct OutlineCount final {
     std::size_t hit = 0;
-    std::size_t reachable = 0;
+    std::size_t interactable = 0;
     std::size_t focus = 0;
 };
 OutlineCount Outlines(Setup& setup) {
@@ -6383,7 +6390,7 @@ OutlineCount Outlines(Setup& setup) {
     REQUIRE(shape != nullptr);
     for (const R::Vertex2D& vertex : shape->vertices) {
         if (vertex.color == R::Color8{255, 90, 90, 255}) ++count.hit;
-        if (vertex.color == R::Color8{255, 210, 74, 255}) ++count.reachable;
+        if (vertex.color == R::Color8{255, 210, 74, 255}) ++count.interactable;
         if (vertex.color == R::Color8{90, 255, 125, 255}) ++count.focus;
     }
     return count;
@@ -6449,7 +6456,7 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     CHECK_MESSAGE(setup.Binding("output").ends_with("] show_hitboxes 1\nshow_hitboxes = 1"), "[pvp-console-output] " << setup.Binding("output"));
     CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
     CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
-    CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-one-each] the other check stays off");
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-one-each] the other check stays off");
     // The keys of the line: Up brings back the line run, Tab completes a name.
     setup.Press(I::KeyCode::ArrowUp);
     CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-history] " << setup.Binding("line"));
@@ -6495,6 +6502,17 @@ TEST_CASE("client: the developer console: what an input method composes is shown
     CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] " << setup.Binding("line"));
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-commit] then Enter runs it: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    // Typed and entered within one frame: in the order they happened.
+    const GYO::Engine::Time::TimePoint first{std::chrono::milliseconds(1)};
+    setup.Next().committed.push_back(I::TextCommitted{"developer", first});
+    I::KeyboardInput enter = Key(I::KeyCode::Enter);
+    enter.time = first + std::chrono::milliseconds(1);
+    setup.Next().keys.push_back(enter);
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-order] run whole: " << setup.Binding("line"));
+    CHECK_MESSAGE(setup.Binding("output").find("developer = 1") != std::string::npos, "[pvp-console-order] " << setup.Binding("output"));
 }
 
 TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {
@@ -6517,7 +6535,7 @@ TEST_CASE("client: the developer console: the hit shapes of the scene's targets 
 TEST_CASE("client: the developer console: the things E can use are outlined, the one it would use now in its own color") {
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
         start.settings.developerMode = true;
-        start.settings.showReachables = true;
+        start.settings.showInteractables = true;
     });
     setup.Shown();
     const K::EntityId box = LookAtGroundBox(setup);
@@ -6531,10 +6549,10 @@ TEST_CASE("client: the developer console: the things E can use are outlined, the
     REQUIRE(FramesUntil(setup, [&] { return !focus(); }));
     setup.Frames(2);
     CHECK_MESSAGE(Outlines(setup).focus == 0, "[pvp-console-focus] nothing under the crosshair");
-    CHECK_MESSAGE(Outlines(setup).reachable > 0, "[pvp-console-reachables] the box is still outlined");
-    setup.Client().ResourceMut<PC::ClientSettings>()->showReachables = false;
+    CHECK_MESSAGE(Outlines(setup).interactable > 0, "[pvp-console-interactables] the box is still outlined");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showInteractables = false;
     setup.Frames(3);
-    CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-reachables] off: nothing");
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-interactables] off: nothing");
 }
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {

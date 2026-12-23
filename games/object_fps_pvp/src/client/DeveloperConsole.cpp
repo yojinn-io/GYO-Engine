@@ -36,7 +36,7 @@ namespace {
 
 constexpr R::Color8 kHitColor{255, 90, 90, 255};
 constexpr R::Color8 kFocusColor{90, 255, 125, 255};
-constexpr R::Color8 kReachableColor{255, 210, 74, 255};
+constexpr R::Color8 kInteractableColor{255, 210, 74, 255};
 
 // The rows of the page's output (its height over a line's, pvp_console.json), and how far a page key moves it.
 constexpr std::size_t kRows = 13;
@@ -114,7 +114,8 @@ struct TypedEvent final {
     std::variant<const I::KeyboardInput*, const I::TextComposition*, const I::TextCommitted*> event;
 };
 
-// A key while an input method composes is the method's (its Enter commits, its Escape cancels), and at the same time as a
+// A key while an input method composes is the method's (its Enter commits, its Escape cancels), save the console's own,
+// which closes the page: on a Japanese keyboard it is the method's switch, and the page must not be stuck behind it. And at the same time as a
 // commit it comes first: it is the key that committed (as world_ui's MapUiInput reads them).
 K::SystemResult TypeInConsole(K::MessageReader<I::KeyboardInput> keys, K::MessageReader<I::TextComposition> compositions,
                               K::MessageReader<I::TextCommitted> texts, K::Res<ClientControls> controls, K::Res<DeveloperRights> rights,
@@ -160,19 +161,19 @@ K::SystemResult TypeInConsole(K::MessageReader<I::KeyboardInput> keys, K::Messag
 } // namespace
 
 std::vector<Outline> OutlinesOf(const ClientSettings& settings, const DeveloperRights& rights, const std::span<const AimShape> bodies,
-                                const std::span<const OccluderBox> targets, const std::span<const ReachableSnapshot> reachables,
+                                const std::span<const OccluderBox> targets, const std::span<const InteractableSnapshot> interactables,
                                 const std::optional<K::EntityId> focus) {
     std::vector<Outline> outlines;
-    if (ShowsHitShapes(settings, rights)) {
+    if (ShowsCheck(settings, rights, &ClientSettings::showHitShapes)) {
         Outline hit{{}, kHitColor};
         for (const AimShape& body : bodies) AddOutline(hit.lines, body.shape);
         for (const OccluderBox& target : targets) AddOutline(hit.lines, P::Shape{target.box}, target.pose);
         outlines.push_back(std::move(hit));
     }
-    if (ShowsReachables(settings, rights)) {
-        Outline others{{}, kReachableColor};
+    if (ShowsCheck(settings, rights, &ClientSettings::showInteractables)) {
+        Outline others{{}, kInteractableColor};
         Outline focused{{}, kFocusColor};
-        for (const ReachableSnapshot& thing : reachables) AddOutline(focus == thing.id ? focused.lines : others.lines, thing.shape, thing.pose);
+        for (const InteractableSnapshot& thing : interactables) AddOutline(focus == thing.id ? focused.lines : others.lines, thing.shape, thing.pose);
         // The focus last: over the others.
         outlines.push_back(std::move(others));
         outlines.push_back(std::move(focused));
@@ -184,7 +185,7 @@ void BuildDeveloperConsole(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ConsoleState>({.name = "object_fps_pvp.ConsoleState"});
     r.Resource<DeveloperRights>({.name = "object_fps_pvp.DeveloperRights"});
-    r.Resource<ShownReachables>({.name = "object_fps_pvp.ShownReachables"});
+    r.Resource<ShownInteractables>({.name = "object_fps_pvp.ShownInteractables"});
     // Not once the own player has set off (its departure closes the page too: ClosesOnDeparture).
     r.AddSystem<&OpenConsole>(InUpdate("object_fps_pvp.OpenConsole", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     r.AddSystem<&EnterConsole>(OnState("object_fps_pvp.EnterConsole", SM::EnterScheduleName(GamePage::Console)));
@@ -198,7 +199,7 @@ void BuildDeveloperConsole(O::WorldSetup& setup) {
         console.log.Print("help で一覧、Tab で補完、↑↓ で履歴、PageUp・PageDown で表示を送る");
         world.SetResource(std::move(console));
         world.SetResource(DeveloperRights{});
-        world.SetResource(ShownReachables{});
+        world.SetResource(ShownInteractables{});
         return {};
     });
 }

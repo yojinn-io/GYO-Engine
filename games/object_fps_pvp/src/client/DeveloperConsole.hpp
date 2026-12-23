@@ -43,9 +43,9 @@ namespace object_fps_pvp::client {
 inline constexpr NamedKey kConsoleKey{GYO::Engine::Input::KeyCode::Backquote, "1 の左のキー"};
 
 // The things the interaction key can use, of the last picture (a Resource of the Frame World; empty while not shown).
-struct ShownReachables final {
+struct ShownInteractables final {
     static constexpr bool kInSummary = false;
-    std::vector<ReachableSnapshot> things;
+    std::vector<InteractableSnapshot> things;
 };
 
 // An outline's lines in the world and its color.
@@ -57,7 +57,7 @@ struct Outline final {
 // The outlines the settings ask for and the rights let be. bodies: the drawn players' hit shapes; targets: the scene's targets' boxes; focus:
 // what the interaction key would use now.
 [[nodiscard]] std::vector<Outline> OutlinesOf(const ClientSettings& settings, const DeveloperRights& rights, std::span<const AimShape> bodies,
-                                              std::span<const OccluderBox> targets, std::span<const ReachableSnapshot> reachables,
+                                              std::span<const OccluderBox> targets, std::span<const InteractableSnapshot> interactables,
                                               std::optional<K::EntityId> focus);
 
 // The game screen's part: the page and its resources (ShowOutlines is ClientWorld.cpp's).

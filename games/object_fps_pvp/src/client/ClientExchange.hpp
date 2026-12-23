@@ -121,7 +121,7 @@ struct CorpseSnapshot final {
 };
 // A thing the interaction key can use, as the Sim World's view meets it (world::FindInteraction): its collider and where
 // it stands. Only for the developer console's outlines.
-struct ReachableSnapshot final {
+struct InteractableSnapshot final {
     K::EntityId id = 0;
     GYO::Engine::Physics3d::Shape shape;
     GYO::Engine::Physics3d::Pose pose;
@@ -136,7 +136,7 @@ struct WorldSnapshot final {
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
-    std::vector<ReachableSnapshot> reachables;  // every Interactable with a collider, while the console shows them
+    std::vector<InteractableSnapshot> interactables;  // every Interactable with a collider, while the console shows them
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
     // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for what the Frame
@@ -243,8 +243,8 @@ public:
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
 
     // Whether the picture carries the things the interaction key can use (the Frame World's out sets it, as Paused).
-    void SetShowsReachables(const bool shows) noexcept { showsReachables_.store(shows, std::memory_order_relaxed); }
-    [[nodiscard]] bool ShowsReachables() const noexcept { return showsReachables_.load(std::memory_order_relaxed); }
+    void SetShowsInteractables(const bool shows) noexcept { showsInteractables_.store(shows, std::memory_order_relaxed); }
+    [[nodiscard]] bool ShowsInteractables() const noexcept { return showsInteractables_.load(std::memory_order_relaxed); }
 
     // A screen change (both Worlds are being replaced): neither the picture nor the controls of the World that goes
     // reach the next one, nor the item ops it asked.
@@ -279,7 +279,7 @@ private:
     std::optional<double> viewTick_;
     bool haveControls_ = false;
     std::atomic<bool> paused_{false};
-    std::atomic<bool> showsReachables_{false};
+    std::atomic<bool> showsInteractables_{false};
     std::mutex handInLock_;
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;

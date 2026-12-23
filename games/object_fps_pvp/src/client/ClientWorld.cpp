@@ -1657,6 +1657,12 @@ K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read
     return {};
 }
 
+// A target's box where it stands.
+OccluderBox BoxOf(const K::EntityId id, const PW::TargetShape& shape) {
+    const T::Transform pose = PW::TargetPose(shape);
+    return OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id};
+}
+
 // Main/Update, after ShowDoors (this frame's swing): the boxes of the scene's objects as they are drawn, for what the
 // sounds and the labels ask stands between. A door's leaf where its picture has swung to (one whose picture is not
 // made yet is not drawn); a target and a fixture (a merchant, a stash chest, a deploy gate) where it stands.
@@ -1668,10 +1674,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
         const T::Transform pose = PW::DoorLeafPose(door.shape, door.turned);
         boxes.push_back(OccluderBox{PW::DoorLeaf(door.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     }
-    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
-        const T::Transform pose = PW::TargetPose(shape);
-        boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
-    });
+    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) { boxes.push_back(BoxOf(id, shape)); });
     fixtures.ForEach([&](const K::EntityId id, const ShownFixture& shown) {
         const T::Transform pose = PW::FixturePose(shown.fixture.shape);
         boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
@@ -2068,18 +2071,17 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
 // layer; nothing while none is asked for.
-K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters, K::Res<ShownReachables> reachables,
-                             K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
+K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
+                             K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
                              K::Query<K::Write<R::Shape2d>> shapes) {
     constexpr float kThickness = 1.5F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
     std::vector<OccluderBox> boxes;
-    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) {
-        const T::Transform pose = PW::TargetPose(target);
-        boxes.push_back(OccluderBox{PW::TargetBox(target), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
-    });
-    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, reachables->things, card->target);
+    if (ShowsCheck(*settings, *rights, &ClientSettings::showHitShapes)) {
+        targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) { boxes.push_back(BoxOf(id, target)); });
+    }
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, interactables->things, card->target);
     const C::CameraView* world = views.Get<C::CameraView>(kCamera);
     const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;
@@ -2435,6 +2437,12 @@ void TakeControls(ClientExchange& exchange, K::World& world) {
     state.stale = !state.lastArrival || now - *state.lastArrival > StaleLimit(state);
 }
 
+// Whether the Frame World shows what the interaction key can use.
+void WantInteractables(const ClientExchange& exchange, K::World& world) {
+    const bool wanted = exchange.ShowsInteractables();
+    if (world.Resource<GatheredInteractables>()->wanted != wanted) world.ResourceMut<GatheredInteractables>()->wanted = wanted;
+}
+
 // The inventory page's ops, after those not sent yet (ClientItemRequests::asked).
 void TakeItemOps(ClientExchange& exchange, K::World& world) {
     std::vector<PW::ItemOp> ops = exchange.TakeItemOps();
@@ -2469,8 +2477,7 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     return held;
 }
 
-// reachables: with the things the interaction key can use (the developer console shows them).
-WorldSnapshot SnapshotOf(K::World& world, const bool reachables) {
+WorldSnapshot SnapshotOf(K::World& world) {
     WorldSnapshot snapshot;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
         PlayerSnapshot player;
@@ -2497,7 +2504,7 @@ WorldSnapshot SnapshotOf(K::World& world, const bool reachables) {
     snapshot.inventory = InventoryOf(world);
     snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
-    if (reachables) snapshot.reachables = ReachablesOf(world);
+    if (const auto* gathered = world.Resource<GatheredInteractables>()) snapshot.interactables = gathered->things;
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
         snapshot.wallsDigest = rules->wallsDigest;
@@ -2636,7 +2643,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyFixtures(world, *snapshot);
     if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
     ApplyCorpses(world, *snapshot);
-    if (auto* shown = world.ResourceMut<ShownReachables>()) shown->things = snapshot->reachables;
+    if (auto* shown = world.ResourceMut<ShownInteractables>()) shown->things = snapshot->interactables;
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -2762,6 +2769,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        WantInteractables(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -2772,7 +2780,7 @@ void BuildSim(O::WorldSetup& setup) {
         return {};
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-        exchange->PutSnapshot(SnapshotOf(world, exchange->ShowsReachables()));
+        exchange->PutSnapshot(SnapshotOf(world));
         return {};
     });
 }
@@ -2803,6 +2811,7 @@ void BuildSolo(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        WantInteractables(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -2810,7 +2819,7 @@ void BuildSolo(O::WorldSetup& setup) {
         return {};
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-        exchange->PutSnapshot(SnapshotOf(world, exchange->ShowsReachables()));
+        exchange->PutSnapshot(SnapshotOf(world));
         return {};
     });
 }
@@ -3160,7 +3169,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
-        exchange->SetShowsReachables(ShowsReachables(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>()));
+        exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();

@@ -16663,17 +16663,17 @@
    "expect": "pvp-console-focus"
   },
   {
-   "id": "pvp-console-reachables-not-sent",
+   "id": "pvp-console-interactables-not-sent",
    "what": "the picture never carries the things the interaction key can use",
    "guards": [
     "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (reachables) snapshot.reachables = ReachablesOf(world);\n",
-   "replace": "",
+   "find": "snapshot.interactables = gathered->things;",
+   "replace": "(void)gathered;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: the things E can use*",
-   "expect": "pvp-console-(focus|reachables)"
+   "expect": "pvp-console-(focus|interactables)"
   },
   {
    "id": "pvp-settings-developer-not-written",
@@ -17482,27 +17482,27 @@
    "expect": "pvp-console-hit-shapes"
   },
   {
-   "id": "pvp-console-hits-without-mode",
+   "id": "pvp-console-checks-without-mode",
    "what": "the hit shapes are drawn with the developer mode off",
    "guards": [
     "pvp-settings-page-declaration 11.1"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
-   "find": "return settings.developerMode && settings.showHitShapes && rights.checks;",
-   "replace": "return settings.showHitShapes && rights.checks;",
+   "find": "return settings.developerMode && settings.*check && rights.checks;",
+   "replace": "return settings.*check && rights.checks;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: its key opens it*",
    "expect": "pvp-console-mode-off"
   },
   {
-   "id": "pvp-console-hits-without-right",
+   "id": "pvp-console-checks-without-right",
    "what": "a check set in another game is drawn where it is not allowed",
    "guards": [
     "pvp-settings-page-declaration 11.3"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
-   "find": "return settings.developerMode && settings.showHitShapes && rights.checks;",
-   "replace": "return settings.developerMode && settings.showHitShapes;",
+   "find": "return settings.developerMode && settings.*check && rights.checks;",
+   "replace": "return settings.developerMode && settings.*check;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: console: what needs to be allowed*",
    "expect": "pvp-console-not-shown"
@@ -17519,19 +17519,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: console: what needs to be allowed*",
    "expect": "pvp-console-not-allowed"
-  },
-  {
-   "id": "pvp-console-run-without-right",
-   "what": "a restricted command is run where it is not allowed",
-   "guards": [
-    "pvp-settings-page-declaration 11.3"
-   ],
-   "file": "games/object_fps_pvp/src/client/Console.cpp",
-   "find": "    } else if (!allowed) {\n        log.Print(std::string(NameOf(*entry))",
-   "replace": "    } else if (false) {\n        log.Print(std::string(NameOf(*entry))",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: console: what needs to be allowed*",
-   "expect": "pvp-console-not-allowed\\] a command"
   },
   {
    "id": "pvp-console-not-saved",
@@ -17649,6 +17636,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: what an input method*",
    "expect": "pvp-console-commit"
+  },
+  {
+   "id": "pvp-console-order-by-kind",
+   "what": "a frame's keys are read before its text whenever they happened",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    std::stable_sort(events.begin(), events.end(), [](const TypedEvent& a, const TypedEvent& b) { return a.time < b.time; });\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-order"
   }
  ]
 }

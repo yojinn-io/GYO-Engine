@@ -56,8 +56,8 @@ std::string EncodeSettings(const ClientSettings& settings) {
     writer.Bool(settings.developerMode);
     writer.Key("showHitShapes");
     writer.Bool(settings.showHitShapes);
-    writer.Key("showReachables");
-    writer.Bool(settings.showReachables);
+    writer.Key("showInteractables");
+    writer.Bool(settings.showInteractables);
     writer.EndObject();
     (void)writer.Finish();
     return out;
@@ -89,7 +89,7 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         settings.performanceOverlay = SwitchOf(root, "performanceOverlay");
         settings.developerMode = SwitchOf(root, "developerMode");
         settings.showHitShapes = SwitchOf(root, "showHitShapes");
-        settings.showReachables = SwitchOf(root, "showReachables");
+        settings.showInteractables = SwitchOf(root, "showInteractables");
         // Absent in a file an earlier Client wrote: the rate it played with.
         if (data::HasMember(root, "mouseSensitivity")) {
             settings.mouseSensitivity = data::Number(data::Member(root, "mouseSensitivity"), "mouseSensitivity");

@@ -30,11 +30,11 @@ TEST_CASE("client: console: a name alone prints its variable, with a value sets 
     CHECK_MESSAGE(!console.settings.showHitShapes, "[pvp-console-print] printing sets nothing");
     CHECK(console.Run("  SHOW_Hitboxes   1 ") == "show_hitboxes = 1");
     CHECK_MESSAGE(console.settings.showHitShapes, "[pvp-console-set]");
-    CHECK_MESSAGE(!console.settings.showReachables, "[pvp-console-set] that one only");
+    CHECK_MESSAGE(!console.settings.showInteractables, "[pvp-console-set] that one only");
     CHECK(console.Run("show_hitboxes 0") == "show_hitboxes = 0");
     CHECK_FALSE(console.settings.showHitShapes);
     console.Run("show_usables 1");
-    CHECK_MESSAGE(console.settings.showReachables, "[pvp-console-set]");
+    CHECK_MESSAGE(console.settings.showInteractables, "[pvp-console-set]");
     console.Run("developer 1");
     CHECK_MESSAGE(console.settings.developerMode, "[pvp-console-set]");
 }
@@ -57,24 +57,17 @@ TEST_CASE("client: console: a value that is none, a name that is none and an emp
 TEST_CASE("client: console: what needs to be allowed is not set while it is not, and is not shown though it was set before") {
     Console console;
     console.settings.developerMode = true;
-    console.settings.showReachables = true;
-    CHECK(PC::ShowsReachables(console.settings, console.rights));
+    console.settings.showInteractables = true;
+    CHECK(PC::ShowsCheck(console.settings, console.rights, &PC::ClientSettings::showInteractables));
     console.rights.checks = false;
     CHECK_MESSAGE(console.Run("show_hitboxes 1") == "show_hitboxes は、このゲームでは変えられません", "[pvp-console-not-allowed]");
     CHECK_MESSAGE(!console.settings.showHitShapes, "[pvp-console-not-allowed]");
     CHECK_MESSAGE(console.Run("show_hitboxes").starts_with("show_hitboxes = 0"), "[pvp-console-not-allowed] it is still printed");
-    CHECK_MESSAGE(!PC::ShowsReachables(console.settings, console.rights), "[pvp-console-not-shown]");
+    CHECK_MESSAGE(!PC::ShowsCheck(console.settings, console.rights, &PC::ClientSettings::showInteractables), "[pvp-console-not-shown]");
     console.settings.showHitShapes = true;
-    CHECK_MESSAGE(!PC::ShowsHitShapes(console.settings, console.rights), "[pvp-console-not-shown]");
+    CHECK_MESSAGE(!PC::ShowsCheck(console.settings, console.rights, &PC::ClientSettings::showHitShapes), "[pvp-console-not-shown]");
     // The others are the player's in any game.
     CHECK_MESSAGE(console.Run("developer 0") == "developer = 0", "[pvp-console-always]");
-    bool ran = false;
-    console.registry.Add(PC::ConsoleCommand{"test_peek", "", PC::ConsoleAccess::WhenAllowed, [&ran](const PC::ConsoleCall&) { ran = true; }});
-    console.Run("test_peek");
-    CHECK_MESSAGE(!ran, "[pvp-console-not-allowed] a command");
-    console.rights.checks = true;
-    console.Run("test_peek");
-    CHECK(ran);
 }
 
 TEST_CASE("client: console: help lists every name or one, clear empties the output") {
