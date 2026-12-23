@@ -26,6 +26,7 @@
     { "line": "refusal.item.slot_taken", "text": "その枠は埋まっている" },
     { "line": "refusal.item.bad_count", "text": "その数には分けられない" },
     { "line": "refusal.item.not_revealed", "text": "まだ見つけていない" },
+    { "line": "refusal.item.worn_from_save", "text": "ここでは動かせない" },
     { "line": "refusal.stash.no_entry", "text": "選んだ物がありません" },
     { "line": "refusal.stash.unknown_item", "text": "「{item}」はこのゲームの物ではありません" },
     { "line": "refusal.stash.bad_state", "text": "「{item}」の状態が合いません（{reason}）" },

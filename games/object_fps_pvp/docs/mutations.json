@@ -6141,7 +6141,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                if (weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;",
+   "find": "                if (!rules->tables.entry.Wears() && weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;",
    "replace": "                static_cast<void>(magazine);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a respawn fills*",
@@ -9803,7 +9803,7 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.carried;",
+   "find": "        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.Takes();",
    "replace": "        seated.waitForHandIn = end == WorldEnd::Match;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: training: on a stage that takes nothing*",

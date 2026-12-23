@@ -298,6 +298,7 @@ TEST_CASE("client: inventory: each refusal says its refusal.item line of the shi
         {PW::ItemRefusal::WrongKind, "refusal.item.wrong_kind"},     {PW::ItemRefusal::Cycle, "refusal.item.cycle"},
         {PW::ItemRefusal::TooDeep, "refusal.item.too_deep"},         {PW::ItemRefusal::SlotTaken, "refusal.item.slot_taken"},
         {PW::ItemRefusal::BadCount, "refusal.item.bad_count"},       {PW::ItemRefusal::NotRevealed, "refusal.item.not_revealed"},
+        {PW::ItemRefusal::WornFromSave, "refusal.item.worn_from_save"},
     };
     REQUIRE(said.size() == PW::kItemRefusals);
     for (const auto& [refusal, id] : said) {

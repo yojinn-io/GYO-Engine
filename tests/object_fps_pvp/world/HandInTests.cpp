@@ -238,15 +238,6 @@ std::vector<std::byte> BackpackHandIn(const std::uint16_t inside) {
     return bytes;
 }
 
-template <class Message>
-bool RoundTrip(const GYO::Engine::Net::Codec<Message>& codec, const Message& message, Message& back) {
-    std::vector<std::byte> bytes;
-    N::NetWriter writer(bytes);
-    codec.encode(writer, message);
-    N::NetReader reader(bytes);
-    return codec.decode(reader, back) && reader.Remaining() == 0;
-}
-
 } // namespace
 
 TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at most 8 deep and 65535 items in all") {
@@ -1317,7 +1308,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
     PW::ItemRequest back;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
-    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed}) {
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
@@ -1330,7 +1321,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the three, a refusal past the twelve (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the three, a refusal past the thirteen (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -1342,8 +1333,8 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     };
     CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
     CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "the byte after the number is the refusal");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{13}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{13}), "the byte after the number is the refusal");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{14}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;

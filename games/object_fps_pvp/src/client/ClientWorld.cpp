@@ -2952,7 +2952,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.carried,
+    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
                       .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,

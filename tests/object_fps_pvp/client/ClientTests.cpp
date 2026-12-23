@@ -9548,7 +9548,7 @@ TEST_CASE("client: merchant: ▲ and ▼ pick the offer 受け取る gives, the 
 TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {
     auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
     for (PW::StageContent& place : taking->rules.stages) {
-        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+        if (place.id == "safehouse") place.layer.tables.entry.carried = sim::CarriedEntry::Taken;
     }
     MerchantShopStage stage(taking);
     const std::string before = FileText(stage.path);
@@ -10048,7 +10048,7 @@ TEST_CASE("client: stash: a save changed while the page is open: the move is the
 TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
     auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
     for (PW::StageContent& place : taking->rules.stages) {
-        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+        if (place.id == "safehouse") place.layer.tables.entry.carried = sim::CarriedEntry::Taken;
     }
     StashPageStage stage(StashStart(), taking);
     const std::string before = FileText(stage.path);

@@ -335,7 +335,13 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
     }
     const PW::PlayedRules safehouse = Multi(content, Stage("safehouse"));
     CHECK_MESSAGE(!safehouse.tables.harm.playersTakeDamage, "[pvp-safe-shipped] nobody is hurt in the safehouse");
-    CHECK_MESSAGE(!safehouse.tables.entry.carried, "[pvp-safe-shipped] the safehouse takes nothing from the save");
+    // It takes nothing (the save stays the one place the items are): the player wears a copy (pvp-safehouse-body declaration
+    // 4.1), which a death leaves on it.
+    for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
+        const PW::RuleTables tables = content.RulesOf(end, 0, Stage("safehouse")).tables;
+        CHECK_MESSAGE(tables.entry.carried == sim::CarriedEntry::Worn, "[pvp-wear-shipped] the save's items are worn, not taken");
+        CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-wear-shipped] a death leaves them on the player");
+    }
     CHECK(!content.RulesOf(PW::WorldEnd::Local, 0, Stage("safehouse")).tables.harm.playersTakeDamage);
     CHECK_MESSAGE(safehouse.tables.teammates.friendlyFire, "[pvp-safe-shipped] survival: a player's shot hurts another");
     const auto expedition = content.FindExpedition("safehouse_team");
