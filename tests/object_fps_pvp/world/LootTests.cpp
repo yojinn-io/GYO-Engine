@@ -231,7 +231,7 @@ TEST_CASE("world: loot: each entry comes as often as its weight says, and every 
     CHECK_MESSAGE(asExpected(times["nothing"], kRolls, 0.1), "[pvp-loot-weight] nothing: " << times["nothing"]);
     CHECK_MESSAGE(asExpected(times["nail_ammo"], kRolls, 0.3), "[pvp-loot-weight] nails: " << times["nail_ammo"]);
     CHECK_MESSAGE(asExpected(times["nailer_v2"], kRolls, 0.6), "[pvp-loot-weight] the Nailer: " << times["nailer_v2"]);
-    const auto even = [&](const auto& found, const std::size_t least, const std::size_t most, const int of, const char* what) {
+    const auto even = [&](const auto& found, const std::size_t least, const std::size_t most, const int of, const std::string& what) {
         CAPTURE(what);
         CHECK_MESSAGE(found.size() == most - least + 1, "[pvp-loot-range] every number, none outside");
         CHECK_MESSAGE((found.begin()->first == least && found.rbegin()->first == most), "[pvp-loot-range] from the least to the most");
@@ -272,7 +272,7 @@ TEST_CASE("world: loot: the rules digest follows every value of a table") {
     const std::vector<PW::LootTable> base = CrateAndKit();
     REQUIRE(digest(base) == digest(CrateAndKit()));
     CHECK_MESSAGE(digest(content.loot) == content.RulesOf(PW::WorldEnd::Match, 0, 0).digest, "[pvp-loot-digest] the World's rules have the content's tables");
-    const auto changed = [&](const char* what, const auto& change) {
+    const auto changed = [&](const std::string& what, const auto& change) {
         std::vector<PW::LootTable> loot = base;
         change(loot);
         CHECK_MESSAGE(digest(loot) != digest(base), "[pvp-loot-digest] " << what);
