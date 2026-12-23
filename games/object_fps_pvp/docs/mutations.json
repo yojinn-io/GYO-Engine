@@ -11725,7 +11725,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
    "find": "PW::PlanPickup(tree_, given, PW::Item{item.definition}",
-   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), given, PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.characters.Player().equipmentSlots, 0, {}), given, PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
@@ -15848,7 +15848,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/Corpses.cpp",
    "find": "    if (rig == nullptr) {",
-   "replace": "    if (rig == nullptr || body.height > 0.0F) {",
+   "replace": "    if (rig == nullptr || kind.bodySize.height > 0.0F) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a corpse's box holds*",
    "expect": "pvp-i4cs-box-pose"
