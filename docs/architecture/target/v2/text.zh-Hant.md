@@ -52,7 +52,7 @@ asset 型別 `"font"`、格式 `ttf`、`otf`、`ttc`、`otc`；loader `FontLoade
 守衛：`ScenarioTests.cpp`（8 條執行緒各自一個 context 共用 `FontData`，結果與單執行緒相同；8 條執行緒同時載入字型）；`gyo_text_environment`（自己設 `HB_SHAPER_LIST`、`HB_OPTIONS`、`FREETYPE_PROPERTIES` 再排版與點陣化，kerning、連字、點陣圖不變）。ThreadSanitizer 不在 L1。
 
 <a id="tx-8"></a>
-**TX-8 跨平台相同。** 同樣的字型、文字、選項，排版結果（每個字形的 id、位置、範圍、行、字素邊界）與圖集的位元組在 L1 三平台相同。排版內部用 26.6 定點（HarfBuzz 的單位），最後才轉 `float`（精確）；HarfBuzz 的語言明定（`ShapeOptions::language`，沒有時 `und`；不讀 process 的 locale）；不為某個平台開分支。
+**TX-8 跨平台相同。** 同樣的字型、文字、選項，排版結果（每個字形的 id、位置、範圍、行、字素邊界）與圖集的位元組在 linux-x64、windows-x64、macos-arm64 相同；合併前由 L1 檢查前兩個，macos-arm64 只在選用的 workflow 有結果時檢查。排版內部用 26.6 定點（HarfBuzz 的單位），最後才轉 `float`（精確）；HarfBuzz 的語言明定（`ShapeOptions::language`，沒有時 `und`；不讀 process 的 locale）；不為某個平台開分支。
 守衛：`GoldenTests.cpp`（BIZ UDPGothic 子集 12、17、24、45 px，合成的 TrueType 與 CFF 字型；排版與圖集的 SHA-256）；`gyo_text_environment`。
 
 <a id="tx-9"></a>
