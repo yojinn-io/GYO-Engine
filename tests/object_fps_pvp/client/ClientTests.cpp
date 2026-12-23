@@ -6158,7 +6158,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
     resized.clear();
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -6505,7 +6505,7 @@ TEST_CASE("client: the developer console: the hit shapes of the scene's targets 
     setup.Shown();
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     REQUIRE(Outlines(setup).hit > TargetVertices(setup));
-    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->life = object_fps_pvp::sim::LifeState::Dead;
+    KillAt(GameWorld(*setup.match), rival, 100'000);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit <= TargetVertices(setup); }), "[pvp-console-dead] a dead player has none");
     // Six metres before the big target, looking at it.
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -6526,8 +6526,8 @@ TEST_CASE("client: the developer console: the things E can use are outlined, the
     setup.Frames(2);
     CHECK_MESSAGE(Outlines(setup).focus > 0, "[pvp-console-focus] the box under the crosshair");
     CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-one-each]");
-    // The view turned a little off it: still outlined, no longer as the focus.
-    setup.Next().motions.push_back(I::MouseMotion{{0.35F / 0.0025F, 0.0F}, {}});
+    // The view turned off it, the box still in the picture: outlined, no longer as the focus.
+    setup.Next().motions.push_back(I::MouseMotion{{1.0F / 0.0025F, 0.0F}, {}});
     REQUIRE(FramesUntil(setup, [&] { return !focus(); }));
     setup.Frames(2);
     CHECK_MESSAGE(Outlines(setup).focus == 0, "[pvp-console-focus] nothing under the crosshair");

@@ -36,6 +36,7 @@
     {
       "id": "console",
       "backdrop_color": "clear",
+      "focus_order": [],
       "children": [
         {
           "type": "panel",
