@@ -65,6 +65,7 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。
 既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
 自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
+段への割り当ては、件数ではなく予想の秒数をそろえる（`plan` が `plan.json` の `seconds` に書く）。秒数は、Linux の台帳の最新の結果、なければ証拠の場所の各 `summary.json` の中央値。測ったことのないミュータントは、同じファイルの中央値、それもなければ全体の中央値とする。
 `container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
 
 ## 選択（`v8-arch-gyo2-harness-mutation-select`、Python は `v8-arch-gyo2-harness-mutation-python`）
