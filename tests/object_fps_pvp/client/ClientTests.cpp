@@ -10486,14 +10486,14 @@ K::EntityId IntoRaid(Setup& setup, const std::string& prompt = kDeployPrompt) {
     return own;
 }
 
-// The own player before an extraction point, looking at it as it is turned.
-void StandAtPoint(Setup& setup, const K::EntityId own) {
-    const auto points = setup.Solo().Keys<PW::ExtractPoint>();
+// The own player before an extraction point of world (its authority's), looking at it as it is turned.
+void StandAtPoint(K::World& world, const K::EntityId own) {
+    const auto points = world.Keys<PW::ExtractPoint>();
     REQUIRE(!points.empty());
-    PW::PlayerBody& body = *setup.Solo().GetMut<PW::PlayerBody>(own);
-    body.feet = setup.Solo().Get<PW::ExtractPoint>(points.front())->shape.at -
-                GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
+    PW::PlayerBody& body = *world.GetMut<PW::PlayerBody>(own);
+    body.feet = world.Get<PW::ExtractPoint>(points.front())->shape.at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
 }
+void StandAtPoint(Setup& setup, const K::EntityId own) { StandAtPoint(setup.Solo(), own); }
 
 // The safehouse again, its round's box shown.
 void HomeWithBox(Setup& setup) {
@@ -10745,6 +10745,54 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     setup->Frames(60);
     CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave-once] " << LeavesAsked(gateway));
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-extract-survival-lobby] the save untouched");
+}
+
+// The user's rule (the inventory excludes going out, and the other way round) where the Match answers: at the raid's own
+// point, over a link that may lose the press. The gate's case is the departure's.
+TEST_CASE("client: extraction: survival: with the inventory open E at a point does nothing; E asked, Tab opens none until the player is home") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto raid = ShippedContent()->FindArena("kiriyu_extraction_250m");
+    const auto stage = ShippedContent()->FindStage("raid");
+    REQUIRE((raid.has_value() && stage.has_value()));
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    game.expedition = "safehouse_team";
+    Setup setup(1, 4, *raid, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr,
+                [stage](PW::WorldOptions& options) {
+                    HandInMatch()(options);
+                    options.stage = *stage;
+                });
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the raid's map was read: " << setup.Screen().status);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    StandAtPoint(match, own);
+    const auto prompted = [&] { return Prompt(setup) == "[E] 撤離する"; };
+    const auto opens = [&](const int frames) {
+        TapTab(setup);
+        return FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, frames);
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, prompted), "[pvp-extract-prompt] " << Prompt(setup));
+    REQUIRE(opens(400));
+    TapE(setup);
+    setup.Frames(60);
+    CHECK_MESSAGE((CanvasShown(setup, "inventory") && match.Get<PW::PlayerBody>(own) != nullptr), "[pvp-extract-multi-bag-open] still in the raid");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured && prompted(); }, 60));
+    CutLink(setup, true);
+    TapE(setup);
+    CHECK_MESSAGE(!opens(20), "[pvp-extract-multi-bag-asked] the Match not heard");
+    CutLink(setup, false);
+    setup.Frames(60);
+    REQUIRE_MESSAGE(prompted(), "the press was lost: " << Canvas(setup) << ", " << setup.Screen().status);
+    TapE(setup);
+    TapTab(setup);
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return CanvasShown(setup, "inventory") || OnSafehouse(setup); }, 400) && OnSafehouse(setup)),
+                  "[pvp-extract-multi-bag-asked] " << Canvas(setup) << ", " << setup.Screen().status);
+    HomeWithBox(setup);
+    CHECK_MESSAGE(ReadBack(directory).carried == PlayerLoadout(), "[pvp-extract-multi-bag-asked] what it took out is written");
 }
 
 TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
