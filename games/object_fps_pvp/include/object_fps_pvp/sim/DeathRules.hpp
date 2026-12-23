@@ -28,6 +28,9 @@ enum class AfterDeath : std::uint8_t {
 //   { "version": 2, "after_death": { "end": { "seconds": 3 } }, "items": { "on_death": "corpse" } }
 struct DeathRules final {
     AfterDeath after = AfterDeath::Respawn;
+    // For a respawn, shorter than a Client takes to see the death and stop its controls (its latency to the Match and
+    // its lead over it: about 0.10 s with none to 0.33 s at 8 steps each way, measured once its lead had settled), the
+    // new life still takes the last controls of the old one: it does not face its spawn.
     double afterSeconds = 0.0;
     ItemsOnDeath onDeath = ItemsOnDeath::Keep;
     friend bool operator==(const DeathRules&, const DeathRules&) = default;
