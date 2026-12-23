@@ -28,6 +28,8 @@
 
 ## 3a. Loading schedule：世界內容的載入階段（使用者 2026-11-11 決定，spec H.2b）
 
+> 〔2026-12-23 加註〕**已被取代**（`v8-arch-gyo2-world-gen`，使用者 2026-11-22 核准）：有沒有 Loading 階段由作者決定，不是 Engine 的機制（`v8-arch-gyo2-build-world-phase-is-mechanism`）。現行的契約是編排層的 [O-14](v2/orchestration.zh-Hant.md)（`WorldGeneration`、`Hold()`）；資產的載入與可見看 [asset](v2/asset.zh-Hant.md)。Player 與 Peer 分開屬產品，不在取代的範圍。以下保留作紀錄。
+
 - Startup 只放 Runtime 建構時就確定、不依內容的東西；**世界內容全部經 `Loading` schedule 進來**，初始成員不走 Startup。
 - Loading 的 stage 固定序：**Ingress** → **資產** → 地圖 → 場景 → 可互動物件 → 敵人 → 玩家；可分批（Loading 可跑多次，每次一批，由 Host 迴圈驅動）。Ingress 是 Z3 的 ingress stage，Loading 掛兩個 (b) System（`StageMembershipRequests`、`StageAssets`；第三個 `StageInputs` 只在 FixedUpdate），各消費自己那份 external 收件 Resource（`LinkMembershipInbound`、`AssetInbox`），寫進 role=Input 的 (c) 暫存（`MembershipRequests`、`AssetStaging`，都以請求序號為鍵）；`資產` stage 的 `ApplyStagedAssets`（(c)，`AssetCursor` 唯一寫者）依序號的連續前綴套用進 `Assets<T>`，之後各 stage 的 (c) System 從 `Assets<T>` 建內容，每個 stage 等前一個 stage 的完成旗標 `LoadingStageDone<Stage>`（每 stage 一個 Resource，唯一寫者是該 stage 的 `Finish<Stage>` System；`資產` 的完成條件＝`AssetCursor` 到 `AssetRequestList` 長度；spec H.2b 第 3 點）（assets §1；spec H.2b、N-2／N-8 修訂）。資產載入本身是 IO 服務，只到 `AssetInbox` 為止。
 - 玩家在「玩家」stage 由 `ApplyMembership` 以 `SpawnWithId` 生成，與中途加入是同一個 System；Z2 無例外。
@@ -73,7 +75,7 @@
 
 1. **渲染只經 Extract 以 const 方式讀來源 World，無反饋；渲染 World 有自己的 Registry**——受 kernel [DI-KS 13](kernel.zh-Hant.md#di-ks-13) 約束：**全文與守衛見該條，改動前必讀**。
 2. **一個 Runtime 只有一個 runner，由 plugin 在 finish 安裝或 Host 自跑**；Engine 不 include 任何 plugin；**產品與工具的 plugin 選擇只寫在 `project.json`（資料），登記由建置產生，`main` 不手寫 plugin 清單**。守衛：spec R-E6；依賴方向掃描（`engine/` 不 include `plugins/`）；守衛掃 `main` 與產品程式不直接引用 plugin 的 build 函式（名稱由 plugins 規劃批定）。
-3. **世界內容只經 Loading schedule 進來（且只經它的 Ingress stage 進 (c)）；對局 tick 計數在 ready 時為 0、第一個模擬 tick 是 1，Loading 期間 `tick[Fixed]` 不推進；`tick[Loading]` 是批次計數，(c) System 可讀它（S-4）但等價測試不比它；Player 與 Peer 是不同實體**。守衛：啟動檢查（Startup 的 System 不得寫世界內容欄；Loading 非 Ingress stage 的 System 不得讀 external Resource）；等價測試（分批數不同、資產完成順序打亂：ready 時 (c) 欄與 Resource 逐位元相同，排除 role=Input 的暫存（`AssetStaging`、`MembershipRequests`、`InputRing`，修剪時機隨批數而異）與 `tick[Loading]`；spec J-51）；掃描（Peer 元件不掛在 Player 實體）。
+3. 〔2026-12-23 加註：**已被取代**（`v8-arch-gyo2-world-gen`，使用者 2026-11-22 核准），現行條文是編排層的 [O-14](v2/orchestration.zh-Hant.md)；依據見第 3a 節的加註。「Player 與 Peer 是不同實體」屬產品，不在取代的範圍。原文保留〕**世界內容只經 Loading schedule 進來（且只經它的 Ingress stage 進 (c)）；對局 tick 計數在 ready 時為 0、第一個模擬 tick 是 1，Loading 期間 `tick[Fixed]` 不推進；`tick[Loading]` 是批次計數，(c) System 可讀它（S-4）但等價測試不比它；Player 與 Peer 是不同實體**。守衛：啟動檢查（Startup 的 System 不得寫世界內容欄；Loading 非 Ingress stage 的 System 不得讀 external Resource）；等價測試（分批數不同、資產完成順序打亂：ready 時 (c) 欄與 Resource 逐位元相同，排除 role=Input 的暫存（`AssetStaging`、`MembershipRequests`、`InputRing`，修剪時機隨批數而異）與 `tick[Loading]`；spec J-51）；掃描（Peer 元件不掛在 Player 實體）。
 4. **一個 World 一條執行緒**——受 kernel [DI-KS 14](kernel.zh-Hant.md#di-ks-14) 約束：**全文與守衛見該條，改動前必讀**。
 
 ### Replacement Criteria

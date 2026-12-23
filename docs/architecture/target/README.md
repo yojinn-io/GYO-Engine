@@ -22,7 +22,7 @@
 - 搬回時若取代現況的同名文件，取代後刪除舊檔（歷史留在 git），不並存。
 - 搬回的時機：逐部件，在該部件的遷移批完成時；遷移前不整體改寫現況文件，只在有 target 對應的現況文件檔頭加一行「現況文件；目標見 target/…；遷移批完成時取代」（架構師 2026-11-12；遷移批待 `v8-arch-migration-plan` 排定）。framework 三份已標 deprecated 的文件保留到 `framework/` 程式被 plugins 遷移批刪除時，同一個 PR 一起刪。
 - **設計權威與 legacy（`v8-arch-docs-legacy`，使用者 2026-11-12，取代 `v8-arch-docs-next-folder` 的並存做法）**：所有**改變目標架構的**設計決定只寫在 target（範圍見下方「沒有 target 對應的頂層文件」）；下列舊檔降級為 legacy（現況紀錄），檔頭一行以 `> **Legacy**` 開頭，凍結設計內容，只更新兩類事實：仍存在的程式的現況描述、仍有測試守衛的 Design Invariants（例如 entity-store DI 8／9、OS DI、determinism DI 1～3）。另外，被遷移批取代的條文要標「已被取代（批次代號）」（見下方「目標 DI 與現況 DI 衝突時」）。原地標示、不搬資料夾（圖書管理員 2026-11-12，使用者同意：約 300 個引用含程式註解、守衛測試與不改寫的 dev_log；部件遷移完成時本來就會刪檔）。
-  - legacy 清單：`docs/architecture.md`、`architecture/entity-store.md`、`architecture/determinism.md`、`architecture/error-handling.md`、`docs/framework/` 三份（architecture、event-sounds、preview）、`object_fps_pvp/entity-model.zh-Hant.md`、`object_fps_pvp/network-architecture.zh-Hant.md`。操作類文件（建置、發佈、creating_games、tool_projects、ui_toolchain）沒有 target 對應，不標 legacy。
+  - legacy 清單（〔2026-12-23〕`docs/architecture.md` 已照現況重寫，不再是 legacy；舊文看 `git show 17345f4e7:docs/architecture.md`）：`architecture/entity-store.md`、`architecture/determinism.md`、`architecture/error-handling.md`、`docs/framework/` 三份（architecture、event-sounds、preview）、`object_fps_pvp/entity-model.zh-Hant.md`、`object_fps_pvp/network-architecture.zh-Hant.md`。操作類文件（建置、發佈、creating_games、tool_projects、ui_toolchain）沒有 target 對應，不標 legacy。
   - 遷移期間，現有程式受其 legacy 文件的 Design Invariants 約束；新程式（`engine/ecs/kernel` 起）受 target 約束。判斷依據是程式是舊是新，不是文件日期。一個部件遷移完成時，legacy 檔刪、target 檔搬回 `docs/architecture/`，檔名照本節的對照。framework 三份隨 `framework/` 程式被 plugins 遷移批刪除時一起刪。
 
 - **沒有 target 對應的頂層文件**（`v8-arch-docs-scope-of-target`，架構師 2026-11-13）：頂層文件分三種——有 `> **Legacy**` 行的是現況紀錄；沒有 Legacy 行的是正式文件（沒有 target 對應的部件，或已搬回）；target/ 是目標。一個部件的新設計決定寫在哪裡，看它**會不會因改造而改變**：
@@ -65,8 +65,8 @@
 |---|---|---|
 | A1 | （audit §3.1）framework 退役；組合與第三方對接由 `plugins/`（新 top-level）承擔；Editor host 骨架＝runner plugin；三層改為 Engine／plugins／產品與工具 | runtime-composition §4、DI 2；spec C.2、R-E6、L.2 |
 | A2 | （audit §3.2）Editor 預覽資料只往前流：文件 World 出場景與 UI draw list，渲染 World 合成；H-6 原樣；ImGui plugin 拆兩半 | runtime-composition §3b |
-| A3 | （audit §3.6 第 4）`AssetManager` 不選 World，照 Bevy 資產模型拆開；載入是外部服務、依請求順序套用；內容身分 (c)；命名規範待定 | assets §1～2、DI 1～3 |
-| A4 | （audit §3.6 第 5）初始成員不走 Startup；新增 Loading schedule（地圖→場景→可互動物件→敵人→玩家，可分批）；對局 tick 於 ready 後起算；Client ready 前 loading | runtime-composition §3a、DI 3；spec H.2b |
+| A3 | （audit §3.6 第 4）`AssetManager` 不選 World，照 Bevy 資產模型拆開；載入是外部服務、依請求順序套用；內容身分 (c)；命名規範待定。〔2026-12-23 加註：已被 [asset](v2/asset.zh-Hant.md) 取代——資產管理在 World 外、World 只持 id（`v8-arch-gyo2-asset-outside-world`）；載好就可見，另給就緒查詢（`v8-arch-gyo2-asset-visible-on-arrival`）〕 | assets §1～2、DI 1～3 |
+| A4 | （audit §3.6 第 5）初始成員不走 Startup；新增 Loading schedule（地圖→場景→可互動物件→敵人→玩家，可分批）；對局 tick 於 ready 後起算；Client ready 前 loading。〔2026-12-23 加註：已被編排層的 [O-14](v2/orchestration.zh-Hant.md) 取代（`v8-arch-gyo2-world-gen`）；有沒有 Loading 由作者決定〕 | runtime-composition §3a、DI 3；spec H.2b |
 | A5 | （同上附帶）Peer 與 Player 分開；Link 是 Resource 不是實體 | runtime-composition §3a；networking §3b |
 | A6 | （audit §4.5）決定性區表三漏一錯採 (a)，排第一個文件批；條目照歸屬命名 | naming §適用；determinism.md 第一個文件批 |
 | A7 | 命名規範五條：歸屬／詞性／World 前綴／區＝位置／禁止 Manager、Renderer、ViewModel、Host、Shell、Runtime、Controller | naming、DI 1～3 |
@@ -125,7 +125,7 @@
 | determinism | DI 2（產品與 Host 的半條） | (c) 的原始檔不讀時鐘；時鐘取樣與到達時刻是被記錄的輸入 | 相容：legacy determinism DI 4 |
 | determinism | DI 3（產品的半條） | (c) 的亂數是每實體、可回滾、進 digest 的狀態 | 相容：entity-model E-10 |
 | runtime-composition | DI 2 | 一個 Runtime 一個 runner；Engine 不含入 plugin；plugin 的選擇是資料 | 新；framework 的 DI 隨 framework 刪除，其中 DI 6 的性質由這一條承接，DI 1、DI 3 的性質由 plugins 層的 DI（`docs/plugins/`，plugins-foundation 建）承接 |
-| runtime-composition | DI 3 | 世界內容只經 Loading 進來；Player 與 Peer 是不同實體 | 新；entity-model §5.2 已加修訂註 |
+| runtime-composition | DI 3 | 世界內容只經 Loading 進來（〔2026-12-23 加註〕這一半已被 [O-14](v2/orchestration.zh-Hant.md) 取代，`v8-arch-gyo2-world-gen`）；Player 與 Peer 是不同實體 | 新；entity-model §5.2 已加修訂註 |
 | naming | DI 1～3 | namespace 與目錄對應；詞性；禁止舊角色後綴 | 新 |
 | naming | DI 4 | 名字是概念的 tag；Engine 的名字只指 Engine 的概念（分層由 runtime-composition §4 引用） | 相容並加嚴：承接 `docs/architecture.md`〈Layers〉check 1；「名字乾淨不等於概念乾淨」一句是新增（使用者 2026-11-13） |
 | assets | DI 1～3 | 沒有資產總管物件；載入是外部服務、依請求序套用；內容身分是 (c) | 取代 `docs/architecture.md` 的 `AssetManager` 一句 |
