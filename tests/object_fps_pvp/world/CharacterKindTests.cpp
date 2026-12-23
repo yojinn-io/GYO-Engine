@@ -100,6 +100,15 @@ struct KindMatch : PlayedMatch {
         return part;
     }
 };
+// Where across the way (x) the middle of a leg of a standing player is at a height.
+float LegAt(K::World& world, const K::EntityId player, const float height) {
+    for (const C::HitShape& shape : ShapesOf(world, player, TickOf(world), 0)) {
+        if (shape.part != PartNamed("leg") || std::min(shape.a.y, shape.b.y) > height || std::max(shape.a.y, shape.b.y) < height) continue;
+        return shape.a.x + (shape.b.x - shape.a.x) * (height - shape.a.y) / (shape.b.y - shape.a.y);
+    }
+    FAIL("no leg at the height " << height);
+    return 0.0F;
+}
 Math::Vec3 BoxOf(K::World& world, const K::EntityId corpse) {
     const P::Collider* collider = world.Get<P::Collider>(corpse);
     REQUIRE(collider != nullptr);
@@ -144,8 +153,10 @@ TEST_CASE("world: kinds: a shot leaves from the shooter's own eye and strikes th
     CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(other)->hp == 22'500U, "[mb-kind-health] of the cube's 60");
     CHECK_MESSAGE(match.World().Get<PW::PartHealth>(other)->hp[1] == 0U, "[mb-kind-health] the core's own 20 spent");
     KindMatch second;
-    const K::EntityId low = second.Add(kCube, {5, 0, 3});
     const K::EntityId player = second.Add(kPlayer, {5, 0, 8}, kHalfTurn);
+    second.Run(4);
+    // Straight before a leg: they stand apart, and the middle passes between them.
+    const K::EntityId low = second.Add(kCube, {LegAt(second.World(), player, 0.5F), 0, 3});
     const PW::ShotRecord legs = second.Fire(low);
     CHECK_MESSAGE(legs.target == player, "[mb-kind-eye]");
     CHECK_MESSAGE(legs.part == second.Part(kPlayer, "leg"), "[mb-kind-eye] at the height of the cube's eye");
