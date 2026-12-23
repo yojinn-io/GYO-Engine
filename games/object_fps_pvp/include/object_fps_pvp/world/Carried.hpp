@@ -112,8 +112,13 @@ struct CarriedPlan final {
 // stack, or it has contents but is not a container. A refused entry is refused with what is inside it (one refusal).
 [[nodiscard]] CarriedPlan PlanCarried(const GameRules& rules, std::uint64_t userId, std::span<const CarriedItem> list);
 
-// The first slot, in the character's order, among the slots given that holds a weapon (0: none): a player's ActiveItem
-// when it is made and when it respawns. The slots given are the character's (what is inside a container is not held
+// Whether a weapon in this slot of the character can be held in hand (EquipmentSlot::wield): the one rule for a select, a
+// weapon picked up, an entry and a respawn. A weapon in another slot (a pocket) is carried until it is moved. Slot 0 is no
+// slot: false.
+[[nodiscard]] bool CanWield(const GameRules& rules, std::uint32_t slot);
+
+// The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
+// player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held
 // in hand).
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 

@@ -8,7 +8,7 @@
 
 - 只適用 `assets/object_fps_pvp/`。舊的 `object_fps`、`object_fps_v2` 已移除（2026-11-12，`v8-arch-remove-object-fps`）。
 - 標準只寫在本文件與 PvP 自己的測試裡。Engine、共通層、工具不知道這些路徑（AGENTS §1-6、§1-8），刪 PvP 時一起刪。
-- 素材根的位置（`assets/<id>`）、`content.json`、打包契約是 Engine 的契約，不在本文件的範圍，見 [creating_apps.md](../creating_apps.md)。
+- 素材根的位置（`assets/<id>`）、`content.json`、打包契約是 Engine 的契約，不在本文件的範圍，見 [creating_games.md](../creating_games.md)。
 - pack 清單與授權記錄見[附錄 A](#附錄-a素材包清單與授權記錄)。原本記在描述 `object_fps`（v1）的 `docs/architecture/3d-assets.md`，該產品已移除（2026-11-12，`v8-arch-remove-object-fps`），授權段移入本文件、原文件刪除。
 
 ## 2. 結構
@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 6：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   ├── player/                             character.json（version 8：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
 │   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
 │   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
