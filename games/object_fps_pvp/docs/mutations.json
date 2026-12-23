@@ -16755,7 +16755,7 @@
   },
   {
    "id": "pvp-invui-discard-at-stash",
-   "what": "the stash page offers X",
+   "what": "the stash page offers X for an item of the stash",
    "guards": [
     "pvp-inventory-ui-layout-declaration 2.4"
    ],
@@ -17935,6 +17935,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage reads*",
    "expect": "pvp\\-wear\\-not\\-said"
+  },
+  {
+   "id": "pvp-wear-written-back",
+   "what": "what a single player wears in the safehouse is written to the save when it leaves",
+   "guards": [
+    "pvp-safehouse-body-declaration J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!origin.takesCarried) return round;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: a single player sets off*",
+   "expect": "pvp\\-safe\\-client\\-save"
   }
  ]
 }

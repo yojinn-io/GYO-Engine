@@ -283,7 +283,7 @@ Tab     選槍，按「装備」        存檔：背包格 → 空的武器格  
 | J13 | `none`、`taken` 場地收到 `WearCarried`：物品不變；Client 在那些場地不送 | `WearTests`、`ClientTests` |
 | J14 | 安全屋的 Tab 按 X（Q2-A）：沒有背包時，武器格與所持品的東西各自直接進倉庫，手上那把收走就變拳頭；背包連同內容一起進。地上沒有東西，總數不變 | `ClientTests` |
 
-每條至少一個突變，id 前綴 `pvp-wear-`，`expect` 對到帶標記的斷言，加進 `docs/mutations.json`。選取照 card-flow 第 4.3 節。J6 的出發與 J9 由既有的測試守（`ClientTests` 的 `[pvp-extract-solo-leg]`、`[pvp-legs-hand-in]`），沒有另寫 `pvp-wear-` 突變。
+每條至少一個突變，id 前綴 `pvp-wear-`，`expect` 對到帶標記的斷言，加進 `docs/mutations.json`。選取照 card-flow 第 4.3 節。J6 的出發與 J9 由既有的測試守（`ClientTests` 的 `[pvp-safe-client-save]`、`[pvp-extract-solo-leg]`、`[pvp-legs-hand-in]`）；J6 另加一條突變 `pvp-wear-written-back`，J9 沒有另寫。
 
 ### 5.4 會改的既有判定
 
@@ -292,12 +292,17 @@ Tab     選槍，按「装備」        存檔：背包格 → 空的武器格  
 | `SafehouseTests.cpp:338`「the safehouse takes nothing from the save」 | 安全屋不收 | 無 | 改成 `worn`：不收，且要穿 | 同一條＋J6 |
 | `RuleLayerTests.cpp:431-458`（`entry` 的讀法與出貨值） | 嚴格讀取 | 無，格式改寫 | 三個值以外都拒絕 | 同一條＋J1 |
 | `ExtractionTests.cpp:51`、`:276` | 撤離的場地收身上 | 無 | 無，跟著改寫成 `taken` | 同一條 |
-| `ClientTests.cpp:9600` `[mc-shop-multi]`、`:10102` `[st-page-multi]`「the Match's player holds what it held」 | 改存檔不會動到場上的人物 | 無：原本要「不變」，現在要「等於存檔」 | 場上要跟著存檔變 | J3、J4；「場上不影響存檔」由 J6 守 |
+| `ClientTests.cpp:9600` `[mc-shop-multi]`、`:10102` `[st-page-multi]`「the Match's player holds what it held」 | 改存檔不會動到場上的人物 | 有：`worn` 的場地現在會動（這是設計） | 場上要等於存檔 | J3、J4；非 `worn` 的場地不動由 `[pvp-wear-elsewhere]`、`[pvp-wear-not-said]` 守；「場上不影響存檔」由 J6 守 |
 | `ClientTests.cpp:9551`、`:10051`（把安全屋改成收，看商人與倉庫頁拒絕） | 收的場地要拒絕 | 無 | 無，跟著改寫 | 同一條 |
 
-用 `entry.carried`、`held() == heldBefore`、`"safehouse"`、`empty-handed` 等字樣搜過 `tests/object_fps_pvp`〔讀〕，要改的是上表這些。只跟著改寫檔名或格式的另有 `RuleLayerTests.cpp:166`、`:353`、`:356`、`:397`、`:415` 與 `WorldTestSupport.hpp:798`。訓練圖的 `HandInTests.cpp:331-344`、`ClientTests.cpp:3799`、`:7472` 不變。搜尋靠字樣，可能有漏；漏掉的算進第 5.5 節第 3 項。
+用 `entry.carried`、`held() == heldBefore`、`"safehouse"`、`empty-handed` 等字樣搜過 `tests/object_fps_pvp`〔讀〕，要改的是上表這些。`RuleLayerTests` 的 digest 案例跟著改寫並多比一個 `worn`。訓練圖的 `HandInTests.cpp:331-344`、`ClientTests.cpp:3799`、`:7472` 不變。搜尋靠字樣，可能有漏；漏掉的算進第 5.5 節第 3 項。
 
-實作時多出 2 條（第 5.5 節第 3 項的上限是 5）。一是 `SafehouseTests` 的「a stage where players take no damage」在安全屋開一槍：安全屋現在不能開槍，改用不穿存檔的安全屋開那一槍，守的「場地規則不受傷」不變。二是`ClientTests` 的「client: inventory: single player: the search's column…」在安全屋開 Tab 看搜尋欄。安全屋的 Tab 現在讀存檔、沒有搜尋欄，所以改用不穿存檔的安全屋（`entry` 是 `none`）來測，守的性質不變。
+實作時表外多出 4 條（第 5.5 節第 3 項的上限是 5；檢證核對過。只加斷言、不改原判定的不算）：
+
+- `SafehouseTests`「a stage where players take no damage」在安全屋開一槍：安全屋現在不能開槍，改用 `entry` 是 `none` 的安全屋開那一槍。守的「場地規則不受傷」不變。
+- `ClientTests`「client: inventory: single player: the search's column…」在安全屋開 Tab 看搜尋欄：安全屋的 Tab 現在讀存檔、沒有搜尋欄，同樣改用 `none` 的安全屋。守的性質不變。
+- `HandInTests` 的拒絕理由上界：多了 `WornFromSave`，原本拒絕的編號 13 現在接受、改成拒絕 14。「未知的理由不解碼」由同一條守。
+- 突變 `pvp-invui-discard-at-stash`：倉庫頁原本永遠沒有 X，現在選中身上的東西時有（放進倉庫）。放寬的面由 `[pvp-wear-x-pack]`、`[pvp-wear-ground]` 守；選中倉庫裡的東西時沒有 X，照舊。
 
 `docs/mutations.json` 裡 `find` 引用到舊寫法的條目（至少 `:9806`）跟著改寫，屬核對清單。
 
