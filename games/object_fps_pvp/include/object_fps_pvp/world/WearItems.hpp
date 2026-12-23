@@ -49,6 +49,10 @@ struct WearPlan final {
 // slot); a stack in its place whose count changed. Two alike in all of it cannot be told apart: they stay where they are.
 [[nodiscard]] WearPlan PlanWear(const CarriedPlan& plan, K::EntityId player, std::span<const WornItem> worn);
 
+// What a player that wears the list carries (its CarriedOf): the list without the entries PlanCarried refuses, each level
+// in its slots' order. A Client tells by it whether its list was worn.
+[[nodiscard]] std::vector<CarriedItem> WornList(const GameRules& rules, std::uint64_t userId, std::span<const CarriedItem> list);
+
 struct WearItemsSystem final {
     static constexpr std::string_view kName = "WearItems";
 };

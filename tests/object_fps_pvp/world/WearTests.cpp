@@ -195,6 +195,7 @@ TEST_CASE("world: wear: from any list to any other the player carries exactly th
             match.WearOnly(list);
             match.Run(2);
             CHECK_MESSAGE(Sorted(match.Carried()) == Sorted(list), "[pvp-wear-any]");
+            CHECK_MESSAGE(PW::WornList(*match.World().Resource<PW::GameRules>(), 1, list) == match.Carried(), "[pvp-wear-told]");
             CHECK_MESSAGE(OrphanItems(match.World()).empty(), "[pvp-wear-any] an item in no holder");
         }
     }
@@ -202,8 +203,11 @@ TEST_CASE("world: wear: from any list to any other the player carries exactly th
 
 TEST_CASE("world: wear: an entry the rules refuse is not worn, the others are") {
     WearMatch match;
-    match.Wear({Entry("no_such_item", "pocket_1", 0, 1), Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_2", 0, 999)});
-    CHECK_MESSAGE(match.Carried() == List{Entry("nailer_v2", "primary", 12, 0)}, "[pvp-wear-refused]");
+    const List list = List{Entry("no_such_item", "pocket_1", 0, 1), Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_2", 0, 999)} +
+                      Pack({Entry("no_such_item", "pack_1", 0, 1), Entry("nail_ammo", "pack_2", 0, 30)});
+    match.Wear(list);
+    CHECK_MESSAGE(Sorted(match.Carried()) == Sorted(List{Entry("nailer_v2", "primary", 12, 0)} + Pack({Entry("nail_ammo", "pack_2", 0, 30)})), "[pvp-wear-refused]");
+    CHECK_MESSAGE(PW::WornList(*match.World().Resource<PW::GameRules>(), 1, list) == match.Carried(), "[pvp-wear-told] a list worn in part is not said again");
 }
 
 TEST_CASE("world: wear: on a stage that takes the save's items or reads none, a list said is dropped") {

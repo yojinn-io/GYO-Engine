@@ -9557,7 +9557,7 @@ TEST_CASE("client: merchant: where the stage takes the carried items (written ba
     CHECK_MESSAGE(FileText(stage.path) == before, "[mc-shop-carried-stage] the save not written");
 }
 
-TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own save only; the Match decides nothing of it") {
+TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own save; the Match's player then wears it, the gun in hand") {
     TempDirectory directory;
     PC::PlayerSave start = MultiSave();
     start.carried.clear();
@@ -9578,7 +9578,7 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }), "[mc-shop-multi] " << Prompt(*setup));
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
-    const std::vector<PW::CarriedItem> heldBefore = held();
+    REQUIRE_MESSAGE(held().empty(), "[pvp-wear-shop] the save carries nothing: nor does the player");
     REQUIRE(match.Resource<PW::Departures>() != nullptr);
     const std::set<std::uint64_t> departedBefore = match.Resource<PW::Departures>()->users;
     REQUIRE(match.Get<PW::DeployState>(kGate) != nullptr);
@@ -9597,7 +9597,8 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     rest.carried = saved->carried;
     CHECK_MESSAGE(rest == *saved, "[mc-shop-multi] the rest of the save as it was");
     setup->Frames(10);
-    CHECK_MESSAGE(held() == heldBefore, "[mc-shop-multi] the Match's player holds what it held");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return held() == carried; }), "[pvp-wear-shop] the Match's player wears what the save carries");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-shop] the gun given in hand");
     CHECK_MESSAGE(match.Resource<PW::Departures>()->users == departedBefore, "[mc-shop-multi] E at the merchant sets nobody off");
     CHECK_MESSAGE(*match.Get<PW::DeployState>(kGate) == deployBefore, "[mc-shop-multi] the gate's count as it was");
     TapEscape(*setup);
@@ -9609,6 +9610,48 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
 // opens the page, its lists the save's carried list and stash; 預ける and 取り出す move the picked item, each move written;
 // 戻る and Esc go back to the game. The stash chest stands at x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: a single player at
 // x 12.6 looking along +X, the view turned down, looks at it.
+// What the player of a safehouse wears (client/WornSave.hpp; pvp-safehouse-body declaration 4.4): the save's carried items,
+// from when it comes in.
+TEST_CASE("client: worn save: a single player comes into the safehouse with the save's items on; nothing there writes the save") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = EmptyHanded();
+    start.carried = {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_2", 0, 40}, {"pack_basic", "backpack", 0, 0, {{"patchwood_ak", "pack_3", 7, 0}}}};
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const std::string before = FileText(path);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.carried; }), "[pvp-wear-enter] the save's items");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-wear-enter] the gun in hand");
+    // Emptied behind the Client's back, as by a list the net did not take: said again.
+    std::vector<K::EntityId> worn;
+    for (const K::EntityId id : solo.Entities()) {
+        if (solo.Get<PW::ItemIn>(id) != nullptr) worn.push_back(id);
+    }
+    REQUIRE(worn.size() == 4);
+    for (const K::EntityId id : worn) solo.Despawn(id);
+    REQUIRE(PW::CarriedOf(solo, own).empty());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(solo, own) == start.carried; }, 200), "[pvp-wear-resend] worn again");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-wear-no-write] the save as it was");
+}
+
+TEST_CASE("client: worn save: a save that does not read: the player comes in empty-handed, the game goes on") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    {
+        std::ofstream broken(path, std::ios::binary);
+        broken << "{ not a save";
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    setup.Frames(30);
+    CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())).empty(), "[pvp-wear-unreadable] empty-handed");
+    CHECK_MESSAGE(FileText(path) == "{ not a save", "[pvp-wear-unreadable] not written");
+}
+
 namespace {
 
 const GYO::Engine::Math::Vec3 kSoloAtStash{12.6F, 0.0F, 10.5F};

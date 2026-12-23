@@ -60,6 +60,30 @@ WearPlan PlanWear(const CarriedPlan& plan, const K::EntityId player, const std::
 
 namespace {
 
+// A plan's items in one holder (parent: its index; none: the player), named by its slots.
+std::vector<CarriedItem> PlannedIn(const GameRules& rules, const CarriedPlan& plan, const std::optional<std::uint32_t> parent,
+                                   const std::span<const sim::EquipmentSlot> slots) {
+    std::map<std::uint32_t, CarriedItem> bySlot;
+    for (std::uint32_t i = 0; i < plan.items.size(); ++i) {
+        const PlannedItem& item = plan.items[i];
+        if (item.parent != parent) continue;
+        const sim::ItemDefinition& definition = rules.items[item.item.definition];
+        bySlot.emplace(item.slot, CarriedItem{definition.id, slots[item.slot - 1].name, item.magazine ? item.magazine->rounds : 0,
+                                              item.stack ? item.stack->count : 0, PlannedIn(rules, plan, i, definition.container)});
+    }
+    std::vector<CarriedItem> list;
+    for (auto& [slot, item] : bySlot) list.push_back(std::move(item));
+    return list;
+}
+
+} // namespace
+
+std::vector<CarriedItem> WornList(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
+    return PlannedIn(rules, PlanCarried(rules, userId, list), std::nullopt, rules.slots);
+}
+
+namespace {
+
 using WearCommands = K::CommandsFor<K::Inserts<ItemIn, WeaponTiming, Magazine, Stack>, K::Removes<>>;
 
 // The weapon a planned item puts in one of the player's own weapon slots.
