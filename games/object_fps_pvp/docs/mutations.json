@@ -19703,6 +19703,19 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP block bodies: the shipped*",
    "expect": "mb-look-refused"
+  },
+  {
+   "id": "mb-training-once",
+   "what": "the training ground's monster comes once",
+   "guards": [
+    "pvp-monster-body-declaration 5"
+   ],
+   "file": "assets/object_fps_pvp/scenes/pvp_arena.json",
+   "find": "\"spawn\": \"hooded_spirit\",\n                \"respawn\": { \"seconds\": 5.0 } } }",
+   "replace": "\"spawn\": \"hooded_spirit\" } }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: the shipped training*",
+   "expect": "mb-training"
   }
  ]
 }

@@ -544,3 +544,15 @@ TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak
     CHECK(struck(0.0F)->critical);
     CHECK(struck(0.0F)->permille > struck(kHalfTurn)->permille);
 }
+
+TEST_CASE("world: monsters: the shipped training ground brings one out, and the next after it is killed") {
+    MonsterMatch match(ShippedContent());
+    const K::EntityId first = match.Out();
+    REQUIRE_MESSAGE(first != 0, "[mb-training]");
+    CHECK_MESSAGE(match.Health(first).Alive(), "[mb-training] whole");
+    // As a shot leaves it.
+    match.World().GetMut<PW::MonsterHealth>(first)->hp = 0;
+    match.World().GetMut<PW::MonsterHealth>(first)->deathTick = TickOf(match.World());
+    for (int second = 0; second < 30 && (match.Out() == 0 || match.Out() == first); ++second) match.Run(static_cast<int>(Ticks(1.0)));
+    CHECK_MESSAGE((match.Out() != 0 && match.Out() != first), "[mb-training] the next one");
+}
