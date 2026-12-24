@@ -34,7 +34,7 @@ constexpr double kMostOutsideInAView = 0.04;
 // Of the model's area: without a shape. It keeps the shapes from being shrunk to nothing.
 constexpr double kMostUncovered = 0.20;
 // Of what is seen of a region and strikes: what strikes another part, for that part's damage (a hand before the chest is
-// seen as a hand; the shapes before pvp-hitbox-fit took 30 % of the torso for a leg).
+// seen as a hand; of the torso the shapes before pvp-hitbox-fit had 24 %).
 constexpr double kMostStruckAsAnother = 0.20;
 
 enum Region : std::size_t { kHead, kTorso, kArm, kHand, kLeg, kFoot, kRegionCount };
