@@ -42,6 +42,11 @@ struct Kind {
     C::HitShapes hits;
 };
 std::optional<std::uint32_t> NoBones(std::string_view) { return std::nullopt; }
+std::optional<std::uint32_t> TwoBones(const std::string_view name) {
+    if (name == "a") return 3U;
+    if (name == "b") return 5U;
+    return std::nullopt;
+}
 Kind KindFrom(const std::string& health, const std::string& shapes) {
     std::string error;
     const auto read = sim::ParseHealth(health, error);
@@ -140,7 +145,7 @@ TEST_CASE("world: hits: of two shapes met at one distance the higher rank counts
     CHECK_MESSAGE(Struck(two("2", "1"), ray) == "a", "[lt-rank] the higher, written first");
     CHECK_MESSAGE(Struck(two("1", "1"), ray) == "a", "[lt-rank] equal: written first");
     // The shipped character's: the head over the body over the leg.
-    const auto& parts = ShippedContent()->character->parts;
+    const auto& parts = ShippedContent()->characters.Player().parts;
     CHECK(parts.Find(PartNamed("head"))->rank > parts.Find(PartNamed("body"))->rank);
     CHECK(parts.Find(PartNamed("body"))->rank > parts.Find(PartNamed("leg"))->rank);
 }
@@ -168,9 +173,41 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
     refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [1, 1, 0]})"), "half extent");
     refused(with(R"({"part": "body", "kind": "capsule", "from": "a", "radius": 1})"), "no node 'a'");
     refused(with(R"({"part": "body", "kind": "cone"})"), "unknown kind 'cone'");
+    // A capsule on bones: an offset that is no point, and a member it does not know.
+    const auto capsule = [&](const std::string& rest) { return with(R"({"part": "body", "kind": "capsule", "from": "a", "to": "b", )" + rest + "}"); };
+    const auto onBones = [&](const std::string& text, const std::string& named) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(C::ParseHitShapes(text, health->parts, TwoBones, error).has_value(), "[pvp-hitbox-capsule-refused]");
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-hitbox-capsule-refused] " << error << " names " << named);
+    };
+    onBones(capsule(R"("offset": [0, 0], "radius": 1)"), "offset is three numbers");
+    onBones(capsule(R"("offset_to": 1, "radius": 1)"), "offset_to is three numbers");
+    onBones(capsule(R"("offset_from": [0, 0, 0], "radius": 1)"), "takes no 'offset_from'");
     std::string label = kCubeShapes;
     label.insert(1, R"("label_part": "head", )");
     refused(label, "no part 'head' for its label");
+}
+
+TEST_CASE("world: hits: a capsule on bones has each end at its bone, or beside it in that bone's space (pvp-hitbox-fit)") {
+    std::string error;
+    const auto health = sim::ParseHealth(R"({"health": {"maximum_hp": 1, "parts": [{"name": "body", "permille": 1000}]}})", error);
+    REQUIRE_MESSAGE(health.has_value(), error);
+    const auto read = [&](const std::string& ends) {
+        const auto hits = C::ParseHitShapes(R"({"version": 2, "shapes": [{"part": "body", "kind": "capsule", )" + ends + R"(, "radius": 0.1}]})", health->parts,
+                                            TwoBones, error);
+        REQUIRE_MESSAGE(hits.has_value(), error);
+        REQUIRE(hits->shapes.front().bones.has_value());
+        return hits->shapes.front();
+    };
+    const auto is = [](const Math::Vec3& v, const float x, const float y, const float z) { return v.x == x && v.y == y && v.z == z; };
+    const auto bare = read(R"("from": "a", "to": "b")");
+    CHECK_MESSAGE((bare.bones->from == 3U && bare.bones->to == 5U), "[pvp-hitbox-capsule-bones]");
+    CHECK_MESSAGE((is(bare.offset, 0, 0, 0) && is(bare.offsetTo, 0, 0, 0)), "[pvp-hitbox-capsule-offset] left out");
+    const auto one = read(R"("from": "a", "to": "b", "offset_to": [1, 2, 3])");
+    CHECK_MESSAGE((is(one.offset, 0, 0, 0) && is(one.offsetTo, 1, 2, 3)), "[pvp-hitbox-capsule-offset] one of them");
+    const auto along = read(R"("from": "b", "to": "b", "offset": [4, 5, 6], "offset_to": [1, 2, 3])");
+    CHECK_MESSAGE((along.bones->from == 5U && along.bones->to == 5U), "[pvp-hitbox-capsule-bones] along one bone");
+    CHECK_MESSAGE((is(along.offset, 4, 5, 6) && is(along.offsetTo, 1, 2, 3)), "[pvp-hitbox-capsule-offset] both");
 }
 
 TEST_CASE("world: a part says its name and its share; the rest has a default, and each number goes to its limit") {
@@ -202,12 +239,11 @@ namespace {
 // The shipped content, its character's leg with 30 points of its own and its body with 40, whose end kills.
 std::shared_ptr<PW::GameContent> WithPartHealth() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
-    PartOf(*rig, "leg").maximumHp = 30'000;
-    PartOf(*rig, "body").maximumHp = 40'000;
-    PartOf(*rig, "body").lethal = true;
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    auto& kind = PlayerKindOf(*content);
+    PartOf(kind, "leg").maximumHp = 30'000;
+    PartOf(kind, "body").maximumHp = 40'000;
+    PartOf(kind, "body").lethal = true;
+    content->characterDigest = PW::CharacterDigest(content->characters);
     return content;
 }
 std::uint32_t PartLeft(K::World& world, const K::EntityId id, const std::string_view part) {
@@ -284,16 +320,15 @@ TEST_CASE("world: hits: a seated player of a kind with parts of their own HP has
 TEST_CASE("world: hits: a shot in a World goes through a part that does not block, and not through a wall behind it") {
     // The shipped character carrying a shield before its chest: a box on the entity, which blocks nothing.
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
-    rig->parts.list.push_back(sim::BodyPart{.name = "shield", .permille = 200, .blocks = false});
+    auto& kind = PlayerKindOf(*content);
+    kind.parts.list.push_back(sim::BodyPart{.name = "shield", .permille = 200, .blocks = false});
     C::HitShapeDefinition shield;
-    shield.part = rig->parts.Named("shield");
+    shield.part = kind.parts.Named("shield");
     shield.kind = C::HitShapeDefinition::Kind::Box;
     shield.offset = {0.0F, 1.2F, 0.6F};
     shield.half = {0.4F, 0.4F, 0.05F};
-    rig->hitShapes.push_back(shield);
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    kind.hitShapes.push_back(shield);
+    content->characterDigest = PW::CharacterDigest(content->characters);
     // The shot of a player at z 3 at one at z 8 that faces it, whose shield's face is at z 7.35.
     const auto shot = [&](const std::vector<Math::Aabb>& boxes) {
         PlayedMatch match(content, 0);
@@ -321,21 +356,20 @@ TEST_CASE("world: hits: a shot in a World goes through a part that does not bloc
     CHECK_MESSAGE(through.distance == doctest::Approx(face).epsilon(0.002), "[lt-shot-through] as far as the shield's face");
     // A wall between the shield and the body.
     const PW::ShotRecord walled = shot({{{4.0F, 0.0F, 7.5F}, {6.0F, 3.0F, 7.55F}}});
-    CHECK_MESSAGE(walled.part == rig->parts.Named("shield"), "[lt-shot-wall] the shield, not the body behind the wall");
+    CHECK_MESSAGE(walled.part == kind.parts.Named("shield"), "[lt-shot-wall] the shield, not the body behind the wall");
     CHECK_MESSAGE(walled.damage == 5'000U, "[lt-shot-wall] the shield's share");
 }
 
 TEST_CASE("world: hits: a corpse's box holds a hit shape that is a box") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
+    auto& kind = PlayerKindOf(*content);
     C::HitShapeDefinition wide;
-    wide.part = rig->parts.Named("body");
+    wide.part = kind.parts.Named("body");
     wide.kind = C::HitShapeDefinition::Kind::Box;
     wide.offset = {0.0F, 1.0F, 0.0F};
     wide.half = {3.0F, 0.1F, 2.0F};
-    rig->hitShapes.push_back(wide);
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    kind.hitShapes.push_back(wide);
+    content->characterDigest = PW::CharacterDigest(content->characters);
     PlayedMatch match(content, 0);
     const K::EntityId corpse = match.nextItem++;
     match.World().Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {5.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match.World())});

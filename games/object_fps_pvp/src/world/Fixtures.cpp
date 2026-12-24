@@ -84,10 +84,7 @@ FixtureData ReadFixture(const Json::ObjectView& data) {
     const Math::Vec3 size = data::Vector3(data::Member(data, "size"), "size");
     if (!(size.x > 0.0F && size.y > 0.0F && size.z > 0.0F)) throw std::runtime_error("size is not three positive numbers");
     read.shape.size = size;
-    read.shape.color = data::Vector3(data::Member(data, "color"), "color");
-    for (const float channel : {read.shape.color.x, read.shape.color.y, read.shape.color.z}) {
-        if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-    }
+    read.shape.color = data::Color(data::Member(data, "color"), "color");
     if (data::HasMember(data, "reach")) read.reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     return read;
 }
@@ -124,7 +121,7 @@ std::optional<SceneData> Guarded(std::string& error, Read&& read) {
 }
 
 // A merchant's data: the fixture's and merchant (its id, 1 to kMaxMerchantIdBytes bytes).
-std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "merchant"}, "a merchant");
         const FixtureData read = ReadFixture(data);
@@ -137,7 +134,7 @@ std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const ItemTa
 }
 
 // A stash chest's data: the fixture's.
-std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a stash chest");
         const FixtureData read = ReadFixture(data);
@@ -146,7 +143,7 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTable
 }
 
 // An extraction point's data: the fixture's.
-std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "an extraction point");
         const FixtureData read = ReadFixture(data);
@@ -157,7 +154,7 @@ std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const ItemTab
 // A deploy gate's data: the fixture's and an optional cutscene (a timeline's asset id: its Client loads it with the
 // game screen and plays it; one that does not load is not played). The cutscene is the picture's: not in the digest. It
 // counts nobody until the authority's first step.
-std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "cutscene"}, "a deploy gate");
         const FixtureData read = ReadFixture(data);

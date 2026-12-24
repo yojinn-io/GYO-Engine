@@ -15,14 +15,15 @@ std::vector<EquipmentSlot> ReadEquipmentSlots(const GYO::Engine::Json::Value& li
     for (const auto item : array.value()) {
         const std::string label = prefix + ": an equipment slot";
         const auto slot = data::AsObject(item, label);
-        data::OnlyMembers(slot, {"name", "kind", "wield"}, label);
-        EquipmentSlot read{data::String(data::Member(slot, "name"), label + "'s name"), data::String(data::Member(slot, "kind"), label + "'s kind"), false};
+        data::OnlyMembers(slot, {"name", "kind", "wield", "wear"}, label);
+        EquipmentSlot read{data::String(data::Member(slot, "name"), label + "'s name"), data::String(data::Member(slot, "kind"), label + "'s kind")};
         for (const std::string* text : {&read.name, &read.kind}) {
             if (text->empty() || text->size() > kMaxSlotBytes) {
                 throw std::runtime_error(label + "'s name or kind is not 1 to " + std::to_string(kMaxSlotBytes) + " bytes");
             }
         }
         if (data::HasMember(slot, "wield")) read.wield = data::Boolean(data::Member(slot, "wield"), label + "'s wield");
+        if (data::HasMember(slot, "wear")) read.wear = data::Boolean(data::Member(slot, "wear"), label + "'s wear");
         for (const EquipmentSlot& other : slots) {
             if (other.name == read.name) throw std::runtime_error(prefix + ": two equipment slots are named '" + read.name + "'");
         }

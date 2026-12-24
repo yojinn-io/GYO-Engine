@@ -263,12 +263,19 @@ inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object
                                                                    GYO::Engine::Animation::LayerFades fades = {},
                                                                    const Math::Vec3& feet = {}, const float yaw = 0.0F) {
     namespace C = object_fps_pvp::character;
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterDefinition& kind = ShippedContent()->characters.Player();
+    const C::CharacterRig& rig = *kind.rig;
     C::BodyPoser poser = C::MakeBodyPoser(rig);
     C::ResolveBody(rig, locomotion, input, fades, poser);
     std::vector<Math::Matrix4> modelSpace;
     C::PoseBody(rig, poser, modelSpace);
-    return C::PlaceHitShapes(rig, modelSpace, feet, yaw);
+    return C::PlaceHitShapes(kind, modelSpace, feet, yaw);
+}
+// The shipped character's hit shapes on a pose of a rig of its skeleton, standing at the origin.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const object_fps_pvp::character::CharacterRig& rig,
+                                                                const std::vector<Math::Matrix4>& modelSpace) {
+    const object_fps_pvp::character::PosedBody posed{rig, modelSpace};
+    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &posed, {}, 0.0F);
 }
 
 // The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
@@ -300,13 +307,23 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World
 
 // The number of a part of the shipped character, by its name.
 inline object_fps_pvp::sim::HitPart PartNamed(const std::string_view name) {
-    const object_fps_pvp::sim::HitPart part = ShippedContent()->character->parts.Named(name);
+    const object_fps_pvp::sim::HitPart part = ShippedContent()->characters.Player().parts.Named(name);
     REQUIRE_MESSAGE(part != object_fps_pvp::sim::HitPart::None, "the character has a part " << name);
     return part;
 }
-// A part of a character, to change in a copy of it.
-inline object_fps_pvp::sim::BodyPart& PartOf(object_fps_pvp::character::CharacterRig& rig, const std::string_view name) {
-    return rig.parts.list.at(object_fps_pvp::sim::IndexOf(rig.parts.Named(name)));
+// A part of a kind of character, to change in a copy of it.
+inline object_fps_pvp::sim::BodyPart& PartOf(object_fps_pvp::character::CharacterDefinition& kind, const std::string_view name) {
+    return kind.parts.list.at(object_fps_pvp::sim::IndexOf(kind.parts.Named(name)));
+}
+// The players' kind of character of a test's own content, to change before a World is built of it; and its model, a copy
+// of its own put in its place.
+inline object_fps_pvp::character::CharacterDefinition& PlayerKindOf(PW::GameContent& content) {
+    return content.characters.kinds.at(content.characters.player);
+}
+inline object_fps_pvp::character::CharacterRig& OwnRigOf(PW::GameContent& content) {
+    auto own = std::make_shared<object_fps_pvp::character::CharacterRig>(*PlayerKindOf(content).rig);
+    PlayerKindOf(content).rig = own;
+    return *own;
 }
 
 // The middle of the head among a pose's hit shapes.
@@ -874,7 +891,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -964,7 +981,7 @@ struct PlayedMatch {
         body.feet = feet;
         body.yaw = yaw;
         PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
+        combat.hp = World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp;
         PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: Equip
         Equip(World(), id, nextItem, list);
         return id;
