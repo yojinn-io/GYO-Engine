@@ -129,7 +129,7 @@ TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it,
     match.World().GetMut<PW::PlayerBody>(a)->feet = {5.6F, 0.0F, 8.5F};
     const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE_MESSAGE(pose != nullptr, "the corpse has its box");
-    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false), 8.5F}, pose->translation);
+    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false), 8.5F}, pose->translation);
     match.Steer(a, Pressing(PW::kPressInteract, look.yaw, look.pitch));
     match.Run(1);
     match.Steer(a, Input(look.yaw, look.pitch));
@@ -234,9 +234,15 @@ TEST_CASE("world: corpses: on the field a dead player keeps its items and leaves
 
 TEST_CASE("world: corpses: a fall leaves a corpse as a shot does; the respawn comes back empty-handed; one with nothing leaves none") {
     CorpseMatch match;
-    const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
+    // One pack worn, another in a pocket, nails in each.
+    List two = WithPack();
+    two.push_back(Entry("pack_basic", "pocket_2", 0, 0, {Entry("nail_ammo", "pack_4", 0, 7)}));
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, two);
     const K::EntityId bare = match.AddPlayer({8, 0, 8}, 0.0F, {});
     const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    const K::EntityId spare = PW::ItemInSlot(match.World(), b, 4);
+    const std::map<K::EntityId, std::uint32_t> inSpare = HeldBy(match.World(), spare);
+    REQUIRE(inSpare.size() == 1);
     // Both die in one step: each its own, by ascending id (the empty-handed one leaves none).
     match.FallOut(b);
     match.FallOut(bare);
@@ -247,6 +253,7 @@ TEST_CASE("world: corpses: a fall leaves a corpse as a shot does; the respawn co
     REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-empty] a player holding nothing leaves no corpse");
     CHECK(match.World().Get<PW::Corpse>(corpses.front())->user == match.World().Get<PW::Owner>(b)->userId);
     CHECK(HeldBy(match.World(), corpses.front()) == before);
+    CHECK_MESSAGE(HeldBy(match.World(), spare) == inSpare, "[pvp-pack-full-carried] died with: what is in the pocket's pack stays in it");
     // Back after the death rules' time with nothing: its default weapon in hand.
     for (int i = 0; i < 400 && match.Combat(b).life != sim::LifeState::Alive; ++i) match.Run(1);
     REQUIRE(match.Combat(b).life == sim::LifeState::Alive);

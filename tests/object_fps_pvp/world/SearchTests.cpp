@@ -264,7 +264,9 @@ TEST_CASE("world: search: a pack picked up and dropped back where it lay in the 
 
 TEST_CASE("world: search: a second E at the pack searched that does not fit picks nothing up; the search goes on") {
     SearchMatch match;
-    const K::EntityId player = match.Carrying({Entry("pack_basic", "backpack", 0, 0)}, kFeet);
+    std::vector<PW::CarriedItem> carried{Entry("pack_basic", "backpack", 0, 0)};
+    for (int n = 1; n <= 6; ++n) carried.push_back(Entry("nail_ammo", "pocket_" + std::to_string(n), 0, 60));
+    const K::EntityId player = match.Carrying(carried, kFeet);
     const K::EntityId bag = match.Lay(match.pack, kBefore);
     const K::EntityId first = match.Put(match.nails, bag, 1, 10);
     const K::EntityId second = match.Put(match.nails, bag, 2, 20);
@@ -273,7 +275,7 @@ TEST_CASE("world: search: a second E at the pack searched that does not fit pick
     match.UntilRevealed(player);
     REQUIRE(match.RevealedTo(player).Has(bag, first));
     match.Use(player, bag);
-    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the backpack slot is taken: the pack does not fit");
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the back and the pockets are taken: the pack does not fit");
     CHECK_MESSAGE(match.SearchOf(player).holder == bag, "[pvp-i4s-e-no-room] the search goes on");
     CHECK_MESSAGE(match.RevealedTo(player).Has(bag, first), "[pvp-i4s-e-no-room] what was revealed stays");
     match.UntilRevealed(player);
@@ -435,7 +437,7 @@ TEST_CASE("world: search: a Local World searches in the same way") {
     world.Insert(nails, PW::Stack{20});
     for (int i = 0; i < 3; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const Math::Vec3 centre = world.Get<PW::OnGround>(bag)->position + Math::Vec3{0.0F, 0.5F * rules.items[world.Get<PW::Item>(bag)->definition].ground.size.y, 0.0F};
-    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F});
     PW::PlayerInput look;
     look.present = 1;
     look.yaw = std::atan2(d.x, d.z);
@@ -484,7 +486,7 @@ TEST_CASE("world: search: a Match and two Clients: what is revealed reaches only
     const PW::OnGround lying = *match.Get<PW::OnGround>(bag);
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(a);
     const Math::Vec3 centre = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[match.Get<PW::Item>(bag)->definition].ground.size.y, 0.0F};
-    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F});
     PW::PlayerInput look;
     look.present = 1;
     look.yaw = std::atan2(d.x, d.z);
@@ -603,7 +605,7 @@ TEST_CASE("world: search: a corpse's search stops when the searcher dies, walks 
     const float midway = 0.5F * (rules.tables.interaction.reach + rules.tables.groundItems.reach);
     const GYO::Engine::Transform::Transform& pose = *match.World().Get<GYO::Engine::Transform::Transform>(corpse);
     const Math::Vec3 half = std::get<GYO::Engine::Physics3d::Cuboid>(match.World().Get<GYO::Engine::Physics3d::Collider>(corpse)->shape).halfExtents;
-    const float above = sim::EyeHeight(rules.body, false) - (pose.translation.y + half.y);
+    const float above = sim::EyeHeight(rules.characters.Player().bodySize, false) - (pose.translation.y + half.y);
     REQUIRE(above > 0.0F);
     const float beside = std::sqrt(midway * midway - above * above);
     match.World().GetMut<PW::PlayerBody>(player)->feet = {pose.translation.x + half.x + beside, 0.0F, pose.translation.z};
@@ -693,7 +695,7 @@ TEST_CASE("world: search: a corpse lies as a Sensor box a player reaches with th
 TEST_CASE("world: search: a corpse's box holds every hit shape of its character lying dead where it lies, as it faces") {
     SearchMatch match;
     const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
-    REQUIRE(rules.character != nullptr);
+    REQUIRE(rules.characters.Player().rig != nullptr);
     const float yaw = 0.7F;
     const K::EntityId corpse = match.LayCorpse(kBefore, yaw);
     match.Run(3);
@@ -703,7 +705,8 @@ TEST_CASE("world: search: a corpse's box holds every hit shape of its character 
     const Math::Vec3 half = std::get<GYO::Engine::Physics3d::Cuboid>(box->shape).halfExtents;
     const Math::Quaternion back = Math::Conjugate(pose->rotation);
     const std::vector<object_fps_pvp::character::HitShape> shapes =
-        object_fps_pvp::character::PlaceHitShapes(*rules.character, object_fps_pvp::character::FinalDeathPose(*rules.character), kBefore, yaw);
+        object_fps_pvp::character::PlaceHitShapes(
+            rules.characters.Player(), object_fps_pvp::character::FinalDeathPose(*rules.characters.Player().rig), kBefore, yaw);
     REQUIRE(!shapes.empty());
     constexpr float kSlack = 1e-3F;
     for (const object_fps_pvp::character::HitShape& shape : shapes) {
@@ -755,7 +758,7 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     // A searches it (E at the middle of its box) until the first item is revealed to it.
     const GYO::Engine::Transform::Transform* pose = match.Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE(pose != nullptr);
-    const PW::PlayerInput look = LookFrom(kFeet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, pose->translation);
+    const PW::PlayerInput look = LookFrom(kFeet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, pose->translation);
     session.Frames(10, {look});
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
@@ -821,7 +824,7 @@ TEST_CASE("world: search: a Local World searches a corpse in the same way") {
     for (int i = 0; i < 3; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const GYO::Engine::Transform::Transform* pose = world.Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE_MESSAGE(pose != nullptr, "[pvp-i4cs-no-pose] the Local World poses the corpse");
-    const PW::PlayerInput look = LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, pose->translation);
+    const PW::PlayerInput look = LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, pose->translation);
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     world.Insert(player, press);

@@ -95,7 +95,7 @@ TEST_CASE("world: doors: a door beyond reach, or behind another collider, does n
     SUBCASE("behind another collider") {
         DoorMatch match;
         const K::EntityId player = match.AddPlayer(kFront);
-        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false);
+        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false);
         match.World().Insert(kScreen, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         match.World().Insert(kScreen, T::Transform{Math::Vec3{kFront.x, eye, 3.75F}});
         match.Tap(player);
@@ -130,7 +130,7 @@ TEST_CASE("world: doors: shut, a door stops a body and a shot; open, the doorway
             match.Tap(shooter, PW::kPressFire);
             return match.World().Get<PW::PlayerCombat>(target)->hp;
         };
-        const std::uint32_t full = ShippedContent()->character->stats.maximumHp;
+        const std::uint32_t full = ShippedContent()->characters.Player().stats.maximumHp;
         CHECK_MESSAGE(hpAfterShot(false) == full, "[pvp-door-blocks] the shut leaf stops the shot");
         CHECK_MESSAGE(hpAfterShot(true) < full, "[pvp-door-open-passes] through the open doorway the shot hits");
     }

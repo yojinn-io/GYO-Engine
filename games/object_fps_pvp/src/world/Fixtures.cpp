@@ -84,10 +84,7 @@ FixtureData ReadFixture(const Json::ObjectView& data) {
     const Math::Vec3 size = data::Vector3(data::Member(data, "size"), "size");
     if (!(size.x > 0.0F && size.y > 0.0F && size.z > 0.0F)) throw std::runtime_error("size is not three positive numbers");
     read.shape.size = size;
-    read.shape.color = data::Vector3(data::Member(data, "color"), "color");
-    for (const float channel : {read.shape.color.x, read.shape.color.y, read.shape.color.z}) {
-        if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-    }
+    read.shape.color = data::Color(data::Member(data, "color"), "color");
     if (data::HasMember(data, "reach")) read.reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     return read;
 }

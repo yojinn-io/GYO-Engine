@@ -140,7 +140,7 @@ TEST_CASE("world: hits: of two shapes met at one distance the higher rank counts
     CHECK_MESSAGE(Struck(two("2", "1"), ray) == "a", "[lt-rank] the higher, written first");
     CHECK_MESSAGE(Struck(two("1", "1"), ray) == "a", "[lt-rank] equal: written first");
     // The shipped character's: the head over the body over the leg.
-    const auto& parts = ShippedContent()->character->parts;
+    const auto& parts = ShippedContent()->characters.Player().parts;
     CHECK(parts.Find(PartNamed("head"))->rank > parts.Find(PartNamed("body"))->rank);
     CHECK(parts.Find(PartNamed("body"))->rank > parts.Find(PartNamed("leg"))->rank);
 }
@@ -202,12 +202,11 @@ namespace {
 // The shipped content, its character's leg with 30 points of its own and its body with 40, whose end kills.
 std::shared_ptr<PW::GameContent> WithPartHealth() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
-    PartOf(*rig, "leg").maximumHp = 30'000;
-    PartOf(*rig, "body").maximumHp = 40'000;
-    PartOf(*rig, "body").lethal = true;
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    auto& kind = PlayerKindOf(*content);
+    PartOf(kind, "leg").maximumHp = 30'000;
+    PartOf(kind, "body").maximumHp = 40'000;
+    PartOf(kind, "body").lethal = true;
+    content->characterDigest = PW::CharacterDigest(content->characters);
     return content;
 }
 std::uint32_t PartLeft(K::World& world, const K::EntityId id, const std::string_view part) {
@@ -284,16 +283,15 @@ TEST_CASE("world: hits: a seated player of a kind with parts of their own HP has
 TEST_CASE("world: hits: a shot in a World goes through a part that does not block, and not through a wall behind it") {
     // The shipped character carrying a shield before its chest: a box on the entity, which blocks nothing.
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
-    rig->parts.list.push_back(sim::BodyPart{.name = "shield", .permille = 200, .blocks = false});
+    auto& kind = PlayerKindOf(*content);
+    kind.parts.list.push_back(sim::BodyPart{.name = "shield", .permille = 200, .blocks = false});
     C::HitShapeDefinition shield;
-    shield.part = rig->parts.Named("shield");
+    shield.part = kind.parts.Named("shield");
     shield.kind = C::HitShapeDefinition::Kind::Box;
     shield.offset = {0.0F, 1.2F, 0.6F};
     shield.half = {0.4F, 0.4F, 0.05F};
-    rig->hitShapes.push_back(shield);
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    kind.hitShapes.push_back(shield);
+    content->characterDigest = PW::CharacterDigest(content->characters);
     // The shot of a player at z 3 at one at z 8 that faces it, whose shield's face is at z 7.35.
     const auto shot = [&](const std::vector<Math::Aabb>& boxes) {
         PlayedMatch match(content, 0);
@@ -321,21 +319,20 @@ TEST_CASE("world: hits: a shot in a World goes through a part that does not bloc
     CHECK_MESSAGE(through.distance == doctest::Approx(face).epsilon(0.002), "[lt-shot-through] as far as the shield's face");
     // A wall between the shield and the body.
     const PW::ShotRecord walled = shot({{{4.0F, 0.0F, 7.5F}, {6.0F, 3.0F, 7.55F}}});
-    CHECK_MESSAGE(walled.part == rig->parts.Named("shield"), "[lt-shot-wall] the shield, not the body behind the wall");
+    CHECK_MESSAGE(walled.part == kind.parts.Named("shield"), "[lt-shot-wall] the shield, not the body behind the wall");
     CHECK_MESSAGE(walled.damage == 5'000U, "[lt-shot-wall] the shield's share");
 }
 
 TEST_CASE("world: hits: a corpse's box holds a hit shape that is a box") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<C::CharacterRig>(*content->character);
+    auto& kind = PlayerKindOf(*content);
     C::HitShapeDefinition wide;
-    wide.part = rig->parts.Named("body");
+    wide.part = kind.parts.Named("body");
     wide.kind = C::HitShapeDefinition::Kind::Box;
     wide.offset = {0.0F, 1.0F, 0.0F};
     wide.half = {3.0F, 0.1F, 2.0F};
-    rig->hitShapes.push_back(wide);
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    kind.hitShapes.push_back(wide);
+    content->characterDigest = PW::CharacterDigest(content->characters);
     PlayedMatch match(content, 0);
     const K::EntityId corpse = match.nextItem++;
     match.World().Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {5.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match.World())});

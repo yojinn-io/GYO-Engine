@@ -1,0 +1,39 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+#include "engine/navigation/NavMesh.hpp"
+
+// The geometry the queries share. Double precision with + - x / sqrt and comparisons only, as physics_3d, so a question
+// has the same answer on every platform. "Sideways" is in (x, z); heights follow along.
+namespace GYO::Engine::Navigation::Detail {
+
+struct SurfacePoint final {
+    Math::Vec3d position{};
+    std::uint32_t polygon = NavMesh::kNoPolygon;
+};
+
+// Twice the signed area of (a, b, c) in (x, z): positive when c is to the left of a to b on a sheet with z up.
+[[nodiscard]] inline double Turn(const Math::Vec3d& a, const Math::Vec3d& b, const Math::Vec3d& c) {
+    return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+[[nodiscard]] inline double SidewaysSquared(const Math::Vec3d& a, const Math::Vec3d& b) {
+    return (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
+}
+
+// The point of the segment nearest sideways to point, at the segment's height there.
+[[nodiscard]] Math::Vec3d NearestOnSegment(const Math::Vec3d& from, const Math::Vec3d& to, const Math::Vec3d& point);
+
+// The same for a polygon.
+[[nodiscard]] Math::Vec3d NearestInPolygon(const NavMesh& mesh, std::uint32_t polygon, const Math::Vec3d& point);
+
+// The nearest of every polygon's within reach; the lowest polygon where two are as near.
+[[nodiscard]] std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Vec3d& point, SearchReach reach);
+
+// InvalidQuery when what a caller gave cannot be asked about.
+[[nodiscard]] std::optional<NavigationError> CheckReach(SearchReach reach);
+[[nodiscard]] std::optional<NavigationError> CheckPoint(const Math::Vec3d& point, const char* name);
+
+} // namespace GYO::Engine::Navigation::Detail

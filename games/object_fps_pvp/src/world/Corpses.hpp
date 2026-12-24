@@ -33,24 +33,24 @@ namespace O = GYO::Engine::Orchestration;
 using CorpseSpawn = K::Spawn<K::Bundle<Corpse>>;
 using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
 
-// Leaves what dead (a player at body, of user) holds itself on a new corpse at tick: on the floor under its feet
-// (GroundUnder), facing as it did, the players' character (0) and its user. The corpse is spawned, then each such item's
+// Leaves what dead (a player of kind at body, of user) holds itself on a new corpse at tick: on the floor under its feet
+// (GroundUnder), facing as it did, of its kind and its user. The corpse is spawned, then each such item's
 // ItemIn names it with the item's own slot, in one batch, so no step sees an item that is nowhere; what is inside a
 // container goes with the container. Whether a corpse was left: dead holding nothing leaves none.
-[[nodiscard]] GYO::Engine::Base::Result<bool, K::KernelError> LeaveOnCorpse(K::EntityId dead, const PlayerBody& body, std::uint64_t user,
-                                                                            std::uint64_t tick, const Walls& walls, const GameRules& rules,
+[[nodiscard]] GYO::Engine::Base::Result<bool, K::KernelError> LeaveOnCorpse(K::EntityId dead, CharacterKindId kind, const PlayerBody& body,
+                                                                            std::uint64_t user, std::uint64_t tick, const Walls& walls, const GameRules& rules,
                                                                             const HeldQuery& held, const ItemQuery& items, CorpseSpawn& spawn,
                                                                             CorpseCommands& commands);
 
 // The box a corpse lies in, in its body's space (its feet at the origin, facing +Z): its centre and half extents. Both
 // ends make it alike (inventory-i4-corpse-search declaration 4.3): around the hit shapes of its character's last pose
-// dead (character::FinalDeathPose), the body a shot meets and the Client draws lying there. No character (rig null):
-// the standing body (body) laid down backwards from its feet, 2 x radius wide and thick.
+// dead (character::FinalDeathPose), the body a shot meets and the Client draws lying there. A kind without a model:
+// its standing body laid down backwards from its feet, 2 x radius wide and thick.
 struct CorpseShape final {
     Math::Vec3 centre{};
     Math::Vec3 half{};
 };
-[[nodiscard]] CorpseShape CorpseShapeOf(const character::CharacterRig* rig, const sim::BodySize& body);
+[[nodiscard]] CorpseShape CorpseShapeOf(const character::CharacterDefinition& kind);
 // The corpse's box (a Cuboid of the shape's half extents) where it lies: at, turned by yaw.
 [[nodiscard]] GYO::Engine::Physics3d::Cuboid CorpseBox(const CorpseShape& shape);
 [[nodiscard]] GYO::Engine::Transform::Transform CorpsePose(const CorpseShape& shape, const Corpse& corpse);

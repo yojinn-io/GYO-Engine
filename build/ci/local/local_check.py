@@ -11,7 +11,11 @@
   The Mac and Linux segments run at the same time. Each part blocks only while its ``blocking`` setting is true;
   otherwise its findings are reported. A tree that differs from a passed tree of its branch only in documentation
   reuses that build result; a tree whose change from the base is documentation only, or nothing, needs no build
-  (build/ci/common/ci_scope.py decides what documentation is).
+  (build/ci/common/ci_scope.py decides what documentation is; the ``data`` files of the settings, which no build and
+  no test reads (the root README among them), count as documentation here, and L1 still runs for them).
+  ``run --only linux`` is for a Mac that cannot run new programs: the Mac segment is left out, so the record is not a
+  passed one and the exit status is 3, not 0, when the rest passed. A change that needs no build, or whose build a
+  full check of the branch passed, passes as with ``run``; a degraded one is not taken for it.
 
 ``gate`` is the PreToolUse hook of the Bash tool: each revision a ``git push`` sends needs a passed record of its
 tree. While ``gate.blocking`` is false the push goes on, Claude is told what the gate would have refused, and it is
@@ -47,6 +51,8 @@ from product_registry import TOOLCHAINS  # noqa: E402
 from support import evidence_folder, markdown_section, now  # noqa: E402
 
 SETTINGS = json.loads((HERE / "local_check.json").read_text(encoding="utf-8"))
+LINUX_ONLY = "linux-only"  # the build of a check that left the Mac segment out: no passed one
+BUILT = ("passed", "degraded")  # the builds a later check of the branch may stand on
 STEPS = ("network", "configure", "build", "warnings", "tests")
 
 
@@ -163,29 +169,55 @@ class Records:
                 continue  # A line cut by a crash says nothing; the others still count.
         return entries
 
-    def passed(self) -> list[dict]:
+    def current(self) -> list[dict]:
         # A record written by another schema of this tool says nothing about this one's checks.
-        return [entry for entry in self.read("records")
-                if entry.get("passed") and entry.get("schema") == SETTINGS["schema"]]
+        return [entry for entry in self.read("records") if entry.get("schema") == SETTINGS["schema"]]
 
-    def built(self) -> list[dict]:
-        """Records whose build passed, whatever the documents said: fixing a document changes no build."""
-        return [entry for entry in self.read("records")
-                if entry.get("build") in ("passed", "degraded") and entry.get("schema") == SETTINGS["schema"]]
+    def passed(self) -> list[dict]:
+        """The passed records, without those of a tree whose Linux segment failed later: a degraded check passes, and
+        `run --only linux` then runs the segment the host missed."""
+        passed = []
+        for entry in self.current():
+            if linux_failed(entry):
+                passed = [earlier for earlier in passed if earlier["tree"] != entry["tree"]]
+            elif entry.get("passed"):
+                passed.append(entry)
+        return passed
+
+    def built(self, builds=BUILT) -> list[dict]:
+        """Records whose build is one of `builds`, whatever the documents said (fixing a document changes no build),
+        and those whose Linux segment failed, which take an earlier one back."""
+        return [entry for entry in self.current() if entry.get("build") in builds or linux_failed(entry)]
 
 
-def build_reusable(repository: Repository, tree: str, branch: str, records: Records) -> dict | None:
-    """A recent passed build of the branch whose tree differs from `tree` only in documentation (or is `tree`)."""
-    candidates = [entry for entry in records.built() if entry.get("branch") == branch]
+def linux_failed(entry: dict) -> bool:
+    # Not `build`: that of a --only linux check whose host was not reachable is failed too, and it checked nothing.
+    return (entry.get("linux") or {}).get("result") == "failed"
+
+
+def builds_nothing(paths) -> bool:
+    """Whether a change of `paths` needs no build: nothing but documentation and the settings' data files."""
+    rest = [path for path in paths if path not in SETTINGS["data"]]
+    return not rest or ci_scope.docs_only(rest)
+
+
+def latest_build(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
+    """The newest record at a tree that needs no other build than `tree`: a build of the branch, or a failure of the
+    Linux segment on any branch."""
+    candidates = [entry for entry in records.built(builds) if entry.get("branch") == branch or linux_failed(entry)]
     for entry in reversed(candidates[-SETTINGS["reuse_window"]:]):
-        if entry["tree"] == tree:
-            return entry
         try:
-            if ci_scope.docs_only(repository.changed(entry["tree"], tree)):
+            if entry["tree"] == tree or builds_nothing(repository.changed(entry["tree"], tree)):
                 return entry
         except ci_scope.ScopeError:
             continue
     return None
+
+
+def build_reusable(repository: Repository, tree: str, branch: str, records: Records, builds=BUILT) -> dict | None:
+    """The build `tree` may stand on: the latest, unless that is a failure."""
+    entry = latest_build(repository, tree, branch, records, builds)
+    return None if entry is None or linux_failed(entry) else entry
 
 
 # ---------------------------------------------------------------- documents
@@ -290,6 +322,12 @@ def compiler_cache(repository: Repository) -> tuple[list[str], dict | None]:
     return arguments, dict(os.environ, CCACHE_BASEDIR=str(repository.root), **cache["environment"])
 
 
+def build_jobs(parallel: int) -> str:
+    """The jobs of the Mac's build: the settings', or the caller's CMAKE_BUILD_PARALLEL_LEVEL when that is fewer."""
+    asked = os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "")
+    return str(min(parallel, int(asked)) if asked.isdecimal() and int(asked) else parallel)
+
+
 def mac_segment(repository: Repository, logs: Path) -> dict:
     mac = SETTINGS["mac"]
     cmake = shutil.which("cmake")
@@ -297,6 +335,10 @@ def mac_segment(repository: Repository, logs: Path) -> dict:
         raise CheckError("cmake is not on PATH")
     build = repository.root / mac["build_dir"]
     launchers, environment = compiler_cache(repository)
+    # --parallel stops at the outer build: a sub-build (the shader tools' DXC) is a `cmake --build` of its own, which
+    # takes every core unless the variable says otherwise.
+    jobs = build_jobs(mac["parallel"])
+    environment = dict(environment or os.environ, CMAKE_BUILD_PARALLEL_LEVEL=jobs)
     started = time.monotonic()
 
     def result(outcome, step):
@@ -305,7 +347,7 @@ def mac_segment(repository: Repository, logs: Path) -> dict:
     if repository.runner.run([cmake, "--preset", mac["preset"], "-B", str(build), *mac["cache"], *launchers],
                              log=logs / "mac-configure.log", env=environment).returncode:
         return result("failed", "configure")
-    if repository.runner.run([cmake, "--build", str(build), "--parallel", str(mac["parallel"])],
+    if repository.runner.run([cmake, "--build", str(build), "--parallel", jobs],
                              log=logs / "mac-build.log", env=environment).returncode:
         return result("failed", "build")
     if repository.runner.run(warning_gate(repository, mac["platform"], logs / "mac-build.log"),
@@ -570,7 +612,18 @@ def build_segments(repository: Repository, host: Host, logs: Path, records: Reco
     return entry
 
 
-def check(repository: Repository, host: Host, records: Records) -> dict:
+def linux_alone(repository: Repository, host: Host, logs: Path, records: Records) -> dict:
+    """The Linux segment without the Mac's. A degraded one checked nothing, so nothing is left to stand on."""
+    linux = linux_segment(repository, host, logs, records)
+    return {"mac": {"result": "not run"}, "linux": linux,
+            "build": LINUX_ONLY if linux["result"] == "passed" else "failed"}
+
+
+def documents_block(entry: dict) -> bool:
+    return SETTINGS["documents"]["blocking"] and bool(entry["documents"])
+
+
+def check(repository: Repository, host: Host, records: Records, only_linux=False) -> dict:
     if not repository.clean():
         raise CheckError("commit first: the check records the committed tree")
     tree, base, branch = repository.tree(), repository.base(), repository.branch()
@@ -578,15 +631,18 @@ def check(repository: Repository, host: Host, records: Records) -> dict:
     logs.mkdir(parents=True, exist_ok=True)
     entry = {"time": now(), "tree": tree, "commit": repository.head(), "branch": branch,
              "documents": document_findings(repository, base, "HEAD")}
-    changed = repository.changed(base, "HEAD")
-    if not changed or ci_scope.docs_only(changed):
+    if builds_nothing(repository.changed(base, "HEAD")):
         entry["build"] = "exempt"
-    elif reused := build_reusable(repository, tree, branch, records):
+    # The Linux segment asked for alone is not left out for a build the host never saw (a degraded one).
+    elif reused := build_reusable(repository, tree, branch, records, ("passed",) if only_linux else BUILT):
         entry["build"], entry["reused"] = reused["build"], reused["tree"]
     else:
-        entry.update(build_segments(repository, host, logs, records))
-    documents_block = SETTINGS["documents"]["blocking"] and bool(entry["documents"])
-    entry["passed"] = entry["build"] != "failed" and not documents_block
+        entry.update((linux_alone if only_linux else build_segments)(repository, host, logs, records))
+        if entry["build"] == "degraded":  # a host out of reach does not take back its last word
+            latest = latest_build(repository, tree, branch, records)
+            if latest and linux_failed(latest):
+                entry["build"] = "failed"
+    entry["passed"] = entry["build"] in (*BUILT, "exempt") and not documents_block(entry)
     records.append("records", entry)
     return entry
 
@@ -785,7 +841,8 @@ def gate(stdin, cwd: Path, records_for) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run", help="check the committed HEAD and record the result")
+    commands.add_parser("run", help="check the committed HEAD and record the result").add_argument(
+        "--only", choices=("linux",), help="leave the Mac segment out: not a passed check (exit 3 when the rest passed)")
     commands.add_parser("gate", help="the PreToolUse hook: read the event on stdin")
     arguments = parser.parse_args(argv)
 
@@ -798,7 +855,8 @@ def main(argv=None) -> int:
     repository = Repository(Runner(Path(Runner(Path.cwd()).text(["git", "rev-parse", "--show-toplevel"]))))
     records = records_for(repository)
     try:
-        entry = check(repository, Host(Runner(repository.root)), records)
+        entry = check(repository, Host(Runner(repository.root)), records,
+                      only_linux=arguments.only == "linux")
     except CheckError as error:
         print(f"local check: no verdict: {error}", file=sys.stderr)
         return 1
@@ -810,6 +868,8 @@ def main(argv=None) -> int:
     for line in reported:
         print(f"(reported only) {line}")
     print(json.dumps(entry, ensure_ascii=False, indent=1))
+    if entry["build"] == LINUX_ONLY and not documents_block(entry):
+        return 3
     return 0 if entry["passed"] else 1
 
 
