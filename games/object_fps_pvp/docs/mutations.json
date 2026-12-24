@@ -1609,7 +1609,7 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil); design review"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0};\n",
    "replace": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, 0};\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -6779,8 +6779,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                 targets.Get<PW::TargetState>(h.marked->target))) {",
-   "replace": "                 nullptr)) {",
+   "find": "                 targets.Get<PW::TargetState>(h.marked->target), monsters",
+   "replace": "                 nullptr, monsters",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-kill-target-client"
@@ -6792,8 +6792,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);",
-   "replace": "    const K::EntityId on = AimedAt(*ray, kFar, Occluders{}, characters->shapes);",
+   "find": "AimedAt(*ray, kFar, occluders->View(), bodies);",
+   "replace": "AimedAt(*ray, kFar, Occluders{}, bodies);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-overhead-aim-blocked"
