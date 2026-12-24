@@ -4,8 +4,6 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 
-#include "engine/ui/UiLayout.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -367,15 +365,6 @@ double FractionOf(const SplitCount& split, const std::uint32_t count) noexcept {
     if (split.maximum <= 1) return 0.0;
     const std::uint32_t within = std::clamp<std::uint32_t>(count, 1, split.maximum);
     return static_cast<double>(within - 1) / static_cast<double>(split.maximum - 1);
-}
-
-GYO::Engine::Math::Vec2 CanvasPoint(const Ui::UiRootState& state, const GYO::Engine::Math::Vec2 designSize,
-                                    const GYO::Engine::Math::Vec2 logical) noexcept {
-    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(designSize, state.viewport);
-    const float pixelX = logical.x * state.scaleFactor - state.viewportPosition.x;
-    const float pixelY = logical.y * state.scaleFactor - state.viewportPosition.y;
-    const float scale = fit.scale > 0.0F ? fit.scale : 1.0F;
-    return {(pixelX - fit.offset.x) / scale, (pixelY - fit.offset.y) / scale};
 }
 
 } // namespace object_fps_pvp::client

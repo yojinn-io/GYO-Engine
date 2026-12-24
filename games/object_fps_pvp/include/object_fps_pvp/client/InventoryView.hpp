@@ -13,7 +13,6 @@
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
-#include "engine/math/linear/Vec2.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiTypes.hpp"
 
@@ -197,11 +196,6 @@ struct SplitCount final {
 // The count at a slider's place (0 to 1, the nearest count), and the place of a count.
 [[nodiscard]] std::uint32_t CountAt(const SplitCount& split, double fraction) noexcept;
 [[nodiscard]] double FractionOf(const SplitCount& split, std::uint32_t count) noexcept;
-
-// A point of the window (logical pixels, the pointer's) on a root's design canvas of designSize, as its layout fits it
-// into the root's viewport.
-[[nodiscard]] GYO::Engine::Math::Vec2 CanvasPoint(const GYO::Engine::Ui::UiRootState& state, GYO::Engine::Math::Vec2 designSize,
-                                                  GYO::Engine::Math::Vec2 logical) noexcept;
 
 // How far a search has come toward its next item at tick t, 0 to 1 (the first item's too): from next - per to next.
 // None: not searching, or nothing left to reveal (next 0).
