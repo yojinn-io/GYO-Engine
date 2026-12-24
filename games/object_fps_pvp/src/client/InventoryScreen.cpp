@@ -67,8 +67,11 @@ std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::op
         InventoryRegionSnapshot made{id, std::move(item), {}};
         const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(id);
         for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
-            InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt};
-            if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) shown.item = itemOf(*entry);
+            InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt, slots[slot - 1]};
+            if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) {
+                shown.item = itemOf(*entry);
+                shown.item->holds = std::ranges::any_of(tree.Entries(), [&](const PW::HeldEntry& in) { return in.in == entry->id && shows(in); });
+            }
             made.slots.push_back(std::move(shown));
         }
         regions.push_back(std::move(made));
@@ -128,6 +131,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     std::optional<InventoryItemSnapshot> head;
     if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {
         searched.emplace(PW::ItemTree::OfCorpse(*rules, world, world, world, searching->holder, *corpse));
+        inventory.corpse = true;
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
@@ -148,7 +152,7 @@ namespace {
 // dragged, from its row, and whether Shift was held as it began. released: a drag released, not yet taken by the page
 // (where: the row it was released on, the list, whether on the page at all). pointer: where the pointer is (the window's
 // logical pixels; none: not known yet). asking: a split's count box open, the Split it asks and the count chosen.
-// hovered: the row the pointer rests on and the element under it. tooltip: its wait. ops: those asked, not yet taken by
+// hovered: the row the pointer rests on (free or not) and the element under it. tooltip: its wait. ops: those asked, not yet taken by
 // the exchange. asked: those whose request the picture does not have yet, by the number it will take (seen: the number
 // next as it was asked). refused: why the last thing asked moved nothing, until the next click, drag or request.
 struct InventoryGesture final {
@@ -272,6 +276,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         for (std::size_t i = 0; i < save.stash.size(); ++i) {
             const StashedItem& stashed = save.stash[i];
             stash.slots.push_back({kStashHolder, static_cast<std::uint32_t>(i + 1), {}, itemOf(stashed.item, stashed.rounds, stashed.count)});
+            stash.slots.back().item->holds = !stashed.contents.empty();
         }
         shown.inventory.searched.push_back(std::move(stash));
     }
@@ -406,19 +411,23 @@ void TurnPage(InventoryPageState& page, const std::string_view action) {
     if (action == "pvp.opened_next") ++page.openedPage;
 }
 
-// What the page says of an item: its label and, when its look has one, its description.
+// What the page says of an item: its label and, when its look has one, its description; that it has others in it, first.
 present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const present::UiLines& lines, const PW::GameRules& rules,
                                   const PresentationContent& presentation) {
-    if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
-        return present::TooltipOf(lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
-    }
     present::TooltipContent content;
-    content.label = present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
+    if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
+        content = present::TooltipOf(lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
+    } else {
+        content.label = present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
+    }
+    if (const auto holds = item.holds ? present::Say(lines, present::UiLine::ItemHolds, {}) : std::nullopt) {
+        content.description = content.description ? *holds + "\n" + *content.description : *holds;
+    }
     return content;
 }
 
 // The gestures' bindings added to a page's: inv_dragging, inv_drag_x, inv_drag_y and inv_drag_label (the dragged item
-// following the pointer), inv_split_open, inv_split_fraction and inv_split_count (the count box), inv_tip_shown,
+// following the pointer; over one's own slot that wears it, whether letting it go does), inv_split_open, inv_split_fraction and inv_split_count (the count box), inv_tip_shown,
 // inv_tip_x, inv_tip_y and inv_tip_text (the tooltip: its label, and its description on the next line; placed by the
 // size it was laid out at), inv_detail_name and inv_detail_text (the item selected), inv_refused (why the last thing asked
 // moved nothing, in the description's place; inv_result says nothing meanwhile) and inv_equip_shown (装備 offered).
@@ -438,7 +447,14 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     bindings.Set("inv_dragging", dragging);
     bindings.Set("inv_drag_x", static_cast<double>(at ? at->x : 0.0F));
     bindings.Set("inv_drag_y", static_cast<double>(at ? at->y : 0.0F));
-    bindings.Set("inv_drag_label", gesture.drag ? ContentOf(*gesture.drag->from.item, lines.lines, rules, presentation).label : std::string());
+    std::string dragged = gesture.drag ? ContentOf(*gesture.drag->from.item, lines.lines, rules, presentation).label : std::string();
+    if (const WearDrop wear = gesture.drag ? WearDropOf(rules, gesture.shown, gesture.drag->from, gesture.hovered) : WearDrop::Nothing; wear != WearDrop::Nothing) {
+        const present::UiLine line = wear == WearDrop::Wears ? present::UiLine::ItemWear : present::UiLine::ItemWearTaken;
+        dragged = present::Say(lines.lines, line, {{"item", dragged}}).value_or(dragged);
+    } else if (gesture.drag && OverWrongKind(rules, gesture.shown, gesture.drag->from, gesture.hovered)) {
+        dragged = present::Say(lines.lines, present::UiLine::ItemNotHere, {{"item", dragged}}).value_or(dragged);
+    }
+    bindings.Set("inv_drag_label", std::move(dragged));
     bindings.Set("inv_split_open", gesture.asking.has_value());
     bindings.Set("inv_split_fraction", gesture.asking ? FractionOf(gesture.asking->count, gesture.asking->chosen) : 0.0);
     bindings.Set("inv_split_count", static_cast<std::int64_t>(gesture.asking ? gesture.asking->chosen : 0));
@@ -585,7 +601,7 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
                 } else if constexpr (std::is_same_v<Event, P::PointerWentOver>) {
                     PagePlace place = PlaceOf(event.target, event.path, nodes, g.cells);
                     g.hoveredElement = event.target;
-                    g.hovered = place.row && place.row->item ? std::move(place.row) : std::nullopt;
+                    g.hovered = std::move(place.row);
                 } else if constexpr (std::is_same_v<Event, P::PointerWentOut>) {
                     if (event.target == g.hoveredElement) {
                         g.hoveredElement = 0;
@@ -607,7 +623,8 @@ K::SystemResult DragOnPage(K::MessageReader<P::PickingMessage> messages, UiNodes
     return {};
 }
 
-// Inventory: a drag released asks what DropOf says (a split: its count box first). The count box open: the slider
+// Inventory: a drag released asks what DropOf says (a split: its count box first), but what another holder has onto one's
+// own worn (WearDropOf): nothing is asked, and the page says what to do first. The count box open: the slider
 // picks the count, 確定 asks the Split of it, 取消 closes the box. 装備 asks the item selected to the slot EquipOf gives (all
 // taken: the page says so), X its Drop (neither with the box open; X not during a drag). ◀ and ▶ turn a list's page.
 K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
@@ -616,7 +633,11 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
         InventoryGesture& g = gesture.Get();
         const InventoryGesture::Release released = *std::exchange(g.released, std::nullopt);
         const InventoryDrop drop = DropOf(released.from, released.to, released.onPage, released.split);
-        if (drop.kind == InventoryDropKind::Send) {
+        if (WearDropOf(*rules, g.shown, released.from, released.to) == WearDrop::Taken) {
+            const std::string& worn = FindSlot(g.shown, released.to->holder, released.to->slot)->item->name;
+            g.refused = present::Say(lines->lines, present::UiLine::ItemWornFirst, {{"item", worn}}).value_or(std::string());
+            Note(released.from.item->item + " from " + SlotText(g.shown, released.from) + ": one is worn already");
+        } else if (drop.kind == InventoryDropKind::Send) {
             Ask(g, drop.op);
         } else if (drop.kind == InventoryDropKind::AskCount) {
             const SplitCount count = *SplitCountOf(released.from.item->count);
@@ -725,6 +746,7 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     case StashRefusalCode::Cycle: return said(PW::ItemRefusal::Cycle);
     case StashRefusalCode::TooDeep: return said(PW::ItemRefusal::TooDeep);
     case StashRefusalCode::SlotTaken: return said(PW::ItemRefusal::SlotTaken);
+    case StashRefusalCode::NotEmpty: return said(PW::ItemRefusal::NotEmpty);
     }
     return {};
 }
@@ -769,7 +791,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     const std::optional<std::span<const std::size_t>> holder = drop.kind == StashDropKind::PutAway ? std::span<const std::size_t>{} : pathOf(drop.to.holder);
     if (!item || !holder) return;
     auto moved = [&]() -> Base::Result<StashMove, SaveFailure> {
-        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item, drop.from.item->item);
+        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, rules, *item, drop.from.item->item);
         if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
         return MoveCarriedInSave(path, rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();
