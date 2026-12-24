@@ -28,6 +28,7 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
+#include "plugins/sdl/Log.hpp"
 
 #include "../../EmbeddedShaders.hpp"
 #include "../../FrameDraws.hpp"
@@ -2804,6 +2805,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     RequireMainThread();
     using Engine::Base::Err;
     auto state = std::make_unique<State>();
+    SDL::ForwardSDLLog();
     // SDL's global state (sdl.zh-Hant.md section 2): os owns the signals; the hint is read when SDL's events start.
     static_cast<void>(SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"));
     state->videoStarted = SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -2831,6 +2833,11 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     // Every embedded shader (the ones made when a pass or a material first names them too). A game shader is compiled
     // to this build's formats by the same tool (its variant without this device's format draws nothing, counted).
     for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
+    // Whoever asks for the validation wants to read it, and SDL's log shows only errors of the GPU by default. Only ever
+    // widened: a log already set wider (SDL_LOGGING) stays so.
+    if (validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {
+        SDL_SetLogPriority(SDL_LOG_CATEGORY_GPU, SDL_LOG_PRIORITY_INFO);
+    }
     state->device = SDL_CreateGPUDevice(formats, validation, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
     state->validation = validation;

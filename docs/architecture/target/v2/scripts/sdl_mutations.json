@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5. SDL and layer boundary scans (v8-arch-gyo2-sdl-boundary-scans): sdlb-* mutate the guarded code (plugin_boundary.guard, tests/common/plugin_boundary/plugin_boundary_guard.py, prints the named finding), the guard (its self-test case fails) or the SDL link check (plugins/sdl/tests/SDLLinkCheck.cmake: the configure of the test build stops with the named link, or sdl.link_check's synthetic case fails); the declaration's list is in sdl-boundary-scans-declaration.zh-Hant.md section 6.",
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5. SDL and layer boundary scans (v8-arch-gyo2-sdl-boundary-scans): sdlb-* mutate the guarded code (plugin_boundary.guard, tests/common/plugin_boundary/plugin_boundary_guard.py, prints the named finding), the guard (its self-test case fails) or the SDL link check (plugins/sdl/tests/SDLLinkCheck.cmake: the configure of the test build stops with the named link, or sdl.link_check's synthetic case fails); the declaration's list is in sdl-boundary-scans-declaration.zh-Hant.md section 6. SDL's log in the Engine's (v8-arch-gyo2-sdl-log): sdll-*, the declaration's list in sdl-log-declaration.zh-Hant.md section 7; sdll-not-installed-gpu, sdll-validation-* and sdll-always-shown make a GPU device (label gpu).",
  "mutants": [
   {
    "id": "sdlp-selection-no-closure",
@@ -1313,6 +1313,231 @@
     "tests/common/ci/test_d3d12_messages.py"
    ],
    "expect": "test_a_device_without_the_layer_fails_and_is_named"
+  },
+  {
+   "id": "sdll-not-installed-gpu",
+   "what": "The GPU adapter does not send SDL's log to the Engine's",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    SDL::ForwardSDLLog();\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu log: a device*"
+   ],
+   "expect": "\\[sdl-log-gpu\\]"
+  },
+  {
+   "id": "sdll-not-installed-window",
+   "what": "The window adapter does not send SDL's log to the Engine's",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/WindowBackend.cpp",
+   "find": "    SDL::ForwardSDLLog();\n",
+   "replace": "",
+   "target": "gyo_sdl_window_tests",
+   "command": [
+    "{exe:gyo_sdl_window_tests}",
+    "--test-case=sdl_window_log:*"
+   ],
+   "expect": "\\[sdl-log-window\\]"
+  },
+  {
+   "id": "sdll-not-installed-audio",
+   "what": "The audio adapter does not send SDL's log to the Engine's",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl_audio/src/adapters/sdl/AudioDevice.cpp",
+   "find": "    SDL::ForwardSDLLog();\n",
+   "replace": "",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=log:*"
+   ],
+   "expect": "\\[sdl-log-audio\\]"
+  },
+  {
+   "id": "sdll-replaces-custom",
+   "what": "An output function somebody gave SDL is replaced",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "if (current == SDL_GetDefaultLogOutputFunction()) ",
+   "replace": "",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: an output function*"
+   ],
+   "expect": "\\[sdl-log-custom-kept\\]"
+  },
+  {
+   "id": "sdll-warn-as-info",
+   "what": "SDL's warnings become info lines",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "SDL_LOG_PRIORITY_WARN: return LogLevel::Warning;",
+   "replace": "SDL_LOG_PRIORITY_WARN: return LogLevel::Info;",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: SDL's levels*"
+   ],
+   "expect": "\\[sdl-log-words\\]"
+  },
+  {
+   "id": "sdll-assert-level",
+   "what": "A failed assertion keeps the level SDL gives it",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "    if (category == SDL_LOG_CATEGORY_ASSERT) return LogLevel::Error;\n",
+   "replace": "    static_cast<void>(category);\n",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--no-skip",
+    "--test-case=log_assertion:*"
+   ],
+   "expect": "\\[sdl-log-assert\\]"
+  },
+  {
+   "id": "sdll-first-swallowed",
+   "what": "A warning's first time is not written",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "!RepeatedMessages::WorthALine(times)",
+   "replace": "times == 1 || !RepeatedMessages::WorthALine(times)",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: a repeated*"
+   ],
+   "expect": "\\[sdl-log-repeats\\]"
+  },
+  {
+   "id": "sdll-every-repeat",
+   "what": "Every repetition is written",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "            if (!RepeatedMessages::WorthALine(times)) return;\n",
+   "replace": "",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: a repeated*"
+   ],
+   "expect": "\\[sdl-log-repeats\\]"
+  },
+  {
+   "id": "sdll-info-counted",
+   "what": "Repeated info lines are left out too",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "level >= LogLevel::Warning && ",
+   "replace": "",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: a repeated*"
+   ],
+   "expect": "\\[sdl-log-info-all\\]"
+  },
+  {
+   "id": "sdll-same-text-other-level",
+   "what": "The same text of another level or category counts as a repetition",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/adapters/sdl/Log.cpp",
+   "find": "std::string(category).append(ToString(level)).append(\" \").append(text)",
+   "replace": "std::string(text)",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: a repeated*"
+   ],
+   "expect": "\\[sdl-log-same-text\\]"
+  },
+  {
+   "id": "sdll-full-table-swallows",
+   "what": "Once as many messages as are kept were counted, a new one is taken for a repetition",
+   "guards": [
+    "sdl.zh-Hant.md section 2 (5)"
+   ],
+   "file": "plugins/sdl/src/RepeatedMessages.hpp",
+   "find": "counts_.clear();",
+   "replace": "return 2;",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{exe:gyo_sdl_tests}",
+    "--test-case=log: a message never*"
+   ],
+   "expect": "\\[sdl-log-new-written\\]"
+  },
+  {
+   "id": "sdll-validation-not-shown",
+   "what": "A device asked to validate leaves SDL's info lines hidden",
+   "guards": [
+    "sdl.zh-Hant.md section 7, validation layer"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    if (validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {",
+   "replace": "    if (false && validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu log: a device*"
+   ],
+   "expect": "\\[sdl-log-gpu\\]"
+  },
+  {
+   "id": "sdll-validation-tightens",
+   "what": "A log already set wider is narrowed to the info lines",
+   "guards": [
+    "sdl.zh-Hant.md section 7, validation layer"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    if (validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {",
+   "replace": "    if (validation) {",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu log: SDL's level*"
+   ],
+   "expect": "\\[sdl-log-wider-kept\\]"
+  },
+  {
+   "id": "sdll-always-shown",
+   "what": "SDL's level is widened for a device not asked to validate too",
+   "guards": [
+    "sdl.zh-Hant.md section 7, validation layer"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    if (validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {",
+   "replace": "    if (SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu log: SDL's level*"
+   ],
+   "expect": "\\[sdl-log-not-asked\\]"
   }
  ]
 }

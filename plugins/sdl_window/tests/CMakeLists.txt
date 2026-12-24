@@ -16,6 +16,9 @@ add_test(NAME sdl_window.events COMMAND gyo_sdl_window_tests "--test-case=sdl_wi
 set_tests_properties(sdl_window.events PROPERTIES LABELS "cpu" TIMEOUT 60
     ENVIRONMENT "SDL_VIDEODRIVER=dummy"
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+add_test(NAME sdl_window.log COMMAND gyo_sdl_window_tests "--test-case=sdl_window_log:*")
+set_tests_properties(sdl_window.log PROPERTIES LABELS "cpu" TIMEOUT 60
+    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 # The file dialogs through a test launcher (T0-g): no dialog is shown, so no driver is needed.
 add_test(NAME sdl_window.dialogs COMMAND gyo_sdl_window_tests "--test-case=sdl_window_dialog:*")
 set_tests_properties(sdl_window.dialogs PROPERTIES LABELS "cpu" TIMEOUT 60
