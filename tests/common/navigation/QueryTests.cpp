@@ -336,10 +336,10 @@ TEST_CASE("path: chooses the same way however the map is turned") {
     for (const Way& way : ways) {
         for (const auto& [cosine, sine] : {std::pair{3, 4}, {-4, 3}, {-3, -4}, {4, -3}}) {
             CAPTURE(cosine);
-            const auto turned = [cosine = cosine, sine = sine](const auto& at) {
+            const auto turned = [byX = cosine, byZ = sine](const auto& at) {
                 auto to = at;
-                to.x = at.x * cosine - at.z * sine + 7;
-                to.z = at.x * sine + at.z * cosine + 11;
+                to.x = at.x * byX - at.z * byZ + 7;
+                to.z = at.x * byZ + at.z * byX + 11;
                 return to;
             };
             Surface surface = Draw(way.rows);
