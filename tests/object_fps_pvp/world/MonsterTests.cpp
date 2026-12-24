@@ -61,7 +61,7 @@ void WriteMonsters(const ContentFolder& folder) {
     folder.Write("spawns/totem.json", SpawnText("a_totem", "totem"));
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["block.json", "totem.json"]})");
 }
-// The shipped content with the block and the totem beside the players' kind.
+// The shipped content with the block and the totem beside the players' kind (every arena and stage as shipped).
 const PW::GameContent& Monsters() {
     static const PW::GameContent content = [] {
         const ContentFolder folder;
@@ -69,7 +69,11 @@ const PW::GameContent& Monsters() {
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
-        return std::move(*loaded);
+        PW::GameContent copy = *ShippedContent();
+        copy.characters = std::move(loaded->characters);
+        copy.characterDigest = loaded->characterDigest;
+        copy.monsterSpawns = std::move(loaded->monsterSpawns);
+        return copy;
     }();
     return content;
 }
@@ -241,8 +245,8 @@ TEST_CASE("world: monsters: one due while the last one's body lies there waits f
     SUBCASE("no respawn") {
         MonsterMatch match(Furnished(Point(701, "a_block", kStand, kHalfTurn)));
         match.Fire(kCoreAt);
-        REQUIRE(!match.Health(match.Out()).Alive());
         const std::uint64_t death = match.Fire(kCoreAt).tick;
+        REQUIRE(!match.Health(match.Out()).Alive());
         match.RunTo(death + Ticks(6.0));
         CHECK_MESSAGE(match.World().Keys<PW::MonsterBody>().empty(), "[mb-respawn-none]");
     }
