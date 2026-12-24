@@ -990,3 +990,5 @@ v8-product-pvp-respawn-yaw	docs/architecture/target/v2/pvp-respawn-yaw-declarati
 v8-arch-gyo2-harness-audit-followups	docs/architecture/target/v2/harness-audit-followups-declaration.zh-Hant.md	706c9f7180e00c17bc9430880fc32274039593e3
 v8-arch-gyo2-harness	docs/architecture/target/v2/harness-adjustment-proposal.zh-Hant.md	e28c105937651052f42b9beefbbe5cf3be66f661
 v8-arch-gyo2-harness	docs/architecture/target/v2/harness-rule-effect.zh-Hant.md	e28c105937651052f42b9beefbbe5cf3be66f661
+v8-arch-gyo2-mutation-tool-2	docs/architecture/target/v2/harness-mutation-tool-2-declaration.zh-Hant.md	686e6acbf0b7a041eaaf6a471b7496e0756d55f5
+v8-product-pvp-safehouse-body	docs/architecture/target/v2/pvp-safehouse-body-declaration.zh-Hant.md	686e6acbf0b7a041eaaf6a471b7496e0756d55f5
