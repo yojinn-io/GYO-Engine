@@ -133,6 +133,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
         searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
         inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;
+        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});

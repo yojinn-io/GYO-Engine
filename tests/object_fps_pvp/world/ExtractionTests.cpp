@@ -131,8 +131,8 @@ struct WalkGrid final {
     }
     // Whether the body, its feet there, overlaps a wall or a chest deeper than a touch.
     [[nodiscard]] bool Blocked(const Math::Vec3& feet) const {
-        const float radius = rules.body.radius;
-        const float half = rules.body.height * 0.5F;
+        const float radius = rules.characters.Player().bodySize.radius;
+        const float half = rules.characters.Player().bodySize.height * 0.5F;
         P::Pose pose;
         pose.translation = feet + Math::Vec3{0.0F, half, 0.0F};
         const auto contact = P::FindDeepestBoxContact(P::Shape{P::CapsuleY(half - radius, radius)}, pose, walls, P::Pose{}, 0.0F);

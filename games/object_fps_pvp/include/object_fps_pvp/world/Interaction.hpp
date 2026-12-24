@@ -56,7 +56,7 @@ struct PickUpAsked final {
     std::uint64_t tick = 0;
 };
 
-// What a body's view would use: the first collider its view (ViewRay) meets (the items on the ground too), when that
+// What a body's view (kind: its character's) would use: the first collider its view (ViewRay) meets (the items on the ground too), when that
 // one is Interactable and no farther than its reach (its InteractionReach, else the rules' interaction reach); the floor plane in
 // between stops the view (as it stops a shot). The view is cast as far as the farthest reach; whatever it meets first
 // decides (a wall, a door or a target beyond its own reach in front of another stops the view there). JudgeInteractions'
@@ -64,7 +64,7 @@ struct PickUpAsked final {
 using Reaches = K::Query<K::Read<InteractionReach>>;
 [[nodiscard]] GYO::Engine::Base::Result<std::optional<K::EntityId>, GYO::Engine::Physics3d::Physics3dError> FindInteraction(
     const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets, const Reaches& reaches, const GameRules& rules,
-    const PlayerBody& body);
+    CharacterKindId kind, const PlayerBody& body);
 
 // The judging System as an order target (a target kind's System runs after it), and its registration: Interactable,
 // InteractionReach, the Interacted message and JudgeInteractions.

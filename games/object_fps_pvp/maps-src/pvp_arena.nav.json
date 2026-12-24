@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "bodies": ["human"],
+  "voxel": { "size": 0.125, "height": 0.0625 },
+  "solids": [
+    { "min": [0, -1, 0], "max": [20, 0, 20] }
+  ]
+}

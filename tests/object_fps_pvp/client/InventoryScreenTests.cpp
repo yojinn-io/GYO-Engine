@@ -71,7 +71,7 @@ present::InventoryLayout ShippedLayout() {
 // The shipped character's slots, each free (holder 1), and the rules they are played by.
 PC::InventoryRegionSnapshot ShippedOwn() {
     PC::InventoryRegionSnapshot own{1, std::nullopt, {}};
-    for (const auto& slot : object_fps_pvp::test::ShippedContent()->character->equipmentSlots) {
+    for (const auto& slot : object_fps_pvp::test::ShippedContent()->characters.Player().equipmentSlots) {
         own.slots.push_back({1, static_cast<std::uint32_t>(own.slots.size() + 1), slot.name, std::nullopt, slot});
     }
     return own;
@@ -477,6 +477,10 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     const auto bindingsAt = [&](const double t) { return PC::InventoryBindings(inventory, PC::CellsOf(inventory, lines, ShippedLayout(), {}), lines, kStep, 0.5, t); };
     GYO::Engine::Ui::UiBindings bindings = bindingsAt(100.0);
     CHECK_MESSAGE(*bindings.Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("worn")}, "[pvp-invui-left-page]");
+    // Its two numbers differ here (opened, the shipped ones are the same): x is not given as y.
+    REQUIRE(ShippedLayout().carried.at[0] != ShippedLayout().carried.at[1]);
+    CHECK_MESSAGE(*bindings.Find("inv_carried_x") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(ShippedLayout().carried.at[0])}, "[pvp-carried-place] nothing opened");
+    CHECK_MESSAGE(*bindings.Find("inv_carried_y") == GYO::Engine::Ui::UiBindingValue{static_cast<double>(ShippedLayout().carried.at[1])}, "[pvp-carried-place] nothing opened");
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string()}, "[pvp-invui-opened-title] nothing opened");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_no_pack") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-binding-tree] no pack worn");
@@ -501,6 +505,10 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     }
     inventory.corpse = false;
     inventory.searched.pop_back();
+    inventory.chest = true;
+    CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("chest")}, "[pvp-chest-title]");
+    CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-chest-title] none of a corpse's parts");
+    inventory.chest = false;
     CHECK_MESSAGE(*bindings.Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-corpse-parts] none on the ground");
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string("バックパック")}, "[pvp-invui-opened-title] the container searched");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-left-page]");
@@ -598,7 +606,7 @@ TEST_CASE("client: inventory: a drag released asks what DropOf says: another slo
 
 TEST_CASE("client: inventory: an item dragged onto one's own slot that wears it is worn when none is; another holder's is not when one is; elsewhere, or what is not worn, nothing of it") {
     const PW::GameRules rules = ShippedRules();
-    const auto slot = static_cast<std::uint32_t>(std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin()) + 1;
+    const auto slot = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     PC::InventoryItemSnapshot pack = Item(51, "バックパック", std::nullopt);

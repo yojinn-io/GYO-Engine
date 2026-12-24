@@ -44,9 +44,9 @@ TEST_CASE("world: item tree: Of reads a player's tree once, each item in its rea
     CHECK((tree.Within(inner, pack) && tree.Within(pack, pack) && !tree.Within(pack, inner)));
     // The places: the character's slots (the root's depth), then the pack's, then the pouch's (each its holder's depth).
     const std::vector<PW::HeldPlace> places = tree.Places();
-    REQUIRE(places.size() == rules.slots.size() + 18 + 1);
+    REQUIRE(places.size() == rules.characters.Player().equipmentSlots.size() + 18 + 1);
     CHECK((places[kBackpack - 1].holder == player && places[kBackpack - 1].depth == 0));
-    CHECK((places[rules.slots.size()].holder == pack && places[rules.slots.size()].depth == 1));
+    CHECK((places[rules.characters.Player().equipmentSlots.size()].holder == pack && places[rules.characters.Player().equipmentSlots.size()].depth == 1));
     CHECK_MESSAGE((places.back().holder == inner && places.back().depth == 2), "[tree-places] a holder's places at the holder's depth");
     CHECK((IdsOf(tree.InPlaceOrder()) == std::vector<K::EntityId>{pack, inner, nails}));
     // A container on the ground: a root of depth 1 (where it goes when picked up).
@@ -79,8 +79,8 @@ TEST_CASE("world: item tree: a subtree taken from one tree joins another by its 
     const PW::Item pack{*PW::FindItem(rules, "pack_basic")};
     const PW::Item pouch{static_cast<std::uint32_t>(rules.items.size() - 1)};
     const PW::Item nails{*PW::FindItem(rules, "nail_ammo")};
-    PW::ItemTree from(rules, 1, rules.slots, 0, {{10, kBackpack, pack, std::nullopt, 1}, {11, 2, pouch, std::nullopt, 10}, {12, 1, nails, 30, 11}});
-    PW::ItemTree into(rules, 2, rules.slots, 0, {{20, kBackpack, pack, std::nullopt, 2}});
+    PW::ItemTree from(rules, 1, rules.characters.Player().equipmentSlots, 0, {{10, kBackpack, pack, std::nullopt, 1}, {11, 2, pouch, std::nullopt, 10}, {12, 1, nails, 30, 11}});
+    PW::ItemTree into(rules, 2, rules.characters.Player().equipmentSlots, 0, {{20, kBackpack, pack, std::nullopt, 2}});
     std::vector<PW::HeldEntry> moved = from.Take(11);
     REQUIRE(moved.size() == 2);
     CHECK_MESSAGE(moved.front().id == 11, "[tree-take] the item first");
@@ -103,13 +103,13 @@ TEST_CASE("world: item tree: after its changes a tree answers as one read anew f
     const PW::Item nails{*PW::FindItem(rules, "nail_ammo")};
     // The pack holds nails in its slot 1 and pouches in its slots 2 and 4, read in another order (the slot 4 pouch first);
     // each pouch holds nails.
-    PW::ItemTree tree(rules, 1, rules.slots, 0,
+    PW::ItemTree tree(rules, 1, rules.characters.Player().equipmentSlots, 0,
                       {{10, kBackpack, pack, std::nullopt, 1}, {11, 4, pouch, std::nullopt, 10}, {12, 1, nails, 30, 11}, {13, 1, nails, 5, 10},
                        {15, 2, pouch, std::nullopt, 10}, {16, 1, nails, 9, 15}});
-    PW::ItemTree other(rules, 2, rules.slots, 0, {{20, kBackpack, pack, std::nullopt, 2}, {21, 2, pouch, std::nullopt, 20}, {22, 1, nails, 7, 21}});
+    PW::ItemTree other(rules, 2, rules.characters.Player().equipmentSlots, 0, {{20, kBackpack, pack, std::nullopt, 2}, {21, 2, pouch, std::nullopt, 20}, {22, 1, nails, 7, 21}});
     // The same tree read anew from what it holds now: its answers are the ones the changes kept.
     const auto same = [&](const PW::ItemTree& changed, const char* what) {
-        const PW::ItemTree anew(rules, changed.Root(), rules.slots, 0, changed.Entries());
+        const PW::ItemTree anew(rules, changed.Root(), rules.characters.Player().equipmentSlots, 0, changed.Entries());
         INFO(what);
         CHECK_MESSAGE(IdsOf(changed.InPlaceOrder()) == IdsOf(anew.InPlaceOrder()), "[tree-index] the items in the places' order");
         CHECK_MESSAGE(changed.Places().size() == anew.Places().size(), "[tree-index] the places");

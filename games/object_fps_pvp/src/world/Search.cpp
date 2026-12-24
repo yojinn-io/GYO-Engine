@@ -66,7 +66,7 @@ N::Codec<Searching> SearchingCodec() {
 
 namespace {
 
-using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<Searching>, K::Write<Revealed>>;
+using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::Write<Searching>, K::Write<Revealed>>;
 using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 
 // The holder's items in the order the search reveals them (its tree's places: a corpse's character's slots, a
@@ -95,14 +95,14 @@ Unrevealed UnrevealedOf(const std::vector<K::EntityId>& order, const Revealed& r
 // Whether the searcher is within the holder's reach: from its eye (ViewRay's origin) to the holder's collider, no
 // farther than the holder's reach (its InteractionReach, else the rules' interaction reach) -- the reach a search
 // starts within (FindInteraction). Not the view's direction: a player looking at its inventory is not aiming.
-Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const PlayerBody& body, const HolderBoxes& boxes, const Reaches& reaches,
-                                                  const K::EntityId holder) {
+Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const CharacterKindId kind, const PlayerBody& body, const HolderBoxes& boxes,
+                                                  const Reaches& reaches, const K::EntityId holder) {
     const P::Collider* collider = boxes.Get<P::Collider>(holder);
     const T::Transform* pose = boxes.Get<T::Transform>(holder);
     if (collider == nullptr || pose == nullptr) return false;
     const InteractionReach* own = reaches.Get<InteractionReach>(holder);
     const float reach = own != nullptr ? own->metres : rules.tables.interaction.reach;
-    auto contact = P::FindContact(P::Shape{P::Ball{reach}}, P::Pose{ViewRay(rules, body).origin, {}}, collider->shape,
+    auto contact = P::FindContact(P::Shape{P::Ball{reach}}, P::Pose{ViewRay(KindOf(rules, kind).bodySize, body).origin, {}}, collider->shape,
                                   P::Pose{pose->translation, pose->rotation}, 0.0F);
     if (!contact) return Base::Err(std::move(contact).error());
     return contact->has_value();
@@ -142,7 +142,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
         bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&
                      Searchable(*rules, holders, holder);
         if (stays) {
-            auto within = WithinReach(*rules, body, boxes, reaches, holder);
+            auto within = WithinReach(*rules, *searchers.Get<CharacterKindId>(player), body, boxes, reaches, holder);
             if (!within) {
                 return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a search's reach failed: " + within.error().message));
             }
