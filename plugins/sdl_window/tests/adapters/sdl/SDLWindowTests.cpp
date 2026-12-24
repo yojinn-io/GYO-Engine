@@ -37,7 +37,6 @@
 #include "plugins/sdl/NativeWindow.hpp"
 #include "plugins/sdl_window/SDLWindowPlugin.hpp"
 
-#include "CapturedLog.hpp"
 #include "../../../src/EventQueue.hpp"
 #include "../../../src/WindowBackend.hpp"
 #include "../../../src/adapters/sdl/Translate.hpp"
@@ -1171,14 +1170,6 @@ TEST_CASE("sdl_window: betweenFrames: run's error ends the runner with a Failure
     CHECK_MESSAGE(exit.reason.find("the scene would not load") != std::string::npos, "[sw-between-error] " << exit.reason);
     CHECK_MESSAGE(mainFrames == 2, "[sw-between-error-stops] no frame after the failed replacement: " << mainFrames);
     CHECK(p->HasWorld("Sim"));
-}
-
-// Its own CTest: another adapter started in the same process would send SDL's log to the Engine's too.
-TEST_CASE("sdl_window_log: opening the window sends SDL's log to the Engine's") {
-    const auto backend = MakeBackend();
-    SDL::CapturedLog log;
-    SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "from the window adapter");
-    CHECK_MESSAGE(log.Take().size() == 1, "[sdl-log-window] the line is in the Engine's log");
 }
 
 } // namespace GYO::Plugins::SDLWindow

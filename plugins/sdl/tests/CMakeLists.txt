@@ -29,7 +29,7 @@ set_tests_properties(sdl.log sdl.log_assertion PROPERTIES LABELS "cpu" TIMEOUT 6
 # The judge of the Windows GPU tests reads the lines in this form too.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME sdl.log_judge
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/D3D12JudgeCheck.py" "$<TARGET_FILE:gyo_sdl_tests>"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/d3d12_judge_check.py" "$<TARGET_FILE:gyo_sdl_tests>"
             "${GYO_REPOSITORY_ROOT}/build/ci/windows/d3d12_messages.py")
 set_tests_properties(sdl.log_judge PROPERTIES LABELS "cpu" TIMEOUT 60)
 # A forced SDL assertion ends the process through the unattended handler, with no dialog (the case is skipped in

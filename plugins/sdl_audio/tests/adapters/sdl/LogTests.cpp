@@ -1,5 +1,6 @@
 // The audio adapter has SDL's log written through Base::Log (plugins/sdl/Log.hpp). Its own CTest: another adapter
 // started in the same process would do it too. It calls SDL, so it sits in adapters/sdl/ (SDL-1).
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_log.h>
 
 #include <doctest/doctest.h>
@@ -10,6 +11,7 @@
 namespace GYO::Plugins::SDLAudio {
 
 TEST_CASE("log: opening the device sends SDL's log to the Engine's") {
+    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     auto mixer = Engine::Audio::Mixer::Create({});
     REQUIRE(mixer.has_value());
     const auto device = AudioDevice::Open(*mixer, {});

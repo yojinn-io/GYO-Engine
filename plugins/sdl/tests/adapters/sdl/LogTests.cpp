@@ -131,7 +131,7 @@ TEST_CASE("log_assertion: a failed SDL assertion is in the log and its handling 
     CHECK_MESSAGE(SDL_GetAssertionHandler(nullptr) == SDL_GetDefaultAssertionHandler(), "[sdl-log-assert] the handler is SDL's");
 }
 
-// Printed, not captured: D3D12JudgeCheck.py reads the lines SDL's Direct3D 12 backend writes (SDL_gpu_d3d12.c) as a
+// Printed, not captured: d3d12_judge_check.py reads the lines SDL's Direct3D 12 backend writes (SDL_gpu_d3d12.c) as a
 // product on Windows prints them.
 TEST_CASE("log_d3d12: twelve devices, a warning each frame and an error" * doctest::skip()) {
     ForwardSDLLog();

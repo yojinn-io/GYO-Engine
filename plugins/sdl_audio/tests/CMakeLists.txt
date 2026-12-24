@@ -22,7 +22,6 @@ add_test(NAME sdl_audio.dummy COMMAND gyo_sdl_audio_tests "--test-case=dummy:*")
 set_tests_properties(sdl_audio.dummy PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 add_test(NAME sdl_audio.log COMMAND gyo_sdl_audio_tests "--test-case=log:*")
-set_tests_properties(sdl_audio.log PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 # The disk driver writes what the device would play to a file. A timescale of
 # 0.1 waits 1 ms per 480-frame block: fast, but bounded. The format hints pin the
