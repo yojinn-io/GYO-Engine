@@ -96,8 +96,8 @@ TEST_CASE("world: navigation: the baked body is no smaller than the player's") {
     const Nav::NavBody baked = ArenaNav().Body();
     const auto rules = MatchRules(*ShippedContent(), TrainingArena());
     CHECK(baked.name == "human");
-    CHECK(rules.body.radius <= baked.radius);
-    CHECK(rules.body.height <= baked.height);
+    CHECK(rules.characters.Player().bodySize.radius <= baked.radius);
+    CHECK(rules.characters.Player().bodySize.height <= baked.height);
 }
 
 TEST_CASE("world: navigation: the ground in the bake's settings is the arena's floor") {

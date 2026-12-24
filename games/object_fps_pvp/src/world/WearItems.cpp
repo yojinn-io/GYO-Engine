@@ -79,7 +79,7 @@ std::vector<CarriedItem> PlannedIn(const GameRules& rules, const CarriedPlan& pl
 } // namespace
 
 std::vector<CarriedItem> WornList(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
-    return PlannedIn(rules, PlanCarried(rules, userId, list), std::nullopt, rules.slots);
+    return PlannedIn(rules, PlanCarried(rules, userId, list), std::nullopt, rules.characters.Player().equipmentSlots);
 }
 
 namespace {

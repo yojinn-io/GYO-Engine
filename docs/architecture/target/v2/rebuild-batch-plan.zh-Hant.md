@@ -297,6 +297,7 @@ Engine 機制
 | **短時間內連搬兩次時，手的狀態不對（三個已知限制）**：根因有兩個，不要混在一起。(a) `ActiveItem` 只記格號，沒記手上是哪一把、要換到哪一把：收槍途中目標格空了、又把手上的槍搬進去，收槍就被取消，最多早 0.367 秒能開火。(b)「什麼時候算空手裝槍」沒有定義清楚：同一步先收槍再裝另一把，或空手裝槍後 0.1 秒內換一把，裝上的槍都不會拿到手上，要再按數字鍵。由狀態判斷（`ActiveItem` 連兩端是哪一把都記）只能解 (a)；(b) 要先定規則，空手裝槍也仍要通知。代價：wire、hash、rollback 狀態多兩個欄位；`ItemIn` 不回滾，Client 重算舊 tick 時會不會多算一次拔槍要實測；同時實測上面「1 個 frame」的限制會不會一起消失。「收起又放回同一把槍要不要重新拔槍」是操作規則，列成給使用者的一題。比較：主 checkout 的 `build/evidence/v8-product-pvp-inventory-ui-layout/pvp-inventory-weapon-draw-comparison.zh-Hant.md`〔會動到：`ActiveItem`、`SwitchWeapons`、換武器的 wire 與 rollback 狀態〕 | #592（`v8-product-pvp-inventory-ui-layout`）宣告第 11.9 節，2026-12-22 | `v8-product-pvp-stash-layout` 合併後：整理與重量的 PR 動工前解決 |
 | **尋路：低天花板旁邊的台階，遊戲的移動會不會卡住**：烘出的路徑有效，但實體膠囊在台階邊可能沒有任何高度放得下（規格 `navigation.zh-Hant.md` 第 1 節〈不保證〉）。檢證者的隨機世界約 4.7%（220／4,705）有這種點；遊戲的角色控制器還沒有跑過〔會動到：`engine/modules/navigation/`、怪物移動〕 | `v8-arch-gyo2-navigation` 第 1 批的檢證，主會話 2026-12-23 | `v8-product-pvp-monster-body` 合併後：開怪物大腦卡（M2）時帶入 |
 | **尋路：`SearchReach` 的預設值**：現在是 0，實際上用不到；改成必填或有用的值，看怪物怎麼用再定〔會動到：`NavMesh.hpp`〕 | `v8-arch-gyo2-navigation` 第 1 批的純淨審查第 1 條，主會話 2026-12-23 | `v8-product-pvp-monster-body` 合併後：開怪物大腦卡（M2）時帶入，在接尋路的 M3 之前定 |
+| **怪物的更新頻率與相關性**：怪物走動時每隻每步約 31 bytes，每秒 60 步約 15 kbps；net 的頻寬判定是每個 Client 512 kbps，只算怪物約 34 隻同時走動就用完（照編碼格式算的，還沒有量；怪物本體第 2 個 PR 會量 0 隻與 10 隻）。要選：降低更新頻率、壓縮欄位、或只送附近的 | 怪物本體宣告第 4.2 節（`v8-product-pvp-monster-body`；主會話 2026-12-23 審查時要求登記） | `v8-product-pvp-monster-body` 合併後：開 M3（怪物走動）卡時先選 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 

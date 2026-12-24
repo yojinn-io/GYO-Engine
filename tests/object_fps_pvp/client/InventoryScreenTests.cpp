@@ -71,7 +71,7 @@ present::InventoryLayout ShippedLayout() {
 // The shipped character's slots, each free (holder 1), and the rules they are played by.
 PC::InventoryRegionSnapshot ShippedOwn() {
     PC::InventoryRegionSnapshot own{1, std::nullopt, {}};
-    for (const auto& slot : object_fps_pvp::test::ShippedContent()->character->equipmentSlots) {
+    for (const auto& slot : object_fps_pvp::test::ShippedContent()->characters.Player().equipmentSlots) {
         own.slots.push_back({1, static_cast<std::uint32_t>(own.slots.size() + 1), slot.name, std::nullopt, slot});
     }
     return own;
@@ -576,7 +576,7 @@ TEST_CASE("client: inventory: a drag released asks what DropOf says: another slo
 
 TEST_CASE("client: inventory: an item dragged onto one's own slot that wears it is worn when none is; another holder's is not when one is; elsewhere, or what is not worn, nothing of it") {
     const PW::GameRules rules = ShippedRules();
-    const auto slot = static_cast<std::uint32_t>(std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin()) + 1;
+    const auto slot = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     PC::InventoryItemSnapshot pack = Item(51, "バックパック", std::nullopt);

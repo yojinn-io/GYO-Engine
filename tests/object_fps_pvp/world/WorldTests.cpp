@@ -26,7 +26,7 @@ namespace {
 
 // The shipped weapon's magazine and the shipped character's most HP (what the tests' players carry and have).
 std::uint32_t Capacity() { return ShippedContent()->weapons.front().rules.magazine->capacity; }
-std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
+std::uint32_t MaximumHp() { return ShippedContent()->characters.Player().stats.maximumHp; }
 
 // A lone Match of a content, playing its first team rule: players are put in by the test outside every allotter range,
 // their input written directly.
@@ -589,10 +589,8 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
         // A Client whose character walks faster than the Match's: the character's digest, not the rules' (movement-split
         // declaration 4.2; before it this was a rules mismatch).
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*other->character);
-        rig->movementAbility.movementSpeed += 1.0F;
-        other->character = rig;
-        other->characterDigest = PW::CharacterDigest(*rig);
+        PlayerKindOf(*other).movementAbility->movementSpeed += 1.0F;
+        other->characterDigest = PW::CharacterDigest(other->characters);
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
@@ -602,7 +600,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
 
 TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg shot each deal their part's damage") {
     LoneMatch match;
-    REQUIRE(ShippedContent()->character != nullptr);
+    REQUIRE(ShippedContent()->characters.Player().rig != nullptr);
     // B stands at (5, 0, 8) facing A; A at (5, 0, 3) aims from its eye (1.6) at a height on B.
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
     const auto shootAt = [&](const float height, const float side = 0.0F) {
@@ -665,10 +663,10 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
 }
 
 TEST_CASE("world: the character loads with its skeleton, its clips, seven hit shapes and the arenas' body height") {
-    const auto& rig = *ShippedContent()->character;
+    const auto& rig = *ShippedContent()->characters.Player().rig;
     CHECK(rig.body->nodes.size() == 77);
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
-    CHECK(rig.hitShapes.size() == 7);
+    CHECK(ShippedContent()->characters.Player().hitShapes.size() == 7);
     // 1.8 units tall from a model about 0.55 tall.
     CHECK(rig.scale == doctest::Approx(1.8 / 0.554).epsilon(0.02));
     // The idle pose's head above the hips, both within the body.
@@ -691,7 +689,7 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
 }
 
 TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
-    const auto& rig = *ShippedContent()->character;
+    const auto& rig = *ShippedContent()->characters.Player().rig;
     const auto headAt = [](const sim::AnimationInput& input, const sim::Locomotion& locomotion) { return PosedShapes(locomotion, input); };
     // Looking fully up and fully down, at 10 s of a life.
     sim::AnimationInput up;
@@ -818,9 +816,8 @@ TEST_CASE("world: a World plays its team rule's movement and damage rules and it
     // unchanged).
     const auto played = [](const auto& change) {
         auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-        auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-        change(content->rules.common.tables.movement, content->rules.common.tables.damage, rig->bodySize, rig->movementAbility);
-        content->character = rig;
+        auto& kind = PlayerKindOf(*content);
+        change(content->rules.common.tables.movement, content->rules.common.tables.damage, kind.bodySize, *kind.movementAbility);
         return content;
     };
     {
@@ -902,7 +899,7 @@ TEST_CASE("world: the arena's bounds are an invisible wall: a body walking out s
     LoneMatch match(WithFloor(0.0F));
     match.SetWalls(OpenWalls());
     const sim::ArenaContent& arena = ShippedContent()->arenas.front();
-    const float radius = ShippedContent()->character->bodySize.radius;
+    const float radius = ShippedContent()->characters.Player().bodySize.radius;
     // Straight at the -Z edge, then along the +X edge.
     const K::EntityId walker = match.AddPlayer({5, 0, 3});
     match.Steer(walker, Input(1, 0, std::numbers::pi_v<float>));

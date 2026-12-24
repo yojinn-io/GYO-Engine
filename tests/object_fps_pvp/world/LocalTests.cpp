@@ -59,10 +59,8 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
 
 TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    PartOf(*rig, "leg").maximumHp = 30'000;
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    PartOf(PlayerKindOf(*content), "leg").maximumHp = 30'000;
+    content->characterDigest = PW::CharacterDigest(content->characters);
     auto product = BuildLocal(0, 9, {}, content);
     REQUIRE(static_cast<bool>(product->RunFrame()));
     const K::EntityId player = PlayerOf(GameWorld(*product), 9);

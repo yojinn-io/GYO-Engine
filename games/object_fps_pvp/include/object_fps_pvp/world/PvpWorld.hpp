@@ -118,8 +118,8 @@ struct PlayedRules final {
 // What the game reads before a World is built: every installed arena's file (maps/arenas.json, in its order), every
 // installed rule layer and team rule (world/Rules.hpp: team_rules/team_rules.json, in its order), the scene kinds' table
 // (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
-// order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the character (its
-// body, base values, equipment slots, skeleton, clips and hit shapes), each arena's scene (world/Scene.hpp), and every
+// order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the kinds of character
+// (characters/characters.json, in its order; character/CharacterDefinition.hpp), each arena's scene (world/Scene.hpp), and every
 // installed expedition (expeditions/expeditions.json, in its order; world/Expeditions.hpp). An arena's map is
 // not here: the World that plays the arena reads it (LoadArena, big-map declaration 15.6).
 struct GameContent final {
@@ -131,12 +131,12 @@ struct GameContent final {
     // What a room chooses as its map.
     std::vector<ExpeditionContent> expeditions;
     std::vector<SceneKind> kinds;
-    // CharacterDigest of the character, read once (MatchInfo::characterDigest).
+    // CharacterDigest of the characters, read once (MatchInfo::characterDigest).
     std::uint64_t characterDigest = 0;
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    std::shared_ptr<const character::CharacterRig> character;
-    // The character's default weapon (its default_weapon resolved): an index into weapons.
+    character::CharacterTable characters;
+    // The players' default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
 
     [[nodiscard]] const sim::ArenaContent* Find(const std::string& id) const;
@@ -185,9 +185,10 @@ struct ContentMismatch final {
 
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
-// team rule, a rule table, the weapon table or a weapon, the item table or an item, the character), rules that do not
-// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the character
-// has no slot of, two items of one id, an arena spawn that leaves no room for the character's radius to the bounds, or
+// team rule, a rule table, the weapon table or a weapon, the item table or an item, a character), a default weapon not in the weapon
+// table or with a magazine, rules that do not
+// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the players'
+// character has no slot of, two items of one id, an arena spawn that leaves no room for the players' radius to the bounds, or
 // an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
 // reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
 // does not read or parse (world::ParseScene) is that arena's failure.

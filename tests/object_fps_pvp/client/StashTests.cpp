@@ -562,7 +562,7 @@ TEST_CASE("client: stash: any order of moves, put-aways, take-outs and a merchan
             }
             // A place: one of the character's, or of the first pack worn.
             std::vector<std::size_t> holder;
-            std::string slot = rules.slots[below(rules.slots.size())].name;
+            std::string slot = rules.characters.Player().equipmentSlots[below(rules.characters.Player().equipmentSlots.size())].name;
             for (std::size_t i = 0; i < save.carried.size(); ++i) {
                 if (save.carried[i].item != "pack_basic" || below(2) == 0) continue;
                 holder = {i};

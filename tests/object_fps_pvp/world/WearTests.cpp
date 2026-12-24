@@ -282,7 +282,7 @@ TEST_CASE("world: wear: in the safehouse nothing on the ground is picked up; a r
         match.World().Insert(box, PW::Stack{10});
         match.Run(3);
         const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
-        const Math::Vec3 eye = match.Body(match.player).feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F};
+        const Math::Vec3 eye = match.Body(match.player).feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F};
         PW::PlayerInput press = LookFrom(eye, match.World().Get<PW::OnGround>(box)->position + Math::Vec3{0.0F, 0.5F * rules.items[*rifle].ground.size.y, 0.0F});
         press.Press(PW::kPressInteract, true);
         match.Steer(match.player, press);
