@@ -185,6 +185,10 @@ TEST_CASE("tile rule T4: polygons and floors of 3 to 16 different vertices") {
 TEST_CASE("tile rule T5: convex, counter-clockwise, with an area") {
     // Corners on a straight side are allowed: the bottom goes through (1, 0).
     CHECK(Tile(&TileText::floors, "[[0,1,2,3,5], [6,2,3,7]]") == "accepted");
+    TileText whole;
+    whole.polygons = "[[0,1,2,3,5]]";
+    whole.polygonFloors = "[[0, 1]]";
+    CHECK(TileRefusal(whole.Text()) == "accepted");
     CHECK(Tile(&TileText::polygons, "[[0,1,2]]") == "T5 polygons[0]");
     CHECK(Tile(&TileText::polygons, "[[0,1,4,5], [4,3,2,1]]") == "T5 polygons[1]");
     CHECK(Tile(&TileText::floors, "[[0,1,4,5], [7,3,2,6]]") == "T5 floors[1]");

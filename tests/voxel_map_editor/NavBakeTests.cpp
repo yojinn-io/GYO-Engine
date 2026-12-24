@@ -202,7 +202,6 @@ TEST_CASE("nav bake: a body moved along any path touches nothing above one step"
     SUBCASE("steps, ledges, lintels and a wall") { CheckPaths(BakeSurface(HumanSource(Mixed())), 1000); }
 }
 
-// The check above has to see the least the bake could get wrong: a surface made for a body one cell narrower.
 // Floors at 0, 0.25 and 0.5 meet where the surface turns round a post: x = z = 3.75, a radius from it.
 TEST_CASE("nav bake: a path turning where three floors meet is on the highest") {
     const BakedSurface surface = BakeSurface(HumanSource(
@@ -219,6 +218,7 @@ TEST_CASE("nav bake: a path turning where three floors meet is on the highest") 
     CheckPaths(surface, 1000);
 }
 
+// The check above has to see the least the bake could get wrong: a surface made for a body one cell narrower.
 TEST_CASE("nav bake: a surface one cell too large is found by moving the body") {
     for (const std::vector<Aabbd>& solids : {Post(), DiagonalSteps()}) {
         NavSource narrow = HumanSource(solids);

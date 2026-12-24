@@ -1112,7 +1112,7 @@
   },
   {
    "id": "vme-nav-floors-of-two-heights",
-   "what": "cells of different heights are joined to one floor at the lowest height",
+   "what": "a region's cells are not parted by height, so floors are cut wrongly and can have another cell's height",
    "guards": [
     "navigation-2-declaration 5"
    ],
