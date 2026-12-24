@@ -13,6 +13,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     CharacterFileTests.cpp
     ConfigTests.cpp
     ControlsTests.cpp
+    BlockBodyTests.cpp
     DoorPictureTests.cpp
     FocusCardTests.cpp
     HitFeedbackTests.cpp

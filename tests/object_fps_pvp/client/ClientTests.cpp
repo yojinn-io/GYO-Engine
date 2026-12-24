@@ -7479,35 +7479,48 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
 }
 
 // The monsters at the Client (monster-body declaration 10.1, K11 and K12): the Match's, shown on the other players'
-// timeline, with the own shots' marker and sound. pvp_arena with one hooded spirit, made tall enough for a level look
-// to meet its core (its body 2.4 m, its core at the eye's height).
+// timeline, with the own shots' marker and sound, and K13: another kind as its own data says. pvp_arena with one
+// hooded spirit, made tall enough for a level look to meet its core (its body 2.4 m, its core at the eye's height), or
+// with one totem, a kind of the tests' own.
 namespace {
 
 constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
 
+std::shared_ptr<const PW::GameContent> MonsterContent(const std::string& spawn) {
+    const ContentFolder folder;
+    folder.Kind("hooded_spirit", R"({"version": 9, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+        "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
+        "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
+                R"({"version": 2, "shapes": [
+        {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
+        {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
+    folder.Kind("totem", R"({"version": 9, "body": {"height": 2.6, "radius": 0.3, "eye_height": 1.6},
+        "health": {"maximum_hp": 400, "parts": [{"name": "base", "permille": 500}, {"name": "mask", "permille": 1000, "critical": true},
+            {"name": "crown", "permille": 0}]},
+        "remains_seconds": 1, "blocks": {"base": [0, 0.5, 0], "mask": [0.5, 0.5, 0.5], "crown": [0.5, 0.5, 0]}})",
+                R"({"version": 2, "shapes": [
+        {"part": "base", "kind": "box", "offset": [0, 0.6, 0], "half": [0.3, 0.6, 0.3]},
+        {"part": "mask", "kind": "box", "offset": [0, 1.6, 0], "half": [0.3, 0.4, 0.3]},
+        {"part": "crown", "kind": "box", "offset": [0, 2.3, 0], "half": [0.2, 0.3, 0.2]}]})");
+    folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "hooded_spirit", "totem"]})");
+    folder.Write("spawns/totem.json", R"({"version": 1, "id": "totem", "character": "totem"})");
+    folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["hooded_spirit.json", "totem.json"]})");
+    std::string error;
+    auto loaded = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(loaded.has_value(), error);
+    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+    copy->characters = std::move(loaded->characters);
+    copy->characterDigest = loaded->characterDigest;
+    copy->monsterSpawns = std::move(loaded->monsterSpawns);
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters", "data": {
+        "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": ")" + spawn + R"(", "respawn": {"seconds": 2}}}]})",
+                                copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    copy->scenes.at(0) = std::move(*scene);
+    return copy;
+}
 std::shared_ptr<const PW::GameContent> WithMonster() {
-    static const std::shared_ptr<const PW::GameContent> content = [] {
-        const ContentFolder folder;
-        folder.Kind("hooded_spirit", R"({"version": 9, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
-            "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
-            "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
-                    R"({"version": 2, "shapes": [
-            {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
-            {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
-        std::string error;
-        auto loaded = PW::LoadGameContent(folder.root.string(), error);
-        REQUIRE_MESSAGE(loaded.has_value(), error);
-        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-        copy->characters = std::move(loaded->characters);
-        copy->characterDigest = loaded->characterDigest;
-        copy->monsterSpawns = std::move(loaded->monsterSpawns);
-        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters", "data": {
-            "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "hooded_spirit", "respawn": {"seconds": 2}}}]})",
-                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->monsterSpawns}, error);
-        REQUIRE_MESSAGE(scene.has_value(), error);
-        copy->scenes.at(0) = std::move(*scene);
-        return copy;
-    }();
+    static const std::shared_ptr<const PW::GameContent> content = MonsterContent("hooded_spirit");
     return content;
 }
 // The one monster of a World (0: none).
@@ -7517,10 +7530,11 @@ K::EntityId MonsterOf(K::World& world) {
 }
 // The own player three metres before the monster, its look level at it.
 struct MonsterSetup final {
-    Setup setup{1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WithMonster()};
+    Setup setup;
     K::EntityId monster = 0;
     K::EntityId own = 0;
-    MonsterSetup() {
+    explicit MonsterSetup(std::shared_ptr<const PW::GameContent> content = WithMonster())
+        : setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, std::move(content)) {
         setup.Shown();
         StandBefore(setup, kMonsterAt, 3.0F);
         own = PW::OwnPlayer(setup.Sim());
@@ -7530,7 +7544,7 @@ struct MonsterSetup final {
     }
     K::World& Match() { return GameWorld(*setup.match); }
     // A click; the marker's colours seen while the Match's judgement reaches the Client.
-    std::vector<R::Color8> Click(const int frames = 40) {
+    std::vector<R::Color8> Click(const int frames = 40, const std::function<void()>& eachFrame = {}) {
         std::vector<R::Color8> seen;
         I::MouseButtonInput click;
         click.button = I::MouseButton::Left;
@@ -7542,6 +7556,7 @@ struct MonsterSetup final {
             }
             setup.Frame();
             if (const auto color = HitMarkerColor(setup.Client())) seen.push_back(*color);
+            if (eachFrame) eachFrame();
         }
         return seen;
     }
@@ -7551,6 +7566,33 @@ struct MonsterSetup final {
                            [&](const R::Color8& c) { return c.r == byte(rgb[0]) && c.g == byte(rgb[1]) && c.b == byte(rgb[2]); });
     }
 };
+
+// The boxes monsters are drawn as: the meshes with a picture of six pixels in a row, the lowest first.
+std::vector<K::EntityId> BoxesOf(K::World& client) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : client.Keys<R::Mesh3d>()) {
+        const auto* image = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&client.Get<R::Mesh3d>(id)->image);
+        if (image != nullptr && *image != nullptr && (*image)->Width() == 6U && (*image)->Height() == 1U) found.push_back(id);
+    }
+    std::sort(found.begin(), found.end(), [&](const K::EntityId a, const K::EntityId b) {
+        return client.Get<T::Transform>(a)->translation.y < client.Get<T::Transform>(b)->translation.y;
+    });
+    return found;
+}
+using Rgb = std::array<std::uint8_t, 3>;
+Rgb FaceOf(K::World& client, const K::EntityId box, const std::size_t face) {
+    const auto pixels = std::get<std::shared_ptr<const GYO::Engine::Image::ImageData>>(client.Get<R::Mesh3d>(box)->image)->Pixels();
+    return {pixels[face * 4], pixels[face * 4 + 1], pixels[face * 4 + 2]};
+}
+// The colour a part's face should have in a look.
+Rgb FaceColor(const Setup& setup, const GYO::Engine::Math::Vec3& color, const object_fps_pvp::present::BlockLook look, const std::size_t face) {
+    const GYO::Engine::Math::Vec3 c = object_fps_pvp::present::BlockFaceColors(color, look, setup.presentation->blockBodies)[face];
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    return {byte(c.x), byte(c.y), byte(c.z)};
+}
+const std::vector<GYO::Engine::Math::Vec3>& ColorsOf(K::World& client, const K::EntityId monster) {
+    return PW::KindOf(*client.Resource<PW::GameRules>(), *client.Get<PW::CharacterKindId>(monster)).blocks;
+}
 
 } // namespace
 
@@ -7582,6 +7624,103 @@ TEST_CASE("client: monsters: a monster is at the Client as the Match has it, hur
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return MonsterOf(client) != 0; }), "[mb-client-next]");
     CHECK(MonsterOf(client) != game.monster);
     CHECK_MESSAGE(client.Get<PW::MonsterHealth>(MonsterOf(client))->hp == 150'000U, "[mb-client-next] whole");
+}
+
+TEST_CASE("client: monsters: a monster is drawn as the boxes a shot is judged by, lighter when hurt, dark when dead; its bar shows once hit") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    using object_fps_pvp::present::BlockLook;
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE_MESSAGE(boxes.size() == 2U, "[mb-client-drawn] one box a shape: " << boxes.size());
+    const K::EntityId body = boxes[0], core = boxes[1];
+    const GYO::Engine::Math::Vec3 bodyColor = ColorsOf(client, game.monster)[0], coreColor = ColorsOf(client, game.monster)[1];
+    // It faces the player (-Z): the core stands 0.5 m before its middle, at 1.6 m.
+    const GYO::Engine::Math::Vec3 at = client.Get<T::Transform>(core)->translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Distance(at, kMonsterAt + GYO::Engine::Math::Vec3{0.0F, 1.6F, -0.5F}) < 0.001F, "[mb-client-drawn]");
+    const auto& box = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(client.Get<R::Mesh3d>(body)->model)->meshes.at(0);
+    float low = 0.0F, high = 0.0F;
+    // Which pixel of the picture its top shows: the third (BlockFaceColors: +Y).
+    float topPixel = 0.0F;
+    for (std::size_t i = 0; i < box.positions.size(); ++i) {
+        low = std::min(low, box.positions[i].y);
+        high = std::max(high, box.positions[i].y);
+        if (box.normals[i].y > 0.5F) topPixel = box.uvs[i].x * 6.0F;
+    }
+    CHECK_MESSAGE((low == doctest::Approx(-1.2F) && high == doctest::Approx(1.2F)), "[mb-client-box-size] " << low << " to " << high);
+    CHECK_MESSAGE(topPixel == doctest::Approx(2.5F), "[mb-client-face-pixel] " << topPixel);
+    CHECK_MESSAGE(FaceOf(client, core, 4) == FaceColor(setup, coreColor, BlockLook::Whole, 4), "[mb-client-color] the core's own");
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-color] the body's own");
+    // Not hit yet: no bar.
+    const auto* label = client.Get<PC::Overhead>(game.monster);
+    REQUIRE_MESSAGE(label != nullptr, "[mb-client-bar]");
+    CHECK(label->label.empty());
+    CHECK_MESSAGE(label->anchor.y > 2.4F, "[mb-client-bar] over its top");
+    const LabelParts parts = PartsOf(client, game.monster);
+    REQUIRE(parts.bar != 0);
+    CHECK(client.Get<R::Shape2d>(parts.bar)->vertices.empty());
+    // The own shot hurts it.
+    bool lit = false;
+    const auto watch = [&] { lit = lit || FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Hit, 0); };
+    game.Click(40, watch);
+    const std::uint32_t left = game.Match().Get<PW::MonsterHealth>(game.monster)->hp;
+    REQUIRE(left < 150'000U);
+    CHECK_MESSAGE(lit, "[mb-client-lit]");
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-lit] only a moment");
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE_MESSAGE(width.has_value(), "[mb-client-bar] hit: it shows");
+    const auto& bar = *setup.presentation->overhead.label->bar;
+    CHECK_MESSAGE(*width == doctest::Approx(bar.widthPixels * static_cast<float>(left) / 150'000.0F).epsilon(0.02), "[mb-client-bar] " << *width);
+    // Dead: dark and without a bar where it stood, then gone with its boxes.
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(BoxesOf(client).size() == 2U);
+    CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Dead, 0), "[mb-client-dark]");
+    CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[mb-client-bar-dead]");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return BoxesOf(client).empty(); }, 120), "[mb-client-boxes-gone]");
+}
+
+TEST_CASE("client: monsters: another kind is drawn, barred and marked as its own data says") {
+    static const std::shared_ptr<const PW::GameContent> content = MonsterContent("totem");
+    MonsterSetup game(content);
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    using object_fps_pvp::present::BlockLook;
+    const std::vector<K::EntityId> boxes = BoxesOf(client);
+    REQUIRE_MESSAGE(boxes.size() == 3U, "[mb-client-second-kind] a box for each of its three shapes: " << boxes.size());
+    const std::array<GYO::Engine::Math::Vec3, 3> colors{{{0.0F, 0.5F, 0.0F}, {0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.0F}}};
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        CHECK_MESSAGE(FaceOf(client, boxes[i], 0) == FaceColor(setup, colors[i], BlockLook::Whole, 0), "[mb-client-second-kind] the colour of part " << i);
+    }
+    const auto seen = game.Click();
+    CHECK_MESSAGE(game.Saw(seen, setup.presentation->hitFeedback.hitMarker->headColor), "[mb-client-second-kind] its weak part");
+    const std::uint32_t left = game.Match().Get<PW::MonsterHealth>(game.monster)->hp;
+    REQUIRE((left > 0U && left < 400'000U));
+    const auto width = FillWidth(*client.Get<R::Shape2d>(PartsOf(client, game.monster).bar));
+    REQUIRE_MESSAGE(width.has_value(), "[mb-client-second-kind] its bar");
+    const float whole = setup.presentation->overhead.label->bar->widthPixels;
+    CHECK_MESSAGE(*width == doctest::Approx(whole * static_cast<float>(left) / 400'000.0F).epsilon(0.02), "[mb-client-second-kind] of its own HP: " << *width);
+}
+
+TEST_CASE("client: monsters: a monster hurt by another player's shot is not shown hurt before that shot") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    const K::EntityId rival = PlayerOf(game.Match(), 2);
+    REQUIRE((rival != 0 && client.Get<PW::PlayerCombat>(rival) != nullptr));
+    // Of the same step of the Match, on one timeline: the shot, and what it took.
+    const std::uint64_t fired = TickOf(game.Match());
+    game.Match().GetMut<PW::PlayerCombat>(rival)->lastShotTick = fired;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 90'000;
+    int shot = -1, hurt = -1;
+    for (int i = 0; i < 90 && (shot < 0 || hurt < 0); ++i) {
+        setup.Frame();
+        if (shot < 0 && client.Get<PW::PlayerCombat>(rival)->lastShotTick == fired) shot = i;
+        if (hurt < 0 && client.Get<PW::MonsterHealth>(game.monster)->hp == 90'000U) hurt = i;
+    }
+    REQUIRE((shot >= 0 && hurt >= 0));
+    CHECK_MESSAGE(hurt >= shot, "[mb-client-same-timeline] shot in frame " << shot << ", hurt in frame " << hurt);
 }
 
 // Nothing moves a monster yet: the test does, at the Match, a step at a time.

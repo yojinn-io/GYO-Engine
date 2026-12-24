@@ -16,6 +16,7 @@
 #include "client/Overlay.hpp"
 #include "client/MonsterView.hpp"
 #include "client/RemoteView.hpp"
+#include "client/ClientScreen.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -263,11 +264,6 @@ struct ClientCharacters final {
     std::vector<AimShape> shapes;
     // This frame's corpses drawn (PoseCharacters): the ones AddCharacters gives a body.
     std::set<K::EntityId> corpses;
-};
-
-struct ClientScreen final {
-    static constexpr bool kInSummary = false;
-    std::shared_ptr<const PresentationContent> presentation;
 };
 
 // The Frame World's map while it becomes the arena's picture (ShowArena's state).
@@ -3540,6 +3536,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     try {
         load("audio/sfx.json", "the sounds", present::ParseSoundSettings, leftOut, content.sound);
         load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
+        load("ui/block_bodies.json", "how bodies drawn as blocks look", present::ParseBlockBodySettings, leftOut, content.blockBodies);
         load("ui/hit_feedback.json", "the hit feedbacks", present::ParseHitFeedbackSettings, leftOut, content.hitFeedback);
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);

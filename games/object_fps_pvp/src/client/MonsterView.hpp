@@ -34,7 +34,9 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot);
 [[nodiscard]] std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body);
 
 void RegisterMonsterViewTypes(O::WorldSetup& setup);
-// InterpolateMonsters: Main/PreUpdate, after the timeline moved (InterpolateRemotes).
+//   Main/PreUpdate  InterpolateMonsters   each monster's copy as of the timeline's tick (after InterpolateRemotes)
+//   Main/Update     ShowMonsters          each monster drawn as its boxes (ui/block_bodies.json's looks)
+//                   TagMonsterOverheads   a living one's health bar
 void BuildMonsterView(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::client

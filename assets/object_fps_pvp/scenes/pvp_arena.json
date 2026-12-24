@@ -41,6 +41,9 @@
     { "id": 207, "set": "pickups",
       "data": { "at": [3.0, 0.0, 9.0], "yaw": 0.0,
                 "content": { "item": "pack_basic" },
-                "respawn": { "seconds": 30.0 } } }
+                "respawn": { "seconds": 30.0 } } },
+    { "id": 701, "set": "monsters",
+      "data": { "at": [11.5, 0.0, 14.5], "yaw": 3.1415927, "spawn": "hooded_spirit",
+                "respawn": { "seconds": 5.0 } } }
   ]
 }

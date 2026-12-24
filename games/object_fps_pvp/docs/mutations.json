@@ -19430,6 +19430,201 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster in front*",
    "expect": "mb-client-aim"
+  },
+  {
+   "id": "mb-look-range-open",
+   "what": "a shade past its range is read",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "number < 0 || number > most",
+   "replace": "number < -1000",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: the shipped*",
+   "expect": "mb-look-refused"
+  },
+  {
+   "id": "mb-look-omitted-silent",
+   "what": "a part not written is not told",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "    if (!settings.dead) lines",
+   "replace": "    if (settings.dead) lines",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: a part*",
+   "expect": "mb-look-omitted"
+  },
+  {
+   "id": "mb-look-faces-flat",
+   "what": "every face is of the same shade",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "return std::clamp((value + (1.0F - value) * lighten) * shade * dead",
+   "replace": "return std::clamp((value + (1.0F - value) * lighten) * (shade > 0.0F ? 1.0F : 0.0F) * dead",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: each face*",
+   "expect": "mb-look-faces"
+  },
+  {
+   "id": "mb-look-hit-ever",
+   "what": "a body once hit stays light",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "nowSeconds - *lastHurt < settings.hit->seconds",
+   "replace": "nowSeconds >= *lastHurt",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: a body looks hit*",
+   "expect": "mb-look-hit-seconds"
+  },
+  {
+   "id": "mb-look-dead-late",
+   "what": "a dead body still looks hit",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "    if (!alive) return BlockLook::Dead;\n    return settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;",
+   "replace": "    if (settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds) return BlockLook::Hit;\n    return alive ? BlockLook::Whole : BlockLook::Dead;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: a body looks hit*",
+   "expect": "mb-look-dead-over-hit"
+  },
+  {
+   "id": "mb-client-one-color",
+   "what": "every box has the first part's colour",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "kind.blocks[static_cast<std::size_t>(definition.part) - 1]",
+   "replace": "kind.blocks[0]",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-color"
+  },
+  {
+   "id": "mb-client-boxes-at-feet",
+   "what": "the boxes stand at the monster's feet, not at its shapes",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "T::Transform{placed[shape].a, placed[shape].box->rotation}",
+   "replace": "T::Transform{body.feet, placed[shape].box->rotation}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-drawn"
+  },
+  {
+   "id": "mb-client-hurt-unseen",
+   "what": "a monster that lost health does not lighten",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "if (health.hp < seen.hp) seen.hurtAt = now;",
+   "replace": "if (health.hp > seen.hp) seen.hurtAt = now;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-lit"
+  },
+  {
+   "id": "mb-client-look-first",
+   "what": "a box keeps the look it was made in",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "if (mesh.Read().image != image) mesh.Get().image = image;",
+   "replace": "if (mesh.Read().image != image && which.of == 0) mesh.Get().image = image;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-(lit|dark)"
+  },
+  {
+   "id": "mb-client-boxes-stay",
+   "what": "the boxes of a monster that is gone stay",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "            despawn.Entity(part);\n",
+   "replace": "            if (which.of == 0) despawn.Entity(part);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-boxes-gone"
+  },
+  {
+   "id": "mb-client-bar-of-dead",
+   "what": "a dead monster keeps its bar",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "if (now) commands.Remove<Overhead>(id);",
+   "replace": "if (now && id == 0) commands.Remove<Overhead>(id);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-bar-dead"
+  },
+  {
+   "id": "mb-client-bar-full",
+   "what": "a monster's bar is always full",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "present::HealthFraction(health.hp, kind.stats.maximumHp)",
+   "replace": "present::HealthFraction(kind.stats.maximumHp, kind.stats.maximumHp)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-bar"
+  },
+  {
+   "id": "mb-client-half-boxes",
+   "what": "a box is half as large as the shape a shot is judged by",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "BoxModel(definition.half * 2.0F, ",
+   "replace": "BoxModel(definition.half, ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-box-size"
+  },
+  {
+   "id": "mb-client-one-pixel",
+   "what": "every face of a box shows the first face's pixel",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
+   "find": "(static_cast<float>(index) + 0.5F)",
+   "replace": "(static_cast<float>(index) * 0.0F + 0.5F)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn*",
+   "expect": "mb-client-face-pixel"
+  },
+  {
+   "id": "mb-client-health-early",
+   "what": "a monster is shown hurt as soon as the snapshot came, not on the timeline",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "write(it->first, healths, shown.health);",
+   "replace": "write(it->first, healths, it->second.samples.back().health);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster hurt by*",
+   "expect": "mb-client-same-timeline"
   }
  ]
 }

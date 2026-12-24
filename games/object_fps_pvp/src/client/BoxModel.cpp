@@ -1,6 +1,7 @@
 #include "client/BoxModel.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace object_fps_pvp::client {
@@ -26,12 +27,15 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
         {{0, 0, 1}, {{{low.x, low.y, high.z}, {high.x, low.y, high.z}, {high.x, high.y, high.z}, {low.x, high.y, high.z}}}},
         {{0, 0, -1}, {{{high.x, low.y, low.z}, {low.x, low.y, low.z}, {low.x, high.y, low.z}, {high.x, high.y, low.z}}}},
     }};
-    for (const Face& face : faces) {
+    for (std::size_t index = 0; index < faces.size(); ++index) {
+        const Face& face = faces[index];
+        // The middle of the face's own pixel.
+        const Math::Vec2 uv{(static_cast<float>(index) + 0.5F) / static_cast<float>(faces.size()), 0.5F};
         const auto first = static_cast<std::uint32_t>(mesh.positions.size());
         for (const Math::Vec3& corner : face.corners) {
             mesh.positions.push_back(corner);
             mesh.normals.push_back(face.normal);
-            mesh.uvs.push_back(Math::Vec2{0.0F, 0.0F});
+            mesh.uvs.push_back(uv);
         }
         for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) mesh.indices.push_back(first + corner);
     }
