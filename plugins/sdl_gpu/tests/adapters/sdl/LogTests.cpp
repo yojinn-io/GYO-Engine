@@ -18,8 +18,10 @@ namespace {
 SDL_LogPriority LevelAfterCreate(const SDL_LogPriority before, const bool validation) {
     SDL_SetLogPriority(SDL_LOG_CATEGORY_GPU, before);
     const auto device = GPUDevice::Create(nullptr, validation);
+    const SDL_LogPriority after = SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU);
+    SDL_ResetLogPriorities(); // process-wide: the other cases start from SDL's own levels
     REQUIRE_MESSAGE(device.has_value(), (device ? std::string() : device.error().detail));
-    return SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU);
+    return after;
 }
 
 } // namespace
