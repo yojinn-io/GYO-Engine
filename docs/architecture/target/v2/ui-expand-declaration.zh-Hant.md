@@ -166,7 +166,7 @@ std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, Math::Vec2 log
 ### 6.2 改到的判定（照 navigator 五點）
 
 - `UiContractTests.cpp:199-200`「version 7 不支援」改成 8。守的性質：比最新版更新的版本要拒絕。放寬：7 可讀（契約升版本身）。收緊：無。由誰繼續守：同一條測試（用 8）與 `UiValidationRuleTests.cpp:95`（用 `kUiSchemaVersion + 1`，不必改）。證據：該測試的執行結果。
-- `[pvp-i4u-canvas-point]`（`InventoryScreenTests.cpp:245-254`）隨遊戲的 `CanvasPoint` 刪除（Q2-A）。守的性質：邏輯像素換到畫布的整條換算。放寬、收緊：無，因為 `ToCanvasPoint` 收同樣的輸入。由誰繼續守：`[ui-canvas-point]` 用原本的數字（視區 2560×1080、縮放 2、同樣兩點）。`ClientTests.cpp:5363` 的提示框測試只改呼叫，它在 1280×720、縮放 1 上跑，換算等於不變，不算替代。
+- `[pvp-i4u-canvas-point]`（`InventoryScreenTests.cpp:245-254`）隨遊戲的 `CanvasPoint` 刪除（Q2-A）。守的性質：邏輯像素換到畫布的整條換算。放寬、收緊：無，因為 `ToCanvasPoint` 收同樣的輸入。由誰繼續守：`[ui-canvas-point]` 用原本的數字（視區 2560×1080、縮放 2、同樣兩點）。`ClientTests.cpp` 的兩處只改呼叫，期望值不動，不算替代：提示框的測試在 1280×720、縮放 1 上跑，換算等於不變；`FirstCellAt`（#608、#611 帶進來的，背包與背包內容第一格的位置）改用文件自己的畫布大小，不再另寫 1920×1080。（位置在 #608、#611 合併後核對過，本頁其他地方的行號是寫宣告時的。）
 - `RuntimeTests.cpp:636`、`WrapBindingTests.cpp:608` 只改呼叫的參數，期望值不動。
 - `scale mode other than fit` 那一列照舊（`"fill"` 仍拒絕），只改名稱、加訊息的檢查（收緊）。
 
