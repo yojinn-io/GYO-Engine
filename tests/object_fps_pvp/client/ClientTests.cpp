@@ -20,8 +20,10 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 
@@ -70,6 +72,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -7473,6 +7476,209 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     StandBefore(setup, big, 3.0F);
     RivalBeyond(setup, big, 2.0F);
     CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
+}
+
+// The monsters at the Client (monster-body declaration 10.1, K11 and K12): the Match's, shown on the other players'
+// timeline, with the own shots' marker and sound. pvp_arena with one hooded spirit, made tall enough for a level look
+// to meet its core (its body 2.4 m, its core at the eye's height).
+namespace {
+
+constexpr GYO::Engine::Math::Vec3 kMonsterAt{2.5F, 0.0F, 12.0F};
+
+std::shared_ptr<const PW::GameContent> WithMonster() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        const ContentFolder folder;
+        folder.Kind("hooded_spirit", R"({"version": 9, "body": {"height": 2.4, "radius": 0.5, "eye_height": 1.6},
+            "health": {"maximum_hp": 150, "parts": [{"name": "body", "permille": 1000}, {"name": "core", "permille": 2000, "critical": true}]},
+            "remains_seconds": 1, "blocks": {"body": [0.2, 0.2, 0.3], "core": [1, 0.4, 0]}})",
+                    R"({"version": 2, "shapes": [
+            {"part": "body", "kind": "box", "offset": [0, 1.2, 0], "half": [0.5, 1.2, 0.5]},
+            {"part": "core", "kind": "box", "offset": [0, 1.6, 0.5], "half": [0.15, 0.15, 0.1]}]})");
+        std::string error;
+        auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        copy->characters = std::move(loaded->characters);
+        copy->characterDigest = loaded->characterDigest;
+        copy->monsterSpawns = std::move(loaded->monsterSpawns);
+        auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters", "data": {
+            "at": [2.5, 0, 12], "yaw": 3.14159265, "spawn": "hooded_spirit", "respawn": {"seconds": 2}}}]})",
+                                    copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, copy->monsterSpawns}, error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        copy->scenes.at(0) = std::move(*scene);
+        return copy;
+    }();
+    return content;
+}
+// The one monster of a World (0: none).
+K::EntityId MonsterOf(K::World& world) {
+    const auto ids = world.Keys<PW::MonsterHealth>();
+    return ids.empty() ? K::EntityId{0} : *ids.begin();
+}
+// The own player three metres before the monster, its look level at it.
+struct MonsterSetup final {
+    Setup setup{1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WithMonster()};
+    K::EntityId monster = 0;
+    K::EntityId own = 0;
+    MonsterSetup() {
+        setup.Shown();
+        StandBefore(setup, kMonsterAt, 3.0F);
+        own = PW::OwnPlayer(setup.Sim());
+        monster = MonsterOf(Match());
+        REQUIRE(monster != 0);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::MonsterHealth>(monster) != nullptr; }));
+    }
+    K::World& Match() { return GameWorld(*setup.match); }
+    // A click; the marker's colours seen while the Match's judgement reaches the Client.
+    std::vector<R::Color8> Click(const int frames = 40) {
+        std::vector<R::Color8> seen;
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        for (int i = 0; i < frames; ++i) {
+            if (i < 2) {
+                click.state = i == 0 ? I::ButtonState::Pressed : I::ButtonState::Released;
+                setup.Next().buttons.push_back(click);
+            }
+            setup.Frame();
+            if (const auto color = HitMarkerColor(setup.Client())) seen.push_back(*color);
+        }
+        return seen;
+    }
+    bool Saw(const std::vector<R::Color8>& seen, const std::array<float, 3>& rgb) const {
+        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+        return std::any_of(seen.begin(), seen.end(),
+                           [&](const R::Color8& c) { return c.r == byte(rgb[0]) && c.g == byte(rgb[1]) && c.b == byte(rgb[2]); });
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: monsters: a monster is at the Client as the Match has it, hurt, dead, gone, and the next one") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    K::World& client = setup.Client();
+    REQUIRE(client.Get<PW::CharacterKindId>(game.monster) != nullptr);
+    CHECK_MESSAGE(*client.Get<PW::CharacterKindId>(game.monster) == *game.Match().Get<PW::CharacterKindId>(game.monster), "[mb-client-kind]");
+    CHECK_MESSAGE(*client.Get<PW::MonsterBody>(game.monster) == *game.Match().Get<PW::MonsterBody>(game.monster), "[mb-client-body]");
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(game.monster)->hp == 150'000U, "[mb-client-health]");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 60'000;
+    setup.Frames(20);
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(game.monster)->hp == 60'000U, "[mb-client-health] hurt");
+    // Dead: it stays its second, then goes, at the Client a little after the Sim World's.
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+    setup.Frames(20);
+    REQUIRE(client.Get<PW::MonsterHealth>(game.monster) != nullptr);
+    CHECK_MESSAGE(!client.Get<PW::MonsterHealth>(game.monster)->Alive(), "[mb-client-dead]");
+    int simGone = -1, frameGone = -1;
+    for (int i = 0; i < 90 && frameGone < 0; ++i) {
+        setup.Frame();
+        if (simGone < 0 && !setup.Sim().Alive(game.monster)) simGone = i;
+        if (!client.Alive(game.monster)) frameGone = i;
+    }
+    CHECK_MESSAGE((simGone >= 0 && frameGone > simGone), "[mb-client-gone] sim " << simGone << ", frame " << frameGone);
+    // The next one, another entity, whole.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return MonsterOf(client) != 0; }), "[mb-client-next]");
+    CHECK(MonsterOf(client) != game.monster);
+    CHECK_MESSAGE(client.Get<PW::MonsterHealth>(MonsterOf(client))->hp == 150'000U, "[mb-client-next] whole");
+}
+
+// Nothing moves a monster yet: the test does, at the Match, a step at a time.
+TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little behind the Match") {
+    Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, WithMonster());
+    setup.Loaded();
+    setup.Frames(480);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId monster = MonsterOf(match);
+    REQUIRE(monster != 0);
+    REQUIRE(setup.Client().Get<PW::MonsterBody>(monster) != nullptr);
+    setup.afterMatchFrame = [&] {
+        auto body = match.GetMut<PW::MonsterBody>(monster);
+        body->feet.x += 0.04F;
+        body->yaw += 0.02F;
+    };
+    setup.Frames(64);
+    int moved = 0, turned = 0, behind = 0;
+    const int frames = 4 * 20;
+    PW::MonsterBody last = *setup.Client().Get<PW::MonsterBody>(monster);
+    for (int i = 0; i < frames; ++i) {
+        setup.Frame();
+        const PW::MonsterBody shown = *setup.Client().Get<PW::MonsterBody>(monster);
+        if (shown.feet.x > last.feet.x + 1e-4F) ++moved;
+        if (shown.yaw != last.yaw) ++turned;
+        if (setup.Sim().Get<PW::MonsterBody>(monster)->feet.x > shown.feet.x + 0.01F) ++behind;
+        last = shown;
+    }
+    CHECK_MESSAGE(moved >= frames * 3 / 4, "[mb-client-smooth] moved in " << moved << " of " << frames << " frames");
+    CHECK_MESSAGE(turned >= frames * 3 / 4, "[mb-client-turn] turned in " << turned << " of " << frames << " frames");
+    CHECK_MESSAGE(behind >= frames * 3 / 4, "[mb-client-behind] behind in " << behind << " of " << frames << " frames");
+}
+
+TEST_CASE("client: monsters: an own shot at a monster's weak part shows the head colour, at its body the plain one, and its kill the kill's") {
+    MonsterSetup game;
+    const auto& marker = *game.setup.presentation->hitFeedback.hitMarker;
+    const auto core = game.Click();
+    REQUIRE(game.Match().Get<PW::ShotRecord>(game.own)->target == game.monster);
+    CHECK_MESSAGE(game.Saw(core, marker.headColor), "[mb-client-critical]");
+    CHECK_MESSAGE(!game.Saw(core, marker.kill->color), "[mb-client-kill] not dead yet");
+    // It turns its back: the core is on the other side.
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->yaw = 0.0F;
+    game.setup.Frames(30);
+    const auto back = game.Click();
+    CHECK_MESSAGE(game.Saw(back, marker.color), "[mb-client-plain]");
+    CHECK_MESSAGE(!game.Saw(back, marker.headColor), "[mb-client-plain] not the weak part");
+    game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 1;
+    game.setup.Frames(30);
+    const auto killed = game.Click();
+    REQUIRE(!game.Match().Get<PW::MonsterHealth>(game.monster)->Alive());
+    CHECK_MESSAGE(game.Saw(killed, marker.kill->color), "[mb-client-kill] the kill's colour");
+}
+
+TEST_CASE("client: monsters: an own hit on a monster sounds at it") {
+    MonsterSetup game;
+    // The Match's judgement alone, no shot: only the hit can sound.
+    const std::uint64_t before = SoundsSubmitted(*game.setup.client);
+    PW::ShotRecord record;
+    record.tick = TickOf(game.Match());
+    record.kind = sim::ShotHitKind::Body;
+    record.target = game.monster;
+    record.part = sim::HitPart{1};
+    record.damage = 1;
+    *game.Match().GetMut<PW::ShotRecord>(game.own) = record;
+    game.setup.Frames(20);
+    CHECK_MESSAGE(SoundsSubmitted(*game.setup.client) == before + 1, "[mb-client-hit-sound]");
+}
+
+TEST_CASE("client: monsters: a monster in front holds the crosshair: the player behind it shows no name") {
+    MonsterSetup game;
+    Setup& setup = game.setup;
+    const K::EntityId rival = RivalBeyond(setup, kMonsterAt, 2.0F);
+    REQUIRE(setup.Client().Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(setup.Client(), rival);
+    REQUIRE(parts.name != 0);
+    CHECK_MESSAGE(!NameShows(setup.Client(), parts.name), "[mb-client-aim]");
+    // Out of the way, the name shows.
+    game.Match().GetMut<PW::MonsterBody>(game.monster)->feet.x += 3.0F;
+    setup.Frames(30);
+    CHECK_MESSAGE(NameShows(setup.Client(), parts.name), "[mb-client-aim] nothing between");
+}
+
+TEST_CASE("client: monsters: the single player's game shows its monster, hurt and gone") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1"}, directory.Utf8(), std::nullopt, {}, 0, {},
+                nullptr, WithMonster());
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId monster = MonsterOf(solo);
+    REQUIRE(monster != 0);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<PW::MonsterBody>(monster) != nullptr; }), "[mb-client-solo]");
+    solo.GetMut<PW::MonsterHealth>(monster)->hp = 40'000;
+    setup.Frames(3);
+    CHECK_MESSAGE(setup.Client().Get<PW::MonsterHealth>(monster)->hp == 40'000U, "[mb-client-solo] hurt");
+    solo.GetMut<PW::MonsterHealth>(monster)->hp = 0;
+    solo.GetMut<PW::MonsterHealth>(monster)->deathTick = TickOf(solo);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !setup.Client().Alive(monster); }, 120), "[mb-client-solo] gone");
 }
 
 // ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3): a Match that seats a connection once its

@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -120,6 +121,13 @@ struct CorpseSnapshot final {
     PW::Corpse corpse;
     bool searching = false;
 };
+// A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands and what it has left.
+struct MonsterSnapshot final {
+    K::EntityId id = 0;
+    PW::CharacterKindId kind;
+    PW::MonsterBody body;
+    PW::MonsterHealth health;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
@@ -128,6 +136,7 @@ struct WorldSnapshot final {
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate and extraction point, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
+    std::vector<MonsterSnapshot> monsters;   // every monster, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)

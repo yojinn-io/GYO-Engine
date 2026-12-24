@@ -1530,9 +1530,9 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            shown = bracket.end ? Blend(history.samples[bracket.start], history.samples[*bracket.end], bracket.fraction)\n                                : history.samples[bracket.start];\n",
-   "replace": "            shown = history.samples[bracket.start];\n",
+   "file": "games/object_fps_pvp/src/client/RemoteView.hpp",
+   "find": "    return bracket.end ? Blend(history.samples[bracket.start], history.samples[*bracket.end], bracket.fraction)\n                       : history.samples[bracket.start];\n",
+   "replace": "    return history.samples[bracket.start];\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player walks smoothly*",
    "expect": "pvp-interp-smooth"
@@ -1622,9 +1622,9 @@
    "guards": [
     "port declaration segment 6 (PV17, recoil); design review"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (history.goneAt && (!timed || view.timeline.tick >= static_cast<double>(*history.goneAt))) {\n",
-   "replace": "        if (history.goneAt) {\n",
+   "file": "games/object_fps_pvp/src/client/RemoteView.hpp",
+   "find": "    return history.goneAt && (!timeline.synced || timeline.tick >= static_cast<double>(*history.goneAt));\n",
+   "replace": "    return history.goneAt && timeline.tick >= 0.0;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player's stand-in goes*",
    "expect": "pvp-interp-despawn"
@@ -19287,6 +19287,149 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: a point*data is checked*",
    "expect": "mb\\-point\\-digest"
+  },
+  {
+   "id": "mb-client-turn-not-blended",
+   "what": "a monster turns a confirmed step at a time",
+   "guards": [
+    "monster-body declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "    out.body.yaw = blended.yaw;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster that moves*",
+   "expect": "mb-client-turn"
+  },
+  {
+   "id": "mb-client-place-not-blended",
+   "what": "a monster moves a confirmed step at a time",
+   "guards": [
+    "monster-body declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "    out.body.feet = blended.feet;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster that moves*",
+   "expect": "mb-client-smooth"
+  },
+  {
+   "id": "mb-client-never-gone",
+   "what": "a monster that left the Sim World stays at the Client",
+   "guards": [
+    "monster-body declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "if (!pictured.contains(id) && !history.goneAt) history.goneAt = at;",
+   "replace": "if (!pictured.contains(id) && !history.goneAt && id == 0) history.goneAt = at;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is at the Client*",
+   "expect": "mb-client-gone"
+  },
+  {
+   "id": "mb-client-solo-no-tick",
+   "what": "a monster of a World that confirms nothing is of tick 0",
+   "guards": [
+    "monster-body declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "snapshot.view.latestConfirmed.value_or(snapshot.view.tick)",
+   "replace": "snapshot.view.latestConfirmed.value_or(0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: the single player*",
+   "expect": "mb-client-solo"
+  },
+  {
+   "id": "mb-client-health-first",
+   "what": "a monster keeps the health it was first shown with",
+   "guards": [
+    "monster-body declaration 10.1 K11"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "        write(it->first, healths, shown.health);\n",
+   "replace": "        if (!healths.Contains(it->first)) write(it->first, healths, shown.health);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is at the Client*",
+   "expect": "mb-client-health"
+  },
+  {
+   "id": "mb-client-kill-any-killer",
+   "what": "whoever killed the monster, the kill is the shooter's",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": " && monster->killer == shooter;",
+   "replace": ";",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a monster*",
+   "expect": "mb-kill-monster-killer"
+  },
+  {
+   "id": "mb-client-kill-any-tick",
+   "what": "a monster that died later is this shot's kill",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": "monster->deathTick != 0 && monster->deathTick == shot.tick",
+   "replace": "monster->deathTick != 0",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a monster*",
+   "expect": "mb-kill-monster-tick"
+  },
+  {
+   "id": "mb-client-kill-unasked",
+   "what": "a killed monster does not turn the marker",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": ", monsters.Get<PW::MonsterHealth>(h.marked->target))",
+   "replace": ", monsters.Get<PW::MonsterHealth>(0))",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: an own shot at*",
+   "expect": "mb-client-kill"
+  },
+  {
+   "id": "mb-client-critical-players",
+   "what": "only a player's weak part shows the head colour",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const PW::CharacterKindId* kind = kinds.Get<PW::CharacterKindId>(of.target);\n",
+   "replace": "        const PW::CharacterKindId* kind = victims.Contains(of.target) ? kinds.Get<PW::CharacterKindId>(of.target) : nullptr;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: an own shot at*",
+   "expect": "mb-client-critical"
+  },
+  {
+   "id": "mb-client-hit-silent",
+   "what": "a hit on a monster is not heard",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                        heardAt(present::SoundCue::HitConfirmed, monster->feet + Math::Vec3{0.0F, 0.5F * height, 0.0F});\n",
+   "replace": "                        if (height < 0.0F) heardAt(present::SoundCue::HitConfirmed, monster->feet);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: an own hit*",
+   "expect": "mb-client-hit-sound"
+  },
+  {
+   "id": "mb-client-aim-through",
+   "what": "the crosshair rests on what is behind a monster",
+   "guards": [
+    "monster-body declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "bodies.push_back(AimShape{shape, id});",
+   "replace": "if (id == 0) bodies.push_back(AimShape{shape, id});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster in front*",
+   "expect": "mb-client-aim"
   }
  ]
 }

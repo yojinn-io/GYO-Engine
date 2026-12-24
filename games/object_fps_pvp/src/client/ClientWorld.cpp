@@ -14,6 +14,8 @@
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/MonsterView.hpp"
+#include "client/RemoteView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -218,46 +220,7 @@ struct FrameMirror final {
     std::uint64_t seen = 0;
 };
 
-// The Frame World: the other players as the Match confirmed them, each state at its tick (PV17; port declaration,
-// segment 6). The players' copies are written from here every frame at the timeline's tick (InterpolateRemotes);
-// the own player is the Sim World's prediction, written by the exchange.
-struct RemoteSample final {
-    std::uint64_t tick = 0;
-    std::optional<HeldView> held;
-    std::optional<PW::PlayerBody> body;
-    std::optional<PW::PlayerCombat> combat;
-    std::optional<PW::HitLog> hits;
-    std::optional<PW::ShotRecord> shot;
-    std::optional<PW::PickupRecord> pickup;
-};
-struct RemoteHistory final {
-    std::deque<RemoteSample> samples;          // ascending ticks
-    std::optional<std::uint64_t> goneAt;       // the confirmed tick it left the Sim World at
-};
-struct RemoteView final {
-    static constexpr bool kInSummary = false;
-    present::InterpolationTimeline timeline;
-    std::map<K::EntityId, RemoteHistory> players;
-    bool fresh = false;                        // a picture came since the last frame
-    WT::Nanoseconds pictureAt = 0;             // the frame's time when the last one came
-    std::optional<WT::Nanoseconds> lastFrameAt;
-};
-
 const present::TimelineSettings kTimeline{};
-
-// a toward b (present::BlendPose: where it stands and looks, not across a new life); the rest is a's.
-RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fraction) {
-    RemoteSample out = a;
-    if (!a.body || !b.body) return out;
-    const auto pose = [](const RemoteSample& sample) {
-        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0};
-    };
-    const present::RemotePose blended = present::BlendPose(pose(a), pose(b), fraction);
-    out.body->feet = blended.feet;
-    out.body->yaw = blended.yaw;
-    out.body->pitch = blended.pitch;
-    return out;
-}
 
 // One mesh of the body of a player or a corpse (of; its index in the body model), or of the weapon in a player's hand
 // (mesh: kHeld; weapon: which, an index into GameRules::weapons).
@@ -334,7 +297,7 @@ struct ClientHud final {
     present::LocalHitFeedback feedback;
     // This frame's hit feedback (ShowHud samples it; PlaceCamera shakes the camera by it).
     present::HitFeedbackSample sample;
-    // The own shots' hit marker (ShowHud observes the own ShotRecord), and the shot it marks (asked whether it killed
+    // The own shots' hit marker (ShowHitMarker observes the own ShotRecord), and the shot it marks (asked whether it killed
     // until its marker goes, though newer shots come).
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
@@ -1265,10 +1228,8 @@ std::string AmmoText(const HeldView* held) {
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
-                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
-                                 K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>, K::Read<PW::CharacterKindId>> victims,
-                        K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
+                        K::Query<K::Read<HeldView>> helds, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1282,19 +1243,15 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     const PW::PlayerBody* body = nullptr;
     const PW::PlayerCombat* combat = nullptr;
     const PW::HitLog* hits = nullptr;
-    const PW::ShotRecord* shot = nullptr;
     const HeldView* held = nullptr;
-    K::EntityId ownId = 0;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
-                        const PW::HitLog& r, const PW::ShotRecord& s) {
+                        const PW::HitLog& r) {
         feet[id] = b.feet;
         if (owner.userId != user->userId) return;
-        ownId = id;
         body = &b;
         combat = &c;
         hits = &r;
-        shot = &s;
         held = helds.Get<HeldView>(id);
     });
     const double now = static_cast<double>(time->elapsed) / 1e9;
@@ -1311,27 +1268,6 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
-    // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
-    // 3.5), as the labels' bars count it (NoteOwnHits).
-    // The strong colour is the struck part's to ask for, by its own kind's list (a part it does not have: the plain one).
-    const auto critical = [&](const PW::ShotRecord& of) {
-        const PW::CharacterKindId* kind = victims.Get<PW::CharacterKindId>(of.target);
-        const sim::BodyPart* part = kind != nullptr ? PW::KindOf(*rules, *kind).parts.Find(of.part) : nullptr;
-        return part != nullptr && part->critical;
-    };
-    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now)) h.marked = *shot;
-    // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
-    // frames after the shot's, after a newer shot too).
-    // No hit marker part: no marker (nor its kill).
-    const auto& markerSettings = screen->presentation->hitFeedback.hitMarker;
-    if (markerSettings && h.marked &&
-        KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitLog>(h.marked->target),
-                 targets.Get<PW::TargetState>(h.marked->target))) {
-        h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
-    }
-    if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
-        marker.Get() = markerSettings ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
-    }
     if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
         const auto& settings = screen->presentation->hitFeedback.flash;
         flash.Get() = settings ? Flash(settings->color, feedback.flashAlpha) : R::Shape2d{};
@@ -1378,6 +1314,44 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                                     ? R::Color8{byte(highlight->color[0]), byte(highlight->color[1]), byte(highlight->color[2]), 255}
                                     : R::Color8{255, 255, 255, 255};
         if (sprite.Read().color.r != color.r || sprite.Read().color.g != color.g || sprite.Read().color.b != color.b) sprite->color = color;
+    }
+    return {};
+}
+
+// The own shots' hit marker beside the crosshair: from the own ShotRecord, and from the states of what it hit.
+K::SystemResult ShowHitMarker(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> time, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules,
+                              K::Query<K::Read<PW::Owner>, K::Read<PW::ShotRecord>> players, K::Query<K::Read<PW::CharacterKindId>> kinds,
+                              K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> victims, K::Query<K::Read<PW::MonsterHealth>> monsters,
+                              K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
+    ClientHud& h = hud.Get();
+    const PW::ShotRecord* shot = nullptr;
+    K::EntityId ownId = 0;
+    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::ShotRecord& s) {
+        if (owner.userId != user->userId) return;
+        ownId = id;
+        shot = &s;
+    });
+    const double now = static_cast<double>(time->elapsed) / 1e9;
+    // A hit on what a shot answers for is marked: the shot named it (a player, a monster, or a Shootable: overhead-ui
+    // declaration 3.5), as the labels' bars count it (NoteOwnHits).
+    // The strong colour is the struck part's to ask for, by its own kind's list (a part it does not have: the plain one).
+    const auto critical = [&](const PW::ShotRecord& of) {
+        const PW::CharacterKindId* kind = kinds.Get<PW::CharacterKindId>(of.target);
+        const sim::BodyPart* part = kind != nullptr ? PW::KindOf(*rules, *kind).parts.Find(of.part) : nullptr;
+        return part != nullptr && part->critical;
+    };
+    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now)) h.marked = *shot;
+    // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
+    // frames after the shot's, after a newer shot too).
+    // No hit marker part: no marker (nor its kill).
+    const auto& markerSettings = screen->presentation->hitFeedback.hitMarker;
+    if (markerSettings && h.marked &&
+        KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitLog>(h.marked->target),
+                 targets.Get<PW::TargetState>(h.marked->target), monsters.Get<PW::MonsterHealth>(h.marked->target))) {
+        h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
+    }
+    if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
+        marker.Get() = markerSettings ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
     }
     return {};
 }
@@ -1447,6 +1421,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>,
                                     K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
+                           K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
                            K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
@@ -1567,6 +1542,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                 if (shot.kind == sim::ShotHitKind::Body) {
                     if (const auto target = bodies.find(shot.target); target != bodies.end()) {
                         spatial(present::SoundCue::HitConfirmed, target->second);
+                    } else if (const PW::MonsterBody* monster = monsters.Get<PW::MonsterBody>(shot.target)) {
+                        const float height = PW::KindOf(*rules, *monsters.Get<PW::CharacterKindId>(shot.target)).bodySize.height;
+                        heardAt(present::SoundCue::HitConfirmed, monster->feet + Math::Vec3{0.0F, 0.5F * height, 0.0F});
                     }
                 }
             }
@@ -1696,6 +1674,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // ShowOverheads: what the crosshair rests on this frame (client::AimedAt: the walls, the scene's boxes and the drawn
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
+                         K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1703,7 +1682,12 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     if (world == nullptr || view == nullptr) return {};
     const std::optional<Math::Ray> ray = CrosshairRay(*world, *view);
     if (!ray) return {};
-    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);
+    // A monster is drawn too, a dead one as long as it lies there: what is behind it is not what is aimed at.
+    std::vector<AimShape> bodies = characters->shapes;
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body) {
+        for (const character::HitShape& shape : MonsterShapes(PW::KindOf(*rules, kind), body)) bodies.push_back(AimShape{shape, id});
+    });
+    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);
     const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
     if (label == nullptr || label->label.empty()) return {};
     aimed->target = on;
@@ -2473,6 +2457,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     snapshot.doors = DoorsOf(world);
     snapshot.targets = TargetsOf(world);
+    snapshot.monsters = MonstersOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
     snapshot.inventory = InventoryOf(world);
@@ -2591,7 +2576,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
             putOptional(player.id, player.pickup);
             continue;
         }
-        RemoteHistory& history = remote.players[player.id];
+        RemoteHistory<RemoteSample>& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
             history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup});
@@ -2614,6 +2599,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     std::vector<PlacedCue> heard;
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
     ApplyTargets(world, *snapshot);
+    ApplyMonsters(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
     if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
@@ -2658,7 +2644,6 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         view.timeline = {};
     }
     view.lastFrameAt = real->elapsed;
-    const bool timed = view.timeline.synced;
     const auto write = [&](const K::EntityId id, auto& query, const auto& value) {
         using T = typename std::remove_cvref_t<decltype(value)>::value_type;
         auto now = query.template GetMut<T>(id);
@@ -2672,8 +2657,8 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
     };
     for (auto it = view.players.begin(); it != view.players.end();) {
         const K::EntityId id = it->first;
-        RemoteHistory& history = it->second;
-        if (history.goneAt && (!timed || view.timeline.tick >= static_cast<double>(*history.goneAt))) {
+        RemoteHistory<RemoteSample>& history = it->second;
+        if (Gone(history, view.timeline)) {
             despawn.Entity(id);
             it = view.players.erase(it);
             continue;
@@ -2682,20 +2667,7 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
             ++it;
             continue;
         }
-        std::vector<std::uint64_t> ticks;
-        ticks.reserve(history.samples.size());
-        for (const RemoteSample& sample : history.samples) ticks.push_back(sample.tick);
-        RemoteSample shown = history.samples.back();
-        if (timed) {
-            const std::size_t drop = present::Drainable(ticks, view.timeline.tick);
-            history.samples.erase(history.samples.begin(), history.samples.begin() + static_cast<std::ptrdiff_t>(drop));
-            ticks.erase(ticks.begin(), ticks.begin() + static_cast<std::ptrdiff_t>(drop));
-            const present::Bracket bracket = present::BracketAt(ticks, view.timeline.tick);
-            shown = bracket.end ? Blend(history.samples[bracket.start], history.samples[*bracket.end], bracket.fraction)
-                                : history.samples[bracket.start];
-        } else if (history.samples.size() > 2) {
-            history.samples.erase(history.samples.begin(), history.samples.end() - 2);
-        }
+        const RemoteSample shown = ShownNow(history, view.timeline);
         write(id, bodies, shown.body);
         write(id, combats, shown.combat);
         write(id, hits, shown.hits);
@@ -2835,6 +2807,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterCorpseViewTypes(setup);
     RegisterFixtureViewTypes(setup);
+    RegisterMonsterViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -2888,7 +2861,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     read.mounts.push_back(std::move(readMount));
     r.AddSystem<&ReadControls>(std::move(read));
     K::SystemOptions interpolate;
-    interpolate.name = "object_fps_pvp.InterpolateRemotes";
+    interpolate.name = std::string(InterpolateRemotesSystem::kName);
     Mount(interpolate, O::DefaultSchedules::frame, O::DefaultSchedules::preUpdate);
     r.AddSystem<&InterpolateRemotes>(std::move(interpolate));
     {
@@ -2906,8 +2879,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildGroundView(setup);
     BuildCorpseView(setup);
     BuildFixtureView(setup);
+    BuildMonsterView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
+    r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowHudSystem{}}));
     // After the focus's kinds wrote the card and ShowHud said whether it may show.
     r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
                                                                           PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{},
