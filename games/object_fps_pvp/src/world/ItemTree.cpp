@@ -63,7 +63,11 @@ std::span<const sim::EquipmentSlot> ItemTree::SlotsOf(const K::EntityId holder) 
     if (holder == root_) return own_;
     const HeldEntry* entry = Find(holder);
     const sim::ItemDefinition* definition = entry != nullptr ? DefinitionOf(entry->item) : nullptr;
-    if (definition == nullptr) return {};
+    if (definition == nullptr || definition->container.empty()) return {};
+    const std::span<const sim::EquipmentSlot> in = SlotsOf(entry->in);
+    // In a holder that is shut, shut too.
+    if (entry->slot == 0 || entry->slot > in.size()) return {};
+    if (!HoldsIn(*rules_, *definition, &in[entry->slot - 1])) return {};
     return definition->container;
 }
 
@@ -100,12 +104,10 @@ std::vector<HeldPlace> ItemTree::Places() const {
     // A container's own slots (depth: the container's), then the containers inside it, by slot.
     const auto visit = [&](const auto& self, const K::EntityId holder, const std::uint32_t depth) -> void {
         for (const K::EntityId id : ChildrenOf(holder)) {
-            const HeldEntry& container = *Find(id);
-            const sim::ItemDefinition* definition = DefinitionOf(container.item);
-            if (definition == nullptr || definition->container.empty() || depth + 1 > kMaxCarriedDepth) continue;
-            const std::vector<sim::EquipmentSlot>& slots = definition->container;
-            for (std::size_t i = 0; i < slots.size(); ++i) places.push_back(HeldPlace{container.id, static_cast<std::uint32_t>(i + 1), slots[i].kind, depth});
-            self(self, container.id, depth + 1);
+            const std::span<const sim::EquipmentSlot> slots = SlotsOf(id);
+            if (slots.empty() || depth + 1 > kMaxCarriedDepth) continue;
+            for (std::size_t i = 0; i < slots.size(); ++i) places.push_back(HeldPlace{id, static_cast<std::uint32_t>(i + 1), slots[i].kind, depth});
+            self(self, id, depth + 1);
         }
     };
     visit(visit, root_, depth_ + 1);

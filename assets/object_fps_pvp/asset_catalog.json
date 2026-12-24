@@ -64,6 +64,7 @@
     {"id": "object_fps_pvp.time_limit_raid", "type": "text", "path": "rules/time_limit_raid.json"},
     {"id": "object_fps_pvp.entry_carried", "type": "text", "path": "rules/entry_carried.json"},
     {"id": "object_fps_pvp.entry_empty", "type": "text", "path": "rules/entry_empty.json"},
+    {"id": "object_fps_pvp.entry_worn", "type": "text", "path": "rules/entry_worn.json"},
     {"id": "object_fps_pvp.harm_players", "type": "text", "path": "rules/harm_players.json"},
     {"id": "object_fps_pvp.harm_none", "type": "text", "path": "rules/harm_none.json"},
     {"id": "object_fps_pvp.teammates_friendly_fire", "type": "text", "path": "rules/teammates_friendly_fire.json"},

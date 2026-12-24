@@ -216,6 +216,38 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     CHECK(match.World().Get<PW::ItemIn>(otherNails)->holder == other);
 }
 
+TEST_CASE("world: item requests: the pack taken off goes into a pocket and back with what is in it, shut there; dropped from there it takes items on the ground") {
+    ItemMatch match;
+    std::vector<PW::CarriedItem> carried = PackAndNails();
+    carried.push_back(Entry("pack_basic", "pocket_4", 0, 0, {Entry("nail_ammo", "pack_4", 0, 7)}));
+    const K::EntityId player = match.Carrying(carried);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    const auto in = [&](const K::EntityId item) { return *match.World().Get<PW::ItemIn>(item); };
+    REQUIRE(!match.Ask(player, Move(nails, pack, 1)).refused);
+    CHECK_MESSAGE(!match.Ask(player, Move(pack, player, kPocket1)).refused, "[pvp-pack-full-pocket] taken off");
+    CHECK_MESSAGE((in(pack) == PW::ItemIn{player, kPocket1} && in(nails) == PW::ItemIn{pack, 1}), "[pvp-pack-full-pocket] what is in it with it");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 2)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-pack-closed] nothing goes into it there");
+    CHECK_MESSAGE(!match.Ask(player, Move(pack, player, kBackpack)).refused, "[pvp-pack-pocket] worn again");
+    CHECK_MESSAGE((in(pack) == PW::ItemIn{player, kBackpack} && in(nails) == PW::ItemIn{pack, 1}), "[pvp-pack-full-pocket] and back");
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, pack, 2)).refused, "[pvp-pack-pocket] and it takes items again");
+    // Changed for another in a pocket: each with what is in it.
+    const K::EntityId spare = match.InSlot(player, kPocket1 + 3);
+    const K::EntityId box = match.InSlot(spare, 4);
+    CHECK_MESSAGE(!match.Ask(player, Move(spare, player, kBackpack)).refused, "[pvp-pack-full-pocket] changed over");
+    CHECK_MESSAGE((in(spare) == PW::ItemIn{player, kBackpack} && in(pack) == PW::ItemIn{player, kPocket1 + 3} && in(box) == PW::ItemIn{spare, 4} && in(nails) == PW::ItemIn{pack, 2}),
+                  "[pvp-pack-full-pocket] each with what is in it");
+    // Out of the one that is shut an item still comes (nothing is kept from its owner; a page shows none of its slots).
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, player, kPocket1 + 2)).refused, "[pvp-pack-closed] out of it");
+    REQUIRE(!match.Ask(player, Move(pack, player, kPocket1)).refused);
+    // Dropped from the pocket: it lies there with its slots, searched as any other.
+    REQUIRE(!match.Ask(player, Drop(pack)).refused);
+    match.Use(player, pack);
+    REQUIRE(match.World().Get<PW::Searching>(player)->holder == pack);
+    CHECK_MESSAGE(!match.Ask(player, Move(nails, pack, 1)).refused, "[pvp-pack-dropped] on the ground it takes items");
+    CHECK((in(nails) == PW::ItemIn{pack, 1}));
+}
+
 TEST_CASE("world: item requests: a container is not put into itself or what is inside it, nor so deep its tree passes the most") {
     ItemMatch match;
     const std::uint32_t pouch = AddPouch(match.World());

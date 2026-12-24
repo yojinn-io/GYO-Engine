@@ -81,6 +81,7 @@ public:
     }
 
     [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
+    [[nodiscard]] const GameRules& Rules() const noexcept { return *rules_; }
     // An item's definition (nullptr: one the rules do not know, as a save may name): the one place the item rules look
     // a definition up. An item the rules do not know has no slots, goes into none and is no ammunition.
     [[nodiscard]] const sim::ItemDefinition* DefinitionOf(const Item& item) const;
@@ -88,7 +89,7 @@ public:
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
-    // A holder's slot list (empty: an item that is no container).
+    // A holder's slot list (empty: an item that is no container, or one that is shut where it is, HoldsIn).
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
@@ -100,8 +101,8 @@ public:
     [[nodiscard]] bool Within(K::EntityId holder, K::EntityId item) const;
     // The places in the one order items are put into them and taken from them (inventory-i4-move declaration 4.4; the
     // user's Q1 B): the root's own slots in their order; then its containers in pre-order -- at each level by slot, a
-    // container's own slots (in its container list's order) before the containers inside it. A container whose
-    // definition the rules do not know has no places; no place an item would go deeper than kMaxCarriedDepth from.
+    // container's own slots (in its container list's order) before the containers inside it. A container with no slots
+    // (SlotsOf) has no places; no place an item would go deeper than kMaxCarriedDepth from.
     [[nodiscard]] std::vector<HeldPlace> Places() const;
     // The items in the places' order.
     [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;

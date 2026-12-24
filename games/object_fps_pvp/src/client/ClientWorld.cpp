@@ -25,6 +25,7 @@
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
@@ -2312,7 +2313,7 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
-                            K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
+                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
         return {};
@@ -2337,6 +2338,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
+            if (given && !given->refused) WearWritten(worn.Get(), given->carried);
             v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
         } else {
             continue;
@@ -2731,6 +2733,7 @@ void BuildSim(O::WorldSetup& setup) {
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     BuildItemRequests(setup);
+    BuildWornSends(setup);
     HandOverItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
@@ -2741,6 +2744,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -2773,6 +2777,7 @@ void BuildSolo(O::WorldSetup& setup) {
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
     BuildItemRequests(setup);
+    BuildWornSends(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2782,6 +2787,7 @@ void BuildSolo(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -2960,6 +2966,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
+    BuildWornSave(setup);
     BuildRoundPage(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
@@ -2969,7 +2976,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.carried,
+    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
+                      .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
                       .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,
@@ -3132,6 +3140,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
         exchange->AskItemOps(TakeInventoryOps(world));
+        AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);

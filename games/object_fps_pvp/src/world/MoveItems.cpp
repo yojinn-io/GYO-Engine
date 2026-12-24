@@ -320,10 +320,14 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.corpses);
     MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
+    // What the players wear is a copy of the save's (sim::CarriedEntry::Worn): WearItems alone changes it.
+    const bool worn = rules->tables.entry.Wears();
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         step.taken.clear();
-        for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+        if (!worn) {
+            for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+        }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));
@@ -334,6 +338,8 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
                 outcome.refused = ItemRefusal::NotPlaying;
             } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
                 outcome.refused = ItemRefusal::NotAlive;
+            } else if (worn) {
+                outcome.refused = ItemRefusal::WornFromSave;
             } else {
                 auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());

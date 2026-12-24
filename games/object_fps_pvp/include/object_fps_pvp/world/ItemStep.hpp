@@ -164,7 +164,8 @@ public:
                               },
                               [&](const DetachItem& detach) {
                                   ItemTree& from = Holding(detach.item);
-                                  const std::span<const sim::EquipmentSlot> slots = from.SlotsOf(detach.item);
+                                  // Its own list: on the ground it holds items, in the slot it left it may not have.
+                                  const std::span<const sim::EquipmentSlot> slots = from.DefinitionOf(from.Find(detach.item)->item)->container;
                                   std::vector<HeldEntry> taken = from.Take(detach.item);
                                   const HeldEntry top = taken.front();
                                   taken.erase(taken.begin());
