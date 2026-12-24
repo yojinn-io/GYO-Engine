@@ -939,7 +939,7 @@
    "replace": "(void)solid;",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-clearance-cell-middle",
@@ -952,7 +952,7 @@
    "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-step-ignored",
@@ -991,7 +991,7 @@
    "replace": "lift_(cells.maxStep + 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-head-too-low",
@@ -1004,7 +1004,7 @@
    "replace": "height_(cells.height - 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-removes-any-listed",

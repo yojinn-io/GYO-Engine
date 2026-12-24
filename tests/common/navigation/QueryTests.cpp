@@ -124,6 +124,12 @@ TEST_CASE("nearest point: a sloping polygon answers with its height there") {
     CHECK(Nearest(mesh, {1.5F, 2, 0.25F}, {1, 0}) == "1,2,0.25");
 }
 
+TEST_CASE("nearest point: beside every side of a polygon, the last to the first too") {
+    Surface surface = Draw({"0"});
+    surface.tile.polygons = surface.tile.floors = {{0, 1, 2}};
+    CHECK(Nearest(Build(surface), {0, 0, 1}, {1, 0}) == "0.5,0,0.5");
+}
+
 TEST_CASE("nearest point: a side straight up is only a point from above") {
     Surface surface = Draw({"0"});
     surface.tile.polygons[0].insert(surface.tile.polygons[0].begin(), 4);
@@ -164,6 +170,19 @@ TEST_CASE("nearest point: where two floors meet, the nearer in height, and the f
     CHECK(Nearest(mesh, {2, 1.75F, 0.5F}, {0, 5}) == "2,2,0.5");
     CHECK(Nearest(mesh, {2, 1.5F, 0.5F}, {0, 5}) == "2,1,0.5");
     CHECK(Nearest(mesh, {2, 9, 0.5F}, {0, 9}) == "2,2,0.5");
+}
+
+TEST_CASE("nearest point: a floor reaches to all of its corners") {
+    // One polygon over a floor at 0 and, in front of it, one at 3.
+    Surface surface = Draw({"0", "3"});
+    surface.tile.vertices.push_back({0, 0, 0});
+    surface.tile.vertices.push_back({1, 0, 0});
+    const auto front = static_cast<std::uint32_t>(surface.tile.vertices.size() - 2);
+    surface.tile.polygons = {{front, front + 1, surface.tile.floors[0][2], surface.tile.floors[0][3]}};
+    surface.tile.polygonFloors = {{0, 1}};
+    const NavMesh mesh = Build(surface);
+    CHECK(Nearest(mesh, {0.125F, 0, 1.125F}, {0, 9}) == "0.125,0,1.125");
+    CHECK(Nearest(mesh, {0.875F, 0, 1.875F}, {0, 9}) == "0.875,0,1.875");
 }
 
 TEST_CASE("nearest point: over a place no floor is under, the floor nearest sideways") {
@@ -295,6 +314,42 @@ TEST_CASE("path: of two ways to a polygon keeps the one shorter in all, not the 
     const auto path = FindPath(mesh, search, {0.5F, 0, 0.5F}, {3.5F, 0, 0.5F}, {});
     REQUIRE(path.has_value());
     CHECK(path->length == doctest::Approx(std::sqrt(1.5 * 1.5 + 1.5 * 1.5) + 1.0 + std::sqrt(0.5 * 0.5 + 1.5 * 1.5)));
+}
+
+// Sides along neither axis: drawings five times as large and turned, with every corner on a whole number.
+TEST_CASE("path: chooses the same way however the map is turned") {
+    struct Way final {
+        Drawing rows;
+        Math::Vec3 start;
+        Math::Vec3 goal;
+        double shortest = 0.0;
+    };
+    const double diagonal = std::sqrt(1.5 * 1.5 + 1.5 * 1.5);
+    const double beside = std::sqrt(0.5 * 0.5 + 1.5 * 1.5);
+    const Way ways[] = {
+        {{"0000", "00.0", "0000"}, {0.5F, 0, 2.5F}, {3.5F, 0, 0.5F}, diagonal + beside},
+        {{"0000", "00.0", "0000"}, {3.5F, 0, 0.5F}, {0.5F, 0, 2.5F}, diagonal + beside},
+        {{"0000", "00.0", "0..0"}, {0.5F, 0, 0.5F}, {3.5F, 0, 0.5F}, diagonal + 1.0 + beside},
+        // Over the hole; under it is 0.46 longer.
+        {{"0000", "00.0", "0..0", "0000"}, {3.5F, 0, 2.5F}, {0.5F, 0, 1.5F}, std::sqrt(0.5 * 0.5 + 0.5 * 0.5) + 1.0 + diagonal},
+    };
+    for (const Way& way : ways) {
+        for (const auto& [cosine, sine] : {std::pair{3, 4}, {-4, 3}, {-3, -4}, {4, -3}}) {
+            CAPTURE(cosine);
+            const auto turned = [cosine = cosine, sine = sine](const auto& at) {
+                auto to = at;
+                to.x = at.x * cosine - at.z * sine + 7;
+                to.z = at.x * sine + at.z * cosine + 11;
+                return to;
+            };
+            Surface surface = Draw(way.rows);
+            for (Math::Vec3i& vertex : surface.tile.vertices) vertex = turned(vertex);
+            PathSearch search;
+            const auto path = FindPath(Build(surface), search, turned(way.start), turned(way.goal), {{0.001F, 0}, 0});
+            REQUIRE(path.has_value());
+            CHECK(path->length == doctest::Approx(5.0 * way.shortest));
+        }
+    }
 }
 
 TEST_CASE("path: chooses by the length sideways, whatever the height on the way") {

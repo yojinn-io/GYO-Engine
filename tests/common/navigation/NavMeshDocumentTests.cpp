@@ -150,6 +150,7 @@ TEST_CASE("tile: a valid text reads as what it says") {
 
 TEST_CASE("tile rules T1 and T2: the fields, the schema and the version") {
     CHECK(TileRefusal("") == "T1 ");
+    CHECK(TileRefusal("{\"version\": 2}") == "T1 ");
     CHECK(Tile(&TileText::extra, ", \"more\": 1") == "T1 ");
     CHECK(Tile(&TileText::schema, "\"gyo.nav_mesh\"") == "T2 schema");
     CHECK(Tile(&TileText::version, "1") == "T2 version");

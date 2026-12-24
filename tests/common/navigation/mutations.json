@@ -13,7 +13,7 @@
    "replace": "if (false) {",
    "target": "gyo_navigation_tests",
    "cases": "index rule N2*",
-   "expect": "CHECK\\( Index\\(&IndexText::version, \"0\"\\) == \"N2 version\" \\)"
+   "expect": "CHECK\\( Index\\(&IndexText::version, \"1\"\\) == \"N2 version\" \\)"
   },
   {
    "id": "nav-convex",
