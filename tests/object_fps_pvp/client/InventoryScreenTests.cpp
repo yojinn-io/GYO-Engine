@@ -678,19 +678,9 @@ TEST_CASE("client: inventory: a split's count is 1 to the stack less one, half a
     CHECK_MESSAGE(PC::CountAt(PC::SplitCount{1, 1}, 0.7) == 1U, "[pvp-i4u-split-count] one choice");
 }
 
-TEST_CASE("client: inventory: the page's lists by their binding; a window point on the design canvas, as the layout fits it") {
+TEST_CASE("client: inventory: the page's lists by their binding") {
     for (const PC::InventoryList list : {PC::InventoryList::Weapon, PC::InventoryList::Gear, PC::InventoryList::Pocket, PC::InventoryList::Pack, PC::InventoryList::Opened}) {
         CHECK(PC::InventoryListOf(PC::BindingOf(list)) == list);
     }
     CHECK(!PC::InventoryListOf("carried"));
-    // A 2560 x 1080 viewport (twice the logical pixels) shows the 1280 x 720 canvas at 1.5, 320 pixels in from the left.
-    GYO::Engine::Ui::UiRootState state;
-    state.viewport = {2560.0F, 1080.0F};
-    state.scaleFactor = 2.0F;
-    const GYO::Engine::Math::Vec2 corner = PC::CanvasPoint(state, {1280.0F, 720.0F}, {160.0F, 0.0F});
-    CHECK_MESSAGE(corner.x == doctest::Approx(0.0), "[pvp-i4u-canvas-point] " << corner.x);
-    CHECK_MESSAGE(corner.y == doctest::Approx(0.0), "[pvp-i4u-canvas-point] " << corner.y);
-    const GYO::Engine::Math::Vec2 middle = PC::CanvasPoint(state, {1280.0F, 720.0F}, {640.0F, 270.0F});
-    CHECK_MESSAGE(middle.x == doctest::Approx(640.0), "[pvp-i4u-canvas-point] " << middle.x);
-    CHECK_MESSAGE(middle.y == doctest::Approx(360.0), "[pvp-i4u-canvas-point] " << middle.y);
 }

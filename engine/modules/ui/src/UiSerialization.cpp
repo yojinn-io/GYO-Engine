@@ -226,6 +226,14 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     return "container";
 }
 
+[[nodiscard]] std::string_view ScaleModeName(const UiScaleMode value) noexcept {
+    switch (value) {
+    case UiScaleMode::Fit: return "fit";
+    case UiScaleMode::Expand: return "expand";
+    }
+    return "fit";
+}
+
 [[nodiscard]] std::string_view PayloadName(const UiActionPayloadType value) noexcept {
     switch (value) {
     case UiActionPayloadType::None: return "none";
@@ -455,7 +463,7 @@ void WriteDocument(Json::Writer& writer, const UiDocument& document) {
     writer.Key("size");
     WriteFloat2(writer, document.designCanvas.size);
     writer.Key("scale_mode");
-    writer.String("fit");
+    writer.String(ScaleModeName(document.designCanvas.scaleMode));
     writer.EndObject();
 
     writer.Key("fonts");

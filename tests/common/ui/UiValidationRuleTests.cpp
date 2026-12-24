@@ -97,6 +97,12 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
          "/design_canvas/size"},
         {"design size not finite", [=](UiDocument& d) { d.designCanvas.size.x = kNaN; }, kInvalid,
          "/design_canvas/size"},
+        {"expand scale mode in version 6",
+         [](UiDocument& d) {
+             d.version = 6;
+             d.designCanvas.scaleMode = UiScaleMode::Expand;
+         },
+         kVersion, "/design_canvas/scale_mode"},
         {"no font", [](UiDocument& d) { d.fonts.clear(); }, kInvalid, "/fonts"},
         {"default font undeclared", [](UiDocument& d) { d.defaultFont = "body"; }, kMissing, "/default_font"},
         {"empty font asset", [](UiDocument& d) { d.fonts["ui"] = ""; }, kInvalid, "/fonts"},
@@ -411,7 +417,7 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
         {"version a string", "\"version\": 1", "\"version\": \"1\"", kInvalid, "/version"},
         {"design canvas key unknown", R"("scale_mode": "fit" })", R"("scale_mode": "fit", "dpi": 2 })", kInvalid,
          "/design_canvas/dpi"},
-        {"scale mode other than fit", R"("scale_mode": "fit")", R"("scale_mode": "fill")", kInvalid,
+        {"scale mode unknown", R"("scale_mode": "fit")", R"("scale_mode": "fill")", kInvalid,
          "/design_canvas/scale_mode"},
         {"size of three numbers", R"("size": [100, 100])", R"("size": [100, 100, 1])", kInvalid,
          "/design_canvas/size"},

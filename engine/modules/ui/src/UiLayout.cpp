@@ -546,7 +546,7 @@ template <class Visit>
 void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& document,
               const UiBindingTable& bindings, UiText& text, const UiCanvasFit fit, Visit& visit,
               std::vector<UiSkippedElement>& skipped) {
-    const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
+    const Math::Rect root{0.0F, 0.0F, fit.size.x, fit.size.y};
     const ElementSizer sizer{tree, document, bindings, text, fit.scale};
     ElementWalk<Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
 }
@@ -690,10 +690,6 @@ namespace Detail {
     return color->second;
 }
 
-[[nodiscard]] UiCanvasFit MakeFit(const UiDocument& document, UiViewport viewport) noexcept {
-    return FitDesignCanvas(document.designCanvas.size, viewport);
-}
-
 // The font asset id an element's text uses. Validate guarantees the alias exists.
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
     const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
@@ -722,7 +718,7 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
     }
     UiLayout result;
     std::size_t drawOrder = 0;
-    const UiCanvasFit fit = MakeFit(document, viewport);
+    const UiCanvasFit fit = FitDesignCanvas(document.designCanvas, viewport);
     auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
                         const UiNodeReads& read, const Kernel::EntityId node) {
         result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, node));
@@ -750,12 +746,21 @@ bool IsInteractive(const UiElementType type) noexcept {
     return type == UiElementType::Button || type == UiElementType::HorizontalSlider || type == UiElementType::TextField;
 }
 
-UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept {
-    const float scale = Math::Min(viewport.width / designSize.x, viewport.height / designSize.y);
+UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) noexcept {
+    const Math::Vec2 design = canvas.size;
+    const float across = viewport.width / design.x;
+    const float down = viewport.height / design.y;
+    const float scale = Math::Min(across, down);
+    if (canvas.scaleMode == UiScaleMode::Expand) {
+        // The axis that sets the scale keeps the design size as it is: divided back from the pixels it could come out
+        // a rounding error off, and a viewport of the design's shape would be laid out differently from fit.
+        return {scale, {}, {across > scale ? viewport.width / scale : design.x,
+                            down > scale ? viewport.height / scale : design.y}};
+    }
     return {scale, {
-        (viewport.width - designSize.x * scale) * 0.5F,
-        (viewport.height - designSize.y * scale) * 0.5F,
-    }};
+        (viewport.width - design.x * scale) * 0.5F,
+        (viewport.height - design.y * scale) * 0.5F,
+    }, design};
 }
 
 bool ContainsUiPoint(Math::Rect rect, Math::Vec2 point) noexcept {
@@ -783,6 +788,18 @@ Math::Vec2 AlignUiText(
 Math::Vec2 ToViewportPixels(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
     return {logicalPixels.x * state.scaleFactor - state.viewportPosition.x,
             logicalPixels.y * state.scaleFactor - state.viewportPosition.y};
+}
+
+std::optional<UiCanvasFit> CanvasFitOf(const UiRootState& state) noexcept {
+    if (state.spawnedDocument == nullptr || !IsValidViewport(state.viewport)) return std::nullopt;
+    return FitDesignCanvas(state.spawnedDocument->designCanvas, state.viewport);
+}
+
+std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
+    const std::optional<UiCanvasFit> fit = CanvasFitOf(state);
+    if (!fit) return std::nullopt;
+    const Math::Vec2 pixels = ToViewportPixels(state, logicalPixels);
+    return Math::Vec2{(pixels.x - fit->offset.x) / fit->scale, (pixels.y - fit->offset.y) / fit->scale};
 }
 
 const UiCanvas* FindCanvas(const UiDocument& document, const std::string_view id) noexcept {

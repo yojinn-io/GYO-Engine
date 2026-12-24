@@ -69,7 +69,7 @@ gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
   "version": 1,
   "document": {
     "schema": "gyo.ui",
-    "version": 6,
+    "version": 7,
     "design_canvas": { "size": [1280.0, 720.0], "scale_mode": "fit" },
     "fonts": { "ui": "../fonts/NotoSansJP-Regular.ttf" },
     "default_font": "ui",

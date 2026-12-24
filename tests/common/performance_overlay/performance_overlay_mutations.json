@@ -536,6 +536,19 @@
    "expect": "\\[ol-gpu-driver-line\\]"
   },
   {
+   "id": "po-document-fitted",
+   "what": "the engine's document stops at 16:9 in a taller viewport (the empty strip the user saw over it)",
+   "guards": [
+    "ui-expand-declaration 4.5"
+   ],
+   "file": "engine/modules/world_performance_overlay/data/performance_overlay.ui.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: on a viewport taller*",
+   "expect": "\\[po\\-expand\\-top\\]"
+  },
+  {
    "id": "po-line-clipped",
    "what": "the overlay's lines are clipped, not cut with an ellipsis (the GPU name the user saw cut mid-letter)",
    "guards": [

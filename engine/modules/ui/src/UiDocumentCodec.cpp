@@ -851,8 +851,11 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     result.designCanvas.size = ParseFloat2(reader, reader.Required(design, "size", "/design_canvas"), "/design_canvas/size");
     const std::string scaleMode =
         reader.String(reader.Required(design, "scale_mode", "/design_canvas"), "/design_canvas/scale_mode");
-    if (!reader.Failed() && scaleMode != "fit") {
-        reader.Invalid("v1 supports only the fit scale mode", "/design_canvas/scale_mode");
+    if (scaleMode == "expand") {
+        result.designCanvas.scaleMode = UiScaleMode::Expand;
+    } else if (!reader.Failed() && scaleMode != "fit") {
+        reader.Invalid("scale_mode must be \"fit\" or \"expand\", not \"" + scaleMode + "\"",
+                       "/design_canvas/scale_mode");
     }
 
     const OptionalObject fonts = reader.Object(reader.Required(object, "fonts", ""), "/fonts");
