@@ -203,6 +203,22 @@ TEST_CASE("nav bake: a body moved along any path touches nothing above one step"
 }
 
 // The check above has to see the least the bake could get wrong: a surface made for a body one cell narrower.
+// Floors at 0, 0.25 and 0.5 meet where the surface turns round a post: x = z = 3.75, a radius from it.
+TEST_CASE("nav bake: a path turning where three floors meet is on the highest") {
+    const BakedSurface surface = BakeSurface(HumanSource(
+        {{{0, -1, 0}, {8, 0, 8}}, {{3.75, 0, 0}, {8, 0.25, 3.75}}, {{0, 0, 3.75}, {3.75, 0.5, 8}}, {{4, 0, 4}, {5, 3, 5}}}));
+    CheckSurface(surface);
+    std::vector<double> floors = SurfaceFloorsAt(surface, 3.75, 3.75);
+    std::sort(floors.begin(), floors.end());
+    CHECK(floors == std::vector<double>{0.0, 0.25, 0.5});
+    Nav::PathSearch search;
+    const auto path = Nav::FindPath(surface.mesh, search, {3.0625F, 0.5F, 4.9375F}, {4.9375F, 0.25F, 3.0625F}, {{0.0F, kSameHeight}, 0});
+    REQUIRE(path.has_value());
+    REQUIRE(path->points.size() == 3);
+    CHECK(Math::Length(path->points[1] - Math::Vec3{3.75F, 0.5F, 3.75F}) == 0.0F);
+    CheckPaths(surface, 1000);
+}
+
 TEST_CASE("nav bake: a surface one cell too large is found by moving the body") {
     for (const std::vector<Aabbd>& solids : {Post(), DiagonalSteps()}) {
         NavSource narrow = HumanSource(solids);
@@ -267,6 +283,22 @@ TEST_CASE("nav floors: cells of one region and height are one floor, listed unde
     CHECK(tile->vertices.size() == 14);
 }
 
+// The slanting side goes past the corner (100, 99) at a hundredth of a cell: the raised cell is under both triangles.
+TEST_CASE("nav floors: a floor is listed however little of it a polygon is over") {
+    Recast::WalkableSurface surface;
+    surface.vertices = {{0, 0, 0}, {101, 0, 0}, {101, 0, 100}, {0, 0, 100}};
+    surface.polygons = {{0, 1, 2}, {0, 2, 3}};
+    surface.regions = {1, 1};
+    for (int z = 0; z < 100; ++z) {
+        for (int x = 0; x < 101; ++x) surface.cells.push_back({{x, x == 99 && z == 99 ? 1 : 0, z}, 1});
+    }
+    const auto tile = TileOf({0, 0}, surface);
+    REQUIRE(tile.has_value());
+    const auto raised = static_cast<std::uint32_t>(tile->floors.size() - 1);
+    REQUIRE(tile->vertices[tile->floors[raised][0]] == Math::Vec3i{99, 1, 99});
+    for (const std::vector<std::uint32_t>& floors : tile->polygonFloors) CHECK(floors.back() == raised);
+}
+
 TEST_CASE("nav floors: polygons and cells that are not the same are refused, with the one that is wrong") {
     CHECK(FloorsRefusal(TwoRegions()) == "accepted");
     Recast::WalkableSurface missing = TwoRegions();
@@ -277,6 +309,9 @@ TEST_CASE("nav floors: polygons and cells that are not the same are refused, wit
     CHECK(FloorsRefusal(more).starts_with("floors["));
     Recast::WalkableSurface bare = TwoRegions();
     bare.cells.push_back({{10, 0, 9}, 3});
+    CHECK(FloorsRefusal(bare) == "floors[3]");
+    // Nor are two single floors a single cell.
+    bare.cells.back().at.y = 1;
     CHECK(FloorsRefusal(bare) == "floors[3]");
 }
 
@@ -528,6 +563,7 @@ void CheckShipped(const std::string& map, const int baselinePairs) {
         if (!surface.cells.Joined(start, goal)) continue;
         const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
         REQUIRE(path.has_value());
+        REQUIRE(path->end == Nav::PathEnd::Goal);
         const double shortest = BaselineLength(surface.cells, start, goal);
         if (shortest > 0.0) ratios.push_back(LengthOf(*path) / shortest);
     }

@@ -1091,8 +1091,8 @@
     "navigation-2-declaration 5"
    ],
    "file": "tools/voxel_map_editor/src/NavFloors.cpp",
-   "find": "if (std::abs(found - AreaOf(corners)) > kSameArea)",
-   "replace": "if (found - AreaOf(corners) > kSameArea)",
+   "find": "if (std::abs(found - DoubleArea(corners)) > kSameArea)",
+   "replace": "if (found - DoubleArea(corners) > kSameArea)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav floors: polygons and cells that are not the same*",
    "expect": "CHECK\\( FloorsRefusal\\(missing\\) == \"polygons\\[1\\]\" \\)"
@@ -1104,8 +1104,8 @@
     "navigation-2-declaration 5"
    ],
    "file": "tools/voxel_map_editor/src/NavFloors.cpp",
-   "find": "if (std::abs(covered[f] - AreaOf(floors[f])) > kSameArea)",
-   "replace": "if (covered[f] - AreaOf(floors[f]) > kSameArea)",
+   "find": "if (std::abs(covered[f] - DoubleArea(floors[f])) > kSameArea)",
+   "replace": "if (covered[f] - DoubleArea(floors[f]) > kSameArea)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav floors: polygons and cells that are not the same*",
    "expect": "CHECK\\( FloorsRefusal\\(bare\\) == \"floors\\[3\\]\" \\)"

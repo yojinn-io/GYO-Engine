@@ -121,7 +121,7 @@ struct Path final {
     // The start (on the surface), every turn, and the end, which is left out where it is the start. A body goes straight
     // from each to the next.
     std::vector<Math::Vec3> points;
-    // The sum of the straight parts.
+    // The sum of the straight parts, heights included.
     float length = 0.0F;
     PathEnd end = PathEnd::Goal;
 };
@@ -142,7 +142,8 @@ private:
 };
 
 // The walkable point nearest to point within reach, or nothing. Each polygon offers its point nearest sideways, on the
-// floor there (where two floors meet, the one nearer in height); the one with the shortest distance wins. InvalidQuery
+// floor there (where two floors meet, the one nearer in height), and no other: where that floor is out of reach up or
+// down, another floor under the same polygon is not looked for. The one with the shortest distance wins. InvalidQuery
 // for a coordinate that is not finite or a reach that is not finite and 0 or more.
 [[nodiscard]] NavigationResult<std::optional<Math::Vec3>> NearestPoint(const NavMesh& mesh, Math::Vec3 point,
                                                                        SearchReach reach);

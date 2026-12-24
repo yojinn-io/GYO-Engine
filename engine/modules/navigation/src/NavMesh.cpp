@@ -74,7 +74,8 @@ private:
     std::uint32_t floor_ = kNone;
 };
 
-Math::Vec3d NearestAtOwnHeight(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
+// Which floor it is on, and so its height, is asked by OnFloorUnder.
+Math::Vec3d NearestSideways(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
     const std::span<const NavMesh::Edge> edges = mesh.Edges(polygon);
     return NearestInConvex(
         edges.size(), [&](const std::size_t i) -> const Math::Vec3d& { return mesh.Vertex(edges[i].vertex); }, point);
@@ -103,6 +104,7 @@ NavigationResult<NavMesh> NavMesh::Build(const NavMeshDocument& document, const 
             return Base::Err(NavigationError::Make(NavigationErrorCode::InvalidNavTile,
                                                    "the tile is not the one the index names (its at or its SHA-256)", entry.file));
         }
+        GYO_ASSERT(tile.polygonFloors.size() == tile.polygons.size());
         const auto firstVertex = static_cast<std::uint32_t>(mesh.vertices_.size());
         for (const Math::Vec3i& v : tile.vertices) mesh.vertices_.push_back({v.x * horizontal, v.y * vertical, v.z * horizontal});
         // The polygon that has each directed side; its neighbour has the side the other way round.
@@ -159,7 +161,7 @@ Math::Vec3d NearestOnSegment(const Math::Vec3d& from, const Math::Vec3d& to, con
 }
 
 SurfacePoint NearestInPolygon(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
-    const Math::Vec3d on = NearestAtOwnHeight(mesh, polygon, point);
+    const Math::Vec3d on = NearestSideways(mesh, polygon, point);
     return {OnFloorUnder(mesh, polygon, on, point.y), polygon};
 }
 
@@ -168,7 +170,7 @@ std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Ve
     std::optional<SurfacePoint> nearest;
     double shortest = 0.0;
     for (std::uint32_t polygon = 0; polygon < mesh.PolygonCount(); ++polygon) {
-        const Math::Vec3d on = NearestAtOwnHeight(mesh, polygon, point);
+        const Math::Vec3d on = NearestSideways(mesh, polygon, point);
         if (SidewaysSquared(on, point) > sideways) continue;
         const Math::Vec3d position = OnFloorUnder(mesh, polygon, on, point.y);
         if (std::abs(position.y - point.y) > reach.vertical) continue;

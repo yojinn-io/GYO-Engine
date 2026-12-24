@@ -74,7 +74,7 @@ std::vector<FloorRectangle> FloorsOf(std::vector<Recast::WalkableCell> cells) {
 }
 
 // Twice the area a convex counter-clockwise polygon and a floor share: the polygon cut off along each side of the floor.
-double SharedArea(const std::vector<Math::Vec3i>& corners, const FloorRectangle& floor) {
+double DoubleSharedArea(const std::vector<Math::Vec3i>& corners, const FloorRectangle& floor) {
     using Point = std::pair<double, double>;
     std::vector<Point> left;
     for (const Math::Vec3i& corner : corners) left.push_back({corner.x, corner.z});
@@ -106,7 +106,7 @@ double SharedArea(const std::vector<Math::Vec3i>& corners, const FloorRectangle&
     return area;
 }
 
-double AreaOf(const std::vector<Math::Vec3i>& corners) {
+double DoubleArea(const std::vector<Math::Vec3i>& corners) {
     std::int64_t area = 0;
     for (std::size_t i = 1; i + 1 < corners.size(); ++i) {
         const Math::Vec3i a = corners[i] - corners[0];
@@ -116,7 +116,7 @@ double AreaOf(const std::vector<Math::Vec3i>& corners) {
     return static_cast<double>(area);
 }
 
-double AreaOf(const FloorRectangle& floor) {
+double DoubleArea(const FloorRectangle& floor) {
     const Math::Vec2i size = floor.maximum - floor.minimum;
     return 2.0 * size.x * size.y;
 }
@@ -131,14 +131,21 @@ Error NotTheFloors(const char* const which, const std::size_t index) {
 Result<Nav::NavTileDocument> TileOf(const Nav::NavTileKey at, const Recast::WalkableSurface& surface) {
     // Doubled, in cells: above what rounding adds up to over a whole tile, and below what a missing cell leaves.
     constexpr double kSameArea = 1e-4;
+    // The least a polygon and a floor share, if anything, is 1 / (4096 x 4096): what a side between whole points cuts off
+    // a corner. Rounding alone stays below this.
+    constexpr double kNoArea = 1e-8;
     Nav::NavTileDocument tile{at, surface.vertices, surface.polygons, {}, {}, {}};
 
     std::vector<FloorRectangle> floors = FloorsOf(surface.cells);
     // A single cell has no polygon (WalkableSurface::cells), so nobody can be sent to its floor.
-    const std::set<std::uint32_t> regions(surface.regions.begin(), surface.regions.end());
-    std::erase_if(floors, [&](const FloorRectangle& floor) {
-        return !regions.contains(floor.region) && floor.maximum == floor.minimum + Math::Vec2i{1, 1};
-    });
+    std::set<std::uint32_t> noPolygon;
+    std::map<std::uint32_t, int> cells;
+    for (const Recast::WalkableCell& cell : surface.cells) ++cells[cell.region];
+    for (const auto& [region, count] : cells) {
+        if (count == 1) noPolygon.insert(region);
+    }
+    for (const std::uint32_t region : surface.regions) noPolygon.erase(region);
+    std::erase_if(floors, [&](const FloorRectangle& floor) { return noPolygon.contains(floor.region); });
 
     std::map<std::tuple<std::int32_t, std::int32_t, std::int32_t>, std::uint32_t> known;
     const auto key = [](const Math::Vec3i corner) { return std::tuple{corner.x, corner.y, corner.z}; };
@@ -162,16 +169,15 @@ Result<Nav::NavTileDocument> TileOf(const Nav::NavTileKey at, const Recast::Walk
         const auto ofRegion = std::ranges::equal_range(floors, surface.regions[p], {}, &FloorRectangle::region);
         for (const FloorRectangle& floor : ofRegion) {
             const auto index = static_cast<std::size_t>(&floor - floors.data());
-            const double shared = SharedArea(corners, floor);
+            const double shared = DoubleSharedArea(corners, floor);
             found += shared;
             covered[index] += shared;
-            // Less is a sliver no wider than what a caller's own rounding moves a point by.
-            if (shared > kSameArea) under.push_back(static_cast<std::uint32_t>(index));
+            if (shared > kNoArea) under.push_back(static_cast<std::uint32_t>(index));
         }
-        if (std::abs(found - AreaOf(corners)) > kSameArea) return Base::Err(NotTheFloors("polygons", p));
+        if (std::abs(found - DoubleArea(corners)) > kSameArea) return Base::Err(NotTheFloors("polygons", p));
     }
     for (std::size_t f = 0; f < floors.size(); ++f) {
-        if (std::abs(covered[f] - AreaOf(floors[f])) > kSameArea) return Base::Err(NotTheFloors("floors", f));
+        if (std::abs(covered[f] - DoubleArea(floors[f])) > kSameArea) return Base::Err(NotTheFloors("floors", f));
     }
     return tile;
 }

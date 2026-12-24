@@ -212,6 +212,33 @@
    "expect": "CHECK\\( Find\\(Build\\(surface\\)"
   },
   {
+   "id": "nav-way-by-travelled",
+   "what": "of two ways to a polygon the one shorter so far is kept, though the other is shorter in all",
+   "guards": [
+    "navigation-2-declaration 5",
+    "navigation RC-NV2"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "!(estimate < visit.estimate)",
+   "replace": "!(travelled < visit.travelled)",
+   "target": "gyo_navigation_tests",
+   "cases": "path: of two ways to a polygon*",
+   "expect": "CHECK\\( path->length == doctest::Approx"
+  },
+  {
+   "id": "nav-end-on-the-corners-floor",
+   "what": "a path that turns at the goal itself ends on the corner's floor, not on the one asked for",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "    if (points.size() > 1) points.back() = finishing;\n",
+   "replace": "    (void)finishing;\n",
+   "target": "gyo_navigation_tests",
+   "cases": "path: ends on the floor asked for*",
+   "expect": "CHECK\\( Text\\(\\*path\\) == "
+  },
+  {
    "id": "nav-link-physics",
    "what": "NV-1: the Module links physics_3d",
    "guards": [

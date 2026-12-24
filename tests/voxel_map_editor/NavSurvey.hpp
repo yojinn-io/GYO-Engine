@@ -339,8 +339,8 @@ inline Agreement CompareWithSolids(const BakedSurface& surface) {
                 }
                 // Too low to stand up in.
                 if (solids.Touches({x, floor, z}, 0.001)) continue;
-                // An edge is that of a cell, whose middle is half a cell nearer.
-                const bool explained = solids.Touches({x, floor, z}, radius + 1.5 * size) || nearEdge({x, floor, z}, radius + size);
+                // An edge is where one cannot go on to the next cell, whose middle is a cell farther.
+                const bool explained = solids.Touches({x, floor, z}, radius + 1.5 * size) || nearEdge({x, floor, z}, radius + 0.5 * size);
                 if (!explained) ++agreement.unexplained;
             }
         }
@@ -369,11 +369,11 @@ private:
 // path runs along the side of a step the lower floor can end earlier than the higher one, so the solids alone do not
 // say what the body stands on.
 inline std::vector<double> SurfaceFloorsAt(const BakedSurface& surface, const double x, const double z) {
-    constexpr double kTouching = 1e-5;
+    constexpr double kBeside = 1e-5;
     const SurfaceCells& cells = surface.cells;
     std::vector<double> floors;
-    for (const double atX : {x - kTouching, x + kTouching}) {
-        for (const double atZ : {z - kTouching, z + kTouching}) {
+    for (const double atX : {x - kBeside, x + kBeside}) {
+        for (const double atZ : {z - kBeside, z + kBeside}) {
             for (const int cell : cells.At(cells.CellOf(atX), cells.CellOf(atZ))) floors.push_back(cells.All()[static_cast<std::size_t>(cell)].floor);
         }
     }

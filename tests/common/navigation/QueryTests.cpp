@@ -212,23 +212,40 @@ TEST_CASE("path: along the line of a side straight, not to a farther corner and 
     CHECK(Find(Build(Draw({"0.", "00"})), {2, 0, 1}, {0.5F, 0, 1}) == "Goal 2,0,1 1,0,1 0.5,0,1");
 }
 
-// The corner (1, 1) of the L is a vertex of three polygons; under each lies a floor of another height.
-TEST_CASE("path: starts, turns and ends on the floor, whatever the height of the polygons") {
+namespace {
+
+// An L whose corner (1, 1) is a vertex of three polygons at 0; under each lies a floor of another height.
+Surface UnevenL() {
     Surface surface = Draw({"0..", "0..", "000"});
-    const auto raise = [&](const std::size_t floor, const std::int32_t height) {
+    // By row from the top: the two of the arm, the corner's, and the two beside it.
+    constexpr std::int32_t kHeights[] = {0, 0, 1, 2, 3};
+    for (std::size_t floor = 0; floor < surface.tile.floors.size(); ++floor) {
         for (std::uint32_t& vertex : surface.tile.floors[floor]) {
             Math::Vec3i at = surface.tile.vertices[vertex];
-            at.y = height;
+            at.y = kHeights[floor];
             surface.tile.vertices.push_back(at);
             vertex = static_cast<std::uint32_t>(surface.tile.vertices.size() - 1);
         }
-    };
-    // By row from the top: the two of the arm, the corner's, and the two beside it. Each with vertices of its own.
-    raise(0, 0);
-    raise(1, 0);
-    raise(2, 1);
-    raise(3, 2);
-    raise(4, 3);
+    }
+    return surface;
+}
+
+} // namespace
+
+TEST_CASE("path: ends on the floor asked for where it turns at the goal itself") {
+    const NavMesh mesh = Build(UnevenL());
+    for (const float height : {0.0F, 1.0F, 2.0F}) {
+        PathSearch search;
+        const auto path = FindPath(mesh, search, {0.5F, 0, 2.5F}, {1, height, 1}, {});
+        REQUIRE(path.has_value());
+        CHECK(Text(*path) == "Goal 0.5,0,2.5 " + Text(Math::Vec3{1, height, 1}));
+        CHECK(path->length == doctest::Approx(std::sqrt(0.25 + 2.25 + height * height)));
+    }
+    CHECK(Find(mesh, {1, 2, 1}, {1, 1, 1}) == "Goal 1,2,1");
+}
+
+TEST_CASE("path: starts, turns and ends on the floor, whatever the height of the polygons") {
+    Surface surface = UnevenL();
     const auto corner = [&](const std::int32_t height) {
         for (const std::uint32_t vertex : surface.tile.polygons[2]) {
             Math::Vec3i& at = surface.tile.vertices[vertex];
@@ -268,6 +285,16 @@ TEST_CASE("path: takes the slanting way when it is the shorter") {
     const double shortest = std::sqrt(1.5 * 1.5 + 1.5 * 1.5) + std::sqrt(1.5 * 1.5 + 0.5 * 0.5);
     CHECK(length({0.5F, 0, 2.5F}, {3.5F, 0, 0.5F}) == doctest::Approx(shortest));
     CHECK(length({3.5F, 0, 0.5F}, {0.5F, 0, 2.5F}) == doctest::Approx(shortest));
+}
+
+// The square at (1, 2) is entered from the left at its corner (1, 2), and from below at its corner (2, 2): the longer way
+// so far, and the shorter in all.
+TEST_CASE("path: of two ways to a polygon keeps the one shorter in all, not the one shorter so far") {
+    const NavMesh mesh = Build(Draw({"0000", "00.0", "0..0"}));
+    PathSearch search;
+    const auto path = FindPath(mesh, search, {0.5F, 0, 0.5F}, {3.5F, 0, 0.5F}, {});
+    REQUIRE(path.has_value());
+    CHECK(path->length == doctest::Approx(std::sqrt(1.5 * 1.5 + 1.5 * 1.5) + 1.0 + std::sqrt(0.5 * 0.5 + 1.5 * 1.5)));
 }
 
 TEST_CASE("path: chooses by the length sideways, whatever the height on the way") {
