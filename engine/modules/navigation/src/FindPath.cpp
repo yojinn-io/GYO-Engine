@@ -37,7 +37,7 @@ bool Later(const Open& a, const Open& b) {
     return a.estimate != b.estimate ? a.estimate > b.estimate : a.polygon > b.polygon;
 }
 
-// The two ends of a side, as whoever walks out of the polygon through it sees them.
+// The two ends of a side, on the floor, as whoever walks out of the polygon through it sees them.
 struct Portal final {
     Math::Vec3d left{};
     Math::Vec3d right{};
@@ -46,7 +46,7 @@ struct Portal final {
 Portal PortalOf(const NavMesh& mesh, const std::uint32_t polygon, const std::size_t side) {
     const auto edges = mesh.Edges(polygon);
     // Counter-clockwise, so the side runs from the walker's right to the left.
-    return {mesh.Vertex(edges[(side + 1) % edges.size()].vertex), mesh.Vertex(edges[side].vertex)};
+    return {mesh.OnFloor(edges[(side + 1) % edges.size()].vertex), mesh.OnFloor(edges[side].vertex)};
 }
 
 bool Same(const Math::Vec3d& a, const Math::Vec3d& b) { return a.x == b.x && a.z == b.z; }
@@ -70,9 +70,8 @@ void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::ve
     for (std::size_t i = 0; i <= portals.size(); ++i) {
         const Portal next = portal(i);
         // Standing on the first side is being through it: its ends lie both ways from there, which is no funnel.
-        constexpr double kOnSide = 1.0e-12;  // a micrometre, squared
         if (i == 0 && !portals.empty() &&
-            Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < kOnSide) continue;
+            Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < Detail::kOnSide) continue;
         if (Detail::Turn(apex, funnel.right, next.right) >= 0.0) {
             if (Same(apex, funnel.right) || Detail::Turn(apex, funnel.left, next.right) < 0.0) {
                 funnel.right = next.right;
@@ -139,12 +138,12 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
         Visit& visit = memory.visits[polygon];
         if (visit.search == memory.search && !(travelled < visit.travelled)) return;
         visit = {memory.search, entry, travelled, by, side};
-        memory.open.push_back({travelled + Math::Length(last->position - entry), travelled, polygon});
+        memory.open.push_back({travelled + Math::Length(last->onPolygon - entry), travelled, polygon});
         std::push_heap(memory.open.begin(), memory.open.end(), Later);
     };
 
     PathEnd end = PathEnd::NearestReachable;
-    come(first->polygon, first->position, 0.0, NavMesh::kNoPolygon, 0);
+    come(first->polygon, first->onPolygon, 0.0, NavMesh::kNoPolygon, 0);
     while (!memory.open.empty()) {
         std::pop_heap(memory.open.begin(), memory.open.end(), Later);
         const Open best = memory.open.back();
@@ -174,10 +173,10 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
     if (end != PathEnd::Goal) {
         double shortest = std::numeric_limits<double>::infinity();
         for (const std::uint32_t polygon : memory.lookedAt) {
-            const Math::Vec3d on = Detail::NearestInPolygon(mesh, polygon, last->position);
-            const double distance = Math::LengthSquared(on - last->position);
+            const Detail::SurfacePoint on = Detail::NearestInPolygon(mesh, polygon, last->position);
+            const double distance = Math::LengthSquared(on.position - last->position);
             if (distance < shortest) {
-                finish = {on, polygon};
+                finish = on;
                 shortest = distance;
             }
         }

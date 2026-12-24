@@ -17,8 +17,9 @@
 // Asking a baked walkable surface (docs/architecture/target/v2/navigation.zh-Hant.md): the walkable point nearest to a
 // point, and the path from one point to another. Pure functions: the same mesh and question give the same answer.
 //
-// What the answers do not know: things that are not in the baked map (doors, other bodies) are the caller's, and a
-// path's heights are the surface's, so whoever follows it still stands on the ground by its own rules.
+// What the answers do not know: things that are not in the baked map (doors, other bodies) are the caller's. The points
+// they give are on the floor; between two points of a path the floor can go up and down by steps, so whoever follows it
+// still stands on the ground by its own rules.
 
 namespace GYO::Engine::Navigation {
 
@@ -46,20 +47,40 @@ public:
 
     [[nodiscard]] std::size_t PolygonCount() const noexcept { return firstEdge_.size() - 1; }
     [[nodiscard]] std::span<const Edge> Edges(const std::uint32_t polygon) const noexcept {
-        return std::span(edges_).subspan(firstEdge_[polygon], firstEdge_[polygon + 1] - firstEdge_[polygon]);
+        return Part(edges_, firstEdge_, polygon);
     }
     // In the world.
     [[nodiscard]] const Math::Vec3d& Vertex(const std::uint32_t vertex) const noexcept { return vertices_[vertex]; }
+    // The floors under a polygon, and the vertices of a floor.
+    [[nodiscard]] std::span<const std::uint32_t> FloorsUnder(const std::uint32_t polygon) const noexcept {
+        return Part(floorsUnder_, firstFloorUnder_, polygon);
+    }
+    [[nodiscard]] std::span<const std::uint32_t> Floor(const std::uint32_t floor) const noexcept {
+        return Part(floorVertices_, firstFloorVertex_, floor);
+    }
+    // A polygon's vertex at the height of a floor there. Several can meet in it: the one nearest to the vertex's own height.
+    [[nodiscard]] const Math::Vec3d& OnFloor(const std::uint32_t vertex) const noexcept { return onFloor_[vertex]; }
 
 private:
     NavMesh() = default;
 
+    // List i of the lists written one after another in all: from first[i] up to first[i + 1].
+    template <class T>
+    [[nodiscard]] static std::span<const T> Part(const std::vector<T>& all, const std::vector<std::uint32_t>& first,
+                                                 const std::uint32_t i) noexcept {
+        return std::span(all).subspan(first[i], first[i + 1] - first[i]);
+    }
+
     NavBody body_;
     std::string mapSha256_;
     std::vector<Math::Vec3d> vertices_;
+    std::vector<Math::Vec3d> onFloor_;
     std::vector<Edge> edges_;
-    // One more than the polygons: polygon p has edges_[firstEdge_[p]] up to edges_[firstEdge_[p + 1]].
     std::vector<std::uint32_t> firstEdge_{0};
+    std::vector<std::uint32_t> floorVertices_;
+    std::vector<std::uint32_t> firstFloorVertex_{0};
+    std::vector<std::uint32_t> floorsUnder_;
+    std::vector<std::uint32_t> firstFloorUnder_{0};
 };
 
 // How far the walkable surface may be from a given point, in world units, sideways and up or down. The default asks
@@ -120,8 +141,8 @@ private:
     std::unique_ptr<Memory> memory_;
 };
 
-// The walkable point nearest to point within reach, or nothing. Each polygon offers its point nearest sideways, at the
-// surface's height there; the one with the shortest distance wins. InvalidQuery for a coordinate that is not finite or
+// The walkable point nearest to point within reach, or nothing. Each polygon offers its point nearest sideways, on the
+// floor there (where two floors meet, the one nearer in height); the one with the shortest distance wins. InvalidQuery for a coordinate that is not finite or
 // a reach that is not finite and 0 or more.
 [[nodiscard]] NavigationResult<std::optional<Math::Vec3>> NearestPoint(const NavMesh& mesh, Math::Vec3 point,
                                                                        SearchReach reach);

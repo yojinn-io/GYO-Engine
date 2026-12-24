@@ -1,6 +1,7 @@
 // The navigation bake (tools/voxel_map_editor/include/voxel_map_editor/NavBake.hpp; navigation.zh-Hant.md, "The tool"):
 // the author's files rule by rule, the surface against the boxes it was baked from, a body moved along its paths, and
 // data that is out of date.
+#include "NavFloors.hpp"
 #include "NavSurvey.hpp"
 #include "SurfaceRefusal.hpp"
 #include "TestSupport.hpp"
@@ -86,14 +87,17 @@ std::vector<Aabbd> Mixed() {
 void CheckSurface(const BakedSurface& surface) {
     const Agreement agreement = CompareWithSolids(surface);
     CHECK(agreement.walkable > 0);
+    CHECK(agreement.walkable == agreement.area);
     CHECK(agreement.unsafe == 0);
     CHECK(agreement.unexplained == 0);
 }
 
 struct Walked final {
     int reached = 0;
-    // How deep the body was in a solid at worst.
-    double deepest = 0.0;
+    // Reached, or not, against what the cells are.
+    int wrong = 0;
+    // At worst.
+    Followed followed;
 };
 
 Walked Walk(const BakedSurface& surface, const int pairs) {
@@ -107,8 +111,13 @@ Walked Walk(const BakedSurface& surface, const int pairs) {
         CAPTURE(i);
         const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, surface.source.body.maxStep}, 0});
         REQUIRE(path.has_value());
-        if (path->end == Nav::PathEnd::Goal) ++walked.reached;
-        walked.deepest = std::max(walked.deepest, DeepestOnPath(surface, solids, *path));
+        const bool reached = path->end == Nav::PathEnd::Goal;
+        if (reached) ++walked.reached;
+        if (reached != surface.cells.Joined(start, goal)) ++walked.wrong;
+        const Followed followed = Follow(surface, solids, *path);
+        walked.followed.deepest = std::max(walked.followed.deepest, followed.deepest);
+        walked.followed.offFloor = std::max(walked.followed.offFloor, followed.offFloor);
+        walked.followed.offFeet = std::max(walked.followed.offFeet, followed.offFeet);
     }
     return walked;
 }
@@ -119,7 +128,10 @@ constexpr double kTouching = 1e-3;
 void CheckPaths(const BakedSurface& surface, const int pairs) {
     const Walked walked = Walk(surface, pairs);
     CHECK(walked.reached > pairs / 2);
-    CHECK(walked.deepest < kTouching);
+    CHECK(walked.wrong == 0);
+    CHECK(walked.followed.deepest < kTouching);
+    CHECK(walked.followed.offFloor < kSameHeight);
+    CHECK(walked.followed.offFeet < surface.source.body.maxStep + kSameHeight);
 }
 
 } // namespace
@@ -198,11 +210,74 @@ TEST_CASE("nav bake: a surface one cell too large is found by moving the body") 
         narrow.body.radius = radius - static_cast<float>(narrow.voxel.size);
         BakedSurface surface = BakeSurface(narrow);
         surface.source.body.radius = radius;
-        const double deepest = Walk(surface, 1000).deepest;
+        const double deepest = Walk(surface, 1000).followed.deepest;
         CAPTURE(solids.size());
         CHECK(deepest > kTouching);
         CHECK(std::isfinite(deepest));
     }
+}
+
+namespace {
+
+namespace Recast = GYO::Plugins::Recast;
+
+// Two regions, 4 x 2 cells and 4 x 1: the first is two polygons parted by a slanting side over floors at 0 and 1, the
+// second lies over its left half, 40 up.
+Recast::WalkableSurface TwoRegions() {
+    Recast::WalkableSurface surface;
+    surface.vertices = {{0, 0, 0}, {4, 1, 0}, {4, 1, 2}, {0, 0, 2}, {1, 0, 0}, {3, 1, 2}, {0, 40, 0}, {2, 40, 0}, {2, 40, 1}, {0, 40, 1}};
+    surface.polygons = {{0, 4, 5, 3}, {4, 1, 2, 5}, {6, 7, 8, 9}};
+    surface.regions = {1, 1, 2};
+    for (int z = 0; z < 2; ++z) {
+        for (int x = 0; x < 4; ++x) surface.cells.push_back({{x, x < 2 ? 0 : 1, z}, 1});
+    }
+    surface.cells.push_back({{0, 40, 0}, 2});
+    surface.cells.push_back({{1, 40, 0}, 2});
+    // A single cell, which has no polygon.
+    surface.cells.push_back({{9, 0, 9}, 3});
+    return surface;
+}
+
+std::string FloorsRefusal(const Recast::WalkableSurface& surface) {
+    const auto tile = TileOf({0, 0}, surface);
+    if (tile) return "accepted";
+    CHECK(tile.error().code == ErrorCode::BuildRefused);
+    return tile.error().detail;
+}
+
+} // namespace
+
+TEST_CASE("nav floors: cells of one region and height are one floor, listed under every polygon over it") {
+    const Recast::WalkableSurface surface = TwoRegions();
+    const auto tile = TileOf({2, -1}, surface);
+    REQUIRE(tile.has_value());
+    CHECK(tile->at == Nav::NavTileKey{2, -1});
+    CHECK(tile->polygons == surface.polygons);
+    const auto corners = [&](const std::size_t floor) {
+        std::vector<Math::Vec3i> at;
+        for (const std::uint32_t vertex : tile->floors[floor]) at.push_back(tile->vertices[vertex]);
+        return at;
+    };
+    REQUIRE(tile->floors.size() == 3);
+    CHECK(corners(0) == std::vector<Math::Vec3i>{{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0, 0, 2}});
+    CHECK(corners(1) == std::vector<Math::Vec3i>{{2, 1, 0}, {4, 1, 0}, {4, 1, 2}, {2, 1, 2}});
+    CHECK(corners(2) == std::vector<Math::Vec3i>{{0, 40, 0}, {2, 40, 0}, {2, 40, 1}, {0, 40, 1}});
+    CHECK(tile->polygonFloors == std::vector<std::vector<std::uint32_t>>{{0, 1}, {0, 1}, {2}});
+    // The ten there were, and the four corners that were not among them.
+    CHECK(tile->vertices.size() == 14);
+}
+
+TEST_CASE("nav floors: polygons and cells that are not the same are refused, with the one that is wrong") {
+    CHECK(FloorsRefusal(TwoRegions()) == "accepted");
+    Recast::WalkableSurface missing = TwoRegions();
+    missing.cells.erase(missing.cells.begin() + 7);
+    CHECK(FloorsRefusal(missing) == "polygons[1]");
+    Recast::WalkableSurface more = TwoRegions();
+    more.cells.push_back({{4, 1, 0}, 1});
+    CHECK(FloorsRefusal(more).starts_with("floors["));
+    Recast::WalkableSurface bare = TwoRegions();
+    bare.cells.push_back({{10, 0, 9}, 3});
+    CHECK(FloorsRefusal(bare) == "floors[3]");
 }
 
 TEST_CASE("nav bake: takes a step of max_step and no more") {
@@ -231,6 +306,10 @@ TEST_CASE("nav bake: what cannot be baked is refused") {
     CHECK(refusal(HumanSource({Ground(0.25)})) == "the body 'human' can stand nowhere");
     CHECK(refusal(HumanSource({Ground(513)})) ==
           "the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed");
+    // Sideways it is either side, up it is the height.
+    for (const Aabbd& solid : {Aabbd{{0, -1, 0}, {513, 0, 1}}, Aabbd{{0, -1, 0}, {1, 0, 513}}, Aabbd{{0, 0, 0}, {1, 512, 1}}}) {
+        CHECK(refusal(HumanSource({solid})).starts_with("the solids span more cells"));
+    }
     CHECK(BakeNav(HumanSource({{{0, -1, 0}, {512, 0, 1}}})).has_value());
     CHECK(refusal(HumanSource({Ground(131072)})).starts_with("the solids span more cells"));
     CHECK(refusal(HumanSource({Ground(200000)})) == "a solid is more than 2^20 cells from the origin");
@@ -370,7 +449,7 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     Write(work / "bodies.json", kBodies);
     CHECK(stale().empty());
     Write(directory + "/nav.json", Replaced(baked->index, std::string(kNavBuildVersion), "voxel_map_editor nav 0"));
-    CHECK(stale() == std::vector<std::string>{"it was baked by 'voxel_map_editor nav 0', this is 'voxel_map_editor nav 1'"});
+    CHECK(stale() == std::vector<std::string>{"it was baked by 'voxel_map_editor nav 0', this is 'voxel_map_editor nav 2'"});
     Write(directory + "/nav.json", baked->index);
     grid.Set({6, 0, 6}, {1, 0});
     saveMap();
@@ -431,37 +510,38 @@ TEST_CASE("nav files: inputs that do not fit together are refused") {
     CHECK(ReadNavSource(inputs).error().code == ErrorCode::ReadFailed);
 }
 
-#if defined(GYO_SHIPPED_MAP)
-// The training arena as it ships, with its own settings.
-TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") {
-    const auto source = ReadNavSource({GYO_SHIPPED_MAP, GYO_SHIPPED_MAP_SETTINGS, GYO_SHIPPED_MAP_BODIES});
+#if defined(GYO_SHIPPED_MAPS)
+// Maps as they ship, with their own settings: what the bake promises, and how long the paths are.
+void CheckShipped(const std::string& map, const int baselinePairs) {
+    const auto source = ReadNavSource({GYO_SHIPPED_MAPS "/" + map, GYO_SHIPPED_MAP_SETTINGS "/" + map + ".nav.json", GYO_SHIPPED_MAP_BODIES});
     REQUIRE_MESSAGE(source.has_value(), (source ? std::string() : GYO::Engine::Base::Describe(source.error())));
     const BakedSurface surface = BakeSurface(*source);
     CheckSurface(surface);
     CheckPaths(surface, 1000);
 
-    const FlatBaseline baseline(surface);
     SurfacePoints points(surface, 23);
-    // The tops of the walls are surface too, but the baseline knows the ground only.
-    points.KeepHeight(0.0F);
     Nav::PathSearch search;
-    constexpr int kPairs = 200;
     std::vector<double> ratios;
-    for (int i = 0; i < kPairs; ++i) {
+    for (int i = 0; i < baselinePairs; ++i) {
         const Math::Vec3 start = points.Next();
         const Math::Vec3 goal = points.Next();
-        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, 0.5F}, 0});
+        if (!surface.cells.Joined(start, goal)) continue;
+        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
         REQUIRE(path.has_value());
-        const double shortest = baseline.Length(start, goal);
-        CHECK((path->end == Nav::PathEnd::Goal) == (shortest >= 0.0));
-        if (shortest > 0.0) ratios.push_back(path->length / shortest);
+        const double shortest = BaselineLength(surface.cells, start, goal);
+        if (shortest > 0.0) ratios.push_back(LengthOf(*path) / shortest);
     }
     std::sort(ratios.begin(), ratios.end());
-    REQUIRE(ratios.size() > kPairs / 2);
+    REQUIRE(static_cast<int>(ratios.size()) > baselinePairs / 2);
     const auto longer = std::count_if(ratios.begin(), ratios.end(), [](const double ratio) { return ratio > 1.1; });
-    MESSAGE("path length / shortest: median " << ratios[ratios.size() / 2] << ", p95 " << ratios[ratios.size() * 95 / 100] << ", most "
-                                              << ratios.back() << "; over 1.1: " << longer << " of " << ratios.size());
+    MESSAGE(map << ": path length / shortest: median " << ratios[ratios.size() / 2] << ", p95 " << ratios[ratios.size() * 95 / 100] << ", most "
+                << ratios.back() << "; over 1.1: " << longer << " of " << ratios.size());
     // The declaration's limit (navigation-declaration.zh-Hant.md, section 8).
     CHECK(static_cast<double>(longer) <= 0.05 * static_cast<double>(ratios.size()));
 }
+
+TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") { CheckShipped("pvp_arena", 200); }
+
+// Stairs, slopes of steps and trees: 1,250 polygons over floors of many heights.
+TEST_CASE("nav bake: the biome: the surface, the paths, and their length against the shortest") { CheckShipped("biome", 100); }
 #endif

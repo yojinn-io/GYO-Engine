@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -9,6 +10,84 @@
 #include "engine/base/Assert.hpp"
 
 namespace GYO::Engine::Navigation {
+
+namespace {
+
+// The point of a convex polygon nearest sideways to point, at the polygon's height there; vertex(i) is its i-th vertex.
+template <class VertexAt>
+Math::Vec3d NearestInConvex(const std::size_t count, const VertexAt& vertex, const Math::Vec3d& point) {
+    const Math::Vec3d& apex = vertex(0);
+    // Over the polygon: the height of the fan's triangle there.
+    for (std::size_t i = 1; i + 1 < count; ++i) {
+        const Math::Vec3d& b = vertex(i);
+        const Math::Vec3d& c = vertex(i + 1);
+        const double area = Detail::Turn(apex, b, c);
+        const double u = Detail::Turn(apex, point, c);
+        const double v = Detail::Turn(apex, b, point);
+        if (area > 0.0 && u >= 0.0 && v >= 0.0 && u + v <= area) {
+            return {point.x, apex.y + ((b.y - apex.y) * u + (c.y - apex.y) * v) / area, point.z};
+        }
+    }
+    // Beside it: the nearest point of its sides.
+    Math::Vec3d nearest{};
+    double shortest = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const Math::Vec3d on = Detail::NearestOnSegment(vertex(i), vertex((i + 1) % count), point);
+        const double distance = Detail::SidewaysSquared(on, point);
+        if (i == 0 || distance < shortest) {
+            nearest = on;
+            shortest = distance;
+        }
+    }
+    return nearest;
+}
+
+// The floor a point stands on, of those it is shown: the nearest sideways, then in height, then the lowest index.
+class Standing final {
+public:
+    Standing(const NavMesh& mesh, const Math::Vec3d& point) : mesh_(mesh), point_(point), height_(point.y) {}
+
+    void Consider(const std::uint32_t floor) {
+        const std::span<const std::uint32_t> vertices = mesh_.Floor(floor);
+        const Math::Vec3d on = NearestInConvex(
+            vertices.size(), [&](const std::size_t i) -> const Math::Vec3d& { return mesh_.Vertex(vertices[i]); }, point_);
+        // As near as rounding leaves a point on a floor's side is on it.
+        const double squared = Detail::SidewaysSquared(on, point_);
+        const double away = squared < Detail::kOnSide ? 0.0 : squared;
+        const double apart = std::abs(on.y - point_.y);
+        if (floor_ != kNone && std::tie(away_, apart_, floor_) <= std::tie(away, apart, floor)) return;
+        away_ = away;
+        apart_ = apart;
+        floor_ = floor;
+        height_ = on.y;
+    }
+    [[nodiscard]] Math::Vec3d Point() const noexcept { return {point_.x, height_, point_.z}; }
+
+private:
+    static constexpr std::uint32_t kNone = 0xFFFFFFFFU;
+
+    const NavMesh& mesh_;
+    Math::Vec3d point_;
+    double away_ = 0.0;
+    double apart_ = 0.0;
+    double height_;
+    std::uint32_t floor_ = kNone;
+};
+
+Math::Vec3d NearestAtOwnHeight(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
+    const std::span<const NavMesh::Edge> edges = mesh.Edges(polygon);
+    return NearestInConvex(
+        edges.size(), [&](const std::size_t i) -> const Math::Vec3d& { return mesh.Vertex(edges[i].vertex); }, point);
+}
+
+// on: a point of the polygon; height: which of the floors that meet there.
+Math::Vec3d OnFloorUnder(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& on, const double height) {
+    Standing standing(mesh, {on.x, height, on.z});
+    for (const std::uint32_t floor : mesh.FloorsUnder(polygon)) standing.Consider(floor);
+    return standing.Point();
+}
+
+} // namespace
 
 NavigationResult<NavMesh> NavMesh::Build(const NavMeshDocument& document, const std::span<const NavTileDocument* const> tiles) {
     GYO_ASSERT(tiles.size() == document.tiles.size());
@@ -45,7 +124,27 @@ NavigationResult<NavMesh> NavMesh::Build(const NavMeshDocument& document, const 
                 if (across != polygonOf.end()) mesh.edges_[edge].neighbour = across->second;
             }
         }
+        const auto firstFloor = static_cast<std::uint32_t>(mesh.firstFloorVertex_.size() - 1);
+        for (const NavPolygon& floor : tile.floors) {
+            for (const std::uint32_t vertex : floor) mesh.floorVertices_.push_back(firstVertex + vertex);
+            mesh.firstFloorVertex_.push_back(static_cast<std::uint32_t>(mesh.floorVertices_.size()));
+        }
+        for (const std::vector<std::uint32_t>& floors : tile.polygonFloors) {
+            for (const std::uint32_t floor : floors) mesh.floorsUnder_.push_back(firstFloor + floor);
+            mesh.firstFloorUnder_.push_back(static_cast<std::uint32_t>(mesh.floorsUnder_.size()));
+        }
     }
+    // Of all the polygons that meet in a vertex, so that a path turning there gives the same point whichever it goes over.
+    std::vector<Standing> standing;
+    standing.reserve(mesh.vertices_.size());
+    for (const Math::Vec3d& vertex : mesh.vertices_) standing.emplace_back(mesh, vertex);
+    for (std::uint32_t polygon = 0; polygon < mesh.PolygonCount(); ++polygon) {
+        for (const Edge& edge : mesh.Edges(polygon)) {
+            for (const std::uint32_t floor : mesh.FloorsUnder(polygon)) standing[edge.vertex].Consider(floor);
+        }
+    }
+    mesh.onFloor_.reserve(standing.size());
+    for (const Standing& at : standing) mesh.onFloor_.push_back(at.Point());
     return mesh;
 }
 
@@ -59,32 +158,9 @@ Math::Vec3d NearestOnSegment(const Math::Vec3d& from, const Math::Vec3d& to, con
     return from + (to - from) * t;
 }
 
-Math::Vec3d NearestInPolygon(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
-    const std::span<const NavMesh::Edge> edges = mesh.Edges(polygon);
-    const Math::Vec3d& apex = mesh.Vertex(edges[0].vertex);
-    // Over the polygon: the height of the fan's triangle there.
-    for (std::size_t i = 1; i + 1 < edges.size(); ++i) {
-        const Math::Vec3d& b = mesh.Vertex(edges[i].vertex);
-        const Math::Vec3d& c = mesh.Vertex(edges[i + 1].vertex);
-        const double area = Turn(apex, b, c);
-        const double u = Turn(apex, point, c);
-        const double v = Turn(apex, b, point);
-        if (area > 0.0 && u >= 0.0 && v >= 0.0 && u + v <= area) {
-            return {point.x, apex.y + ((b.y - apex.y) * u + (c.y - apex.y) * v) / area, point.z};
-        }
-    }
-    // Beside it: the nearest point of its sides.
-    Math::Vec3d nearest{};
-    double shortest = 0.0;
-    for (std::size_t i = 0; i < edges.size(); ++i) {
-        const Math::Vec3d on = NearestOnSegment(mesh.Vertex(edges[i].vertex), mesh.Vertex(edges[(i + 1) % edges.size()].vertex), point);
-        const double distance = SidewaysSquared(on, point);
-        if (i == 0 || distance < shortest) {
-            nearest = on;
-            shortest = distance;
-        }
-    }
-    return nearest;
+SurfacePoint NearestInPolygon(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
+    const Math::Vec3d on = NearestAtOwnHeight(mesh, polygon, point);
+    return {OnFloorUnder(mesh, polygon, on, point.y), on, polygon};
 }
 
 std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Vec3d& point, const SearchReach reach) {
@@ -92,11 +168,13 @@ std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Ve
     std::optional<SurfacePoint> nearest;
     double shortest = 0.0;
     for (std::uint32_t polygon = 0; polygon < mesh.PolygonCount(); ++polygon) {
-        const Math::Vec3d on = NearestInPolygon(mesh, polygon, point);
-        if (SidewaysSquared(on, point) > sideways || std::abs(on.y - point.y) > reach.vertical) continue;
-        const double distance = Math::LengthSquared(on - point);
+        const Math::Vec3d on = NearestAtOwnHeight(mesh, polygon, point);
+        if (SidewaysSquared(on, point) > sideways) continue;
+        const Math::Vec3d position = OnFloorUnder(mesh, polygon, on, point.y);
+        if (std::abs(position.y - point.y) > reach.vertical) continue;
+        const double distance = Math::LengthSquared(position - point);
         if (!nearest || distance < shortest) {
-            nearest = SurfacePoint{on, polygon};
+            nearest = SurfacePoint{position, on, polygon};
             shortest = distance;
         }
     }

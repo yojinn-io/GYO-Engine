@@ -20,7 +20,7 @@ using namespace GYO::Engine::Navigation;
 namespace {
 
 // Rows from the largest z down, as a map lies on a sheet; '.' is no floor, a digit a floor of that height. Squares
-// side by side share their corners when they have the same height there.
+// side by side share their corners when they have the same height there. Each square is its own floor.
 using Drawing = std::vector<std::string>;
 
 struct Surface final {
@@ -46,6 +46,8 @@ Surface Draw(const Drawing& rows) {
                 if (found.second) surface.tile.vertices.push_back({cornerX, height, cornerZ});
                 polygon.push_back(found.first->second);
             }
+            surface.tile.polygonFloors.push_back({static_cast<std::uint32_t>(surface.tile.floors.size())});
+            surface.tile.floors.push_back(polygon);
             surface.tile.polygons.push_back(polygon);
         }
     }
@@ -125,8 +127,51 @@ TEST_CASE("nearest point: a sloping polygon answers with its height there") {
 TEST_CASE("nearest point: a side straight up is only a point from above") {
     Surface surface = Draw({"0"});
     surface.tile.polygons[0].insert(surface.tile.polygons[0].begin(), 4);
+    surface.tile.floors = surface.tile.polygons;
     surface.tile.vertices.push_back({0, 2, 0});
     CHECK(Nearest(Build(surface), {2, 0, 0.5F}, {1, 0}) == "1,0,0.5");
+}
+
+namespace {
+
+// Stairs: one polygon 4 long going from height 0 to 3, over floors 1 long at 0, 1, 2 and 3.
+Surface Stairs() {
+    Surface surface = Draw({"0123"});
+    const auto vertex = [&](const Math::Vec3i& at) {
+        surface.tile.vertices.push_back(at);
+        return static_cast<std::uint32_t>(surface.tile.vertices.size() - 1);
+    };
+    surface.tile.polygons = {{vertex({0, 0, 0}), vertex({4, 3, 0}), vertex({4, 3, 1}), vertex({0, 0, 1})}};
+    surface.tile.polygonFloors = {{0, 1, 2, 3}};
+    return surface;
+}
+
+} // namespace
+
+TEST_CASE("nearest point: the height is the floor's, and reach is measured from it") {
+    const NavMesh mesh = Build(Stairs());
+    // The polygon is at 0.75 there.
+    CHECK(Nearest(mesh, {1, 0, 0.5F}, {0, 0}) == "1,0,0.5");
+    CHECK(Nearest(mesh, {1.25F, 1, 0.5F}, {0, 0}) == "1.25,1,0.5");
+    CHECK(Nearest(mesh, {3.5F, 2.625F, 0.5F}, {0, 0.25F}) == "nothing");
+    CHECK(Nearest(mesh, {3.5F, 2.625F, 0.5F}, {0, 0.375F}) == "3.5,3,0.5");
+    CHECK(Nearest(mesh, {4.5F, 3, 0.5F}, {0.5F, 0}) == "4,3,0.5");
+}
+
+TEST_CASE("nearest point: where two floors meet, the nearer in height, and the first of two as near") {
+    const NavMesh mesh = Build(Stairs());
+    CHECK(Nearest(mesh, {2, 1, 0.5F}, {0, 5}) == "2,1,0.5");
+    CHECK(Nearest(mesh, {2, 1.75F, 0.5F}, {0, 5}) == "2,2,0.5");
+    CHECK(Nearest(mesh, {2, 1.5F, 0.5F}, {0, 5}) == "2,1,0.5");
+    CHECK(Nearest(mesh, {2, 9, 0.5F}, {0, 9}) == "2,2,0.5");
+}
+
+TEST_CASE("nearest point: over a place no floor is under, the floor nearest sideways") {
+    Surface surface = Stairs();
+    surface.tile.polygonFloors = {{0, 3}};
+    const NavMesh mesh = Build(surface);
+    CHECK(Nearest(mesh, {1.5F, 3, 0.5F}, {0, 9}) == "1.5,0,0.5");
+    CHECK(Nearest(mesh, {2.75F, 0, 0.5F}, {0, 9}) == "2.75,3,0.5");
 }
 
 TEST_CASE("nearest point: a question that is not one") {
@@ -167,6 +212,43 @@ TEST_CASE("path: along the line of a side straight, not to a farther corner and 
     CHECK(Find(Build(Draw({"0.", "00"})), {2, 0, 1}, {0.5F, 0, 1}) == "Goal 2,0,1 1,0,1 0.5,0,1");
 }
 
+// The corner (1, 1) of the L is a vertex of three polygons; under each lies a floor of another height.
+TEST_CASE("path: starts, turns and ends on the floor, whatever the height of the polygons") {
+    Surface surface = Draw({"0..", "0..", "000"});
+    const auto raise = [&](const std::size_t floor, const std::int32_t height) {
+        for (std::uint32_t& vertex : surface.tile.floors[floor]) {
+            Math::Vec3i at = surface.tile.vertices[vertex];
+            at.y = height;
+            surface.tile.vertices.push_back(at);
+            vertex = static_cast<std::uint32_t>(surface.tile.vertices.size() - 1);
+        }
+    };
+    // By row from the top: the two of the arm, the corner's, and the two beside it. Each with vertices of its own.
+    raise(0, 0);
+    raise(1, 0);
+    raise(2, 1);
+    raise(3, 2);
+    raise(4, 3);
+    const auto corner = [&](const std::int32_t height) {
+        for (const std::uint32_t vertex : surface.tile.polygons[2]) {
+            Math::Vec3i& at = surface.tile.vertices[vertex];
+            if (at.x == 1 && at.z == 1) at.y = height;
+        }
+        PathSearch search;
+        const NavMesh mesh = Build(surface);
+        const auto path = FindPath(mesh, search, {0.5F, 0, 2.5F}, {2.5F, 3, 0.5F}, {});
+        REQUIRE(path.has_value());
+        double length = 0.0;
+        for (std::size_t i = 0; i + 1 < path->points.size(); ++i) length += Math::Length(path->points[i + 1] - path->points[i]);
+        CHECK(path->length == doctest::Approx(length));
+        return Text(*path);
+    };
+    CHECK(corner(0) == "Goal 0.5,0,2.5 1,0,1 2.5,3,0.5");
+    CHECK(corner(1) == "Goal 0.5,0,2.5 1,1,1 2.5,3,0.5");
+    CHECK(corner(2) == "Goal 0.5,0,2.5 1,2,1 2.5,3,0.5");
+    CHECK(corner(9) == "Goal 0.5,0,2.5 1,2,1 2.5,3,0.5");
+}
+
 TEST_CASE("path: goes round a hole by the shorter side") {
     const NavMesh mesh = Build(Draw({"00000", "0...0", "0...0", "00000"}));
     CHECK(Find(mesh, {0.5F, 0, 1.25F}, {4.5F, 0, 1.25F}) == "Goal 0.5,0,1.25 1,0,1 4,0,1 4.5,0,1.25");
@@ -179,6 +261,14 @@ TEST_CASE("path: a goal that cannot be reached ends at the nearest point that ca
     CHECK(Find(mesh, {2.5F, 0, 2.5F}, {0.5F, 0, 0.5F}) == "NearestReachable 2.5,0,2.5 0.5,0,2");
     // Of two points as near, the one found first: it stays where it is instead of going round to the other.
     CHECK(Find(Build(Draw({"0.0", "00."})), {1, 0, 2}, {2, 0, 2}) == "NearestReachable 1,0,2");
+    // Which point is nearest goes by the floors: over the stairs' own height, 2.25 up, their end would be.
+    Surface stairs = Stairs();
+    const auto first = static_cast<std::uint32_t>(stairs.tile.vertices.size());
+    for (const Math::Vec3i& at : {Math::Vec3i{3, 6, 2}, {4, 6, 2}, {4, 6, 3}, {3, 6, 3}}) stairs.tile.vertices.push_back(at);
+    stairs.tile.polygons.push_back({first, first + 1, first + 2, first + 3});
+    stairs.tile.floors.push_back(stairs.tile.polygons.back());
+    stairs.tile.polygonFloors.push_back({4});
+    CHECK(Find(Build(stairs), {0.5F, 0, 0.5F}, {3.25F, 6, 2.5F}) == "NearestReachable 0.5,0,0.5 3.25,3,1");
     // Squares that meet at a corner only are not neighbours.
     CHECK(Find(Build(Draw({".0", "0."})), {0.5F, 0, 0.5F}, {1.5F, 0, 1.5F}) == "NearestReachable 0.5,0,0.5 1,0,1");
 }
