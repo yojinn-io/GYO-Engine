@@ -3,7 +3,9 @@
 // characters/player/hitbox.json is written by the skipped case "world: write the players' hit shapes", run on its own
 // with -tc="world: write the players' hit shapes" --no-skip (a few minutes): what each shape is for, and where it
 // starts, is player_fit.json beside this file. After another model, or poses the shapes do not hold in (the coverage
-// test says so), run it and then the coverage test.
+// test says so), run it, then the coverage test, then record the shapes of the pose baseline anew
+// (AnimationBaselineTests.cpp; its bones must not change). The shipped content must load for it to run: where bones or
+// parts have other names now, put them into hitbox.json by hand first, with any sizes.
 #include <doctest/doctest.h>
 
 #include "HitboxFit.hpp"
@@ -32,17 +34,6 @@ namespace {
 
 constexpr const char* kFitPath = PVP_TEST_DATA_DIR "/../hitbox/player_fit.json";
 constexpr const char* kShapesPath = PVP_CONTENT_ROOT "/characters/player/hitbox.json";
-
-J::ObjectView AsObject(const J::Value& value) {
-    const auto object = value.AsObject();
-    REQUIRE(object.has_value());
-    return *object;
-}
-J::ArrayView AsArray(const J::Value& value) {
-    const auto array = value.AsArray();
-    REQUIRE(array.has_value());
-    return *array;
-}
 
 // The body in a case at the origin, its triangles by the node they hang on.
 FitPose PoseFor(const C::CharacterRig& rig, const std::string& name) {
@@ -73,6 +64,7 @@ std::vector<std::uint32_t> Under(const C::CharacterRig& rig, const std::uint32_t
 // An end as the file starts it: so many metres beside a node, along the world's axes in the start pose.
 std::array<double, 3> EndOf(const C::CharacterRig& rig, const J::Value& value, const std::uint32_t node, const FitPose& start) {
     const J::ObjectView end = AsObject(value);
+    OnlyMembers(end, {"node", "beside"}, "an end");
     const std::vector<double> beside = AsNumbers(Field(end, "beside"));
     REQUIRE(beside.size() == 3);
     const Math::Matrix4& of = start.nodes[NodeNamed(rig, AsText(Field(end, "node")))];
@@ -84,6 +76,7 @@ std::array<double, 3> EndOf(const C::CharacterRig& rig, const J::Value& value, c
 }
 
 FitTask TaskOf(const C::CharacterRig& rig, const J::ObjectView& shape, const FitPose& start) {
+    OnlyMembers(shape, {"part", "node", "from", "to", "radius", "surface", "surface_under", "least_along"}, "a shape to fit");
     FitTask task;
     task.capsule.node = NodeNamed(rig, AsText(Field(shape, "node")));
     task.capsule.from = EndOf(rig, Field(shape, "from"), task.capsule.node, start);
@@ -99,6 +92,8 @@ FitTask TaskOf(const C::CharacterRig& rig, const J::ObjectView& shape, const Fit
 }
 
 FitRules RulesOf(const J::ObjectView& file) {
+    OnlyMembers(file, {"version", "outside_cost", "square", "rounds", "least_step", "least_radius", "poses", "views", "start_pose", "label_part", "groups"},
+                      "player_fit.json");
     FitRules rules;
     for (const J::Value view : AsArray(Field(file, "views"))) {
         const std::vector<double> angles = AsNumbers(view);
@@ -152,9 +147,12 @@ TEST_CASE("world: write the players' hit shapes" * doctest::skip()) {
                    << ", \"offset\": " << Vector(fitted[i].from) << ", \"offset_to\": " << Vector(fitted[i].to) << ", \"radius\": " << Four(fitted[i].radius) << "}";
         }
     }
-    std::ofstream(kShapesPath, std::ios::binary) << "{\n  \"version\": 2,\n  \"character_asset_id\": \"object_fps_pvp.player.character\",\n  \"label_part\": \""
+    std::ofstream written(kShapesPath, std::ios::binary);
+    written << "{\n  \"version\": 2,\n  \"character_asset_id\": \"object_fps_pvp.player.character\",\n  \"label_part\": \""
                                                  << AsText(Field(file, "label_part")) << "\",\n  \"shapes\": [\n"
                                                  << shapes.str() << "\n  ]\n}\n";
+    written.close();
+    REQUIRE_MESSAGE(written.good(), "not written: " << std::string(kShapesPath));
     MESSAGE("wrote " << std::string(kShapesPath));
 }
 
@@ -175,4 +173,11 @@ TEST_CASE("world: a capsule fitted to a known surface fills it and stays inside 
     const Coverage front = MeasureCoverage(pose.surface, std::array{shape}, {}, 0.01F);
     CHECK_MESSAGE(front.shapes.Share() <= 0.02, "[pvp-hitbox-fit-inside] " << front.shapes.Share());
     CHECK_MESSAGE(front.model.Share() <= 0.12, "[pvp-hitbox-fit-fills] " << front.model.Share());
+
+    // An end that may not go lower than where it starts, and starts a rounding below: it stays there, and the rest grows.
+    task.leastAlong = -0.1;
+    task.capsule.from[1] = -0.1 - 1e-7;
+    const FitCapsule held = FitCapsules(std::array{pose}, std::array{task}, rules, 1.0).front();
+    CHECK_MESSAGE(std::min(held.from[1], held.to[1]) >= -0.1, "[pvp-hitbox-fit-least] " << held.from[1]);
+    CHECK_MESSAGE(held.radius > 0.08, "[pvp-hitbox-fit-least] radius " << held.radius);
 }

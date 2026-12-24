@@ -27,19 +27,30 @@ constexpr float kSquare = 0.01F;
 
 // --- The shipped character's limits (the declaration's table) ---------------------------------------------------------
 
-// Of the shapes' area: outside the model over all the stances and views, and in the worst single view.
+// Of the shapes' area, and of each part's own: outside the model over all the stances and views; and of them all in the
+// worst single view.
 constexpr double kMostOutside = 0.02;
 constexpr double kMostOutsideInAView = 0.04;
 // Of the model's area: without a shape. It keeps the shapes from being shrunk to nothing.
 constexpr double kMostUncovered = 0.20;
+// Of what is seen of a region and strikes: what strikes another part, for that part's damage (a hand before the chest is
+// seen as a hand; the shapes before pvp-hitbox-fit took 30 % of the torso for a leg).
+constexpr double kMostStruckAsAnother = 0.20;
 
 enum Region : std::size_t { kHead, kTorso, kArm, kHand, kLeg, kFoot, kRegionCount };
 struct RegionLimit final {
     const char* name;
+    // The part a shot at it is to strike.
+    const char* part;
     // Of the region's own area: a whole limb without a shape is little of the body's.
     double mostUncovered;
 };
-constexpr std::array<RegionLimit, kRegionCount> kRegionLimits{{{"head", 0.35}, {"torso", 0.20}, {"arm", 0.20}, {"hand", 0.30}, {"leg", 0.25}, {"foot", 0.45}}};
+constexpr std::array<RegionLimit, kRegionCount> kRegionLimits{{{"head", "head", 0.35},
+                                                                {"torso", "body", 0.20},
+                                                                {"arm", "arm", 0.20},
+                                                                {"hand", "arm", 0.30},
+                                                                {"leg", "leg", 0.25},
+                                                                {"foot", "leg", 0.45}}};
 // What hangs under each of these, down to the next: the fingers are the hand's, the clavicles the torso's.
 constexpr std::array<RegionRoot, 10> kRegionRoots{{{"pelvis", kTorso},
                                                    {"neck_01", kHead},
@@ -61,10 +72,11 @@ std::vector<ViewAngles> Views() {
     return views;
 }
 
-// Standing, walking, running, crouched, in the air, reloading, and aiming up and down (PoseCases.hpp).
-constexpr std::array<const char*, 9> kStances{"idle/patchwood_ak/0",          "walk/patchwood_ak/0", "jog/nailer_v2/0",
+// Standing, walking, running, crouched, in the air, reloading, aiming up and down, and without a gun (PoseCases.hpp).
+constexpr std::array<const char*, 11> kStances{"idle/patchwood_ak/0",          "walk/patchwood_ak/0", "jog/nailer_v2/0",
                                               "crouch_move/patchwood_ak/1",   "jump_airborne/patchwood_ak/0", "reload/nailer_v2/0",
-                                              "aim_up/patchwood_ak/0",        "aim_down/patchwood_ak/0",      "aim_down/patchwood_ak/1"};
+                                              "aim_up/patchwood_ak/0",        "aim_down/patchwood_ak/0",      "aim_down/patchwood_ak/1",
+                                              "idle/fists/0",                 "walk/character/0"};
 
 // --- Surfaces of known areas ------------------------------------------------------------------------------------------
 
@@ -108,6 +120,19 @@ TEST_CASE("world: the hitbox coverage of a known surface and known shapes is the
     CheckShare("a ball beside the cube, of both", two.shapes, 0.5);
     CheckShare("the part inside", two.parts.at(1), 0.0);
     CheckShare("the part beside", two.parts.at(2), 1.0);
+
+    // Of two that overlap in the view, the nearer is struck: from the front the one before the middle, from behind the other.
+    const std::array before{BallAt({0, 0, 0.4F}, 0.2F, 1), BallAt({0, 0, -0.4F}, 0.2F, 2)};
+    CheckShare("struck from the front, not the nearer", MeasureCoverage(cube, before, {}, kSquare).StruckOtherThan(2, 0), 0.0);
+    CheckShare("struck from behind, not the nearer", MeasureCoverage(cube, before, {180.0F, 0.0F}, kSquare).StruckOtherThan(1, 0), 0.0);
+    // So is the nearer surface seen: the cube's front made a region of its own.
+    PosedSurface faced = cube;
+    for (std::size_t t = 0; t < faced.triangles.size(); ++t) {
+        const auto corners = faced.Corners(t);
+        if (std::all_of(corners.begin(), corners.end(), [](const Math::Vec3& p) { return p.z < 0.0F; })) faced.regions[t] = 1;
+    }
+    CHECK_MESSAGE(MeasureCoverage(faced, inside, {}, kSquare).StruckOtherThan(1, 0).all == 0, "[pvp-hitbox-measure] the far side is not seen");
+    CHECK_MESSAGE(MeasureCoverage(faced, inside, {}, kSquare).StruckOtherThan(1, 1).all > 0, "[pvp-hitbox-measure] the near side is");
 
     // A capsule across the view and one along it: a stadium and a disc.
     C::HitShape across = BallAt({-0.2F, 0, 0}, 0.2F, 1);
@@ -155,9 +180,16 @@ TEST_CASE("world: the players' hit shapes stay inside the model and cover it, in
     CHECK_MESSAGE(total.shapes.Share() <= kMostOutside, "[pvp-hitbox-outside] " << 100.0 * total.shapes.Share() << " % of the shapes is outside the model");
     CHECK_MESSAGE(worst <= kMostOutsideInAView, "[pvp-hitbox-outside-view] " << 100.0 * worst << " % at " << worstAt);
     CHECK_MESSAGE(total.model.Share() <= kMostUncovered, "[pvp-hitbox-uncovered] " << 100.0 * total.model.Share() << " % of the model has no shape");
+    for (const sim::BodyPart& part : kind.parts.list) {
+        const AreaCount& of = total.parts.at(static_cast<std::size_t>(kind.parts.Named(part.name)));
+        CHECK_MESSAGE(of.Share() <= kMostOutside, "[pvp-hitbox-outside-part] " << part.name << ": " << 100.0 * of.Share() << " %");
+    }
     for (std::size_t r = 0; r < kRegionCount; ++r) {
-        REQUIRE_MESSAGE(total.regions.contains(r), "nothing of the model is " << kRegionLimits[r].name);
+        REQUIRE_MESSAGE(total.regions.contains(r), "nothing of the model is " << std::string(kRegionLimits[r].name));
         const double uncovered = total.regions.at(r).Share();
-        CHECK_MESSAGE(uncovered <= kRegionLimits[r].mostUncovered, "[pvp-hitbox-uncovered-region] " << kRegionLimits[r].name << ": " << 100.0 * uncovered << " %");
+        CHECK_MESSAGE(uncovered <= kRegionLimits[r].mostUncovered, "[pvp-hitbox-uncovered-region] " << std::string(kRegionLimits[r].name) << ": " << 100.0 * uncovered << " %");
+        const double another = total.StruckOtherThan(static_cast<std::size_t>(PartNamed(kRegionLimits[r].part)), r).Share();
+        MESSAGE(std::string(kRegionLimits[r].name) << ": strikes another part " << 100.0 * another << " %");
+        CHECK_MESSAGE(another <= kMostStruckAsAnother, "[pvp-hitbox-struck-part] " << std::string(kRegionLimits[r].name) << ": " << 100.0 * another << " %");
     }
 }

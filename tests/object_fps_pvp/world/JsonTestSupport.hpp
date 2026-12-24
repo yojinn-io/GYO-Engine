@@ -6,7 +6,9 @@
 
 #include "engine/json/Document.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -26,6 +28,22 @@ inline GYO::Engine::Json::Value Field(const GYO::Engine::Json::ObjectView& objec
     REQUIRE_MESSAGE(found.has_value(), "the file has no " << key);
     return *found;
 }
+inline GYO::Engine::Json::ObjectView AsObject(const GYO::Engine::Json::Value& value) {
+    const auto object = value.AsObject();
+    REQUIRE(object.has_value());
+    return *object;
+}
+inline GYO::Engine::Json::ArrayView AsArray(const GYO::Engine::Json::Value& value) {
+    const auto array = value.AsArray();
+    REQUIRE(array.has_value());
+    return *array;
+}
+// A member misspelt is no member left out.
+inline void OnlyMembers(const GYO::Engine::Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {
+    for (const auto member : object) {
+        REQUIRE_MESSAGE(std::find(names.begin(), names.end(), member.key) != names.end(), what << " takes no '" << std::string(member.key) << "'");
+    }
+}
 inline double AsNumber(const GYO::Engine::Json::Value& value) {
     const auto number = value.AsDouble();
     REQUIRE(number.has_value());
@@ -37,10 +55,8 @@ inline std::string AsText(const GYO::Engine::Json::Value& value) {
     return std::string(*text);
 }
 inline std::vector<double> AsNumbers(const GYO::Engine::Json::Value& value) {
-    const auto array = value.AsArray();
-    REQUIRE(array.has_value());
     std::vector<double> out;
-    for (const GYO::Engine::Json::Value element : *array) out.push_back(AsNumber(element));
+    for (const GYO::Engine::Json::Value element : AsArray(value)) out.push_back(AsNumber(element));
     return out;
 }
 

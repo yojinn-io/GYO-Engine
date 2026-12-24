@@ -20,6 +20,7 @@
 #include <map>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -74,6 +75,12 @@ struct Coverage final {
     // The same of each part's shapes, by the part's number, and of each region of the model.
     std::map<std::size_t, AreaCount> parts;
     std::map<std::size_t, AreaCount> regions;
+    // What is seen against what is struck: the squares by the region of the nearest surface, and the part of the nearest
+    // shape (as StrikeBody has it while every part blocks). Only squares with both.
+    std::map<std::pair<std::size_t, std::size_t>, std::uint64_t> struck;
+
+    // Of what is seen of a region and strikes: missed is what strikes another part than this.
+    [[nodiscard]] AreaCount StruckOtherThan(std::size_t part, std::size_t region) const;
 
     Coverage& operator+=(const Coverage& other);
 };

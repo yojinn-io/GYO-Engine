@@ -33,7 +33,8 @@ public:
 
     [[nodiscard]] std::size_t Size() const noexcept { return across_ * upward_; }
 
-    // Calls each with the index of every square whose middle the triangle covers: between its outermost edges on each row.
+    // Calls each with the index of every square whose middle the triangle covers, between its outermost edges on each row,
+    // and how deep the triangle is there.
     template <class Each>
     void Triangle(const std::array<GYO::Engine::Math::Vec3, 3>& corners, const Each& each) const {
         const std::array<GYO::Engine::Math::Vec3, 3> seen{Project(corners[0]), Project(corners[1]), Project(corners[2])};
@@ -43,21 +44,33 @@ public:
             const float y = Y(row);
             float from = std::numeric_limits<float>::max();
             float to = -from;
+            float fromDepth = 0.0F;
+            float toDepth = 0.0F;
             for (std::size_t i = 0; i < seen.size(); ++i) {
                 const GYO::Engine::Math::Vec3& a = seen[i];
                 const GYO::Engine::Math::Vec3& b = seen[(i + 1) % seen.size()];
                 if ((a.y <= y) == (b.y <= y)) continue;
-                const float x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
-                from = std::min(from, x);
-                to = std::max(to, x);
+                const float along = (y - a.y) / (b.y - a.y);
+                const float x = a.x + along * (b.x - a.x);
+                const float depth = a.z + along * (b.z - a.z);
+                if (x < from) {
+                    from = x;
+                    fromDepth = depth;
+                }
+                if (x > to) {
+                    to = x;
+                    toDepth = depth;
+                }
             }
             if (from > to) continue;
             const auto [firstColumn, endColumn] = Columns(from, to);
-            for (std::size_t column = firstColumn; column < endColumn; ++column) each(row * across_ + column);
+            const float slope = to > from ? (toDepth - fromDepth) / (to - from) : 0.0F;
+            for (std::size_t column = firstColumn; column < endColumn; ++column) each(row * across_ + column, fromDepth + (X(column) - from) * slope);
         }
     }
 
-    // Calls each with the index of every square whose ray meets the shape; asked only where the shape can be.
+    // Calls each with the index of every square whose ray meets the shape, and how deep it does; asked only where the shape
+    // can be.
     template <class Each>
     void Shape(const character::HitShape& shape, const Each& each) const {
         Extent extent;
@@ -67,7 +80,7 @@ public:
         for (std::size_t row = firstRow; row < endRow; ++row) {
             for (std::size_t column = firstColumn; column < endColumn; ++column) {
                 const GYO::Engine::Math::Vec3 origin = right_ * X(column) + up_ * Y(row) + forward_ * start_;
-                if (world::CastAt(shape, GYO::Engine::Math::Ray{origin, forward_}, reach_)) each(row * across_ + column);
+                if (const auto met = world::CastAt(shape, GYO::Engine::Math::Ray{origin, forward_}, reach_)) each(row * across_ + column, start_ + met->t);
             }
         }
     }

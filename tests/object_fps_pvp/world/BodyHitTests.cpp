@@ -180,8 +180,8 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
         CHECK_FALSE_MESSAGE(C::ParseHitShapes(text, health->parts, TwoBones, error).has_value(), "[pvp-hitbox-capsule-refused]");
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-hitbox-capsule-refused] " << error << " names " << named);
     };
-    onBones(capsule(R"("offset": [0, 0], "radius": 1)"), "offset");
-    onBones(capsule(R"("offset_to": 1, "radius": 1)"), "offset_to");
+    onBones(capsule(R"("offset": [0, 0], "radius": 1)"), "offset is three numbers");
+    onBones(capsule(R"("offset_to": 1, "radius": 1)"), "offset_to is three numbers");
     onBones(capsule(R"("offset_from": [0, 0, 0], "radius": 1)"), "takes no 'offset_from'");
     std::string label = kCubeShapes;
     label.insert(1, R"("label_part": "head", )");

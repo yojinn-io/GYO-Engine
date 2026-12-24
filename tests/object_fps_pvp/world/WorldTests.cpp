@@ -652,7 +652,7 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
     // Over the head: no part of the body.
     CHECK(shootAt(2.3F).kind != sim::ShotHitKind::Player);
-    // Beside the head, over the shoulder, and beside a thigh, each some 5 cm off the model: what is seen to pass does not
+    // Beside the head, over the shoulder, and beside a thigh, each 3 to 4 cm off the model: what is seen to pass does not
     // hurt (the shapes before pvp-hitbox-fit reached both).
     CHECK_MESSAGE(shootAt(1.5F, 0.10F).kind != sim::ShotHitKind::Player, "[pvp-hitbox-beside] the head");
     CHECK_MESSAGE(shootAt(0.7F, 0.29F).kind != sim::ShotHitKind::Player, "[pvp-hitbox-beside] a thigh");
@@ -676,12 +676,8 @@ TEST_CASE("world: a shot at an arm strikes the arm, for a body shot's damage (pv
         body.yaw = std::atan2(to.x, to.z);
         body.pitch = -std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
         const Math::Ray ray = PW::ViewRay(size, body);
-        const auto met = PW::CastAt(arm, ray, 100.0F);
-        REQUIRE(met.has_value());
-        const bool first = std::none_of(shapes.begin(), shapes.end(), [&](const auto& other) {
-            return other.part != arm.part && PW::CastAt(other, ray, met->t + 0.02F).has_value();
-        });
-        if (first) aim = Input(0, 0, body.yaw, body.pitch);
+        const auto struck = PW::StrikeBody(shapes, match.World().Resource<PW::GameRules>()->characters.Player().parts, ray, 100.0F, std::nullopt);
+        if (struck && struck->part == arm.part) aim = Input(0, 0, body.yaw, body.pitch);
     }
     REQUIRE_MESSAGE(aim.has_value(), "an arm seen from the front");
     PW::PlayerInput fire = *aim;
@@ -764,11 +760,11 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
         REQUIRE(!ends.empty());
         return ends;
     };
-    // The most any of them moved between two poses.
+    // The least and the most any of them moved between two poses.
     const auto moved = [](const std::vector<Math::Vec3>& a, const std::vector<Math::Vec3>& b) {
-        float most = 0.0F;
-        for (std::size_t i = 0; i < a.size(); ++i) most = std::max(most, Math::Length(a[i] - b[i]));
-        return most;
+        std::vector<float> by;
+        for (std::size_t i = 0; i < a.size(); ++i) by.push_back(Math::Length(a[i] - b[i]));
+        return std::ranges::minmax(by);
     };
     // Looking fully up and fully down, at 10 s of a life.
     sim::AnimationInput up;
@@ -780,7 +776,7 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     const auto lookingDown = headAt(down, sim::Locomotion{});
     // The head moves with the aim; the legs (the lower body) do not.
     CHECK_MESSAGE(Math::Length(lookingUp[0].a - lookingDown[0].a) > 0.05F, "[pvp-aim-upper] the head follows the aim");
-    CHECK(moved(legsOf(lookingUp), legsOf(lookingDown)) < 1e-4F);
+    CHECK(moved(legsOf(lookingUp), legsOf(lookingDown)).max < 1e-4F);
     // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
     up.holding = 1;
     down.holding = 1;
@@ -794,7 +790,7 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     walking.cycles = 0.25;
     sim::Locomotion later = walking;
     later.cycles = 0.75;
-    CHECK(moved(legsOf(headAt({}, walking)), legsOf(headAt({}, later))) > 0.05F);
+    CHECK(moved(legsOf(headAt({}, walking)), legsOf(headAt({}, later))).min > 0.05F);
 }
 
 

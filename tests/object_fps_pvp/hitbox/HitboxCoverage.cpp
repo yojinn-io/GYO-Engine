@@ -15,6 +15,11 @@ namespace {
 struct Square final {
     std::uint32_t regions = 0;
     std::uint64_t parts = 0;
+    // The nearest surface's region and the nearest shape's part.
+    std::size_t region = 0;
+    std::size_t part = 0;
+    float surfaceDepth = std::numeric_limits<float>::max();
+    float shapeDepth = std::numeric_limits<float>::max();
 };
 
 template <class Bits>
@@ -104,7 +109,16 @@ Coverage& Coverage::operator+=(const Coverage& other) {
     model += other.model;
     for (const auto& [part, count] : other.parts) parts[part] += count;
     for (const auto& [region, count] : other.regions) regions[region] += count;
+    for (const auto& [seen, count] : other.struck) struck[seen] += count;
     return *this;
+}
+
+AreaCount Coverage::StruckOtherThan(const std::size_t part, const std::size_t region) const {
+    AreaCount of;
+    for (const auto& [seen, count] : struck) {
+        if (seen.first == region) of += AreaCount{count, seen.second == part ? std::uint64_t{0} : count};
+    }
+    return of;
 }
 
 Coverage MeasureCoverage(const PosedSurface& surface, const std::span<const character::HitShape> shapes, const ViewAngles view, const float square) {
@@ -113,12 +127,22 @@ Coverage MeasureCoverage(const PosedSurface& surface, const std::span<const char
     for (std::size_t t = 0; t < surface.triangles.size(); ++t) {
         GYO_ASSERT(surface.regions[t] < kMostRegions && "a region's number fits a square's bits");
         const std::uint32_t region = std::uint32_t{1} << surface.regions[t];
-        grid.Triangle(surface.Corners(t), [&](const std::size_t at) { squares[at].regions |= region; });
+        grid.Triangle(surface.Corners(t), [&](const std::size_t at, const float depth) {
+            squares[at].regions |= region;
+            if (depth >= squares[at].surfaceDepth) return;
+            squares[at].surfaceDepth = depth;
+            squares[at].region = surface.regions[t];
+        });
     }
     for (const character::HitShape& shape : shapes) {
         GYO_ASSERT(static_cast<std::size_t>(shape.part) < kMostParts && "a part's number fits a square's bits");
         const std::uint64_t part = std::uint64_t{1} << static_cast<std::size_t>(shape.part);
-        grid.Shape(shape, [&](const std::size_t at) { squares[at].parts |= part; });
+        grid.Shape(shape, [&](const std::size_t at, const float depth) {
+            squares[at].parts |= part;
+            if (depth >= squares[at].shapeDepth) return;
+            squares[at].shapeDepth = depth;
+            squares[at].part = static_cast<std::size_t>(shape.part);
+        });
     }
 
     Coverage coverage;
@@ -126,6 +150,7 @@ Coverage MeasureCoverage(const PosedSurface& surface, const std::span<const char
         const bool model = at.regions != 0;
         const bool shape = at.parts != 0;
         if (shape) coverage.shapes += AreaCount{1, model ? std::uint64_t{0} : std::uint64_t{1}};
+        if (model && shape) ++coverage.struck[{at.region, at.part}];
         if (model) coverage.model += AreaCount{1, shape ? std::uint64_t{0} : std::uint64_t{1}};
         CountEach(coverage.parts, at.parts, !model);
         CountEach(coverage.regions, at.regions, !shape);
