@@ -1,0 +1,377 @@
+{
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": {
+    "size": [
+      200.0,
+      100.0
+    ],
+    "scale_mode": "fit"
+  },
+  "fonts": {
+    "ui": "test.font"
+  },
+  "default_font": "ui",
+  "colors": {
+    "accent": "#E08020FF",
+    "background": "#000000FF",
+    "gray": "#808080FF",
+    "white": "#FFFFFFFF"
+  },
+  "actions": [
+    {
+      "id": "go",
+      "payload": "none"
+    },
+    {
+      "id": "set_volume",
+      "payload": "number"
+    },
+    {
+      "id": "rename",
+      "payload": "string"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "item_color",
+      "type": "color",
+      "preview": "#7A8C5CFF"
+    },
+    {
+      "id": "ready",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "volume",
+      "type": "number",
+      "preview": 0.5
+    },
+    {
+      "id": "name",
+      "type": "string",
+      "preview": ""
+    },
+    {
+      "id": "rooms",
+      "type": "list<object>",
+      "item_fields": {
+        "label": "string",
+        "selected": "boolean",
+        "tint": "color"
+      },
+      "preview": [
+        {
+          "label": "A",
+          "selected": true,
+          "tint": "#FF000080"
+        }
+      ]
+    }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [
+        "go_button",
+        "volume_slider",
+        "name_field"
+      ],
+      "children": [
+        {
+          "type": "panel",
+          "id": "swatch",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              10.0,
+              10.0
+            ]
+          },
+          "color": {
+            "binding": "item_color"
+          }
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "room_list",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              20.0,
+              0.0
+            ],
+            "size_delta": [
+              80.0,
+              20.0
+            ]
+          },
+          "binding": "rooms",
+          "max_items": 4,
+          "item_step": [
+            0.0,
+            20.0
+          ],
+          "template": [
+            {
+              "type": "image",
+              "id": "room_icon",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  0.0,
+                  0.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  0.0,
+                  0.0
+                ],
+                "size_delta": [
+                  20.0,
+                  20.0
+                ]
+              },
+              "texture_asset": "icons",
+              "source_uv": [
+                0.0,
+                0.0,
+                1.0,
+                1.0
+              ],
+              "tint": {
+                "item_field": "tint"
+              }
+            },
+            {
+              "type": "text",
+              "id": "room_label",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  0.0,
+                  0.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  20.0,
+                  0.0
+                ],
+                "size_delta": [
+                  60.0,
+                  20.0
+                ]
+              },
+              "text": {
+                "item_field": "label",
+                "format": {
+                  "decimals": 0,
+                  "show_plus": false
+                }
+              },
+              "point_size": 16.0,
+              "text_color": {
+                "select": {
+                  "item_field": "selected",
+                  "cases": {
+                    "false": "white",
+                    "true": "accent"
+                  }
+                }
+              },
+              "horizontal_align": "left",
+              "vertical_align": "top"
+            }
+          ]
+        },
+        {
+          "type": "button",
+          "id": "go_button",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              110.0,
+              0.0
+            ],
+            "size_delta": [
+              80.0,
+              20.0
+            ]
+          },
+          "text": {
+            "literal": "Go"
+          },
+          "point_size": 16.0,
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "go",
+          "background": {
+            "normal": {
+              "select": {
+                "binding": "ready",
+                "cases": {
+                  "false": "gray",
+                  "true": "accent"
+                }
+              }
+            },
+            "focused": {
+              "select": {
+                "binding": "ready",
+                "cases": {
+                  "false": "gray",
+                  "true": "accent"
+                }
+              }
+            },
+            "pressed": "white",
+            "hovered": {
+              "binding": "item_color"
+            }
+          }
+        },
+        {
+          "type": "horizontal_slider",
+          "id": "volume_slider",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              110.0,
+              30.0
+            ],
+            "size_delta": [
+              80.0,
+              20.0
+            ]
+          },
+          "text": {
+            "literal": "Vol"
+          },
+          "point_size": 16.0,
+          "horizontal_align": "left",
+          "vertical_align": "top",
+          "action": "set_volume",
+          "binding": "volume",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "step": 0.1,
+          "value_format": {
+            "decimals": 1,
+            "show_plus": false
+          },
+          "track_color": "gray",
+          "fill_color": {
+            "select": {
+              "binding": "ready",
+              "cases": {
+                "false": "gray",
+                "true": "accent"
+              }
+            }
+          },
+          "thumb_color": {
+            "binding": "item_color"
+          }
+        },
+        {
+          "type": "text_field",
+          "id": "name_field",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              110.0,
+              60.0
+            ],
+            "size_delta": [
+              80.0,
+              20.0
+            ]
+          },
+          "point_size": 16.0,
+          "horizontal_align": "left",
+          "vertical_align": "center",
+          "action": "rename",
+          "binding": "name",
+          "max_length": 8,
+          "placeholder": "name",
+          "placeholder_color": {
+            "binding": "item_color"
+          }
+        }
+      ]
+    }
+  ]
+}

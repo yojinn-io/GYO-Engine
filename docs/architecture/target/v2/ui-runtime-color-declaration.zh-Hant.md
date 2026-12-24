@@ -544,6 +544,14 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
   2. 互動讀解析值；
   3. `fit_content` 的軸拒值來源；
   4. gizmo 不給拖。
+
+  動工後實際寫的（Q2-B＋清單每一列各自 `select`，17 條，`ui-v8-*`）：
+  1. 版本閘 5 條：`color` 型別的 binding、`color` 的清單欄位、值來源、字串欄位寫 `select`、以清單欄位 `select`（`*-v7-accepted`）；
+  2. 型別 3 條：值來源不比型別（`ui-v8-value-type-unchecked`）、文字讀得了 `color`（`ui-v8-text-reads-color`）、`select` 的清單欄位不限 `boolean`（`ui-v8-select-field-any-type`）；
+  3. 寫回與 preview 3 條：名字寫成物件、`color` 值寫成白、preview 不解碼；
+  4. 解析與繪製 6 條：值來源畫成白、值來源不讀這一列、`select` 不讀這一列、按鈕背景不解析、滑軌拿成滑塊的顏色、placeholder 的顏色不畫。
+
+  計畫裡的「`item_field` 在樣板外被拒」由 v4 起既有的 `ValidateValueReference` 守（它的突變已在清單），不另寫；「執行期給錯型別時略過」的唯一寫法是讓型別比對一律通過，接著 `std::get<UiColor>` 丟例外、程式結束，`expect` 對不到，不寫成條款突變，由測試 `[ui-v8-runtime-type]` 守。
 - **其餘**：照 card-flow 第 4.3 節的三種選取（改動行上的、本批新加或改過的、殺它的測試本批改過的），在上限內自動產生。被上限切掉的，逐條列在核准頁。
 
 ### 8.3 既有測試要改寫法的地方（改判定的檢證；只有 Q2-B 起才有）
@@ -552,14 +560,18 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 
 | 測試 | 行 | 守的性質 | 放寬的面 | 收緊的面 | 放寬的性質由誰守 |
 |---|---|---|---|---|---|
-| `UiContractTests.cpp` | `:514`、`:517`、`:523-525`、`:735`、`:738`（7 行） | reader 讀到的顏色名與退回鏈、v6 的 `hovered` 寫了才有 | 無（同一個值，換成讀 `.color`） | 無 | — |
+| `UiContractTests.cpp` | `:514`、`:517`、`:523-525`、`:735`、`:738`（7 行；動工後行號 `+2`） | reader 讀到的顏色名與退回鏈、v6 的 `hovered` 寫了才有 | 無（同一個值，換成讀 `.color`） | 無 | — |
+| `UiContractTests.cpp`（動工後補） | `:157`（1 行 → 2 行） | 清單樣板裡的互動元素被拒（這一行只是把樣板元素設成按鈕的準備） | 無（同樣的三個名字，寫成 `UiColorSource`） | 無 | — |
+| `UiContractTests.cpp`（動工後補，**改判定**） | `:200-201`、`:214`（版本表） | 不支援的版本被拒、支援的版本讀得進 | 8 從「拒」變成「收」（v8 是這張卡的版本） | 9 從沒測變成「拒」（`UnsupportedVersion`、`/version`） | v8 的內容由 `ColorContractTests.cpp` 的 golden 與 v7 閘門 12 案守；「不支援的版本被拒」由同一個測試的 0、9、-1 守 |
 | `UiValidationRuleTests.cpp` | `:286`、`:288`、`:290`、`:316`、`:318`、`:320`、`:322`、`:368`、`:370`（9 行） | 不存在的顏色名被拒（`kMissing`） | 無 | 無 | — |
+| `UiValidationRuleTests.cpp`（動工後補，核准帶來的） | `:268`（1 行） | 選的顏色名不存在被拒 | 無（`select` 的鍵從字串改成 `UiValueReference`，因為清單每一列各自 `select`） | 無 | — |
 | `RuntimeTests.cpp` | `:512-513`、`:583-584`、`:598-599`（6 行） | 程式組出的文件留空時，執行期照退回鏈取色 | 無 | 無 | — |
 | `TextFieldTests.cpp` | `:173`（1 行） | placeholder 的顏色名 | 無 | 無 | — |
 
 - 證據：改寫前後同一組案例的結果，放主 checkout 的 `build/evidence/v8-arch-gyo2-ui-runtime-color/`。
 - 實作時若發現別的斷言也要改，照這張表補，並列在合併前核准頁。
 - Q2-A 沒有要改的既有測試。
+- 既有突變 5 條改錨到新程式（同一個突變、同一個 `expect`）：`ui-unwritten-written`、`ui-state-color-no-fallback`、`ui-hovered-fallback-focused`、`ui-editing-not-pressed`、`ui-v6-hovered-v5-accepted`。原本的 `find` 是名字（字串）的寫法，名字改成解析後的顏色後找不到。
 
 ### 8.4 行數估計（additions＋deletions，含測試、突變、文件）
 

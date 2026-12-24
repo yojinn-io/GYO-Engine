@@ -1,4 +1,4 @@
-// Reading gyo.ui v1 to v4 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v8 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
@@ -124,6 +124,18 @@ public:
         std::string name = String(value, path);
         if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference, "unknown color ''", path);
         return name;
+    }
+
+    // A colour written as sRGB hex (#RRGGBB or #RRGGBBAA), decoded to linear (a color preview, version 8).
+    [[nodiscard]] UiColor Color(const OptionalValue& value, const std::string& path) {
+        const std::string encoded = String(value, path);
+        if (Failed()) return {};
+        auto decoded = DecodeSrgbHexColor(encoded, source_, path);
+        if (!decoded) {
+            Fail(std::move(decoded).error());
+            return {};
+        }
+        return *decoded;
     }
 
     [[nodiscard]] std::string String(const OptionalValue& value, const std::string& path) {
@@ -387,23 +399,44 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
     return result;
 }
 
-[[nodiscard]] UiColorSource ParseColorSource(Reader& reader, const OptionalValue& value, const std::string& path) {
+// A colour source written as an object: {"color": name} where takesName (a colour written as an object from version
+// 1: a panel's, an image's tint, a text colour), a selection {"select": {binding or item_field, cases}}, or a value
+// source {binding or item_field}. An object with none of them is told as a selection without select, as before
+// version 8.
+[[nodiscard]] UiColorSource ParseColorSourceObject(Reader& reader, const OptionalValue& value, const std::string& path,
+                                                   const bool takesName) {
     const OptionalObject object = reader.Object(value, path);
     if (!object) return {};
     UiColorSource result;
-    if (const OptionalValue color = Reader::Find(object, "color")) {
+    if (const OptionalValue color = Reader::Find(object, "color"); color && takesName) {
         static_cast<void>(reader.ObjectWithKeys(value, {"color"}, path));
         result.color = reader.String(color, path + "/color");
         return result;
     }
-    static_cast<void>(reader.ObjectWithKeys(value, {"select"}, path));
-    const std::string selectPath = path + "/select";
-    const OptionalObject selectObject =
-        reader.ObjectWithKeys(reader.Required(object, "select", path), {"binding", "cases"}, selectPath);
-    result.kind = UiColorSourceKind::Select;
-    result.selectionBinding = reader.String(reader.Required(selectObject, "binding", selectPath), selectPath + "/binding");
-    ParseCases(reader, selectObject, selectPath, result.cases);
+    if (!Reader::Find(object, "binding") && !Reader::Find(object, "item_field")) {
+        static_cast<void>(reader.ObjectWithKeys(value, {"select"}, path));
+        const OptionalValue selection = reader.Required(object, "select", path);
+        const std::string selectPath = path + "/select";
+        const OptionalObject selectObject = reader.ObjectWithKeys(selection, {"binding", "item_field", "cases"}, selectPath);
+        result.kind = UiColorSourceKind::Select;
+        result.selection = ParseValueReference(reader, selection, selectPath);
+        ParseCases(reader, selectObject, selectPath, result.cases);
+        return result;
+    }
+    result.kind = UiColorSourceKind::Value;
+    result.value = ParseValueSource(reader, value, path);
     return result;
+}
+
+[[nodiscard]] UiColorSource ParseColorSource(Reader& reader, const OptionalValue& value, const std::string& path) {
+    return ParseColorSourceObject(reader, value, path, true);
+}
+
+// A colour written as a name in colors from version 1 (a background's, a slider's track, fill and thumb, a
+// placeholder's): a name, or from version 8 a selection or a value source.
+[[nodiscard]] UiColorSource ParseNamedColorSource(Reader& reader, const OptionalValue& value, const std::string& path) {
+    if (value && value->AsString()) return {.color = reader.ColorName(value, path)};
+    return ParseColorSourceObject(reader, value, path, false);
 }
 
 [[nodiscard]] UiHorizontalAlign ParseHorizontalAlign(Reader& reader, const OptionalValue& value,
@@ -444,12 +477,16 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
 [[nodiscard]] UiButtonColors ParseButtonColors(Reader& reader, const OptionalValue& value, const std::string& path) {
     const OptionalObject object = reader.ObjectWithKeys(value, {"normal", "focused", "pressed", "hovered"}, path);
     UiButtonColors result;
-    if (const OptionalValue normal = Reader::Find(object, "normal")) result.normal = reader.ColorName(normal, path + "/normal");
+    if (const OptionalValue normal = Reader::Find(object, "normal")) {
+        result.normal = ParseNamedColorSource(reader, normal, path + "/normal");
+    }
     const OptionalValue focused = Reader::Find(object, "focused");
-    result.focused = focused ? reader.ColorName(focused, path + "/focused") : result.normal;
+    result.focused = focused ? ParseNamedColorSource(reader, focused, path + "/focused") : result.normal;
     const OptionalValue pressed = Reader::Find(object, "pressed");
-    result.pressed = pressed ? reader.ColorName(pressed, path + "/pressed") : result.focused;
-    if (const OptionalValue hovered = Reader::Find(object, "hovered")) result.hovered = reader.ColorName(hovered, path + "/hovered");
+    result.pressed = pressed ? ParseNamedColorSource(reader, pressed, path + "/pressed") : result.focused;
+    if (const OptionalValue hovered = Reader::Find(object, "hovered")) {
+        result.hovered = ParseNamedColorSource(reader, hovered, path + "/hovered");
+    }
     return result;
 }
 
@@ -622,7 +659,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         for (const auto& [key, member] : {std::pair{"track_color", &result.trackColor},
                                           std::pair{"fill_color", &result.fillColor},
                                           std::pair{"thumb_color", &result.thumbColor}}) {
-            if (const OptionalValue found = Reader::Find(object, key)) *member = reader.ColorName(found, path + "/" + key);
+            if (const OptionalValue found = Reader::Find(object, key)) {
+                *member = ParseNamedColorSource(reader, found, path + "/" + key);
+            }
         }
         break;
     case UiElementType::FixedStepList: {
@@ -651,7 +690,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         if (const OptionalValue placeholder = Reader::Find(object, "placeholder")) {
             result.placeholder = reader.String(placeholder, path + "/placeholder");
             if (const OptionalValue color = Reader::Find(object, "placeholder_color")) {
-                result.placeholderColor = reader.ColorName(color, path + "/placeholder_color");
+                result.placeholderColor = ParseNamedColorSource(reader, color, path + "/placeholder_color");
             }
         } else if (Reader::Find(object, "placeholder_color")) {
             reader.Invalid("placeholder_color needs a placeholder", path + "/placeholder_color");
@@ -668,6 +707,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     if (value == "number") return UiScalarType::Number;
     if (value == "boolean") return UiScalarType::Boolean;
     if (value == "enum") return UiScalarType::Enum;
+    if (value == "color") return UiScalarType::Color;
     reader.Invalid("unknown scalar type", path);
     return UiScalarType::String;
 }
@@ -679,6 +719,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     if (value == "boolean") return UiBindingType::Boolean;
     if (value == "enum") return UiBindingType::Enum;
     if (value == "list<object>") return UiBindingType::List;
+    if (value == "color") return UiBindingType::Color;
     reader.Invalid("unknown binding type", path);
     return UiBindingType::String;
 }
@@ -695,6 +736,8 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         return reader.Number(value, path);
     case UiScalarType::Boolean:
         return reader.Bool(value, path);
+    case UiScalarType::Color:
+        return reader.Color(value, path);
     }
     reader.Invalid("unknown scalar type", path);
     return std::string{};
@@ -712,6 +755,8 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         return reader.Number(value, path);
     case UiBindingType::Boolean:
         return reader.Bool(value, path);
+    case UiBindingType::Color:
+        return reader.Color(value, path);
     case UiBindingType::List: {
         UiList list;
         const OptionalArray array = reader.Array(value, "list preview must be an array", path);

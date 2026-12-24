@@ -265,7 +265,7 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          [](UiDocument& d) {
              UiColorSource& color = *Child(d, 4).textStyle.color;
              color.kind = UiColorSourceKind::Select;
-             color.selectionBinding = "outcome";
+             color.selection = {UiValueReferenceKind::Binding, "outcome"};
              color.cases = {{"lose", "nope"}, {"win", "white"}};
          },
          kMissing, "/canvases/0/children/4/text_color/cases/lose"},
@@ -283,11 +283,11 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          "/canvases/0/children/1/action"},
         {"button text checked", [](UiDocument& d) { Child(d, 1).textStyle.pointSize = -1.0F; }, kInvalid,
          "/canvases/0/children/1/point_size"},
-        {"button normal colour unknown", [](UiDocument& d) { Child(d, 1).background.normal = "nope"; }, kMissing,
+        {"button normal colour unknown", [](UiDocument& d) { Child(d, 1).background.normal = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/1/background/normal"},
-        {"button focused colour unknown", [](UiDocument& d) { Child(d, 1).background.focused = "nope"; }, kMissing,
+        {"button focused colour unknown", [](UiDocument& d) { Child(d, 1).background.focused = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/1/background/focused"},
-        {"button pressed colour unknown", [](UiDocument& d) { Child(d, 1).background.pressed = "nope"; }, kMissing,
+        {"button pressed colour unknown", [](UiDocument& d) { Child(d, 1).background.pressed = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/1/background/pressed"},
 
         // horizontal_slider.
@@ -313,13 +313,13 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
         {"slider bound not finite",
          [](UiDocument& d) { Child(d, 2).maximum = std::numeric_limits<double>::infinity(); }, kInvalid,
          "/canvases/0/children/2"},
-        {"slider pressed colour unknown", [](UiDocument& d) { Child(d, 2).background.pressed = "nope"; }, kMissing,
+        {"slider pressed colour unknown", [](UiDocument& d) { Child(d, 2).background.pressed = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/2/background/pressed"},
-        {"slider track colour unknown", [](UiDocument& d) { Child(d, 2).trackColor = "nope"; }, kMissing,
+        {"slider track colour unknown", [](UiDocument& d) { Child(d, 2).trackColor = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/2/track_color"},
-        {"slider fill colour unknown", [](UiDocument& d) { Child(d, 2).fillColor = "nope"; }, kMissing,
+        {"slider fill colour unknown", [](UiDocument& d) { Child(d, 2).fillColor = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/2/fill_color"},
-        {"slider thumb colour unknown", [](UiDocument& d) { Child(d, 2).thumbColor = "nope"; }, kMissing,
+        {"slider thumb colour unknown", [](UiDocument& d) { Child(d, 2).thumbColor = NamedColor("nope"); }, kMissing,
          "/canvases/0/children/2/thumb_color"},
 
         // fixed_step_list.
@@ -365,9 +365,9 @@ TEST_CASE("ui_contract: every text_field validation rule has a reverse case") {
          "/canvases/0/children/0/max_length"},
         {"text_field style checked", [](UiDocument& d) { Child(d, 0).textStyle.font = "mono"; }, kMissing,
          "/canvases/0/children/0/font"},
-        {"text_field focused colour unknown", [](UiDocument& d) { Child(d, 0).background.focused = "nope"; },
+        {"text_field focused colour unknown", [](UiDocument& d) { Child(d, 0).background.focused = NamedColor("nope"); },
          kMissing, "/canvases/0/children/0/background/focused"},
-        {"text_field placeholder colour unknown", [](UiDocument& d) { Child(d, 0).placeholderColor = "nope"; },
+        {"text_field placeholder colour unknown", [](UiDocument& d) { Child(d, 0).placeholderColor = NamedColor("nope"); },
          kMissing, "/canvases/0/children/0/placeholder_color"},
         {"text_field with text_overflow",
          [](UiDocument& d) {
