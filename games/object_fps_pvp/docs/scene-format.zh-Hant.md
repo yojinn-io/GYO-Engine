@@ -43,7 +43,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - **手寫期間的分配約定**（只是寫檔的人之間的約定；格式不規定，reader 也不檢查）：
   - 門（`doors`）從 1 起。
   - 靶子（`targets`，頭頂 UI 卡 #372）從 101 起。
-  - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。
+  - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。`content` 寫一件固定的物品，或 `{ "table": "<戰利品表的 id>" }`（`loot/`，格式見 `include/object_fps_pvp/world/Loot.hpp`）：每次重生重擲，表最多只能給 1 件；擲到空就等下一次重生。
   - 安全屋的商人（`merchants`）從 301 起、倉庫箱（`stash`）從 401 起、出發口（`deploy`）從 501 起（安全屋第一期宣告 S1-J4）。
   - 撤離點（`extracts`）從 601 起（撤離與回程宣告）。
   - 之後由工具負責分配。
