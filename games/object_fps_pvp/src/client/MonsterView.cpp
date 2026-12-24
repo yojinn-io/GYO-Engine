@@ -72,6 +72,9 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
 }
 
 std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body) {
+    // A monster of the Client's own content has no model; a Match of other content (told, and left, a little later) can
+    // name any kind of the table: its shapes hang on a pose no monster has.
+    if (kind.rig) return {};
     return character::PlaceHitShapes(kind.hitShapes, nullptr, body.feet, body.yaw);
 }
 

@@ -7703,6 +7703,18 @@ TEST_CASE("client: monsters: another kind is drawn, barred and marked as its own
     CHECK_MESSAGE(*width == doctest::Approx(whole * static_cast<float>(left) / 400'000.0F).epsilon(0.02), "[mb-client-second-kind] of its own HP: " << *width);
 }
 
+TEST_CASE("client: monsters: a monster of a kind the Client's content has no blocks for is not drawn, and the game goes on") {
+    MonsterSetup game;
+    K::World& client = game.setup.Client();
+    REQUIRE(BoxesOf(client).size() == 2U);
+    // As a Match of other content could name it: the players' kind, which has a model, and one past the table.
+    for (const std::uint8_t kind : {std::uint8_t{0}, std::uint8_t{200}}) {
+        client.GetMut<PW::CharacterKindId>(game.monster)->value = kind;
+        game.setup.Frames(3);
+        CHECK_MESSAGE(BoxesOf(client).empty(), "[mb-client-foreign-kind] kind " << static_cast<int>(kind));
+    }
+}
+
 TEST_CASE("client: monsters: a monster hurt by another player's shot is not shown hurt before that shot") {
     MonsterSetup game;
     Setup& setup = game.setup;

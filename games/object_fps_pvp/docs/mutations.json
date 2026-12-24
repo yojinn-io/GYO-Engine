@@ -19625,6 +19625,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster hurt by*",
    "expect": "mb-client-same-timeline"
+  },
+  {
+   "id": "mb-client-foreign-kind-drawn",
+   "what": "a kind with a model is placed as if it had none: its shapes hang on no pose",
+   "guards": [
+    "monster-body declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "    if (kind.rig) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster of a kind*",
+   "expect": "CRASHED"
   }
  ]
 }
