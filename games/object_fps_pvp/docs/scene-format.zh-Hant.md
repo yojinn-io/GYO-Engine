@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`monsters`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 
 - 錯誤訊息寫出是第幾個物件、它的 `id`、哪一欄：例 `object 2 (id 7): kind 'doors': width is not positive`。
@@ -46,6 +46,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。
   - 安全屋的商人（`merchants`）從 301 起、倉庫箱（`stash`）從 401 起、出發口（`deploy`）從 501 起（安全屋第一期宣告 S1-J4）。
   - 撤離點（`extracts`）從 601 起（撤離與回程宣告）。
+  - 怪物的生成點（`monsters`）從 701 起（怪物本體宣告第 3.4 節）。
   - 之後由工具負責分配。
 
 ## 4. 比對（兩端是否讀同一份）
@@ -63,7 +64,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點：下面第 6.1 節）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點：下面第 6.1 節；怪物的生成點：第 6.2 節）。
 
 ### 6.1 商人、倉庫箱、出發口、撤離點的 `data`
 
@@ -83,6 +84,18 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、有寫時的 `reach`；出發口的 `cutscene` **不進**（只是畫面，權威端不看它）。
 - 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
 
+### 6.2 怪物的生成點（`monsters`）的 `data`
+
+[怪物本體宣告](../../../docs/architecture/target/v2/pvp-monster-body-declaration.zh-Hant.md)第 3.4 節。生成點本身看不到、打不到；一個點同時只有一隻。
+
+| 欄位 | 意思 | 讀不進的情形 |
+|---|---|---|
+| `at` | 怪物腳底的位置 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
+| `yaw` | 怪物面向的角度（和 `PlayerBody` 的 yaw 同義；0 是 +Z） | 缺、不是有限數 |
+| `spawn` | 生出什麼：生成表 `spawns/spawns.json` 所列的一筆的 `id`（不是檔名，也不是角色名） | 缺、不在生成表 |
+| `respawn` | 可省略；`{ "seconds": 秒數 }`，從上一隻死亡的那一步起算。上一隻的身體還在時，等牠消失才生。省略＝死了就不再生 | `seconds` 缺、不是正數、有別的欄位 |
+
+- `sceneDigest` 收全部四欄，加上那一筆生成表指到的角色。
 
 ## 7. 工具
 
