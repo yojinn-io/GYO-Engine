@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-sdl-log -->
 # 宣告：SDL 的訊息進 Engine 的日誌（`v8-arch-gyo2-sdl-log`）
 
-2026-12-25，任務卡，作者 Opus 5.6／high。上層：主會話。基底 master `49285792e`。**狀態：等動工前核准，要決定的題是第 9 節的 Q1。** 這一版只讀程式與舊的 CI 紀錄，沒有建置、沒有執行。
+2026-12-25，任務卡，作者 Opus 5.6／high。上層：主會話。基底 master `49285792e`。**狀態：等動工前核准，要決定的題是第 9 節的 Q1。** 這一版只讀程式與舊的 CI 紀錄，沒有建置、沒有執行。敵對式檢查已處理（第 10 節）。
 
 種類：**機制**（`plugins/sdl*` 的 adapter）。段位：**上段**（Engine 的 adapter；改變所有帶 SDL 的產品的日誌輸出）。
 
@@ -31,10 +31,11 @@
 - `build/ci/windows/d3d12_messages.py` 用 `search` 找 `D3D12 ERROR:`／`D3D12 WARNING: … [類別 等級 #編號]`、`D3D12 Adapter: …`、`Validation layers enabled`，不看行首。前面換成別的前綴不影響。
 - 第 5 條比**行數**：`Adapter` 行數不能多於 `Validation layers enabled` 行數。這兩種行如果被「重複就省略」，會把沒開驗證層的 device 藏起來（第 3.4 節）。
 
-**重複有多嚴重**〔紀錄〕：主 checkout `build/evidence/gyo2-windows-warp-ci/run-48087604778` 的 `gpu-tests.xml`。
+**重複有多嚴重**〔紀錄，都是 Windows 的 WARP；在主 checkout 的 `build/evidence/`〕
 
-- 每個測試的 D3D12 警告最多 66 行，不同的只有 2 或 3 種（`#820`、`#821`），每行約 250 bytes。指標或物件名造成的變化沒有出現。
-- `#821` 是每次清深度就一筆。遊戲每幀清 1 次、60 fps，10 分鐘就是 36000 行、約 9 MB〔推定，用上面的行長算〕。
+- 逐行看得到全文的最新一份（`v8-arch-gyo2-depart-shot-flaky/l1-after-fix/…/ci-windows/logs/gpu-tests.xml`，12-16）：一個測試最多 291 行 D3D12 警告、約 70 KB（`sdl_gpu.shadow`），不同的全文只有 2 種（`#820`、`#821`），同一則最多重複 236 次。這一份的產品 device 沒開驗證層。
+- 31 個 device 全開驗證層的一份（`v8-arch-gyo2-gpu-validation/l1-3/windows-verdict.txt`，12-16）只有編號與次數：5 個遊戲與範例只有 `#821`，最多 59 次（`object_fps_pvp.main_connect`）。`sdl_gpu.pass3d` 另有 13 種 `LIVE_*`（物件還活著的報告，共 164 行），編號對照 `d3d12sdklayers.h:2494-2610`、`:3213`；收 device 時 SDL 會要一次這份報告（`gpu/d3d12/SDL_gpu_d3d12.c:1725`）。它們的全文沒有留下來，可能每筆都帶不同的物件位址〔推定〕。數量跟著物件數走，不是每幀一次。
+- `#821` 是清深度時的警告。上面的 `main_connect` 跑 30 幀（`tests/object_fps_pvp/CMakeLists.txt` 的 `--frames 30`）有 59 次，所以遊戲現在**每幀約 2 筆**。照 60 fps、每行約 240 bytes 算，10 分鐘是約 72000 行、17 MB〔由紀錄推算；進了對戰、有陰影時可能更多〕。
 
 ## 2. 別家怎麼做〔讀，`~/Code/GitHome`〕
 
@@ -97,10 +98,13 @@ category 是 `sdl.` 加 SDL 的類別名：`sdl.app`、`sdl.error`、`sdl.assert
 ### 3.4 重複的訊息（要使用者選，Q1；以下是建議的 A）
 
 - 只管 **Warning 以上**、ASSERT 以外。Info 每一筆都印：它們只在建 device 時出現，而且 CI 判定第 5 條靠它們的行數。assertion 每一筆都印：全文帶「第幾次」，本來就都不同。
-- 用全文比對。同一則的第 1、10、100、1000… 次才印。第 1 次一字不改；之後的在行尾加 ` (logged 10 times so far)`。60 fps、每幀一則、10 分鐘：36000 行變成 5 行，看得到數量級。
+- 「同一則」＝類別、等級、全文都相同。同一則的第 1、10、100、1000… 次才印。第 1 次一字不改；之後的在行尾加 ` (logged 10 times so far)`。第 1 節的 72000 行（同一則）會變成 5 行，看得到數量級。
 - 計數表最多 1024 種。滿了就清空重來：記憶體有上限，代價是清空後同一則會再從第 1 次印起。寧可多印，不吞第一次。
 - 記憶體不足時照原文印，不計數。
-- 限界：最後的確切次數不會寫出來，只知道「至少 N 次」。每次內容都不同的訊息（例如帶指標）擋不住；第 1 節的紀錄裡沒有這種。
+- 限界一：最後的確切次數不會寫出來，只知道「至少 N 次」。
+- 限界二：**兩種訊息擋不住**，會每筆都印，最後由日誌檔的大小上限擋（設定頁卡）：
+  - 全文每次都不同的（例如帶物件位址）。要擋就得把不同的文字當成同一則，會吞掉某個物件第一次出現的訊息，所以不做。看得到的紀錄裡，每幀重複的都是同一則全文；可能每筆不同的 `LIVE_*` 只在收 device 時出現。
+  - 設了 `SDL_ASSERT=ignore` 時每幀都失敗的 assertion。沒設的話每一筆都要人按視窗，多不起來。
 
 ### 3.5 要求了 GPU 驗證，就讓 GPU 的警告與 info 出來
 
@@ -117,7 +121,7 @@ category 是 `sdl.` 加 SDL 的類別名：`sdl.app`、`sdl.error`、`sdl.assert
 
 - (a) **日誌要活得比 SDL 久**：`logging` 卸下時，不能還有別的執行緒在寫（LG-8）。接上之後，SDL 的執行緒（音訊、D3D12 的回呼）也是「別的執行緒」。`Logger.hpp` 本來就要求最後一個 Product 結束後才卸下，那時三個 adapter 都已經收掉 device、關掉子系統。照契約做就沒事；這一點寫進 `sdl.zh-Hant.md`，也轉告設定頁卡。
 - (b) **處理器裡不能呼叫 SDL**：SDL 握著自己的鎖呼叫我們；處理器若再觸發 SDL 的 log 會遞迴。Engine 內建的輸出端都不碰 SDL。寫進 `Log.hpp` 的註解。
-- (c) 計數表有自己的 mutex，只在查表時握著，呼叫 `Base::Log` 前放掉。
+- (c) 計數表不另外上鎖：SDL 保證同一時間只有一條執行緒在輸出函式裡（`SDL_log.h:473-475`、`SDL_log.c:642-646`），表只在那裡面用。理由寫進程式的註解。
 
 ### 3.7 SDL 的 assertion
 
@@ -125,11 +129,14 @@ category 是 `sdl.` 加 SDL 的類別名：`sdl.app`、`sdl.error`、`sdl.assert
 
 限界：檔案輸出端是另一條執行緒在寫。跳出視窗等人按的時候早就寫完；但設了 `SDL_ASSERT=abort`，或 D3D12 在最嚴重的一級直接中斷時（`gpu/d3d12/SDL_gpu_d3d12.c:8845-8848`），行程可能比寫檔早結束，那一筆**不保證**在檔案裡（標準錯誤那邊是同步寫的，會有）。要保證就得在 `Base::Log` 加「寫完才回來」的介面，不在這張卡做。
 
-### 3.8 Linux 的 Vulkan 驗證層：進不了，寫明限制
+### 3.8 Vulkan 與 Metal 的驗證層：進不了，寫明限制
+
+以下適用任何平台上用 Vulkan 的時候：Linux 都是；Windows 在 D3D12 起不來、或設了 `SDL_GPU_DRIVER=vulkan` 時也是。
 
 - SDL 只打開 `VK_LAYER_KHRONOS_validation`（`gpu/vulkan/SDL_gpu_vulkan.c:11944`、`:12047-12056`），整個 `src/gpu` 沒有登記 `VkDebugUtilsMessenger` 或 debug report 的回呼〔讀〕。驗證層的訊息由它自己輸出，預設是標準輸出〔推定，驗證層的原始碼不在本機〕，**不經過 SDL，所以進不了日誌檔**。
 - 進得了的：「驗證層有沒有裝」那一句、SDL 自己的 Vulkan 錯誤、SDL 前端的檢查（assertion）。
 - 要接的話得自己登記 messenger，但 SDL 不給 `VkInstance`（`SDL_gpu.h` 沒有這個 property），要補丁 SDL 或繞過它。不在這張卡做；真的要查 Linux 的驗證訊息時，從終端機開遊戲就看得到。
+- macOS 的 Metal API 驗證也不經 SDL 的 log，而且產品上本來就開不起來（`sdl.zh-Hant.md`〈驗證層〉的 macOS 限制）。SDL 自己的前端檢查照樣進得了日誌。
 
 ## 4. 公開介面與看得到的變化
 
@@ -162,11 +169,11 @@ category 是 `sdl.` 加 SDL 的類別名：`sdl.app`、`sdl.error`、`sdl.assert
 |---|---|
 | J1 | 每個 SDL 等級、每個類別各送一筆：`Base::Log` 收到的等級、category、內文和 3.3 的表相同，每筆恰好一次；頭尾換行去掉、中間的留著 |
 | J2 | 已經有人裝了自己的輸出函式時，`ForwardSDLLog()` 不換掉它；連呼叫兩次仍只印一次 |
-| J3 | 同一則警告送 1000 次，收到 4 行（第 1、10、100、1000 次），第 1 行和原文逐字相同；兩則交錯各算各的；Info 送 20 次收到 20 行；超過 1024 種之後，沒見過的仍然印 |
-| J4 | 兩條執行緒各送 500 次同一則：合計仍是 4 行 |
-| J5 | SDL 預設的 assertion 處理器加 `SDL_ASSERT=ignore`：`Base::Log` 先收到一筆 `sdl.assert`／Error，帶條件式的文字；程式照 SDL 的回答繼續，處理器仍是原本那一個 |
-| J6 | 三個 adapter 各自開一次（window、audio 用 dummy 驅動，gpu 是 label `gpu`）之後，SDL 的 log 進得了 `Base::Log` |
-| J7（`gpu`） | `Create(…, true)` 之後收得到 `sdl.gpu` 的 Info（device 或驗證層那一句）；另一個行程 `Create(…, false)` 不改門檻 |
+| J3 | 同一則警告送 1000 次，收到 4 行（第 1、10、100、1000 次），第 1 行和原文逐字相同；兩則交錯各算各的；Info 送 20 次收到 20 行；超過 1024 種之後，沒見過的仍然印；同樣的文字換了等級或類別，算新的一則 |
+| J4 | 兩條執行緒經 SDL 各送 500 次同一則：合計仍是 4 行（固定我們依賴的「SDL 會排隊」） |
+| J5 | SDL 預設的 assertion 處理器加 `SDL_ASSERT=ignore`：`Base::Log` 先收到一筆 `sdl.assert`／Error，帶條件式的文字；程式照 SDL 的回答繼續，處理器仍是原本那一個。測試執行檔在 main 之前都裝了「一失敗就中止」的處理器（`UnattendedAssertions.cpp`），所以這一案先還原成 SDL 的預設、設好 hint 再觸發，自己一個 CTest 行程，不會跳視窗 |
+| J6 | 三個 adapter 各一個 CTest 行程，行程裡只開那一個：window、audio 用 dummy 驅動；gpu 用 `Create(nullptr, …)`，label `gpu`。開了之後 SDL 的 log 進得了 `Base::Log`。同一個行程先開別的 adapter 會遮住漏裝，所以要分開 |
+| J7（`gpu`） | `Create(…, true)` 之後收得到 `sdl.gpu` 的 Info（device 或驗證層那一句）；另一個行程 `Create(…, false)` 不改門檻；再一個行程先把門檻設成 DEBUG，`Create(…, true)` 之後仍是 DEBUG |
 | J8 | **CI 的判定照舊有效**：一個小程式經 SDL 的 log 送出 D3D12 格式的訊息（含重複 100 次的 `#821`），輸出包成 JUnit，交給真的 `d3d12_messages.py`：乾淨的 PASS；多一則 `D3D12 ERROR` 就 FAIL；`Adapter` 12 行、`Validation layers enabled` 11 行就 FAIL |
 
 J8 不改 `tests/common/ci/test_d3d12_messages.py`，它現有的案例是 SDL 原本的格式，也要繼續通過（直接呼叫 SDL 的測試還會印那種）。
@@ -183,7 +190,7 @@ J8 不改 `tests/common/ci/test_d3d12_messages.py`，它現有的案例是 SDL �
 
 | id | 改壞什麼 | 誰抓 |
 |---|---|---|
-| `sdll-not-installed-gpu`、`-window`、`-audio` | 某個 adapter 不呼叫 `ForwardSDLLog()` | J6 |
+| `sdll-not-installed-gpu`、`-window`、`-audio` | 某個 adapter 不呼叫 `ForwardSDLLog()` | J6（`-gpu` 要在有 GPU 測試的平台跑） |
 | `sdll-replaces-custom` | 不看現在是誰就換掉輸出函式 | J2 |
 | `sdll-warn-as-info` | WARN 對成 Info | J1 |
 | `sdll-assert-level` | ASSERT 類別照原等級 | J1、J5 |
@@ -192,11 +199,13 @@ J8 不改 `tests/common/ci/test_d3d12_messages.py`，它現有的案例是 SDL �
 | `sdll-info-counted` | Info 也省略重複 | J3、J8 |
 | `sdll-full-table-swallows` | 表滿了就不印新的 | J3 |
 | `sdll-validation-not-shown` | 要求驗證時不放寬門檻 | J7（Linux） |
+| `sdll-validation-tightens` | 無條件設成 INFO，把 DEBUG 收緊 | J7 |
+| `sdll-same-text-other-level` | 比對只看全文 | J3 |
 | `sdll-always-shown` | 沒要求也放寬 | J7 |
 
 ## 8. 估計、停止條件、分工
 
-- 估計約 330 行：實作約 130、測試約 180、規格文件與 CMake 約 20（不含這份宣告與突變清單）。比 brief 的 200～300 多，差在 J8。一個 PR。
+- 估計約 350 行：實作約 130、測試約 200、規格文件與 CMake 約 20（不含這份宣告與突變清單）。比 brief 的 200～300 多，差在 J8 與分開的測試行程。一個 PR。
 - **停止條件**，碰到任何一條就停下回報：
   1. 實作加測試超過 500 行。
   2. 要改 SDL-1、`Base::Log` 的契約、`logging` 的 Design Invariants，或 `build/ci/`、`.github/`、`tests/common/ci/`。
@@ -212,12 +221,27 @@ J8 不改 `tests/common/ci/test_d3d12_messages.py`，它現有的案例是 SDL �
 **Q1　同一則 SDL 警告一直重複時，日誌怎麼寫**
 
 (a) 時間點：這張 Engine 小卡動工前。它做完，設定頁的第 3 個 PR（開發者模式寫日誌檔）才能開始。
-(b) 現在：SDL 的警告根本進不了日誌。接上之後，GPU 驗證對同一個小問題可能每一幀都說一次。
-(c) 為什麼要決定：什麼都不做，10 分鐘就多約 36000 行、9 MB（每幀一則、60 fps 的估計），要找的那一則會被淹沒，試玩的人也難傳檔。省略的話，檔案裡就不是每一次都有。這會影響所有用 SDL 的遊戲與工具，不只開發者模式。
+(b) 現在：SDL 的警告根本進不了日誌。接上之後，GPU 驗證對同一個小問題每一幀都會說（現在的遊戲每幀約 2 次）。
+(c) 為什麼要決定：什麼都不做，10 分鐘就多約 72000 行、17 MB（CI 上遊戲跑 30 幀有 59 則同樣的警告，照 60 fps 推算），要找的那一則會被淹沒，試玩的人也難傳檔。省略的話，檔案裡就不是每一次都有。這會影響所有用 SDL 的遊戲與工具，不只開發者模式。
 (d) 選項：
-- **A**：同一則只在第 1、10、100、1000… 次印，行尾寫目前的次數。36000 行變 5 行。代價：看不到確切的總次數，也看不到中間每一次的時刻。
+- **A**：同一則只在第 1、10、100、1000… 次印，行尾寫目前的次數。72000 行變 5 行。代價：看不到確切的總次數，也看不到中間每一次的時刻；內容每次都不同的訊息（例如帶物件位址）省略不了，仍靠檔案大小上限擋（看得到的紀錄裡沒有每幀這樣的）。
 - **B**：全部照印，靠設定頁卡做的檔案大小上限擋。最完整。代價：檔案很快到上限，最早的（往往最有用的）或之後的訊息會被擠掉；主控台也一直捲。
 - **C**：同一則只印第 1 次。最短。代價：分不出「發生過一次」和「每幀都在發生」，而這正是查畫面問題時要知道的。
 
 (e) 建議 A：第一次一定在、內文一字不改，又看得出是偶發還是每幀都有。
 (f) 細節在第 3.4 節，數字的來源在第 1 節〈重複有多嚴重〉。
+
+## 10. 敵對式檢查（2026-12-25，Opus／high，對象 `63ebd6ce7`）
+
+blocker 0、should 4、minor 4，全部接受。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| 1 should | 「重複有多嚴重」引用過時的紀錄，漏了 `LIVE_*` | 第 1 節改用 12-16 的兩份紀錄，數字重量過 |
+| 2 should | 內容每次不同的訊息、`SDL_ASSERT=ignore` 沒有上限，Q1 沒說 | 不加機制（會吞第一次）；第 3.4 節寫明限界與理由，加進 Q1-A 的代價 |
+| 3 should | J6 在同一個行程會互相遮住漏裝 | 改成三個行程 |
+| 4 should | 「只放寬、不收緊」沒有判定 | J7 加一案，加突變 `sdll-validation-tightens` |
+| 5 minor | 計數表的 mutex 多餘 | 拿掉，靠 SDL 的保證 |
+| 6 minor | 比對只看全文，換等級會被吞 | 比對加上類別與等級，加突變 |
+| 7 minor | Vulkan 的限制不只 Linux，Metal 沒提 | 第 3.8 節改寫 |
+| 8 minor | J5 會被測試共用的處理器中止 | 寫明還原成預設、獨立行程 |
