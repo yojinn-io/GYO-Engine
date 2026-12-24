@@ -45,6 +45,11 @@ enum class UiLine : std::uint8_t {
     ItemLeft,        // item.left: {count} (what of a stack stayed where it was)
     ItemMissed,      // item.missed (a drag released on no slot)
     ItemDrop,        // item.drop: what X does with the item selected (to the ground)
+    ItemWear,        // item.wear: {item} (dragged where letting it go wears it)
+    ItemWearTaken,   // item.wear.taken: {item} (dragged there, one's own worn already)
+    ItemNotHere,     // item.not_here: {item} (dragged over a slot it does not go in)
+    ItemWornFirst,   // item.worn_first: {item} (one's own worn, which is put down first)
+    ItemHolds,       // item.holds (others are in the item)
     ItemPutAway,     // item.put_away: ... on a page of the save (into the stash)
     // refusal.item.*: one for each world::ItemRefusal, in its order (RefusalLine).
     RefusalNoPlayer,
@@ -60,6 +65,7 @@ enum class UiLine : std::uint8_t {
     RefusalBadCount,
     RefusalNotRevealed,
     RefusalWornFromSave,
+    RefusalNotEmpty,
     // refusal.stash.*: why the stash page moved nothing, where no item's refusal says it.
     StashNoEntry,       // refusal.stash.no_entry
     StashUnknownItem,   // refusal.stash.unknown_item: {item}
