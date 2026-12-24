@@ -49,8 +49,10 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
@@ -76,6 +78,7 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
+    src/character/CharacterDefinition.cpp
     src/character/CharacterRig.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
