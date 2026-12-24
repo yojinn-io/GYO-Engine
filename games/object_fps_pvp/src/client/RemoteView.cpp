@@ -16,4 +16,13 @@ RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fr
     return out;
 }
 
+MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double fraction) {
+    MonsterSample out = a;
+    // A monster has one life: the next one of its point is another entity.
+    const present::RemotePose blended = present::BlendPose({.feet = a.body.feet, .yaw = a.body.yaw}, {.feet = b.body.feet, .yaw = b.body.yaw}, fraction);
+    out.body.feet = blended.feet;
+    out.body.yaw = blended.yaw;
+    return out;
+}
+
 } // namespace object_fps_pvp::client

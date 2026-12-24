@@ -11,17 +11,11 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 namespace O = GYO::Engine::Orchestration;
-
-// The System that moves the timeline (ClientWorld.cpp); the monsters are shown after it.
-struct InterpolateRemotesSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.InterpolateRemotes";
-};
 
 // Of the Sim (or Solo) World, for its picture: every monster, by ascending id.
 [[nodiscard]] std::vector<MonsterSnapshot> MonstersOf(K::World& world);

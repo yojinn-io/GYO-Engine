@@ -68,7 +68,7 @@ BlockLook BlockLookAt(const bool alive, const std::optional<double> lastHurt, co
     return settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;
 }
 
-std::array<Math::Vec3, 6> BlockFaceColors(const Math::Vec3 color, const BlockLook look, const BlockBodySettings& settings) noexcept {
+BoxFaceColors BlockFaceColors(const Math::Vec3 color, const BlockLook look, const BlockBodySettings& settings) noexcept {
     const BlockBodySettings::Faces faces = settings.faces.value_or(BlockBodySettings::Faces{1.0F, 1.0F, 1.0F, 1.0F});
     const float lighten = look == BlockLook::Hit && settings.hit ? settings.hit->lighten : 0.0F;
     const float dead = look == BlockLook::Dead && settings.dead ? settings.dead->shade : 1.0F;
@@ -76,7 +76,15 @@ std::array<Math::Vec3, 6> BlockFaceColors(const Math::Vec3 color, const BlockLoo
         const auto component = [&](const float value) { return std::clamp((value + (1.0F - value) * lighten) * shade * dead, 0.0F, 1.0F); };
         return Math::Vec3{component(color.x), component(color.y), component(color.z)};
     };
-    return {face(faces.side), face(faces.side), face(faces.top), face(faces.bottom), face(faces.front), face(faces.front)};
+    BoxFaceColors colors;
+    const auto set = [&colors](const BoxFace which, const Math::Vec3& value) { colors[static_cast<std::size_t>(which)] = value; };
+    set(BoxFace::PosX, face(faces.side));
+    set(BoxFace::NegX, face(faces.side));
+    set(BoxFace::PosY, face(faces.top));
+    set(BoxFace::NegY, face(faces.bottom));
+    set(BoxFace::PosZ, face(faces.front));
+    set(BoxFace::NegZ, face(faces.front));
+    return colors;
 }
 
 } // namespace object_fps_pvp::present

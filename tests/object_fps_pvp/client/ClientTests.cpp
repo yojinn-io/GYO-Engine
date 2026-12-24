@@ -7640,15 +7640,16 @@ TEST_CASE("client: monsters: a monster is drawn as the boxes a shot is judged by
     CHECK_MESSAGE(GYO::Engine::Math::Distance(at, kMonsterAt + GYO::Engine::Math::Vec3{0.0F, 1.6F, -0.5F}) < 0.001F, "[mb-client-drawn]");
     const auto& box = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(client.Get<R::Mesh3d>(body)->model)->meshes.at(0);
     float low = 0.0F, high = 0.0F;
-    // Which pixel of the picture its top shows: the third (BlockFaceColors: +Y).
-    float topPixel = 0.0F;
+    // Each face shows its own pixel of the picture (present::BoxFace's order).
+    const std::array<GYO::Engine::Math::Vec3, 6> normals{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
     for (std::size_t i = 0; i < box.positions.size(); ++i) {
         low = std::min(low, box.positions[i].y);
         high = std::max(high, box.positions[i].y);
-        if (box.normals[i].y > 0.5F) topPixel = box.uvs[i].x * 6.0F;
+        const auto same = [&](const GYO::Engine::Math::Vec3& normal) { return GYO::Engine::Math::Distance(normal, box.normals[i]) < 0.001F; };
+        const auto face = static_cast<std::size_t>(std::find_if(normals.begin(), normals.end(), same) - normals.begin());
+        CHECK_MESSAGE(box.uvs[i].x * 6.0F == doctest::Approx(static_cast<float>(face) + 0.5F), "[mb-client-face-pixel] face " << face);
     }
     CHECK_MESSAGE((low == doctest::Approx(-1.2F) && high == doctest::Approx(1.2F)), "[mb-client-box-size] " << low << " to " << high);
-    CHECK_MESSAGE(topPixel == doctest::Approx(2.5F), "[mb-client-face-pixel] " << topPixel);
     CHECK_MESSAGE(FaceOf(client, core, 4) == FaceColor(setup, coreColor, BlockLook::Whole, 4), "[mb-client-color] the core's own");
     CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-color] the body's own");
     // Not hit yet: no bar.
@@ -7712,10 +7713,11 @@ TEST_CASE("client: monsters: a monster of a kind the Client's content has no blo
         client.GetMut<PW::CharacterKindId>(game.monster)->value = kind;
         game.setup.Frames(3);
         CHECK_MESSAGE(BoxesOf(client).empty(), "[mb-client-foreign-kind] kind " << static_cast<int>(kind));
+        CHECK_MESSAGE(client.Get<PC::Overhead>(game.monster) == nullptr, "[mb-client-foreign-kind] no bar over nothing");
     }
 }
 
-TEST_CASE("client: monsters: a monster hurt by another player's shot is not shown hurt before that shot") {
+TEST_CASE("client: monsters: a monster hurt by another player's shot is shown hurt with that shot, not before it") {
     MonsterSetup game;
     Setup& setup = game.setup;
     K::World& client = setup.Client();
@@ -7732,7 +7734,7 @@ TEST_CASE("client: monsters: a monster hurt by another player's shot is not show
         if (hurt < 0 && client.Get<PW::MonsterHealth>(game.monster)->hp == 90'000U) hurt = i;
     }
     REQUIRE((shot >= 0 && hurt >= 0));
-    CHECK_MESSAGE(hurt >= shot, "[mb-client-same-timeline] shot in frame " << shot << ", hurt in frame " << hurt);
+    CHECK_MESSAGE(hurt == shot, "[mb-client-same-timeline] shot in frame " << shot << ", hurt in frame " << hurt);
 }
 
 // Nothing moves a monster yet: the test does, at the Match, a step at a time.

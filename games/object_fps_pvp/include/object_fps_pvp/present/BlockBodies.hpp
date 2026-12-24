@@ -7,6 +7,7 @@
 #include "engine/math/linear/Vec3.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -43,13 +44,18 @@ struct BlockBodySettings final {
 [[nodiscard]] std::vector<std::string> LeftOut(const BlockBodySettings& settings);
 
 enum class BlockLook : std::uint8_t { Whole, Hit, Dead };
+inline constexpr std::array kBlockLooks{BlockLook::Whole, BlockLook::Hit, BlockLook::Dead};
 
 // How a body looks now. lastHurt: when it was last seen to lose health (none: never), on the clock of now.
 [[nodiscard]] BlockLook BlockLookAt(bool alive, std::optional<double> lastHurt, double nowSeconds, const BlockBodySettings& settings) noexcept;
 
-// The colours of a block's six faces (+X, -X, +Y, -Y, +Z, -Z, in the body's own space: +Z is its front), each component
-// in [0, 1], from the block's own colour.
-[[nodiscard]] std::array<GYO::Engine::Math::Vec3, 6> BlockFaceColors(GYO::Engine::Math::Vec3 color, BlockLook look,
-                                                                    const BlockBodySettings& settings) noexcept;
+// A box's faces, in its own space (+Z is a body's front). The order the colours are given in, and the pixels of a box's
+// picture (client/BoxModel).
+enum class BoxFace : std::uint8_t { PosX, NegX, PosY, NegY, PosZ, NegZ };
+inline constexpr std::size_t kBoxFaceCount = 6;
+using BoxFaceColors = std::array<GYO::Engine::Math::Vec3, kBoxFaceCount>;
+
+// The colours of a block's faces by BoxFace, each component in [0, 1], from the block's own colour.
+[[nodiscard]] BoxFaceColors BlockFaceColors(GYO::Engine::Math::Vec3 color, BlockLook look, const BlockBodySettings& settings) noexcept;
 
 } // namespace object_fps_pvp::present

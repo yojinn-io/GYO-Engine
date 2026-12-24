@@ -1,5 +1,7 @@
 #include "client/BoxModel.hpp"
 
+#include "object_fps_pvp/present/BlockBodies.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,21 +18,21 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
     mesh.name = "box";
     // Each face: its outward normal and its four corners counter-clockwise seen from outside.
     struct Face {
+        present::BoxFace which;
         Math::Vec3 normal;
         std::array<Math::Vec3, 4> corners;
     };
-    const std::array<Face, 6> faces{{
-        {{1, 0, 0}, {{{high.x, low.y, high.z}, {high.x, low.y, low.z}, {high.x, high.y, low.z}, {high.x, high.y, high.z}}}},
-        {{-1, 0, 0}, {{{low.x, low.y, low.z}, {low.x, low.y, high.z}, {low.x, high.y, high.z}, {low.x, high.y, low.z}}}},
-        {{0, 1, 0}, {{{low.x, high.y, high.z}, {high.x, high.y, high.z}, {high.x, high.y, low.z}, {low.x, high.y, low.z}}}},
-        {{0, -1, 0}, {{{low.x, low.y, low.z}, {high.x, low.y, low.z}, {high.x, low.y, high.z}, {low.x, low.y, high.z}}}},
-        {{0, 0, 1}, {{{low.x, low.y, high.z}, {high.x, low.y, high.z}, {high.x, high.y, high.z}, {low.x, high.y, high.z}}}},
-        {{0, 0, -1}, {{{high.x, low.y, low.z}, {low.x, low.y, low.z}, {low.x, high.y, low.z}, {high.x, high.y, low.z}}}},
+    const std::array<Face, present::kBoxFaceCount> faces{{
+        {present::BoxFace::PosX, {1, 0, 0}, {{{high.x, low.y, high.z}, {high.x, low.y, low.z}, {high.x, high.y, low.z}, {high.x, high.y, high.z}}}},
+        {present::BoxFace::NegX, {-1, 0, 0}, {{{low.x, low.y, low.z}, {low.x, low.y, high.z}, {low.x, high.y, high.z}, {low.x, high.y, low.z}}}},
+        {present::BoxFace::PosY, {0, 1, 0}, {{{low.x, high.y, high.z}, {high.x, high.y, high.z}, {high.x, high.y, low.z}, {low.x, high.y, low.z}}}},
+        {present::BoxFace::NegY, {0, -1, 0}, {{{low.x, low.y, low.z}, {high.x, low.y, low.z}, {high.x, low.y, high.z}, {low.x, low.y, high.z}}}},
+        {present::BoxFace::PosZ, {0, 0, 1}, {{{low.x, low.y, high.z}, {high.x, low.y, high.z}, {high.x, high.y, high.z}, {low.x, high.y, high.z}}}},
+        {present::BoxFace::NegZ, {0, 0, -1}, {{{high.x, low.y, low.z}, {low.x, low.y, low.z}, {low.x, high.y, low.z}, {high.x, high.y, low.z}}}},
     }};
-    for (std::size_t index = 0; index < faces.size(); ++index) {
-        const Face& face = faces[index];
+    for (const Face& face : faces) {
         // The middle of the face's own pixel.
-        const Math::Vec2 uv{(static_cast<float>(index) + 0.5F) / static_cast<float>(faces.size()), 0.5F};
+        const Math::Vec2 uv{(static_cast<float>(face.which) + 0.5F) / static_cast<float>(present::kBoxFaceCount), 0.5F};
         const auto first = static_cast<std::uint32_t>(mesh.positions.size());
         for (const Math::Vec3& corner : face.corners) {
             mesh.positions.push_back(corner);

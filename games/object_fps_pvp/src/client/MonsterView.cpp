@@ -5,6 +5,7 @@
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
@@ -29,15 +30,6 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 namespace WT = GYO::Engine::WorldTime;
-
-MonsterSample Blend(const MonsterSample& a, const MonsterSample& b, const double fraction) {
-    MonsterSample out = a;
-    // A monster has one life: the next one of its point is another entity.
-    const present::RemotePose blended = present::BlendPose({.feet = a.body.feet, .yaw = a.body.yaw}, {.feet = b.body.feet, .yaw = b.body.yaw}, fraction);
-    out.body.feet = blended.feet;
-    out.body.yaw = blended.yaw;
-    return out;
-}
 
 std::vector<MonsterSnapshot> MonstersOf(K::World& world) {
     std::vector<MonsterSnapshot> monsters;
@@ -72,9 +64,9 @@ void ApplyMonsters(K::World& world, const WorldSnapshot& snapshot) {
 }
 
 std::vector<character::HitShape> MonsterShapes(const character::CharacterDefinition& kind, const PW::MonsterBody& body) {
-    // A monster of the Client's own content has no model; a Match of other content (told, and left, a little later) can
-    // name any kind of the table: its shapes hang on a pose no monster has.
-    if (kind.rig) return {};
+    // A monster of the Client's own content is drawn as blocks; a Match of other content (told, and left, a little
+    // later) can name a kind with a model, whose shapes hang on a pose no monster has.
+    if (kind.blocks.empty()) return {};
     return character::PlaceHitShapes(kind.hitShapes, nullptr, body.feet, body.yaw);
 }
 
@@ -122,7 +114,7 @@ struct MonsterPictures final {
     static constexpr bool kInSummary = false;
     struct Drawn final {
         std::shared_ptr<const GYO::Engine::Model::ModelData> box;
-        std::array<std::shared_ptr<const IM::ImageData>, 3> looks;
+        std::array<std::shared_ptr<const IM::ImageData>, present::kBlockLooks.size()> looks;
     };
     std::map<std::pair<std::uint8_t, std::uint32_t>, Drawn> shapes;
     struct Seen final {
@@ -132,8 +124,8 @@ struct MonsterPictures final {
     std::map<K::EntityId, Seen> seen;
 };
 
-// A box's six faces as its picture's six pixels (BoxModel).
-std::shared_ptr<const IM::ImageData> FacePicture(const std::array<Math::Vec3, 6>& colors) {
+// A box's faces' colours as the pixels of its picture (BoxModel).
+std::shared_ptr<const IM::ImageData> FacePicture(const present::BoxFaceColors& colors) {
     std::vector<std::uint8_t> pixels;
     for (const Math::Vec3& color : colors) {
         for (const float component : {color.x, color.y, color.z}) pixels.push_back(static_cast<std::uint8_t>(std::lround(component * 255.0F)));
@@ -146,8 +138,8 @@ MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, co
     const character::HitShapeDefinition& definition = kind.hitShapes[shape];
     MonsterPictures::Drawn drawn;
     drawn.box = BoxModel(definition.half * 2.0F, Math::Vec3{0.5F, 0.5F, 0.5F});
-    const Math::Vec3 color = kind.blocks[static_cast<std::size_t>(definition.part) - 1];
-    for (const present::BlockLook look : {present::BlockLook::Whole, present::BlockLook::Hit, present::BlockLook::Dead}) {
+    const Math::Vec3 color = kind.blocks[sim::IndexOf(definition.part)];
+    for (const present::BlockLook look : present::kBlockLooks) {
         drawn.looks[static_cast<std::size_t>(look)] = FacePicture(present::BlockFaceColors(color, look, settings));
     }
     return drawn;
@@ -178,6 +170,7 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
             auto drawn = kept.shapes.find({kindId.value, shape});
             if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, DrawnShape(kind, shape, settings)).first;
+            GYO_ASSERT(placed[shape].box && "a kind drawn as blocks has only boxes");
             shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second, look};
         }
     });
@@ -214,11 +207,12 @@ K::SystemResult TagMonsterOverheads(K::Res<ClientScreen> screen, K::Res<PW::Game
     if (!settings) return {};
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
         auto now = labels.GetMut<Overhead>(id);
-        if (!health.Alive()) {
+        const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
+        // None over what is not drawn (MonsterShapes).
+        if (!health.Alive() || kind.blocks.empty()) {
             if (now) commands.Remove<Overhead>(id);
             return;
         }
-        const character::CharacterDefinition& kind = PW::KindOf(*rules, kindId);
         Overhead label{body.feet + Math::Vec3{0.0F, kind.bodySize.height + settings->headClearanceMetres, 0.0F}, {},
                        present::HealthFraction(health.hp, kind.stats.maximumHp), present::OverheadPolicy::Engaged};
         if (now) {

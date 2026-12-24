@@ -15,6 +15,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -47,6 +48,11 @@ struct RemoteView final {
     bool fresh = false;                                // a picture came since the last frame
     GYO::Engine::WorldTime::Nanoseconds pictureAt = 0;  // the frame's time when the last one came
     std::optional<GYO::Engine::WorldTime::Nanoseconds> lastFrameAt;
+};
+
+// The System that moves the timeline (ClientWorld.cpp); what is shown on it comes after.
+struct InterpolateRemotesSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.InterpolateRemotes";
 };
 
 // a toward b by the fraction: what moves is blended, the rest is a's.

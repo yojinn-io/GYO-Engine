@@ -19294,7 +19294,7 @@
    "guards": [
     "monster-body declaration 10.1 K11"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "    out.body.yaw = blended.yaw;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -19307,7 +19307,7 @@
    "guards": [
     "monster-body declaration 10.1 K11"
    ],
-   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "    out.body.feet = blended.feet;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -19503,7 +19503,7 @@
     "monster-body declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "kind.blocks[static_cast<std::size_t>(definition.part) - 1]",
+   "find": "kind.blocks[sim::IndexOf(definition.part)]",
    "replace": "kind.blocks[0]",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster is drawn*",
@@ -19568,8 +19568,8 @@
     "monster-body declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "if (now) commands.Remove<Overhead>(id);",
-   "replace": "if (now && id == 0) commands.Remove<Overhead>(id);",
+   "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
+   "replace": "        if (kind.blocks.empty()) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster is drawn*",
    "expect": "mb-client-bar-dead"
@@ -19607,8 +19607,8 @@
     "monster-body declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
-   "find": "(static_cast<float>(index) + 0.5F)",
-   "replace": "(static_cast<float>(index) * 0.0F + 0.5F)",
+   "find": "(static_cast<float>(face.which) + 0.5F)",
+   "replace": "(static_cast<float>(face.which) * 0.0F + 0.5F)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster is drawn*",
    "expect": "mb-client-face-pixel"
@@ -19633,11 +19633,24 @@
     "monster-body declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
-   "find": "    if (kind.rig) return {};\n",
+   "find": "    if (kind.blocks.empty()) return {};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster of a kind*",
    "expect": "CRASHED"
+  },
+  {
+   "id": "mb-client-foreign-kind-bar",
+   "what": "a bar hangs over a monster that is not drawn",
+   "guards": [
+    "monster-body declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
+   "replace": "        if (!health.Alive()) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster of a kind*",
+   "expect": "mb-client-foreign-kind"
   }
  ]
 }
