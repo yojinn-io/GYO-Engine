@@ -436,9 +436,8 @@ present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const prese
 // moved nothing, in the description's place; inv_result says nothing meanwhile) and inv_equip_shown (装備 offered).
 Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines, const PW::GameRules& rules, const InventoryGesture& gesture,
                             const Ui::UiRootState* state, const LaidOut& laidOut, const PresentationContent& presentation, const double now) {
-    const std::optional<Ui::UiCanvasFit> fit = state != nullptr ? Ui::CanvasFitOf(*state) : std::nullopt;
     std::optional<M::Vec2> at;
-    if (fit && gesture.pointer) at = Ui::ToCanvasPoint(*state, *gesture.pointer);
+    if (state != nullptr && gesture.pointer) at = Ui::ToCanvasPoint(*state, *gesture.pointer);
     present::TooltipContent detail;
     if (gesture.page.selected) detail = ContentOf(*gesture.page.selected->item, lines.lines, rules, presentation);
     bindings.Set("inv_detail_name", detail.label);
@@ -469,7 +468,7 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     const bool tip = settings && !dragging && !gesture.asking && at && hoveredItem != nullptr && present::TooltipShows(gesture.tooltip, now, *settings);
     std::array<float, 2> place{};
     present::TooltipContent content;
-    if (tip) {
+    if (const std::optional<Ui::UiCanvasFit> fit = tip ? Ui::CanvasFitOf(*state) : std::nullopt; fit) {
         content = ContentOf(*hoveredItem, lines.lines, rules, presentation);
         std::array<float, 2> size{};
         for (const auto& [id, entity] : state->nodes) {
