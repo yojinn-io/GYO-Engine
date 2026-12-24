@@ -56,6 +56,7 @@ void WriteKinds(const ContentFolder& folder) {
     folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube", "player", "post"]})");
     // The spawns name kinds of the list: the shipped one's is not in it.
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
+    folder.BareArena();
     folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
 }
 // The shipped content with the cube and the post beside the players' kind.

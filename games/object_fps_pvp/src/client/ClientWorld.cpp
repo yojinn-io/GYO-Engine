@@ -1670,7 +1670,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
 // ShowOverheads: what the crosshair rests on this frame (client::AimedAt: the walls, the scene's boxes and the drawn
 // bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
 K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
-                         K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>> monsters,
+                         K::Res<PW::GameRules> rules, K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
                          K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
                          K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
@@ -1678,9 +1678,10 @@ K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> oc
     if (world == nullptr || view == nullptr) return {};
     const std::optional<Math::Ray> ray = CrosshairRay(*world, *view);
     if (!ray) return {};
-    // A monster is drawn too, a dead one as long as it lies there: what is behind it is not what is aimed at.
+    // A living monster's too; a shot passes a dead one (JudgeShots), as it does a dead player.
     std::vector<AimShape> bodies = characters->shapes;
-    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body) {
+    monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kind, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
+        if (!health.Alive()) return;
         for (const character::HitShape& shape : MonsterShapes(PW::KindOf(*rules, kind), body)) bodies.push_back(AimShape{shape, id});
     });
     const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), bodies);

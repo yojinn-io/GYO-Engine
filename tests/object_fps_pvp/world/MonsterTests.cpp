@@ -61,6 +61,7 @@ void WriteMonsters(const ContentFolder& folder) {
     folder.Write("spawns/block.json", SpawnText("a_block", "block"));
     folder.Write("spawns/totem.json", SpawnText("a_totem", "totem"));
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["block.json", "totem.json"]})");
+    folder.BareArena();
 }
 // The shipped content with the block and the totem beside the players' kind (every arena and stage as shipped).
 const PW::GameContent& Monsters() {

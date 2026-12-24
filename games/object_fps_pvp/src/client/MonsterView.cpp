@@ -25,6 +25,7 @@
 
 namespace object_fps_pvp::client {
 
+namespace Base = GYO::Engine::Base;
 namespace IM = GYO::Engine::Image;
 namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
@@ -193,7 +194,8 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         mesh.image = one.drawn->looks[static_cast<std::size_t>(one.look)];
         // Each face is one pixel of it.
         mesh.filter = R::TextureFilter::Nearest;
-        (void)spawn.New(std::move(mesh), one.at, T::GlobalTransform{T::ToMatrix(one.at)}, MonsterPart{which.first, which.second});
+        auto made = spawn.New(std::move(mesh), one.at, T::GlobalTransform{T::ToMatrix(one.at)}, MonsterPart{which.first, which.second});
+        if (!made) return Base::Err(std::move(made).error());
     }
     return {};
 }
@@ -241,6 +243,10 @@ void BuildMonsterView(O::WorldSetup& setup) {
         InFrame("object_fps_pvp.InterpolateMonsters", O::DefaultSchedules::preUpdate, {InterpolateRemotesSystem{}}));
     r.AddSystem<&ShowMonsters>(InUpdate("object_fps_pvp.ShowMonsters"));
     r.AddSystem<&TagMonsterOverheads>(InUpdate("object_fps_pvp.TagMonsterOverheads"));
+    setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        world.SetResource(MonsterPictures{});
+        return {};
+    });
 }
 
 } // namespace object_fps_pvp::client

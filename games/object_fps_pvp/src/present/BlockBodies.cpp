@@ -42,6 +42,7 @@ std::optional<BlockBodySettings> ParseBlockBodySettings(const std::string& text,
             const auto hit = data::AsObject(data::Member(json, "hit"), "hit");
             data::OnlyMembers(hit, {"lighten", "seconds"}, "hit");
             settings.hit = BlockBodySettings::Hit{static_cast<float>(Within(hit, "lighten", 1)), Within(hit, "seconds", 10)};
+            if (settings.hit->seconds <= 0) throw std::runtime_error("seconds is positive (leave the hit part out for none)");
         }
         if (data::HasMember(json, "dead")) {
             const auto dead = data::AsObject(data::Member(json, "dead"), "dead");

@@ -37,6 +37,7 @@ TEST_CASE("PvP block bodies: the shipped settings read and write every part; wha
     refused(R"({"version": 1, "faces": {"top": -1, "side": 1, "front": 1, "bottom": 1}})", "top");
     refused(R"({"version": 1, "hit": {"lighten": 1.5, "seconds": 0.1}})", "lighten");
     refused(R"({"version": 1, "hit": {"lighten": 0.5, "seconds": -1}})", "seconds");
+    refused(R"({"version": 1, "hit": {"lighten": 0.5, "seconds": 0}})", "seconds is positive");
     refused(R"({"version": 1, "dead": {"shade": 2}})", "shade");
 }
 

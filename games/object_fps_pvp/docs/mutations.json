@@ -19292,7 +19292,7 @@
    "id": "mb-client-turn-not-blended",
    "what": "a monster turns a confirmed step at a time",
    "guards": [
-    "monster-body declaration 10.1 K11"
+    "pvp-monster-body-declaration 4.2, 4.6"
    ],
    "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "    out.body.yaw = blended.yaw;\n",
@@ -19305,7 +19305,7 @@
    "id": "mb-client-place-not-blended",
    "what": "a monster moves a confirmed step at a time",
    "guards": [
-    "monster-body declaration 10.1 K11"
+    "pvp-monster-body-declaration 4.2, 4.6"
    ],
    "file": "games/object_fps_pvp/src/client/RemoteView.cpp",
    "find": "    out.body.feet = blended.feet;\n",
@@ -19318,7 +19318,7 @@
    "id": "mb-client-never-gone",
    "what": "a monster that left the Sim World stays at the Client",
    "guards": [
-    "monster-body declaration 10.1 K11"
+    "pvp-monster-body-declaration 4.2, 4.6"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "if (!pictured.contains(id) && !history.goneAt) history.goneAt = at;",
@@ -19331,7 +19331,7 @@
    "id": "mb-client-solo-no-tick",
    "what": "a monster of a World that confirms nothing is of tick 0",
    "guards": [
-    "monster-body declaration 10.1 K11"
+    "pvp-monster-body-declaration 4.2, 4.6"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "snapshot.view.latestConfirmed.value_or(snapshot.view.tick)",
@@ -19344,7 +19344,7 @@
    "id": "mb-client-health-first",
    "what": "a monster keeps the health it was first shown with",
    "guards": [
-    "monster-body declaration 10.1 K11"
+    "pvp-monster-body-declaration 4.2, 4.6"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "        write(it->first, healths, shown.health);\n",
@@ -19357,7 +19357,7 @@
    "id": "mb-client-kill-any-killer",
    "what": "whoever killed the monster, the kill is the shooter's",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
    "find": " && monster->killer == shooter;",
@@ -19370,7 +19370,7 @@
    "id": "mb-client-kill-any-tick",
    "what": "a monster that died later is this shot's kill",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
    "find": "monster->deathTick != 0 && monster->deathTick == shot.tick",
@@ -19383,7 +19383,7 @@
    "id": "mb-client-kill-unasked",
    "what": "a killed monster does not turn the marker",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": ", monsters.Get<PW::MonsterHealth>(h.marked->target))",
@@ -19396,7 +19396,7 @@
    "id": "mb-client-critical-players",
    "what": "only a player's weak part shows the head colour",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "        const PW::CharacterKindId* kind = kinds.Get<PW::CharacterKindId>(of.target);\n",
@@ -19409,7 +19409,7 @@
    "id": "mb-client-hit-silent",
    "what": "a hit on a monster is not heard",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "                        heardAt(present::SoundCue::HitConfirmed, monster->feet + Math::Vec3{0.0F, 0.5F * height, 0.0F});\n",
@@ -19422,7 +19422,7 @@
    "id": "mb-client-aim-through",
    "what": "the crosshair rests on what is behind a monster",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "bodies.push_back(AimShape{shape, id});",
@@ -19435,7 +19435,7 @@
    "id": "mb-look-range-open",
    "what": "a shade past its range is read",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
    "find": "number < 0 || number > most",
@@ -19448,7 +19448,7 @@
    "id": "mb-look-omitted-silent",
    "what": "a part not written is not told",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
    "find": "    if (!settings.dead) lines",
@@ -19461,7 +19461,7 @@
    "id": "mb-look-faces-flat",
    "what": "every face is of the same shade",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
    "find": "return std::clamp((value + (1.0F - value) * lighten) * shade * dead",
@@ -19474,7 +19474,7 @@
    "id": "mb-look-hit-ever",
    "what": "a body once hit stays light",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
    "find": "nowSeconds - *lastHurt < settings.hit->seconds",
@@ -19487,7 +19487,7 @@
    "id": "mb-look-dead-late",
    "what": "a dead body still looks hit",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
    "find": "    if (!alive) return BlockLook::Dead;\n    return settings.hit && lastHurt && nowSeconds - *lastHurt < settings.hit->seconds ? BlockLook::Hit : BlockLook::Whole;",
@@ -19500,7 +19500,7 @@
    "id": "mb-client-one-color",
    "what": "every box has the first part's colour",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "kind.blocks[sim::IndexOf(definition.part)]",
@@ -19513,7 +19513,7 @@
    "id": "mb-client-boxes-at-feet",
    "what": "the boxes stand at the monster's feet, not at its shapes",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "T::Transform{placed[shape].a, placed[shape].box->rotation}",
@@ -19526,7 +19526,7 @@
    "id": "mb-client-hurt-unseen",
    "what": "a monster that lost health does not lighten",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "if (health.hp < seen.hp) seen.hurtAt = now;",
@@ -19539,7 +19539,7 @@
    "id": "mb-client-look-first",
    "what": "a box keeps the look it was made in",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "if (mesh.Read().image != image) mesh.Get().image = image;",
@@ -19552,7 +19552,7 @@
    "id": "mb-client-boxes-stay",
    "what": "the boxes of a monster that is gone stay",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "            despawn.Entity(part);\n",
@@ -19565,7 +19565,7 @@
    "id": "mb-client-bar-of-dead",
    "what": "a dead monster keeps its bar",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
@@ -19578,7 +19578,7 @@
    "id": "mb-client-bar-full",
    "what": "a monster's bar is always full",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "present::HealthFraction(health.hp, kind.stats.maximumHp)",
@@ -19591,7 +19591,7 @@
    "id": "mb-client-half-boxes",
    "what": "a box is half as large as the shape a shot is judged by",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "BoxModel(definition.half * 2.0F, ",
@@ -19604,7 +19604,7 @@
    "id": "mb-client-one-pixel",
    "what": "every face of a box shows the first face's pixel",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
    "find": "(static_cast<float>(face.which) + 0.5F)",
@@ -19617,7 +19617,7 @@
    "id": "mb-client-health-early",
    "what": "a monster is shown hurt as soon as the snapshot came, not on the timeline",
    "guards": [
-    "monster-body declaration 10.1 K12"
+    "pvp-monster-body-declaration 10.1 K12"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "write(it->first, healths, shown.health);",
@@ -19630,20 +19630,20 @@
    "id": "mb-client-foreign-kind-drawn",
    "what": "a kind with a model is placed as if it had none: its shapes hang on no pose",
    "guards": [
-    "monster-body declaration 4.5"
+    "pvp-monster-body-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "    if (kind.blocks.empty()) return {};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster of a kind*",
-   "expect": "CRASHED"
+   "expect": "a shape on a bone is placed from a posed body"
   },
   {
    "id": "mb-client-foreign-kind-bar",
    "what": "a bar hangs over a monster that is not drawn",
    "guards": [
-    "monster-body declaration 4.5"
+    "pvp-monster-body-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
    "find": "        if (!health.Alive() || kind.blocks.empty()) {\n",
@@ -19651,6 +19651,58 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: monsters: a monster of a kind*",
    "expect": "mb-client-foreign-kind"
+  },
+  {
+   "id": "mb-client-one-kind-drawn",
+   "what": "a kind is drawn with the boxes of the first kind drawn",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K13"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "auto drawn = kept.shapes.find({kindId.value, shape});\n            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, ",
+   "replace": "auto drawn = kept.shapes.find({std::uint8_t{0}, shape});\n            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{std::uint8_t{0}, shape}, ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: another kind*",
+   "expect": "mb-client-(second-kind|two-kinds)"
+  },
+  {
+   "id": "mb-client-dead-aim",
+   "what": "a dead monster holds the crosshair",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!health.Alive()) return;\n        for (const character::HitShape& shape : MonsterShapes(",
+   "replace": "        for (const character::HitShape& shape : MonsterShapes(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster in front*",
+   "expect": "mb-client-aim-dead"
+  },
+  {
+   "id": "mb-client-first-seen-hit",
+   "what": "a monster first seen hurt lights up",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K12"
+   ],
+   "file": "games/object_fps_pvp/src/client/MonsterView.cpp",
+   "find": "MonsterPictures::Seen{health.hp, std::nullopt}",
+   "replace": "MonsterPictures::Seen{health.hp + 1, std::nullopt}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster first seen*",
+   "expect": "mb-client-first-seen"
+  },
+  {
+   "id": "mb-look-hit-of-no-time",
+   "what": "a hit part of no time is read",
+   "guards": [
+    "pvp-monster-body-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/present/BlockBodies.cpp",
+   "find": "settings.hit->seconds <= 0",
+   "replace": "settings.hit->seconds < 0",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP block bodies: the shipped*",
+   "expect": "mb-look-refused"
   }
  ]
 }
