@@ -4,7 +4,7 @@
 // two Clients for what each connection is sent. The shipped pack has six pack slots; nails stack to 60.
 #include <doctest/doctest.h>
 
-#include "ItemTestSupport.hpp"
+#include "SearchTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -27,80 +27,6 @@
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
-
-namespace {
-
-namespace WT = GYO::Engine::WorldTime;
-
-constexpr Math::Vec3 kFeet{4.5F, 0.0F, 4.0F};
-constexpr Math::Vec3 kBefore{4.5F, 0.0F, 5.0F};
-
-struct SearchMatch : ItemMatch {
-    std::uint32_t pack = 0;
-    std::uint32_t nails = 0;
-    std::uint32_t gun = 0;
-
-    SearchMatch() {
-        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
-        pack = *PW::FindItem(rules, "pack_basic");
-        nails = *PW::FindItem(rules, "nail_ammo");
-        gun = *PW::FindItem(rules, "nailer_v2");
-    }
-    // How many steps each item takes to be revealed (the shipped search rules' seconds).
-    std::uint64_t Each() {
-        return sim::TicksFor(World().Resource<PW::GameRules>()->tables.search.seconds,
-                             static_cast<std::uint64_t>(World().Resource<WT::FixedTime>()->accumulator.Step()));
-    }
-    // A corpse at the place, facing yaw, as LeaveOnCorpse leaves one (the players' character; a user that is no one
-    // here); its items: Put, in the character's slots. PoseCorpses gives it its box in the next step.
-    K::EntityId LayCorpse(const Math::Vec3 at, const float yaw = 0.0F) {
-        const K::EntityId id = nextItem++;
-        World().Insert(id, PW::Corpse{.character = 0, .user = 9'000, .at = at, .yaw = yaw, .tick = TickOf(World())});
-        return id;
-    }
-    // E at a corpse (the centre of its box), as Use at an item on the ground.
-    void UseCorpse(const K::EntityId player, const K::EntityId corpse) {
-        const GYO::Engine::Transform::Transform* pose = World().Get<GYO::Engine::Transform::Transform>(corpse);
-        REQUIRE_MESSAGE(pose != nullptr, "[pvp-i4cs-no-pose] the corpse has its box");
-        UseLooking(player, LookAtPoint(player, pose->translation));
-    }
-    PW::Searching SearchOf(const K::EntityId player) { return *World().Get<PW::Searching>(player); }
-    const PW::Revealed& RevealedTo(const K::EntityId player) { return *World().Get<PW::Revealed>(player); }
-    // Runs until the step the player's next item is revealed at has passed (its next is 0 or later); none waiting
-    // (revealed already, or nothing left), at once.
-    void UntilRevealed(const K::EntityId player) {
-        const std::uint64_t due = SearchOf(player).next;
-        if (due == 0) return;
-        while (TickOf(World()) <= due) Run(1);
-        Run(1);
-    }
-    // The taker's second E at the pack it searches and its Drop of the pack, in the same step (its E first, then its
-    // requests); a few steps after. The result of the Drop.
-    PW::ItemRequestResult TakeAndDropInOneStep(const K::EntityId taker, const K::EntityId bag) {
-        const PW::PlayerInput look = LookAt(taker, bag);
-        PW::PlayerInput press = look;
-        press.Press(PW::kPressInteract, true);
-        const std::size_t before = World().Resource<ItemDriver>()->results.size();
-        const PW::Owner* owner = World().Get<PW::Owner>(taker);
-        World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
-        Steer(taker, press);
-        const std::uint64_t tick = TickOf(World());
-        while (TickOf(World()) == tick) Run(1);
-        Steer(taker, look);
-        Run(2);
-        const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;
-        REQUIRE(results.size() == before + 1);
-        return results.back();
-    }
-};
-
-std::vector<K::EntityId> ItemsOf(const PW::Revealed& revealed) {
-    std::vector<K::EntityId> items;
-    for (const PW::RevealedItem& entry : revealed.items) items.push_back(entry.item);
-    return items;
-}
-
-} // namespace
 
 TEST_CASE("world: search: E at a pack on the ground starts a search; its items are revealed one by one, each its seconds apart, in slot order with a container's inside after the pack's own slots") {
     SearchMatch match;

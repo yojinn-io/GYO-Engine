@@ -55,12 +55,15 @@ struct ItemLine final {
 // (item.json's container): its name (what a save and the list a player enters with name) and its kind (what an item's
 // slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
 // can be held in hand; without it the slot only carries. wear: what is in it is worn (world::HoldsIn: an item that can be
-// worn is open only there). A character's slots alone say either, never a container's.
+// worn is open only there). A character's slots alone say either, never a container's. any: every item goes in it, whatever
+// its kind. No file says it: only the game's own lists have such slots (a loot chest's, world/Fixtures.hpp ChestSlots), so
+// what files give is hashed without it.
 struct EquipmentSlot final {
     std::string name;
     std::string kind;
     bool wield = false;
     bool wear = false;
+    bool any = false;
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 
@@ -80,9 +83,9 @@ struct ItemDefinition final {
     friend bool operator==(const ItemDefinition&, const ItemDefinition&) = default;
 };
 
-// Whether the item goes in a slot of this kind (its slots name the kind).
+// Whether the item goes in this slot: its slots name the slot's kind, or any item does.
 [[nodiscard]] inline bool GoesIn(const ItemDefinition& item, const EquipmentSlot& slot) {
-    return std::find(item.slots.begin(), item.slots.end(), slot.kind) != item.slots.end();
+    return slot.any || std::find(item.slots.begin(), item.slots.end(), slot.kind) != item.slots.end();
 }
 
 // How an item is drawn (its file's look): which item (its id) and its colour.

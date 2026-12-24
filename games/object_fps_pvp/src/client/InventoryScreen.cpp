@@ -128,13 +128,14 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
     if (searching->holder == 0) return inventory;
-    // The holder searched: a corpse (its slots its character's: CorpseSlots; no item, so no head) or a container on the
-    // ground (its head the container).
+    // The holder searched: a standing one (world::StandingSlots; no item, so no head) or a container on the ground (its
+    // head the container).
     std::optional<PW::ItemTree> searched;
     std::optional<InventoryItemSnapshot> head;
-    if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {
-        searched.emplace(PW::ItemTree::OfCorpse(*rules, world, world, world, searching->holder, *corpse));
-        inventory.corpse = true;
+    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
+        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
+        inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;
+        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
@@ -520,7 +521,8 @@ void Follow(PageRoots& roots, const Ui::UiBindings& now) {
 // The real time in seconds (the tooltip's: a pause does not hold it).
 double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.elapsed) * 1e-9; }
 
-// Playing: Tab opens the inventory, while the own player is alive (not once set off: DepartureStaying). The inventory and
+// Playing: Tab opens the inventory, and so does E at a loot chest (the same press begins its search in the World), while
+// the own player is alive (not once set off: DepartureStaying). The inventory and
 // going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame, Tab opens none (and is
 // not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
@@ -528,7 +530,8 @@ K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientV
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
     if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
-    if (controls.Read().tabPressed && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
+    const bool asked = controls.Read().tabPressed || (used != nullptr && used->fixture.kind == FixtureKind::Chest);
+    if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
 
