@@ -10224,6 +10224,114 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
     CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == kChest, "still searched");
 }
 
+namespace {
+
+// The inventory page's layouts (inv_page) over the next frames, each named once as it changes; a frame without the page
+// is none.
+void PagesOver(Setup& setup, const int frames, std::vector<std::string>& pages) {
+    for (int i = 0; i < frames; ++i) {
+        setup.Frame();
+        if (PageOf(setup) != "inventory") continue;
+        const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+        if (pages.empty() || pages.back() != page) pages.push_back(page);
+    }
+}
+// E tapped, then frames more: from the very frame of the press.
+std::vector<std::string> PagesAfterE(Setup& setup, const int frames) {
+    std::vector<std::string> pages;
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    PagesOver(setup, 1, pages);
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    PagesOver(setup, frames, pages);
+    return pages;
+}
+// The own player 1 m before (7, 0, 5), looking down at height there.
+void LookDownAt(Setup& setup, const K::EntityId own, const float height) {
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - height, 1.0F) / 0.0025F}, {}});
+    setup.Frame();
+}
+bool FocusOn(Setup& setup, const K::EntityId id) {
+    return FramesUntil(setup, [&] { return setup.Client().Resource<PC::FocusCard>()->target == std::optional(id); });
+}
+
+} // namespace
+
+// The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what
+// E was pressed at, and stays so. The Client knows that it searches only once the Match has said so.
+TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first frame is laid out for it, and stays so, whatever the latency") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        SUBCASE("a pack") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            const PackBefore at = LookAtPack(setup);
+            REQUIRE(FocusOn(setup, at.pack));
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"ground"}, "[pvp-open-one-layout]");
+        }
+        SUBCASE("a chest") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+            setup.Shown();
+            LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
+            REQUIRE(FocusOn(setup, kChest));
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"ground"}, "[pvp-open-one-layout]");
+        }
+        SUBCASE("a corpse, with a pack beside it searched before") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const PackBefore at = LookAtPack(setup);
+            REQUIRE(FocusOn(setup, at.pack));
+            TapE(setup);
+            REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+            TapTab(setup);
+            REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory") && PC::StatusOf(setup.Client()).captured; }, 400));
+            // The pack a little to the side, still in reach; the corpse where it lay.
+            match.GetMut<PW::OnGround>(at.pack)->position.x = 8.0F;
+            const K::EntityId corpse = 7'300'001;
+            match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+            REQUIRE(FocusOn(setup, corpse));
+            REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: the pack still searched");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"corpse"}, "[pvp-open-one-layout] not the pack's before it");
+        }
+    }
+}
+
+// The search the Match does not begin (the player is no longer there as it takes the E) opens nothing; Tab then opens the
+// own page as ever.
+TEST_CASE("client: E at a pack the Match does not let search: no page at any frame; Tab then opens the own page") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    match.GetMut<PW::PlayerBody>(at.own)->feet.z -= 6.0F;
+    CHECK_MESSAGE(PagesAfterE(setup, 200).empty(), "[pvp-open-refused] no page");
+    REQUIRE_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "the premise: not searched");
+    std::vector<std::string> pages;
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+    PagesOver(setup, 60, pages);
+    CHECK_MESSAGE(pages == std::vector<std::string>{"worn"}, "[pvp-open-refused] Tab");
+}
+
+// Tab opened and closed the page before the Match answered: the answer opens none over the game played on.
+TEST_CASE("client: E at a pack, and the inventory opened and closed before the Match's answer: the answer opens none") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 13);
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    CHECK(PagesAfterE(setup, 1).empty());
+    TapTab(setup);
+    TapTab(setup);
+    REQUIRE_MESSAGE((!CanvasShown(setup, "inventory") && setup.Sim().Get<PW::Searching>(at.own)->holder == 0U), "the premise: closed, not answered");
+    std::vector<std::string> pages;
+    PagesOver(setup, 100, pages);
+    REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: answered");
+    CHECK_MESSAGE(pages.empty(), "[pvp-open-left]");
+}
+
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
 // and gone to the merchant before the other uses it. The departure closes the talk, and E at the merchant opens none
 // after it (a departure is not taken back).
