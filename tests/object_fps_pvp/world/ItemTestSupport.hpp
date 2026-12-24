@@ -95,7 +95,7 @@ struct ItemMatch : PlayedMatch {
     PW::PlayerInput LookAtPoint(const K::EntityId player, const Math::Vec3 centre) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::PlayerBody& body = *World().Get<PW::PlayerBody>(player);
-        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, centre);
+        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, centre);
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
     void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }

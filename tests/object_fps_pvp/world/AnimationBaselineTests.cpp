@@ -66,7 +66,7 @@ struct Case {
 
 // The shipped presentation's jump start (an airborne body left the ground this long before it was airborne).
 double JumpStartSeconds() {
-    return ShippedContent()->character->rules.jumpStartSeconds;
+    return ShippedContent()->characters.Player().rig->rules.jumpStartSeconds;
 }
 
 // One situation at a moment (variant 0 or 1 moves the clocks, the phase and the amounts).
@@ -346,7 +346,7 @@ Record Pose(const C::CharacterRig& rig, const Case& c) {
         const Math::Quaternion q = RotationOf(m);
         record.rotations.insert(record.rotations.end(), {q.x, q.y, q.z, q.w});
     }
-    for (const C::HitShape& shape : C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F)) {
+    for (const C::HitShape& shape : ShapesOn(rig, modelSpace)) {
         record.shapes.insert(record.shapes.end(), {shape.a.x, shape.a.y, shape.a.z, shape.b.x, shape.b.y, shape.b.z});
     }
     return record;
@@ -443,7 +443,7 @@ double Angle(const double* a, const double* b) {
 } // namespace
 
 TEST_CASE("world: write the third person's pose baseline" * doctest::skip()) {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
     std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, Cases());
     MESSAGE("wrote " << std::string(kBaselinePath));
@@ -547,14 +547,14 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
 } // namespace
 
 TEST_CASE("world: the animation profile plays the baseline's clips at its times, its poses within the platforms' tolerances (pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
     CheckAgainstBaseline(rig);
 }
 
 TEST_CASE("world: the animation profile keeps every node's local scale at its rest's (pvp-profile)") {
     // What the file does not keep (declaration section 8): the scale, which an additive layer moves by its motion's.
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     double worst = 0;
     std::string worstAt;
     for (const Case& c : Cases()) {
@@ -578,7 +578,7 @@ TEST_CASE("world: the animation profile keeps every node's local scale at its re
 TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-baseline)") {
     // The situations reach every rule of the shipped profile, so the baseline covers each of its picks (the playback
     // plan's rule ids, declaration section 8), and the parameters' far ends.
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     std::vector<bool> picked(rig.profile.rules.size(), false);
     bool lowered = false, aimUp = false, aimDown = false, secondPunch = false;
     for (const Case& c : Cases()) {

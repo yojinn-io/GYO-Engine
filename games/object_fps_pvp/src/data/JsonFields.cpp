@@ -92,6 +92,14 @@ GYO::Engine::Math::Vec3 Vector3(const Json::Value& value, const std::string_view
     return {v[0], v[1], v[2]};
 }
 
+GYO::Engine::Math::Vec3 Color(const Json::Value& value, const std::string_view what) {
+    const GYO::Engine::Math::Vec3 color = Vector3(value, what);
+    for (const float channel : {color.x, color.y, color.z}) {
+        if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a " + std::string{what} + " channel is not 0 to 1");
+    }
+    return color;
+}
+
 void OnlyMembers(const Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {
     for (const auto member : object) {
         bool known = false;
