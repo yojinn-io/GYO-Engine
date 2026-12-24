@@ -528,6 +528,7 @@
       "values": [
         "worn",
         "corpse",
+        "chest",
         "ground",
         "stash"
       ],
@@ -889,6 +890,7 @@
               "cases": {
                 "worn": "装備",
                 "corpse": "バックパック",
+                "chest": "バックパック",
                 "ground": "バックパック",
                 "stash": "バックパック"
               }

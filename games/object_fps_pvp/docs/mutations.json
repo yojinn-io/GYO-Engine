@@ -18814,7 +18814,7 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        inventory.corpse = true;\n",
+   "find": "        inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse searched shows*",
