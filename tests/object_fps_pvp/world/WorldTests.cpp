@@ -192,7 +192,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     CHECK(match.Rounds(a) == Capacity() - 1);
     CHECK(match.Combat(a).lastShotTick == firstShot);
     const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
-    CHECK(shot.kind == sim::ShotHitKind::Player);
+    CHECK(shot.kind == sim::ShotHitKind::Body);
     CHECK(shot.target == b);
     CHECK(shot.part == PartNamed("body"));
     CHECK(shot.damage == 25'000);
@@ -226,7 +226,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     // A dead player is not hit.
     match.Steer(a, fire);
     match.Run(1);
-    CHECK(match.World().Get<PW::ShotRecord>(a)->kind != sim::ShotHitKind::Player);
+    CHECK(match.World().Get<PW::ShotRecord>(a)->kind != sim::ShotHitKind::Body);
     match.Steer(a, Input(0, 0, 0, chest));
     while (TickOf(match.World()) < respawnTick) match.Run(1);
     CHECK(match.Combat(b).life == sim::LifeState::Alive);
@@ -373,7 +373,7 @@ TEST_CASE("world: a Client shoots the other; the Match judges and both Clients s
         CHECK(client.Get<PW::HitLog>(two)->Count() == 1);
         REQUIRE(client.Get<PW::HitLog>(two)->Last() != nullptr);
         CHECK(client.Get<PW::HitLog>(two)->Last()->attacker == one);
-        CHECK(client.Get<PW::ShotRecord>(one)->kind == sim::ShotHitKind::Player);
+        CHECK(client.Get<PW::ShotRecord>(one)->kind == sim::ShotHitKind::Body);
         // One's magazine is private: its own Client has it, the other sees the weapon without it (inventory-i1 3.3).
         if (i == 0) {
             CHECK(HeldMagazine(client, one).rounds == Capacity() - 1);
@@ -619,7 +619,7 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     };
     match.Run(4);
     const PW::ShotRecord head = shootAt(1.68F);
-    CHECK(head.kind == sim::ShotHitKind::Player);
+    CHECK(head.kind == sim::ShotHitKind::Body);
     CHECK(head.part == PartNamed("head"));
     CHECK(head.damage == 50'000);
     const PW::ShotRecord body = shootAt(1.2F);
@@ -630,7 +630,7 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     CHECK(leg.damage == 18'750);
     CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
     // Over the head: no part of the body.
-    CHECK(shootAt(2.3F).kind != sim::ShotHitKind::Player);
+    CHECK(shootAt(2.3F).kind != sim::ShotHitKind::Body);
 }
 
 TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg in some step of the gait") {
@@ -652,7 +652,7 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
         match.Run(1);
         if (!aim.Pressed(PW::kPressFire)) continue;
         const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
-        if (shot.kind == sim::ShotHitKind::Player) {
+        if (shot.kind == sim::ShotHitKind::Body) {
             ++parts[shot.part];
         } else {
             ++misses;

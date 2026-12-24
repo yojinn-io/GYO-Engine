@@ -51,7 +51,7 @@ inline std::string SceneOf(const std::string& kind, const std::string& data) {
 }
 
 inline std::optional<PW::SceneContent> ReadScene(const std::string& text, std::string& error) {
-    return PW::ParseScene(text, ShippedContent()->kinds, PW::ItemTables{}, error);
+    return PW::ParseScene(text, ShippedContent()->kinds, PW::SceneTables{}, error);
 }
 
 // The shipped content with the safehouse arena's scene one gate.

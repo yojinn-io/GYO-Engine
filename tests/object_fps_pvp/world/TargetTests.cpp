@@ -136,7 +136,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         const K::EntityId rival = match.AddPlayer({2.5F, 0.0F, 14.5F}, std::numbers::pi_v<float>);
         match.Run(2);
         match.Tap(shooter, PW::kPressFire);
-        CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Player);
+        CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Body);
         CHECK(match.Shot(shooter).target == rival);
         CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->characters.Player().stats.maximumHp);
         CHECK_MESSAGE(match.State().hp == match.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-target-damage] the target behind is not hit");
@@ -246,10 +246,10 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
                R"(, "color": [0.5, 0.5, 0.5]}}]})";
     };
     const std::string plain = R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged")";
-    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), error);
-    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::SceneTables{}, error).has_value(), error);
+    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-target-read] expected '" << what << "', read: " << error);
         CHECK_MESSAGE(error.find("id 101") != std::string::npos, error);
     };
@@ -265,7 +265,7 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
     // The picture (name, when the bar shows, color) is the picture's: two ends whose targets differ only in it are
     // furnished alike; the box, the health and the reset time are not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene);
     };

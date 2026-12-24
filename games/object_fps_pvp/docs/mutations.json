@@ -349,8 +349,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, met->part});",
-   "replace": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, sim::HitPart{1}});",
+   "find": "candidates.push_back(sim::BodyHitCandidate{target, met->distance, met->part});",
+   "replace": "candidates.push_back(sim::BodyHitCandidate{target, met->distance, sim::HitPart{1}});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the bones*",
    "expect": "each deal their part"
@@ -5803,7 +5803,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "h.marker.Observe(shot->tick, shot->target != 0,",
-   "replace": "h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Player,",
+   "replace": "h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Body,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a target's bar*",
    "expect": "pvp-overhead-target-marker"

@@ -7,12 +7,14 @@
 #include "data/JsonFields.hpp"
 #include "sim/EquipmentSlotsJson.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -115,10 +117,27 @@ CharacterDefinition LoadCharacter(IO::FS::NativeFileSystem& fs, const std::strin
     }
     kind->hitShapes = std::move(hits->shapes);
     kind->labelShape = hits->label;
+    if (!model) kind->enclosing = EnclosingCapsule(kind->hitShapes);
     return std::move(*kind);
 }
 
 } // namespace
+
+UprightCapsule EnclosingCapsule(const std::vector<HitShapeDefinition>& boxes) {
+    // More than a placed shape, or a ray some hundred metres long, is off by.
+    constexpr float kSlack = 0.02F;
+    GYO_ASSERT(!boxes.empty() && "a kind has a shape of each of its parts, one at least");
+    UprightCapsule around{boxes.front().offset.y, boxes.front().offset.y, 0.0F};
+    for (const HitShapeDefinition& box : boxes) {
+        GYO_ASSERT(box.kind == HitShapeDefinition::Kind::Box && !box.bones);
+        around.bottom = std::min(around.bottom, box.offset.y - box.half.y);
+        around.top = std::max(around.top, box.offset.y + box.half.y);
+        // Its corner the farthest from the axis.
+        around.radius = std::max(around.radius, std::hypot(std::abs(box.offset.x) + box.half.x, std::abs(box.offset.z) + box.half.z));
+    }
+    around.radius += kSlack;
+    return around;
+}
 
 std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::BodyParts& parts,
                                         const std::function<std::optional<std::uint32_t>(std::string_view)>& node, std::string& error) {
