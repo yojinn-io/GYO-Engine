@@ -21,9 +21,12 @@
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 
 #include "engine/base/Log.hpp"
+#include "engine/math/linear/Vec2.hpp"
 #include "engine/picking/Events.hpp"
 #include "engine/state_machine/Names.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
+#include "engine/ui/UiRoot.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
@@ -433,9 +436,8 @@ present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const prese
 // moved nothing, in the description's place; inv_result says nothing meanwhile) and inv_equip_shown (装備 offered).
 Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines, const PW::GameRules& rules, const InventoryGesture& gesture,
                             const Ui::UiRootState* state, const LaidOut& laidOut, const PresentationContent& presentation, const double now) {
-    const Ui::UiDocument* document = state != nullptr ? state->spawnedDocument.get() : nullptr;
     std::optional<M::Vec2> at;
-    if (document != nullptr && gesture.pointer) at = CanvasPoint(*state, document->designCanvas.size, *gesture.pointer);
+    if (state != nullptr && gesture.pointer) at = Ui::ToCanvasPoint(*state, *gesture.pointer);
     present::TooltipContent detail;
     if (gesture.page.selected) detail = ContentOf(*gesture.page.selected->item, lines.lines, rules, presentation);
     bindings.Set("inv_detail_name", detail.label);
@@ -466,17 +468,16 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     const bool tip = settings && !dragging && !gesture.asking && at && hoveredItem != nullptr && present::TooltipShows(gesture.tooltip, now, *settings);
     std::array<float, 2> place{};
     present::TooltipContent content;
-    if (tip) {
+    if (const std::optional<Ui::UiCanvasFit> fit = tip ? Ui::CanvasFitOf(*state) : std::nullopt; fit) {
         content = ContentOf(*hoveredItem, lines.lines, rules, presentation);
         std::array<float, 2> size{};
-        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(document->designCanvas.size, state->viewport);
         for (const auto& [id, entity] : state->nodes) {
             if (id != "inv_tip") continue;
-            if (const Ui::UiComputedNode* node = laidOut.Get<Ui::UiComputedNode>(entity); node != nullptr && fit.scale > 0.0F) {
-                size = {node->boundsPixels.width / fit.scale, node->boundsPixels.height / fit.scale};
+            if (const Ui::UiComputedNode* node = laidOut.Get<Ui::UiComputedNode>(entity); node != nullptr) {
+                size = {node->boundsPixels.width / fit->scale, node->boundsPixels.height / fit->scale};
             }
         }
-        place = present::PlaceTooltip({at->x, at->y}, size, {document->designCanvas.size.x, document->designCanvas.size.y}, *settings);
+        place = present::PlaceTooltip({at->x, at->y}, size, {fit->size.x, fit->size.y}, *settings);
     }
     bindings.Set("inv_tip_shown", tip);
     bindings.Set("inv_tip_x", static_cast<double>(place[0]));
