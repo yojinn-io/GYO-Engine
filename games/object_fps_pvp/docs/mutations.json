@@ -18731,16 +18731,16 @@
   },
   {
    "id": "mb-client-kind-no-aim",
-   "what": "the Frame World never learns which kind a player is: the crosshair rests on nobody",
+   "what": "no shape of a player's kind is under the crosshair: it rests on nobody",
    "guards": [
     "pvp-monster-body-declaration 10.1 K1b"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        putOptional(player.id, player.kind);\n",
+   "find": "        for (const character::HitShape& shape : placed) characters->shapes.push_back(AimShape{shape, id});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a name shows only while the crosshair rests*",
-   "expect": "pvp\\-overhead"
+   "expect": "pvp\\-overhead\\-aimed\\-shows"
   },
   {
    "id": "mb-client-kind-no-strong",

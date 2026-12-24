@@ -279,19 +279,20 @@ TEST_CASE("world: kinds: a kind that does not load stops the content, naming it 
 }
 
 TEST_CASE("world: kinds: a default weapon of any kind is one of the weapon table without a magazine") {
-    const auto refused = [](const std::string& weapon, const std::string& why) {
+    const auto refused = [](const std::string& name, std::string armed, const std::string& weapon, const std::string& why) {
         const ContentFolder folder;
         WriteKinds(folder);
-        std::string armed = kCubeCharacter;
         armed.replace(armed.find("\"remains_seconds\""), 0, "\"default_weapon\": \"" + weapon + "\", ");
-        folder.Write("characters/cube/character.json", armed);
+        folder.Write("characters/" + name + "/character.json", armed);
         std::string error;
-        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mb-kind-default-weapon] " << weapon);
-        CHECK_MESSAGE(error.find("characters/cube/character.json: its default_weapon '" + weapon + "' " + why) != std::string::npos,
+        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mb-kind-default-weapon] " << name << " " << weapon);
+        CHECK_MESSAGE(error.find("characters/" + name + "/character.json: its default_weapon '" + weapon + "' " + why) != std::string::npos,
                       "[mb-kind-default-weapon] " << error);
     };
-    refused("no_such/weapon.json", "is not in weapons/weapons.json");
-    refused(ShippedContent()->weapons.front().path, "has a magazine");
+    refused("cube", kCubeCharacter, "no_such/weapon.json", "is not in weapons/weapons.json");
+    refused("cube", kCubeCharacter, ShippedContent()->weapons.front().path, "has a magazine");
+    // The last of the list too, not only the first.
+    refused("post", kPostCharacter, "no_such/weapon.json", "is not in weapons/weapons.json");
 }
 
 TEST_CASE("world: kinds: the characters' digest follows every kind's values of play, not the colors of its blocks") {
