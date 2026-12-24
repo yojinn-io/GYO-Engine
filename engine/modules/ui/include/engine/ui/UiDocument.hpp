@@ -148,13 +148,15 @@ enum class UiColorSourceKind : std::uint8_t {
 
 struct UiColorSource final {
     UiColorSourceKind kind{UiColorSourceKind::Color};
+    // Each member is initialized, so a source built by naming only its kind's members (UiColorSource{.color = ...})
+    // leaves the others empty without GCC's -Wmissing-field-initializers.
     // Color: a name in the document's colors.
-    std::string color;
+    std::string color{};
     // Select: what selects the case (a list item field from version 8), and the colour name of each case.
-    UiValueReference selection;
-    std::map<std::string, std::string, std::less<>> cases;
+    UiValueReference selection{};
+    std::map<std::string, std::string, std::less<>> cases{};
     // Value: the binding or list item field the colour is read from.
-    UiValueReference value;
+    UiValueReference value{};
 
     friend bool operator==(const UiColorSource&, const UiColorSource&) = default;
 };
