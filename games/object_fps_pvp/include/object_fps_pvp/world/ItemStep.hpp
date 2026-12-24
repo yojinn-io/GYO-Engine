@@ -1,7 +1,7 @@
 #pragma once
 
 // One step of item moves as one unit of work (the authority's MoveItems): every tree the step reaches -- the players'
-// and the corpses', and the items on the ground with what is inside them -- read once and changed by the plans' effects
+// and the standing holders' (StandingSlots), and the items on the ground with what is inside them -- read once and changed by the plans' effects
 // (world/ItemPlans.hpp); at the end, each item the step read compared with how the step found it. The trees are the one
 // source of where an item is and how many it counts until then.
 
@@ -250,7 +250,7 @@ private:
     const Stacks* stacks_;
     const Ground* ground_;
     const Standing* standing_;
-    // The players' trees and the corpses' (a root's id is a player's or a corpse's, never both).
+    // The players' trees and the standing holders' (a root's id is one or the other, never both).
     std::map<K::EntityId, ItemTree> rooted_;
     std::map<K::EntityId, LyingItem> lying_;
     std::map<K::EntityId, ItemState> before_;

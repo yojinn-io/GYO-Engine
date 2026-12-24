@@ -1,7 +1,7 @@
 #pragma once
 
 // A player searching a holder that is no player (inventory-i4-search declaration section 4): a container lying on the
-// ground, or a corpse (inventory-i4-corpse-search declaration 4.1). E at it (Interacted) starts the search; the holder's items are revealed to that player one by one, by the
+// ground, a corpse (inventory-i4-corpse-search declaration 4.1) or a loot chest (loot-tables declaration 2.4). E at it (Interacted) starts the search; the holder's items are revealed to that player one by one, by the
 // search rules (GameRules' tables.search: how long each takes, in which order); only what is revealed to a player is
 // sent to its connection (ShowPlayers), and only that can it take (MoveItems). The state is the searcher's own:
 // Searching (what it searches, when the next item is revealed) and Revealed (what has been revealed to it, under which
@@ -9,7 +9,7 @@
 // was revealed only as the items themselves (inventory-i4-ui Q4: a Client knows what it was sent, not the list).
 //
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
-//                                     stops; E at the corpse it searches does nothing); what the step took off the ground is
+//                                     stops; E at the corpse or chest it searches does nothing); what the step took off the ground is
 //                                     a TakenOffGround each
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
 //                                     items): a search stops (the searcher dead, the holder taken off the ground this

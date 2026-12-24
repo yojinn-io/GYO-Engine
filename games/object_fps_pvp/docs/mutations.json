@@ -19282,7 +19282,7 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/LootChests.cpp",
-   "find": "        state->filled = true;\n",
+   "find": "        commands.Insert(id, ChestFilled{});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: the first step*",
@@ -19433,13 +19433,13 @@
   },
   {
    "id": "pvp-chest-data-walled-in",
-   "what": "a chest of the shipped map stands where no player gets to",
+   "what": "a chest of the shipped map stands in a closet whose opening is as wide as a player, a thin wall from where they walk",
    "guards": [
     "pvp-loot-tables-declaration 5.1 L16"
    ],
    "file": "assets/object_fps_pvp/scenes/kiriyu_extraction_250m.json",
-   "find": "\"at\": [104.15, 0.5, 93.0]",
-   "replace": "\"at\": [110.15, 0.5, 93.0]",
+   "find": "\"at\": [40.25, 11.5, 79.35], \"yaw\": 0.0",
+   "replace": "\"at\": [40.25, 11.5, 78.15], \"yaw\": 3.1415927",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: extraction: the shipped raid's map*",
    "expect": "pvp\\-chest\\-walk"

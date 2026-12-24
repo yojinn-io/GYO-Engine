@@ -19,8 +19,6 @@ namespace object_fps_pvp::world {
 namespace A = GYO::Engine::Authority;
 namespace RB = GYO::Engine::Rollback;
 
-void HashValue(K::Hasher& h, const ChestFilled& v) { HashValue(h, static_cast<std::uint8_t>(v.filled ? 1 : 0)); }
-
 namespace {
 
 // What a chest's table gives, each item in the next slot from the first.
@@ -41,12 +39,11 @@ CarriedPlan PlanChest(const GameRules& rules, const LootChest& chest, const Loot
 
 // The authority, FixedUpdate/Update: each chest not filled yet, by ascending id, is given its table's roll. The key names
 // the chest, so nothing the players do changes what lies in it.
-K::SystemResult FillChests(K::Query<K::Read<LootChest>, K::Write<ChestFilled>> chests, K::Res<GameRules> rules, K::Res<LootSeed> seed,
-                           K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::CommandsFor<K::Inserts<WeaponTiming, Magazine, Stack>, K::Removes<>> commands) {
+K::SystemResult FillChests(K::Query<K::Read<LootChest>, K::Without<ChestFilled>> chests, K::Res<GameRules> rules, K::Res<LootSeed> seed,
+                           K::Spawn<K::Bundle<Item, ItemIn>> spawn,
+                           K::CommandsFor<K::Inserts<ChestFilled, WeaponTiming, Magazine, Stack>, K::Removes<>> commands) {
     for (const K::EntityId id : chests.Entities()) {
-        auto state = chests.GetMut<ChestFilled>(id);
-        if (state.Read().filled) continue;
-        state->filled = true;
+        commands.Insert(id, ChestFilled{});
         const CarriedPlan plan = PlanChest(*rules, *chests.Get<LootChest>(id), LootKey{seed->value, LootSource::Chest, id, 0});
         auto made = MakeCarried(plan, id, [&](const Item& item, const ItemIn& in) { return spawn.New(item, in); },
                                 [&](const K::EntityId item, auto component) { commands.Insert(item, std::move(component)); });

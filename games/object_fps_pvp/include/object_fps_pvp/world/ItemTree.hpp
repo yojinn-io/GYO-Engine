@@ -56,8 +56,8 @@ using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 }
 
 // The slot list of a holder that stands where it is and is searched there (never picked up); nullopt: the entity is none.
-// The one place that says which kinds there are: the search, the moves and the Client's page all ask here, so a new kind
-// is a line here. holders gives each kind's component (a Get<T>(id): StandingHolders, or a World).
+// The one place that says which kinds there are and what slots they have: the search, the moves and the Client's page all
+// ask here (StandingHolders reads each kind's component). holders gives each kind's component (a Get<T>(id): StandingHolders, or a World).
 template <class Holders>
 [[nodiscard]] std::optional<std::span<const sim::EquipmentSlot>> StandingSlots(const GameRules& rules, const Holders& holders, const K::EntityId id) {
     if (const Corpse* corpse = holders.template Get<Corpse>(id)) return CorpseSlots(rules, *corpse);
