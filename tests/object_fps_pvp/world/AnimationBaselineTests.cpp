@@ -1,7 +1,7 @@
 // The third person's poses as they are before the animation profile line (animation-profile declaration, batch M0
 // anim-baseline): a matrix of situations x holdings x moments against the recorded file data/animation_baseline.json.
 // Each case keeps the clips it samples (part, clip, time, wrap, weight, added or mixed), every node's model-space
-// position and rotation, and the seven hit shapes in the world. ComposeBody recorded it; the animation profile is held
+// position and rotation, and the hit shapes in the world. ComposeBody recorded it; the animation profile is held
 // to it (declaration section 8: PlanSamples from the playback plan, the pose ResolveBody and PoseBody make): the same
 // samples, and the poses within kPositionTolerance and kAngleTolerance (the float differences between platforms; Q5:
 // the profile's poses differ from ComposeBody's by less than the file's rounding, so they hold them too).

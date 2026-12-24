@@ -100,11 +100,14 @@ struct KindMatch : PlayedMatch {
         return part;
     }
 };
-// Where across the way (x) the middle of a leg of a standing player is at a height.
+// Where across the way (x) the middle of a leg of a standing player is at a height. At a joint, between two shapes, the
+// end of one that reaches the height.
 float LegAt(K::World& world, const K::EntityId player, const float height) {
     for (const C::HitShape& shape : ShapesOf(world, player, TickOf(world), 0)) {
-        if (shape.part != PartNamed("leg") || std::min(shape.a.y, shape.b.y) > height || std::max(shape.a.y, shape.b.y) < height) continue;
-        return shape.a.x + (shape.b.x - shape.a.x) * (height - shape.a.y) / (shape.b.y - shape.a.y);
+        if (shape.part != PartNamed("leg")) continue;
+        const float on = std::clamp(height, std::min(shape.a.y, shape.b.y), std::max(shape.a.y, shape.b.y));
+        if (std::abs(on - height) > 0.5F * shape.radius) continue;
+        return shape.a.x + (shape.b.x - shape.a.x) * (on - shape.a.y) / (shape.b.y - shape.a.y);
     }
     FAIL("no leg at the height " << height);
     return 0.0F;
