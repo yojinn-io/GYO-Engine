@@ -10245,12 +10245,12 @@ std::vector<std::string> PagesAfterE(Setup& setup, const int frames) {
     PagesOver(setup, frames, pages);
     return pages;
 }
-// The own player 1 m before (7, 0, 5), looking down at height there.
-void LookDownAt(Setup& setup, const K::EntityId own, const float height) {
+// The own player 1 m before (7, 0, 5), looking down at height, ahead of it.
+void LookDownAt(Setup& setup, const K::EntityId own, const float height, const float ahead = 1.0F) {
     K::World& match = GameWorld(*setup.match);
     REQUIRE(TurnTo(setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
-    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - height, 1.0F) / 0.0025F}, {}});
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - height, ahead) / 0.0025F}, {}});
     setup.Frame();
 }
 bool FocusOn(Setup& setup, const K::EntityId id) {
@@ -10278,22 +10278,31 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             REQUIRE(FocusOn(setup, kChest));
             CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"ground"}, "[pvp-open-one-layout]");
         }
-        SUBCASE("a corpse, with a pack beside it searched before") {
+        SUBCASE("a corpse, a pack beside it being searched") {
             Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
             setup.Shown();
             K::World& match = GameWorld(*setup.match);
-            const PackBefore at = LookAtPack(setup);
-            REQUIRE(FocusOn(setup, at.pack));
-            TapE(setup);
-            REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
-            TapTab(setup);
-            REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory") && PC::StatusOf(setup.Client()).captured; }, 400));
-            // The pack a little to the side, still in reach; the corpse where it lay.
-            match.GetMut<PW::OnGround>(at.pack)->position.x = 8.0F;
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            // Nothing else in front: the items on the ground at x = 7 go. The pack lies to the side, in reach.
+            std::vector<K::EntityId> lying;
+            for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+                if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+            }
+            REQUIRE(!lying.empty());
+            PW::OnGround aside = *match.Get<PW::OnGround>(lying.front());
+            for (const K::EntityId id : lying) match.Despawn(id);
+            aside.position = {7.9F, aside.position.y, 4.5F};
             const K::EntityId corpse = 7'300'001;
+            const K::EntityId pack = 7'300'002;
             match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+            match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+            match.Insert(pack, aside);
+            REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }));
+            const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+            LookDownAt(setup, own, middle.y, middle.z - 4.0F);
             REQUIRE(FocusOn(setup, corpse));
-            REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: the pack still searched");
+            *match.GetMut<PW::Searching>(own) = PW::Searching{pack, 0};
+            REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->holder == pack; }), "the premise: the pack is searched");
             CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"corpse"}, "[pvp-open-one-layout] not the pack's before it");
         }
     }
@@ -10318,7 +10327,7 @@ TEST_CASE("client: E at a pack the Match does not let search: no page at any fra
 
 // Tab opened and closed the page before the Match answered: the answer opens none over the game played on.
 TEST_CASE("client: E at a pack, and the inventory opened and closed before the Match's answer: the answer opens none") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 13);
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8);
     setup.Shown();
     const PackBefore at = LookAtPack(setup);
     REQUIRE(FocusOn(setup, at.pack));

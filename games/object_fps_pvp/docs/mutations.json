@@ -19638,6 +19638,45 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory:*",
    "expect": "pvp\\-open\\-unknown"
+  },
+  {
+   "id": "pvp-open-before-answer",
+   "what": "the inventory opens at the press of E, before the Match has begun the search",
+   "guards": [
+    "pvp-corpse-open-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "tabPressed || begun;",
+   "replace": "tabPressed || begun || searched;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: E at a pack*",
+   "expect": "pvp\\-open\\-one\\-layout"
+  },
+  {
+   "id": "pvp-open-any-search",
+   "what": "E opens the inventory at whatever is searched already",
+   "guards": [
+    "pvp-corpse-open-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "inventory.searching.holder == sought &&",
+   "replace": "inventory.searching.holder != 0 &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "*the inventory's first frame is laid out for it*",
+   "expect": "pvp\\-open\\-one\\-layout"
+  },
+  {
+   "id": "pvp-open-asked-on",
+   "what": "the answer opens the inventory again after it was closed",
+   "guards": [
+    "pvp-corpse-open-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    controls->searchAsked = 0;\n",
+   "replace": "    static_cast<void>(controls);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "*the answer opens none",
+   "expect": "pvp\\-open\\-left"
   }
  ]
 }
