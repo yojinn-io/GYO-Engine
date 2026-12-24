@@ -241,7 +241,8 @@ TEST_CASE("world: search: a pack picked up and dropped back where it lay in the 
     match.Run(3);
     match.Use(player, bag);
     match.UntilRevealed(player);
-    REQUIRE(match.RevealedTo(player).Has(bag, first));
+    match.UntilRevealed(player);
+    REQUIRE((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Done(bag)));  // as above
     match.Use(taker, bag);
     REQUIRE(match.SearchOf(taker).holder == bag);
     const PW::OnGround lay = *match.World().Get<PW::OnGround>(bag);
