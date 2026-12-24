@@ -32,7 +32,7 @@ struct CharacterRig;
 // A hit shape of a kind of character (hitbox.json): the part it is of, and where it hangs. radius and half are in world
 // units.
 struct HitShapeDefinition final {
-    // On the bones: a ball on one node (from; offset in that node's space), or a capsule between two.
+    // On the bones: a ball on one node (from), or a capsule between two, or along one (from and to the same).
     struct Bones final {
         std::uint32_t from = 0;
         std::uint32_t to = 0;
@@ -43,7 +43,7 @@ struct HitShapeDefinition final {
     Kind kind = Kind::Ball;
     // nullopt: on the entity itself, its offsets in world units from where it stands, turned with it.
     std::optional<Bones> bones;
-    // A ball's or a box's middle; a capsule's two ends when it hangs on the entity.
+    // A ball's or a box's middle; a capsule's two ends. On the bones: in the space of from, and offsetTo of to.
     Math::Vec3 offset{};
     Math::Vec3 offsetTo{};
     Math::Vec3 half{};
@@ -58,9 +58,10 @@ struct HitShapes final {
 };
 
 // Reads a hitbox.json (version 2) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
-// for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, radius } between two bones or { offset, offset_to,
-// radius } on the entity, for a "box" { offset, half } on the entity. label_part: the part whose first shape the name
-// hangs from. node: the node of a bone's name (nullopt: none of that name, as every name for a kind without a skeleton).
+// for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, offset?, offset_to?, radius } on bones (an offset
+// in its bone's space; left out: at the bone) or { offset, offset_to, radius } on the entity, for a "box" { offset, half }
+// on the entity. label_part: the part whose first shape the name hangs from. node: the node of a bone's name (nullopt:
+// none of that name, as every name for a kind without a skeleton).
 // nullopt with error: another version; a member missing or unknown; a part not in parts, or a part no shape is of (a
 // shot could never strike it); a bone node does not find; a radius or a half extent not positive.
 [[nodiscard]] std::optional<HitShapes> ParseHitShapes(std::string_view text, const sim::BodyParts& parts,

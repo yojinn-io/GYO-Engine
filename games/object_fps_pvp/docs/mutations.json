@@ -11801,9 +11801,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/ItemContentJson.cpp",
    "find": "    if (!definition) throw std::runtime_error(at + \".item '\" + id + \"' is no item's id\");",
-   "replace": "    if (!definition) return PickupContent{};",
+   "replace": "    if (!definition) return 0;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -16650,6 +16650,240 @@
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
   },
   {
+   "id": "pvp-loot-two-kinds",
+   "what": "an entry may name an item and nothing at once",
+   "guards": [
+    "loot-tables-declaration L1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "if (kinds != 1) throw",
+   "replace": "if (kinds < 1) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a table that says*",
+   "expect": "\\[pvp-loot-read\\]"
+  },
+  {
+   "id": "pvp-loot-range-end-unchecked",
+   "what": "only the least of a range is checked against the item",
+   "guards": [
+    "loot-tables-declaration L1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "!PlanInstance(items, item.definition, item.rounds.most, item.count.most, reason)",
+   "replace": "false",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a table that says*",
+   "expect": "\\[pvp-loot-read\\]"
+  },
+  {
+   "id": "pvp-loot-empty-table",
+   "what": "a table that never gives an item is taken",
+   "guards": [
+    "loot-tables-declaration L1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "if (most == 0) throw std::runtime_error(\"never gives an item\");",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a table that says*",
+   "expect": "\\[pvp-loot-read\\]"
+  },
+  {
+   "id": "pvp-loot-rolls-unbounded",
+   "what": "a pool that gives nothing may roll any number of times",
+   "guards": [
+    "loot-tables-declaration L1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "if (pool.rolls.most > kMaxLootRolls) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a table that says*",
+   "expect": "\\[pvp-loot-read\\]"
+  },
+  {
+   "id": "pvp-loot-key-no-times",
+   "what": "the key leaves out how many times the source rolled",
+   "guards": [
+    "loot-tables-declaration L2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "    HashValue(h, key.rolled);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a key gives*",
+   "expect": "\\[pvp-loot-fixed\\]"
+  },
+  {
+   "id": "pvp-loot-key-no-source",
+   "what": "the key leaves out which kind of source rolls",
+   "guards": [
+    "loot-tables-declaration L2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(key.source));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a key gives*",
+   "expect": "\\[pvp-loot-fixed\\]"
+  },
+  {
+   "id": "pvp-loot-weight-off-by-one",
+   "what": "a number equal to a weight still picks its entry",
+   "guards": [
+    "loot-tables-declaration L3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "if (left < entry.weight) return entry;",
+   "replace": "if (left <= entry.weight) return entry;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: each entry comes*",
+   "expect": "\\[pvp-loot-weight\\]"
+  },
+  {
+   "id": "pvp-loot-range-short",
+   "what": "a range never gives its most",
+   "guards": [
+    "loot-tables-declaration L3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "range.least + 1;",
+   "replace": "range.least + (range.most == range.least ? 1 : 0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: each entry comes*",
+   "expect": "\\[pvp-loot-range\\]"
+  },
+  {
+   "id": "pvp-loot-first-pool-only",
+   "what": "only the first pool is rolled",
+   "guards": [
+    "loot-tables-declaration L4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "for (const LootPool& pool : tables[table].pools) {",
+   "replace": "for (const LootPool& pool : std::span(tables[table].pools).first(1)) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: every pool*",
+   "expect": "\\[pvp-loot-pools\\]"
+  },
+  {
+   "id": "pvp-loot-nested-max-one",
+   "what": "a named table counts as one item",
+   "guards": [
+    "loot-tables-declaration L4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "return before[other.table].maxItems;",
+   "replace": "return std::min(before[other.table].maxItems, std::uint32_t{1});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: every pool*",
+   "expect": "\\[pvp-loot-max\\]"
+  },
+  {
+   "id": "pvp-loot-digest-no-tables",
+   "what": "the rules digest leaves the loot tables out",
+   "guards": [
+    "loot-tables-declaration L5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const LootTable& table : loot) HashValue(h, table);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: the rules digest*",
+   "expect": "\\[pvp-loot-digest\\]"
+  },
+  {
+   "id": "pvp-loot-digest-no-weight",
+   "what": "the digest leaves an entry's weight out",
+   "guards": [
+    "loot-tables-declaration L5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Loot.cpp",
+   "find": "            HashValue(h, entry.weight);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: the rules digest*",
+   "expect": "\\[pvp-loot-digest\\] a weight"
+  },
+  {
+   "id": "pvp-loot-seed-in-match-info",
+   "what": "the seed is told with the match id",
+   "guards": [
+    "loot-tables-declaration L6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "info.matchId = options.matchId;",
+   "replace": "info.matchId = options.matchId ^ options.lootSeed;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: the seed stays*",
+   "expect": "\\[pvp-loot-seed-told\\]"
+  },
+  {
+   "id": "pvp-loot-seed-at-client",
+   "what": "a Client's World keeps a seed it is given",
+   "guards": [
+    "loot-tables-declaration L6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)}",
+   "replace": "LootSeed{LootSeedOf(options.lootSeed, moves)}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: the seed stays*",
+   "expect": "\\[pvp-loot-seed-client\\]"
+  },
+  {
+   "id": "pvp-loot-point-same-roll",
+   "what": "a point rolls the same each time",
+   "guards": [
+    "loot-tables-declaration L7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        ++slot->turns;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a pickup point places*",
+   "expect": "\\[pvp-loot-point\\]"
+  },
+  {
+   "id": "pvp-loot-point-empty-again",
+   "what": "an empty roll is rolled again at the next step",
+   "guards": [
+    "loot-tables-declaration L7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "            slot->readyTick = next;\n            continue;",
+   "replace": "            continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a pickup point's roll*",
+   "expect": "\\[pvp-loot-point-empty\\]"
+  },
+  {
+   "id": "pvp-loot-point-many",
+   "what": "a point may name a table that gives two items",
+   "guards": [
+    "loot-tables-declaration L7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "most > 1) {",
+   "replace": "most > 2) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: a pickup point names*",
+   "expect": "\\[pvp-loot-point-read\\]"
+  },
+  {
+   "id": "pvp-loot-same-seed-next-world",
+   "what": "moving on to the next leg keeps the seed",
+   "guards": [
+    "loot-tables-declaration L8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    ++progress.moves;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot: one seed gives*",
+   "expect": "\\[pvp-loot-moves\\]"
+  },
+  {
    "id": "pvp-invui-wield-any-slot",
    "what": "a weapon in a pocket is taken out when its slot is selected",
    "guards": [
@@ -19014,6 +19248,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: kinds: a player of a kind*",
    "expect": "mb\\-kind\\-unknown\\-body"
+  },
+  {
+   "id": "hf-offset-unread",
+   "what": "a capsule's offset at its first bone is not read: the shapes lie on the bones, out of the middle of the limbs",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (1)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "            if (data::HasMember(json, \"offset\")) shape.offset =",
+   "replace": "            if (false) shape.offset =",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-(outside|uncovered)"
+  },
+  {
+   "id": "hf-offset-to-unread",
+   "what": "a capsule's offset at its second bone is not read",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "            if (data::HasMember(json, \"offset_to\")) shape.offsetTo =",
+   "replace": "            if (false) shape.offsetTo =",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-(outside|uncovered)"
+  },
+  {
+   "id": "hf-thicker",
+   "what": "every shape is 2 cm thicker than its data: a shot beside the model hurts",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        out.radius = shape.radius;\n",
+   "replace": "        out.radius = shape.radius + 0.02F;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-outside"
+  },
+  {
+   "id": "hf-thinner",
+   "what": "every shape is 3 cm thinner than its data: a shot on the model goes through",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        out.radius = shape.radius;\n",
+   "replace": "        out.radius = shape.radius - 0.03F;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-uncovered"
+  },
+  {
+   "id": "hf-digest-offset",
+   "what": "the character digest leaves out a shape's first offset: another hitbox.json passes for the Match's",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashVec3(h, v.offset);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match says its team rule and rules digest*",
+   "expect": "pvp\\-hitbox\\-offset\\-mismatch"
+  },
+  {
+   "id": "hf-digest-offset-to",
+   "what": "the character digest leaves out a capsule's second offset",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashVec3(h, v.offsetTo);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match says its team rule and rules digest*",
+   "expect": "pvp\\-hitbox\\-offset\\-mismatch"
+  },
+  {
+   "id": "hf-measure-last-shape",
+   "what": "the measure leaves out the last shape: what it covers outside the model is not counted",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (6)"
+   ],
+   "file": "tests/object_fps_pvp/hitbox/HitboxCoverage.cpp",
+   "find": "    for (const character::HitShape& shape : shapes) {\n",
+   "replace": "    for (const character::HitShape& shape : shapes.first(shapes.size() - (shapes.empty() ? 0 : 1))) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the hitbox coverage of a known surface*",
+   "expect": "pvp\\-hitbox\\-measure"
   }
  ]
 }
