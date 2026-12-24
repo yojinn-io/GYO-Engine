@@ -42,6 +42,11 @@ struct Kind {
     C::HitShapes hits;
 };
 std::optional<std::uint32_t> NoBones(std::string_view) { return std::nullopt; }
+std::optional<std::uint32_t> TwoBones(const std::string_view name) {
+    if (name == "a") return 3U;
+    if (name == "b") return 5U;
+    return std::nullopt;
+}
 Kind KindFrom(const std::string& health, const std::string& shapes) {
     std::string error;
     const auto read = sim::ParseHealth(health, error);
@@ -168,9 +173,41 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
     refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [1, 1, 0]})"), "half extent");
     refused(with(R"({"part": "body", "kind": "capsule", "from": "a", "radius": 1})"), "no node 'a'");
     refused(with(R"({"part": "body", "kind": "cone"})"), "unknown kind 'cone'");
+    // A capsule on bones: an offset that is no point, and a member it does not know.
+    const auto capsule = [&](const std::string& rest) { return with(R"({"part": "body", "kind": "capsule", "from": "a", "to": "b", )" + rest + "}"); };
+    const auto onBones = [&](const std::string& text, const std::string& named) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(C::ParseHitShapes(text, health->parts, TwoBones, error).has_value(), "[pvp-hitbox-capsule-refused]");
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-hitbox-capsule-refused] " << error << " names " << named);
+    };
+    onBones(capsule(R"("offset": [0, 0], "radius": 1)"), "offset");
+    onBones(capsule(R"("offset_to": 1, "radius": 1)"), "offset_to");
+    onBones(capsule(R"("offset_from": [0, 0, 0], "radius": 1)"), "takes no 'offset_from'");
     std::string label = kCubeShapes;
     label.insert(1, R"("label_part": "head", )");
     refused(label, "no part 'head' for its label");
+}
+
+TEST_CASE("world: hits: a capsule on bones has each end at its bone, or beside it in that bone's space (pvp-hitbox-fit)") {
+    std::string error;
+    const auto health = sim::ParseHealth(R"({"health": {"maximum_hp": 1, "parts": [{"name": "body", "permille": 1000}]}})", error);
+    REQUIRE_MESSAGE(health.has_value(), error);
+    const auto read = [&](const std::string& ends) {
+        const auto hits = C::ParseHitShapes(R"({"version": 2, "shapes": [{"part": "body", "kind": "capsule", )" + ends + R"(, "radius": 0.1}]})", health->parts,
+                                            TwoBones, error);
+        REQUIRE_MESSAGE(hits.has_value(), error);
+        REQUIRE(hits->shapes.front().bones.has_value());
+        return hits->shapes.front();
+    };
+    const auto is = [](const Math::Vec3& v, const float x, const float y, const float z) { return v.x == x && v.y == y && v.z == z; };
+    const auto bare = read(R"("from": "a", "to": "b")");
+    CHECK_MESSAGE((bare.bones->from == 3U && bare.bones->to == 5U), "[pvp-hitbox-capsule-bones]");
+    CHECK_MESSAGE((is(bare.offset, 0, 0, 0) && is(bare.offsetTo, 0, 0, 0)), "[pvp-hitbox-capsule-offset] left out");
+    const auto one = read(R"("from": "a", "to": "b", "offset_to": [1, 2, 3])");
+    CHECK_MESSAGE((is(one.offset, 0, 0, 0) && is(one.offsetTo, 1, 2, 3)), "[pvp-hitbox-capsule-offset] one of them");
+    const auto along = read(R"("from": "b", "to": "b", "offset": [4, 5, 6], "offset_to": [1, 2, 3])");
+    CHECK_MESSAGE((along.bones->from == 5U && along.bones->to == 5U), "[pvp-hitbox-capsule-bones] along one bone");
+    CHECK_MESSAGE((is(along.offset, 4, 5, 6) && is(along.offsetTo, 1, 2, 3)), "[pvp-hitbox-capsule-offset] both");
 }
 
 TEST_CASE("world: a part says its name and its share; the rest has a default, and each number goes to its limit") {
