@@ -1,0 +1,50 @@
+{
+ "version": 1,
+ "description": "Clause mutants of tools/pr_timing.py (harness-process-doc P4; docs/architecture/target/v2/harness-process-doc-declaration.zh-Hant.md): replies counted once, the main session kept out of the pull requests. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/pr_timing/pr_timing_mutations.json (no target is built; remove __pycache__ under tests/common/pr_timing and tools/ first).",
+ "mutants": [
+  {
+   "id": "token-not-deduplicated",
+   "what": "one reply written as several lines is counted once per line",
+   "file": "tools/pr_timing.py",
+   "find": "                    reply[\"usage\"][kind] = max(reply[\"usage\"][kind], int(usage.get(kind) or 0))\n",
+   "replace": "                    reply[\"usage\"][kind] += int(usage.get(kind) or 0)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/pr_timing",
+    "-p",
+    "test_pr_timing.py"
+   ],
+   "expect": "(FAIL|ERROR): test_one_reply_written_as_several_lines_counts_once ",
+   "guards": [
+    "harness-process-doc-declaration P4"
+   ]
+  },
+  {
+   "id": "main-branch-spread-into-prs",
+   "what": "the main session's branch is charged to the pull requests",
+   "file": "tools/pr_timing.py",
+   "find": "    if branch in settings.main_branches:\n        return MAIN_SESSION\n",
+   "replace": "    if branch in settings.main_branches:\n        return str(next(iter(prs_by_branch.values())))\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/pr_timing",
+    "-p",
+    "test_pr_timing.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_main_session_s_branches_stay_out_of_the_pull_requests ",
+   "guards": [
+    "harness-process-doc-declaration P4"
+   ]
+  }
+ ]
+}

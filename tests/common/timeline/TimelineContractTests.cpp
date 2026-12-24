@@ -1,9 +1,12 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest/doctest.h"
 
+#include <cstddef>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -11,12 +14,14 @@
 #include <vector>
 
 #include "engine/asset/AssetStore.hpp"
+#include "engine/asset/TextLoader.hpp"
 #include "engine/timeline/TimelineCodec.hpp"
 #include "engine/timeline/TimelineLoader.hpp"
 
 // The gyo.timeline Data Contract, version 1 (timeline.zh-Hant.md section 3):
-// reading, writing, every refusal, and the loader through the asset store, on
-// documents written here and the example contract/shot.json.
+// reading, writing, every refusal, the references the loader declares, and the
+// loader through the asset store, on documents written here and the example
+// contract/shot.json.
 
 using namespace GYO::Engine;
 using Timeline::TimelineFileCode;
@@ -132,6 +137,45 @@ private:
     std::deque<Job> queue_;
     bool running_ = false;
 };
+
+// Runs jobs one at a time, when told.
+class QueuedExecutor final : public Asset::AssetExecutor {
+public:
+    void Submit(Job job) override { queue_.push_back(std::move(job)); }
+
+    bool RunNext() {
+        if (queue_.empty()) return false;
+        Job next = std::move(queue_.front());
+        queue_.pop_front();
+        next();
+        return true;
+    }
+
+private:
+    std::deque<Job> queue_;
+};
+
+std::span<const std::byte> BytesOf(const std::string& text) { return std::as_bytes(std::span(text.data(), text.size())); }
+
+// A content root of its own under the build directory, with these files (path, bytes).
+std::string ContentRoot(const std::string& name, const std::vector<std::pair<std::string, std::string>>& files) {
+    const std::filesystem::path root = std::filesystem::path(GYO_TIMELINE_TEST_BINARY_DIR) / "store" / name;
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    for (const auto& [path, bytes] : files) {
+        std::ofstream out(root / path, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    return root.string();
+}
+
+Asset::CatalogEntry Entry(const std::string& id, const std::string& type, const std::string& path) {
+    Asset::CatalogEntry entry;
+    entry.id = Asset::AssetId(id);
+    entry.type = type;
+    entry.path = path;
+    return entry;
+}
 
 } // namespace
 
@@ -292,4 +336,88 @@ TEST_CASE("TimelineLoader through the asset store: the example loads, a broken f
     REQUIRE(record->failure.has_value());
     CHECK(record->failure->code == Asset::AssetLoadFailureCode::LoaderFailed);
     CHECK(record->failure->detail.find("BadVersion") != std::string::npos);
+}
+
+TEST_CASE("TimelineLoader declares each segment's asset once, untyped, in track and segment order; curves and markers "
+          "declare none") {
+    const Timeline::TimelineLoader loader;
+    const std::string segments = Document(
+        R"([{"kind":"k","binding":"b","type":"float","keys":[{"t":0,"value":1}]},)"
+        R"({"kind":"sound","binding":"a","segments":[{"start":0,"end":1,"asset":"s.a"},)"
+        R"({"start":1,"end":2,"asset":"s.b"},{"start":1.5,"end":2,"asset":"s.a"}]},)"
+        R"({"kind":"model.node","binding":"m","segments":[{"start":0,"end":2,"asset":"s.c"},)"
+        R"({"start":0,"end":1,"asset":"s.b"}]}])",
+        R"([{"t":0,"name":"m"}])");
+    Asset::LoadContext context(Asset::AssetId("game.cut"), "timelines/cut.json", std::size_t{1} << 20);
+    REQUIRE(loader.Load(BytesOf(segments), Timeline::TimelineSettings{}, context));
+    std::vector<std::string> ids;
+    for (const Asset::DeclaredReference& reference : context.References()) {
+        CHECK(reference.kind == Asset::ReferenceKind::Id);
+        CHECK(reference.typeName.empty());
+        CHECK_FALSE(reference.failure.has_value());
+        ids.push_back(reference.id.Text());
+    }
+    CHECK_MESSAGE((ids == std::vector<std::string>{"s.a", "s.b", "s.c"}),
+                  "[tl-loader-no-references] [tl-loader-first-segment-only] [tl-loader-duplicates] the declared "
+                  "segment assets are not each id once, in track and segment order");
+
+    Asset::LoadContext none(Asset::AssetId("game.curves"), "timelines/curves.json", std::size_t{1} << 20);
+    REQUIRE(loader.Load(BytesOf(Document(Curve("float", R"([{"t":0,"value":1}])"), R"([{"t":0,"name":"m"}])")),
+                        Timeline::TimelineSettings{}, none));
+    CHECK(none.References().empty());
+}
+
+TEST_CASE("TimelineLoader through the asset store: the timeline is complete with its dependencies only once its "
+          "segments' assets are loaded") {
+    const std::string cut = Document(R"([{"kind":"sound","binding":"a","segments":[{"start":0,"end":1,"asset":"s.a"},)"
+                                     R"({"start":1,"end":2,"asset":"s.b"}]}])");
+    Asset::AssetStoreOptions options;
+    options.contentRoot = ContentRoot("segments", {{"cut.json", cut}, {"a.txt", "a"}, {"b.txt", "b"}});
+    const std::vector<Asset::CatalogEntry> entries{Entry("game.cut", "timeline", "cut.json"),
+                                                   Entry("s.a", "text", "a.txt"), Entry("s.b", "text", "b.txt")};
+    QueuedExecutor executor;
+    Asset::AssetStore store(entries, options, &executor);
+    REQUIRE(store.Loaders().Register<Timeline::TimelineLoader>().has_value());
+    REQUIRE(store.Loaders().Register<Asset::TextLoader>().has_value());
+    const Asset::Handle<Timeline::Timeline> handle = store.Request<Timeline::Timeline>(Asset::AssetId("game.cut"));
+    REQUIRE(executor.RunNext());
+    CHECK(store.Read(handle) != nullptr);
+    CHECK_MESSAGE(store.Snapshot().WithDependencies(Asset::AssetId("game.cut")).state ==
+                      Asset::DependencyState::Incomplete,
+                  "[tl-loader-no-references] the timeline was complete before its segments' assets loaded");
+    REQUIRE(executor.RunNext());
+    CHECK(store.Snapshot().WithDependencies(Asset::AssetId("game.cut")).state == Asset::DependencyState::Incomplete);
+    REQUIRE(executor.RunNext());
+    CHECK_FALSE(executor.RunNext());
+    const Asset::AssetSnapshot snapshot = store.Snapshot();
+    const Asset::DependencyStatus status = snapshot.WithDependencies(Asset::AssetId("game.cut"));
+    CHECK(status.state == Asset::DependencyState::Complete);
+    std::vector<std::string> ids;
+    for (const Asset::AssetId& id : status.ids) ids.push_back(id.Text());
+    CHECK(ids == std::vector<std::string>{"game.cut", "s.a", "s.b"});
+    // Whoever plays a segment reads what it names by its own type.
+    const Asset::AssetRecord* const a = snapshot.Find(Asset::AssetId("s.a"));
+    REQUIRE(a != nullptr);
+    REQUIRE(a->Value<Asset::Text>() != nullptr);
+}
+
+TEST_CASE("TimelineLoader through the asset store: a segment naming an id the catalog lacks: the timeline Loaded, its "
+          "dependencies failed with it as parent") {
+    const std::string cut = Document(R"([{"kind":"sound","binding":"a","segments":[{"start":0,"end":1,"asset":"s.a"},)"
+                                     R"({"start":1,"end":2,"asset":"s.missing"}]}])");
+    Asset::AssetStoreOptions options;
+    options.contentRoot = ContentRoot("missing", {{"cut.json", cut}, {"a.txt", "a"}});
+    const std::vector<Asset::CatalogEntry> entries{Entry("game.cut", "timeline", "cut.json"),
+                                                   Entry("s.a", "text", "a.txt")};
+    InlineExecutor executor;
+    Asset::AssetStore store(entries, options, &executor);
+    REQUIRE(store.Loaders().Register<Timeline::TimelineLoader>().has_value());
+    REQUIRE(store.Loaders().Register<Asset::TextLoader>().has_value());
+    const Asset::Handle<Timeline::Timeline> handle = store.Request<Timeline::Timeline>(Asset::AssetId("game.cut"));
+    CHECK(store.Read(handle) != nullptr);
+    const Asset::DependencyStatus status = store.Snapshot().WithDependencies(Asset::AssetId("game.cut"));
+    CHECK(status.state == Asset::DependencyState::Failed);
+    REQUIRE(status.failures.size() == 1);
+    CHECK(status.failures[0] == Asset::DependencyFailure{Asset::AssetId("game.cut"), Asset::AssetId("s.missing"), "",
+                                                         Asset::AssetLoadFailureCode::UnknownId});
 }

@@ -2,12 +2,13 @@
 
 This page is the fixed entry for the Engine's architecture documents. It records where each kind of rule lives today
 and is updated whenever that changes (for example when a target document moves back to `docs/architecture/`). It holds
-no rules of its own: each section only points to the document that is the authority. AGENTS.md and agents/ point here
-by section name, so the four section names below do not change.
+no rules of its own: each section only points to the document that is the authority. Other documents may link to the
+section names below, so they do not change.
 
 The docs librarian owns this file, its place and its format. Which authority document and section each entry links to is
 the architect's decision; the batch that moves back or creates an authority document updates the link in the same change.
-Updated 2026-11-13; 2026-11-22 (Design Invariants: the authority and rollback Module pages).
+Updated 2026-11-13; 2026-11-22 (Design Invariants: the authority and rollback Module pages); 2026-12-20 (broken references);
+2026-12-23 (the units of `engine/modules/` and `plugins/` are read from the registers).
 
 ## Design Invariants
 
@@ -47,8 +48,8 @@ column (`modules/<name>`), not guessed from its name:
 | `engine/core/` | capabilities internalized into the Engine, long-lived and rarely changed; know nothing of ECS | base, math, os, io, time, threads |
 | `engine/ecs/` | the ECS (Kernel) and its storage | kernel, entity_store |
 | `engine/orchestration/` | the orchestration layer (one unit) | orchestration |
-| `engine/modules/` | Modules: maintained by us, our interface (an external library behind it included), may grow | json, logging, audio, world_time, world_logging, entity_ids, save_version |
-| `plugins/` (top level, outside the Engine) | Plugins: third-party, officially maintained (SDL family, ImGui) | none yet |
+| `engine/modules/` | Modules: maintained by us, our interface (an external library behind it included), may grow | the rows of `config/modules.csv` |
+| `plugins/` (top level, outside the Engine) | Plugins: third-party, officially maintained (SDL family, ImGui) | the rows of `config/plugins.csv` |
 
 Dependencies point down only: a Module may depend on core, ecs and orchestration; core depends on no Module. Include paths
 keep the form `engine/<unit>/<header>` whatever the layer.
@@ -61,16 +62,25 @@ or a Cargo workspace manifest at the root). `games.csv` was named `projects.csv`
 What is taken from Cargo and `go.work` is one explicit list at the root that the build reads, and nothing found by
 scanning directories. Unlike their path lists (identity from each member's own manifest), `games.csv` and `tools.csv`
 list names: the directory is derived from the name (`games/<name>/`, `tools/<name>/`) and the identity is that name, so a
-copied game needs a new directory and one register row, no source change (AGENTS.md section 7).
+copied game needs a new directory and one register row, no source change.
 
 ## Naming
 
 What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-Hant.md`](target/naming.zh-Hant.md)
 (Design Invariant 4, "a name is the tag of a concept", is one of its rules).
 
+## Current state and process
+
+- Where the GYO2 line stands now: [`target/v2/HANDOFF.md`](target/v2/HANDOFF.md) (section `現況`).
+- How a card goes from opening to merge (brief, declaration, reviews, merge, milestones):
+  [`target/v2/card-flow.zh-Hant.md`](target/v2/card-flow.zh-Hant.md).
+
 ## Other entries
 
+- What the repository is made of and how it is built: [`docs/architecture.md`](../architecture.md).
+- How to use the engine: the [developer handbook](../handbook/README.ja.md) (Japanese).
 - Target architecture documents and their status: [`target/README.md`](target/README.md).
 - Limits accepted on purpose and the conditions for lifting them: [`target/limits.zh-Hant.md`](target/limits.zh-Hant.md).
-- The rework in progress (a plan, current state, not a rule): [`plans/kernel/README.md`](plans/kernel/README.md).
+- The kernel rework plan (reference, finished; not a rule): moved to the cold store;
+  read it with `python3 tools/cold_lookup.py old-architecture-plans-kernel`.
 - Rules that several components must follow because of one contract: [cross-component rules](../cross-component-rules.md).

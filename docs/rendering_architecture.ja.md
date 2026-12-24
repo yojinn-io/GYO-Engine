@@ -126,7 +126,7 @@ flowchart TD
 
 HLSL のエントリーポイント名と成果物のエントリーポイント名は必ずしも同じではありません。例えば MSL 変換時に変更される場合があります。ツールは実際の成果物のエントリーポイントを runtime manifest に記録し、Renderer/device はその値を使います。
 
-ゲームの `assets/<name>/content.json` が catalog と shader bundles を宣言し、共通 CMake hook がアセットの組み立てとオフラインコンパイルを自動実行します。出力は `build/target/<name>/bin/assets/<name>/` の下に集約し、`object_fps_pvp` は現在 `shaders/builtin` のみを含みます。実際にカスタム shader を使うゲームだけが追加 bundle を宣言します。Runtime はこの一つのアセット root だけを読み、配布 manifest に build-only source パスを残さず、checkout への fallback もしません。コピー時は内部 shader ID と ABI を保持します。[ゲーム作成](creating_apps.md)を参照してください。
+ゲームの `assets/<name>/content.json` が catalog と shader bundles を宣言し、共通 CMake hook がアセットの組み立てとオフラインコンパイルを自動実行します。出力は `build/target/<name>/bin/assets/<name>/` の下に集約し、`object_fps_pvp` は現在 `shaders/builtin` のみを含みます。実際にカスタム shader を使うゲームだけが追加 bundle を宣言します。Runtime はこの一つのアセット root だけを読み、配布 manifest に build-only source パスを残さず、checkout への fallback もしません。コピー時は内部 shader ID と ABI を保持します。[ゲーム作成](creating_games.md)を参照してください。
 
 <a id="r06"></a>
 ## 6. フレームとリソースのライフサイクル

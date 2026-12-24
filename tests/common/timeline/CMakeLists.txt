@@ -13,11 +13,12 @@ add_test(NAME gyo_timeline_tests COMMAND gyo_timeline_tests)
 set_tests_properties(gyo_timeline_tests PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The gyo.timeline Data Contract on documents written in the test and the example contract/shot.json, read by the
-# loader through the asset store (gyo_timeline_contract_tests).
+# loader directly and through the asset store, with the segments' assets it declares (gyo_timeline_contract_tests).
 add_executable(gyo_timeline_contract_tests TimelineContractTests.cpp)
 target_link_libraries(gyo_timeline_contract_tests PRIVATE GYO::Timeline GYO::Asset gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_timeline_contract_tests PRIVATE
-    GYO_TIMELINE_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
+    GYO_TIMELINE_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+    GYO_TIMELINE_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 if(MSVC)
     target_compile_options(gyo_timeline_contract_tests PRIVATE /W4 /permissive- /utf-8)
     target_compile_definitions(gyo_timeline_contract_tests PRIVATE NOMINMAX)

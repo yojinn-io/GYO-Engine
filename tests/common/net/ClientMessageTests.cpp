@@ -114,8 +114,8 @@ void RegisterPingGame(O::WorldSetup& s, const GameRules rules, const bool withPi
     r.Resource<Received>({.name = "Received"});
     if (withPing) {
         N::NetEntry net(s);
-        net.ClientMessage<Ping>("Ping", PingCodec());
-        net.ClientMessage<Note>("Note", NoteCodec());
+        net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
+        net.ClientMessage<Note>("Note", std::string(kTestChannel), NoteCodec());
     } else {
         // The same World without the client messages on the wire: TakePings still reads FromPeer<M>.
         r.Message<N::FromPeer<Ping>>({.name = "FromPeer:Ping"});
@@ -244,10 +244,6 @@ struct Pings {
     N::NetService& ServerService() { return *serverProduct->Buffer().Find<N::NetService>(); }
     N::NetService& ClientService(const std::size_t i = 0) { return *clientProducts[i]->Buffer().Find<N::NetService>(); }
 };
-
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
 
 // A client message as the client's connection carries it on its channel: kind, generation, epoch, wire, payload.
 constexpr std::uint8_t kClientMessageKind = 7;
@@ -380,22 +376,23 @@ TEST_CASE("client message: what the server cannot read, or is of another World o
     std::vector<std::byte> ping;
     N::NetWriter writer(ping);
     PingCodec().encode(writer, Ping{9, {1}});
+    const std::size_t channel = *game.ClientService().ChannelIndex(kTestChannel);
     // A wire id no client message has; another kind on the client messages' channel; a payload the codec cannot read.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 2, ping)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping, 2)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 2, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, ping, 2)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::Malformed) == 3, "[nc-dropped] unreadable ones are counted Malformed");
     CHECK_MESSAGE(game.Arrived().empty(), "[nc-dropped] none reaches the World");
     // Another server World; another client epoch.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleGeneration) == 1, "[nc-dropped] another server World");
-    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 1, "[nc-dropped] another client epoch");
+    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 1, "[nc-dropped] another client epoch (a newer one too)");
     CHECK(game.Arrived().empty());
     // A well-formed one still arrives.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, ping)).has_value());
     game.Frames(5);
     REQUIRE(game.Arrived().size() == 1);
     CHECK(game.Arrived()[0].message == (Ping{9, {1}}));
@@ -419,13 +416,14 @@ TEST_CASE("client message: the protocol hash takes client messages, apart from s
     CHECK_MESSAGE(versioned.Hash() != client.Hash(), "[nc-hash] the codec version is in the hash");
 }
 
-TEST_CASE("client message: ends that differ in their client messages do not connect (ProtocolMismatch) [nc-mismatch]") {
+TEST_CASE("client message: ends that differ in their client messages: the client World is refused (ProtocolMismatch) [nc-mismatch]") {
     Pings game(1, false);
     game.Build();
-    game.Frames(6);
+    game.Frames(12);
     const auto* seen = game.ClientWorld().Resource<Seen>();
     REQUIRE(seen != nullptr);
-    REQUIRE(seen->disconnected.size() == 1);
-    CHECK(seen->disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
-    CHECK(game.PeerOf(5) == 0);
+    CHECK_MESSAGE(seen->disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE(seen->refused.size() == 1);
+    CHECK(seen->refused[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK_MESSAGE(!game.Replica().generation.has_value(), "the refused client World mirrors nothing (it sends no client message)");
 }

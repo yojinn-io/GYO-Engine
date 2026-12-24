@@ -198,6 +198,7 @@ struct CharacterStats final {
 
 - `name` 1～32 字元、唯一（S7 與存檔用它）；`kind` 1～32 字元（物品定義的 `slots` 對它）。可以是空陣列（沒有裝備欄的角色）。`ItemIn.slot`＝這個清單的第幾個（1 起算；0 不用，`ActiveItem{0}`＝空手）。
 - 武器兩格是 `-weapon-switch-l`（L2）定的「所有模式都是主、副兩把」；口袋 4 格照塔科夫（統合第 5 節卡片自判）。都放在角色資料、不放程式（`-authority-hash-not-fixed-needs`）。
+- （2026-12-22：`character.json` 版本 7 起 `part_permille` 改成部位清單 `parts`，見部位傷害資料化的宣告（冷庫：`tools/cold_lookup.py v8-product-pvp-limb-damage-data`）第 2.1 節；以下是當時的宣告。）
 - **`health`**（F）：角色的基礎數值。`maximum_hp` 寫點數、讀成 milli-points（必須是 1 以上的整數 milli-points，照武器的傷害）；`part_permille` 的 `head`、`body`、`leg` 都必填、0 以上的整數（部位名照 `sim::HitPart`；G6 把部位資料化時再改成表）。讀成 `sim::CharacterStats`（第 2.5 節）；值＝現在的 `CombatRules` 預設。
 - 一格放一件；一疊子彈算一件（flecs 的 `Amount` 也是一疊佔一格，`inventory_system/src/main.cpp:255-256`）。
 - `CharacterDigest`（`ContentHash.cpp:162`）收格的清單（格數＋每格的 `name`、`kind`）與 `health` 的四個值：兩端格子不同時 `MatchInfo::characterDigest` 擋下。

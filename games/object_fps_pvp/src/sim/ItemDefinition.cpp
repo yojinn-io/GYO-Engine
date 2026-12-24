@@ -102,6 +102,10 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
             item.container = ReadEquipmentSlots(data::Member(json, "container"), "container");
             if (item.container.empty()) throw std::runtime_error("container names no slot");
             if (item.stack) throw std::runtime_error("container with stack: a stack holds nothing");
+            for (const EquipmentSlot& slot : item.container) {
+                if (slot.wield) throw std::runtime_error("container: slot '" + slot.name + "' has wield: what is inside an item is not in hand");
+                if (slot.wear) throw std::runtime_error("container: slot '" + slot.name + "' has wear: what is inside an item is not worn");
+            }
         }
         const auto ground = data::AsObject(data::Member(json, "ground"), "ground");
         data::OnlyMembers(ground, {"size"}, "ground");

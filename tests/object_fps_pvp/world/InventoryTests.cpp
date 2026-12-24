@@ -24,55 +24,15 @@ namespace {
 
 using List = std::vector<PW::CarriedItem>;
 
-// A lone Match of a content: players put in by the test with the lists it gives, their input written directly.
-struct ItemMatch {
-    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
-    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::unique_ptr<O::Product> product;
-    K::EntityId next = 5'000'001;
-    K::EntityId nextItem = 6'000'001;
-
-    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::function<void(PW::WorldOptions&)>& adjust = {}) {
-        product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
-        Run(1);
-    }
-    K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list = PlayerLoadout()) {
-        const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
-        Equip(World(), id, nextItem, list);
-        return id;
-    }
-    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
-    void Run(const int frames) {
-        for (int i = 0; i < frames; ++i) {
-            REQUIRE(static_cast<bool>(product->RunFrame()));
-            *clock += Ms(16);
-        }
-    }
+// A lone Match of a content, on the stage given (an index into its stages): players put in by the test with the lists it
+// gives, their input written directly.
+struct InventoryMatch : PlayedMatch {
+    explicit InventoryMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t stage = 0)
+        : PlayedMatch(std::move(content), 0, 0, {}, stage) {}
     void RunTo(const std::uint64_t tick) {
         while (TickOf(World()) < tick) Run(1);
     }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
     const PW::ShotRecord& Shot(const K::EntityId id) { return *World().Get<PW::ShotRecord>(id); }
-    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
-    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
     // The count of the stack in a player's slot (nullopt: no stack there).
     std::optional<std::uint32_t> StackIn(const K::EntityId player, const std::uint32_t slot) {
         const K::EntityId item = PW::ItemInSlot(World(), player, slot);
@@ -112,7 +72,7 @@ std::uint32_t ItemIndex(const std::vector<sim::ItemDefinition>& items, const std
 
 // The shipped content with a weapon added to the weapon table and an item for it (in the slot kinds given).
 std::shared_ptr<PW::GameContent> WithWeapon(std::shared_ptr<PW::GameContent> content, const std::string& id, const sim::WeaponRules& rules,
-                                            const std::vector<std::string>& slots = {"primary"}) {
+                                            const std::vector<std::string>& slots = {"weapon"}) {
     sim::WeaponDefinition weapon;
     weapon.path = id + "/weapon.json";
     weapon.rules = rules;
@@ -126,10 +86,10 @@ std::shared_ptr<PW::GameContent> WithWeapon(std::shared_ptr<PW::GameContent> con
     content->items.push_back(item);
     // The character as LoadGameContent makes it: loaded with the weapon table, so the added weapon is a set of it.
     std::string error;
-    auto rig = object_fps_pvp::character::LoadCharacterRig(PVP_CONTENT_ROOT, content->weapons, error);
-    REQUIRE_MESSAGE(rig.has_value(), error);
-    content->characterDigest = PW::CharacterDigest(*rig);
-    content->character = std::make_shared<const object_fps_pvp::character::CharacterRig>(std::move(*rig));
+    auto characters = object_fps_pvp::character::LoadCharacters(PVP_CONTENT_ROOT, content->weapons, error);
+    REQUIRE_MESSAGE(characters.has_value(), error);
+    content->characters = std::move(*characters);
+    content->characterDigest = PW::CharacterDigest(content->characters);
     return content;
 }
 // ... and an ammunition item of a caliber.
@@ -183,10 +143,16 @@ std::size_t ItemsHeldBy(K::World& world, const K::EntityId holder) {
 }
 
 const std::string kShippedSlots =
-    R"("equipment_slots": [{"name": "primary", "kind": "primary"}, {"name": "secondary", "kind": "secondary"},)"
+    R"("equipment_slots": [{"name": "primary", "kind": "weapon"}, {"name": "secondary", "kind": "weapon"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
     R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
-const std::string kShippedHealth = R"("health": {"maximum_hp": 100, "part_permille": {"head": 2000, "body": 1000, "leg": 750}})";
+// A character's health of the shipped four parts, with these permilles (the arm's as shipped).
+std::string HealthOf(const std::string& maximum, const std::string& head, const std::string& body, const std::string& leg) {
+    return R"("health": {"maximum_hp": )" + maximum + R"(, "parts": [{"name": "body", "permille": )" + body + R"(, "rank": 2}, {"name": "head", "permille": )" + head +
+           R"(, "rank": 3, "critical": true}, {"name": "leg", "permille": )" + leg + R"(, "rank": 1},)" +
+           R"( {"name": "arm", "permille": 1000, "rank": 1}]})";
+}
+const std::string kShippedHealth = HealthOf("100", "2000", "1000", "750");
 
 // The folder's character.json with its equipment slots and health replaced by the text given.
 void CharacterTail(const ContentFolder& folder, const std::string& tail) {
@@ -230,24 +196,37 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
     CHECK(content.items[3].id == "rifle_ammo");
     CHECK(content.items[4].id == "pack_basic");
-    CHECK_MESSAGE(content.items[4].container.size() == 6, "[pvp-shipped-item-container] the backpack's six slots");
-    CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
-    const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
+    CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
+    CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
+    // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
+    const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
+    CHECK_MESSAGE(number("body") == 1, "[lt-part-number]");
+    CHECK_MESSAGE(number("head") == 2, "[lt-part-number]");
+    CHECK_MESSAGE(number("leg") == 3, "[lt-part-number]");
+    CHECK_MESSAGE(number("arm") == 4, "[lt-part-number]");
+    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart{2}) == &content.characters.Player().parts.list[1], "[lt-part-number]");
+    CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
+    CHECK_MESSAGE(content.characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
+                                                               {.name = "head", .permille = 2000, .rank = 3, .critical = true},
+                                                               {.name = "leg", .permille = 750, .rank = 1},
+                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
+                  "[pvp-shipped-health]");
+    const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
-                                                   {"backpack", "backpack"}};
-    CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] seven slots in order");
+                                                   {"backpack", "backpack", false, true}, {"pocket_5", "pocket"}, {"pocket_6", "pocket"}};
+    CHECK_MESSAGE(content.characters.Player().equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);
-        CHECK_MESSAGE(MatchTables(content, index).death.respawnSeconds == 3.0, "[pvp-shipped-death]");
+        CHECK_MESSAGE(MatchTables(content, index).death.afterSeconds == 3.0, "[pvp-shipped-death]");
     }
-    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, 0).tables.death.respawnSeconds == 3.0, "[pvp-shipped-death]");
+    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, 0).tables.death.afterSeconds == 3.0, "[pvp-shipped-death]");
     // A World's rules carry them.
     const PW::GameRules rules = MatchRules(content);
     CHECK_MESSAGE(rules.weapons == content.weapons, "[pvp-rules-weapons]");
     CHECK_MESSAGE(rules.items == content.items, "[pvp-rules-items]");
-    CHECK_MESSAGE(rules.stats == content.character->stats, "[pvp-rules-stats]");
-    CHECK_MESSAGE(rules.slots == slots, "[pvp-rules-slots]");
+    CHECK_MESSAGE(rules.characters.Player().stats == content.characters.Player().stats, "[pvp-rules-stats]");
+    CHECK_MESSAGE(rules.characters.Player().equipmentSlots == slots, "[pvp-rules-slots]");
     CHECK_MESSAGE(rules.defaultWeapon == content.defaultWeapon, "[pvp-rules-default-weapon]");
     CHECK_MESSAGE(rules.tables.death == MatchTables(content).death, "[pvp-rules-death]");
 }
@@ -289,7 +268,7 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     // A character without slots: no item has a slot of its kind.
     CharacterTail(folder, R"("equipment_slots": [], )" + kShippedHealth);
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-slot-kind] no slots");
-    CHECK_MESSAGE(error.find("the character has no equipment slot of the kind 'primary'") != std::string::npos, "[pvp-content-item-slot-kind] " << error);
+    CHECK_MESSAGE(error.find("the character has no equipment slot of the kind 'weapon'") != std::string::npos, "[pvp-content-item-slot-kind] " << error);
     // Restored, it loads.
     CharacterTail(folder, kShippedSlots + ", " + kShippedHealth);
     folder.Write("items/nailer_v2/item.json", nailer);
@@ -340,7 +319,7 @@ TEST_CASE("world: a character's default weapon is read from its file: missing, n
     const auto content = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(content.has_value(), error);
     CHECK_MESSAGE(content->defaultWeapon == 3U, "[pvp-default-weapon-read] the table's index");
-    ItemMatch match(std::make_shared<PW::GameContent>(*content));
+    InventoryMatch match(std::make_shared<PW::GameContent>(*content));
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     const std::optional<PW::Wielded> wielded = PW::WieldedOf(match.World(), player);
     REQUIRE(wielded.has_value());
@@ -354,16 +333,32 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
     std::string error;
     const auto slot = [](const std::string& name, const std::string& kind) { return R"({"name": ")" + name + R"(", "kind": ")" + kind + R"("})"; };
     const auto health = [](const std::string& maximum, const std::string& head = "2000") {
-        return R"("health": {"maximum_hp": )" + maximum + R"(, "part_permille": {"head": )" + head + R"(, "body": 1000, "leg": 750}})";
+        return HealthOf(maximum, head, "1000", "750");
+    };
+    // The health with this one part (its members after the name).
+    const auto part = [](const std::string& name, const std::string& rest) {
+        return kShippedSlots + R"(, "health": {"maximum_hp": 100, "parts": [{"name": ")" + name + "\"" + rest + "}]}";
     };
     const std::vector<std::pair<std::string, std::string>> refused = {
         {kShippedSlots, "missing member health"},
         {health("100"), "missing member equipment_slots"},
         {kShippedSlots + ", " + health("0"), "health.maximum_hp is not a whole number of milli-points from 1"},
         {kShippedSlots + ", " + health("0.0005"), "health.maximum_hp is not a whole number of milli-points from 1"},
-        {kShippedSlots + ", " + health("100", "-1"), "health.part_permille.head is not a whole number from 0"},
-        {kShippedSlots + R"(, "health": {"maximum_hp": 100, "part_permille": {"head": 2000, "leg": 750}})", "missing member body"},
-        {kShippedSlots + R"(, "health": {"maximum_hp": 100})", "missing member part_permille"},
+        {kShippedSlots + ", " + health("100", "-1"), "health.parts.head.permille is not a whole number from 0"},
+        {part("body", ""), "missing member permille"},
+        {kShippedSlots + R"(, "health": {"maximum_hp": 100})", "missing member parts"},
+        // A file of the version before: a member it does not know is named, no default taken for it.
+        {kShippedSlots + R"(, "health": {"maximum_hp": 100, "part_permille": {"head": 2000, "body": 1000, "leg": 750}})", "health takes no 'part_permille'"},
+        {kShippedSlots + R"(, "health": {"maximum_hp": 100, "parts": []})", "health.parts does not have 1 to 255 parts"},
+        {part("", R"(, "permille": 1000)"), "health.parts: a name is not of 1 to 32 bytes"},
+        {part(std::string(33, 'n'), R"(, "permille": 1000)"), "health.parts: a name is not of 1 to 32 bytes"},
+        {part("body", R"(, "permille": 1000}, {"name": "body", "permille": 1)"), "health.parts has two parts 'body'"},
+        {part("body", R"(, "permille": 1000, "rank": -1)"), "health.parts.body.rank is not a whole number from 0"},
+        {part("body", R"(, "permille": 1000, "maximum_hp": 0)"), "health.parts.body.maximum_hp is not a whole number of milli-points from 1"},
+        {part("body", R"(, "permille": 1000, "lethal": true)"), "health.parts.body is lethal without a maximum_hp of its own"},
+        {part("body", R"(, "permille": 1000, "armour": 1)"), "takes no 'armour'"},
+        // The hit shapes name a part the list lacks.
+        {part("body", R"(, "permille": 1000}, {"name": "head", "permille": 2000)"), "hitbox.json: the character has no part 'arm'"},
         {R"("equipment_slots": {}, )" + kShippedHealth, "equipment_slots is not an array"},
         {R"("equipment_slots": [)" + slot("", "primary") + "], " + kShippedHealth, "an equipment slot's name or kind is not 1 to 32 bytes"},
         {R"("equipment_slots": [)" + slot(std::string(33, 'n'), "primary") + "], " + kShippedHealth,
@@ -373,6 +368,8 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
          "two equipment slots are named 'primary'"},
         // One reader with the containers' slots (inventory-i4-data declaration 4.1): a member it does not know is named.
         {R"("equipment_slots": [{"name": "primary", "kind": "primary", "size": 1}], )" + kShippedHealth, "size"},
+        {R"("equipment_slots": [{"name": "primary", "kind": "primary", "wield": 1}], )" + kShippedHealth, "an equipment slot's wield"},
+        {R"("equipment_slots": [{"name": "primary", "kind": "primary", "wear": 1}], )" + kShippedHealth, "an equipment slot's wear"},
     };
     for (const auto& pair : refused) {
         const std::string& tail = pair.first;
@@ -383,36 +380,50 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
     // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
-    // slot of each of their kinds: the AK a secondary one, the backpack a backpack one.)
+    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one.)
     const std::string longest(32, 'n');
-    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + ", " +
+    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "weapon") + ", " + slot("secondary", "weapon") + ", " + slot(longest, "pocket") + ", " +
                               slot("backpack", "backpack") + R"(], )" +
-                              R"("health": {"maximum_hp": 80, "part_permille": {"head": 1500, "body": 900, "leg": 600}})");
+                              HealthOf("80", "1500", "900", "600"));
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
-    CHECK_MESSAGE(other->character->stats == (sim::CharacterStats{80'000, 1500, 900, 600}), "[pvp-character-health-read]");
-    CHECK_MESSAGE(other->character->equipmentSlots ==
-                      (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}, {"backpack", "backpack"}}),
+    CHECK_MESSAGE(other->characters.Player().stats == sim::CharacterStats{80'000}, "[pvp-character-health-read]");
+    CHECK_MESSAGE(other->characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 900, .rank = 2},
+                                                              {.name = "head", .permille = 1500, .rank = 3, .critical = true},
+                                                              {.name = "leg", .permille = 600, .rank = 1},
+                                                              {.name = "arm", .permille = 1000, .rank = 1}}}),
+                  "[pvp-character-health-read]");
+    CHECK_MESSAGE(other->characters.Player().equipmentSlots ==
+                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }
 
 TEST_CASE("world: the character digest follows each health value and the equipment slots' count, names and kinds") {
-    const auto& shipped = *ShippedContent()->character;
+    const auto& shipped = ShippedContent()->characters;
     const std::uint64_t base = PW::CharacterDigest(shipped);
     const auto changed = [&](const auto& change) {
-        object_fps_pvp::character::CharacterRig rig = shipped;
-        change(rig);
-        return PW::CharacterDigest(rig);
+        object_fps_pvp::character::CharacterTable characters = shipped;
+        change(characters.kinds[characters.player]);
+        return PW::CharacterDigest(characters);
     };
-    CHECK_MESSAGE(changed([](auto& rig) { rig.stats.maximumHp += 1; }) != base, "[pvp-character-digest-health] maximum HP");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.stats.headPermille += 1; }) != base, "[pvp-character-digest-health] head");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.stats.bodyPermille += 1; }) != base, "[pvp-character-digest-health] body");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.stats.legPermille += 1; }) != base, "[pvp-character-digest-health] leg");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.pop_back(); }) != base, "[pvp-character-digest-slots] the slots' count");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().name = "pocket_9"; }) != base, "[pvp-character-digest-slots] a slot's name");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().kind = "holster"; }) != base, "[pvp-character-digest-slots] a slot's kind");
-    CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.equipmentSlots[0], rig.equipmentSlots[1]); }) != base,
+    CHECK_MESSAGE(changed([](auto& kind) { kind.stats.maximumHp += 1; }) != base, "[pvp-character-digest-health] maximum HP");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "head").permille += 1; }) != base, "[pvp-character-digest-health] head");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "body").permille += 1; }) != base, "[pvp-character-digest-health] body");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").permille += 1; }) != base, "[pvp-character-digest-health] leg");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").name = "tail"; }) != base, "[lt-digest-part] a part's name");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").rank += 1; }) != base, "[lt-digest-part] a part's rank");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").blocks = false; }) != base, "[lt-digest-part] whether a part blocks");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").critical = true; }) != base, "[lt-digest-part] a part's strong colour");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").maximumHp = 1; }) != base, "[lt-digest-part] a part's own HP");
+    CHECK_MESSAGE(changed([](auto& kind) { PartOf(kind, "leg").lethal = true; }) != base, "[lt-digest-part] a part's end kills");
+    CHECK_MESSAGE(changed([](auto& kind) { std::swap(kind.parts.list[0], kind.parts.list[2]); }) != base, "[lt-digest-part] the parts' order: their numbers");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.equipmentSlots.pop_back(); }) != base, "[pvp-character-digest-slots] the slots' count");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.equipmentSlots.back().name = "pocket_9"; }) != base, "[pvp-character-digest-slots] a slot's name");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.equipmentSlots.back().kind = "holster"; }) != base, "[pvp-character-digest-slots] a slot's kind");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.equipmentSlots.back().wield = true; }) != base, "[pvp-character-digest-slots] whether a slot wields");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.equipmentSlots.back().wear = true; }) != base, "[pvp-character-digest-slots] whether what is in a slot is worn");
+    CHECK_MESSAGE(changed([](auto& kind) { std::swap(kind.equipmentSlots[0], kind.equipmentSlots[1]); }) != base,
                   "[pvp-character-digest-slots] the slots' order");
 }
 
@@ -448,7 +459,7 @@ TEST_CASE("world: the entry's plan: an empty list is empty-handed; the first wea
     PW::GameRules sidearm = rules;
     sim::ItemDefinition pistol = rules.items[ItemIndex(rules.items, "nailer_v2")];
     pistol.id = "sidearm";
-    pistol.slots = {"secondary"};
+    pistol.slots = {"weapon"};
     sidearm.items.push_back(pistol);
     const PW::CarriedPlan second = PW::PlanCarried(sidearm, 1, List{{"sidearm", "secondary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}});
     CHECK(second.refused.empty());
@@ -464,7 +475,7 @@ TEST_CASE("world: the entry's plan refuses each bad entry with its reason and ma
     const std::vector<std::pair<PW::CarriedItem, std::string>> bad = {
         {{"ghost", "primary", 0, 0}, "no item has this id"},
         {{"nail_ammo", "pocket_9", 0, 10}, "the character has no slot of this name"},
-        {{"nail_ammo", "primary", 0, 10}, "the item does not go in a slot of kind 'primary'"},
+        {{"nail_ammo", "primary", 0, 10}, "the item does not go in a slot of kind 'weapon'"},
         {{"nail_ammo", "pocket_1", 0, 10}, "an earlier entry took the slot"},
         {{"nailer_v2", "primary", 13, 0}, "more rounds than the magazine holds"},
         {{"nail_ammo", "pocket_2", 1, 10}, "rounds for an item without a magazine"},
@@ -494,7 +505,7 @@ TEST_CASE("world: the entry's plan refuses each bad entry with its reason and ma
 }
 
 TEST_CASE("world: an empty-handed player fires its default weapon: the fists' reach, damage and cooldown; no rounds; R ignored") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-entry-empty]");
     CHECK(PW::HeldWeapon(match.World(), player) == 0);
@@ -539,7 +550,7 @@ TEST_CASE("world: the shot's clip is a hash of the user and its shots: the same 
     other.lastShotTick = 77;
     CHECK_MESSAGE(PW::ShotClipOf(PW::Owner{11}, other) % 2U == clip(11, 4), "[pvp-shot-clip-of] the user and the shots alone");
     // The animation's input carries it.
-    const sim::AnimationInput input = PW::AnimationInputOf(PW::Owner{11}, PW::PlayerBody{}, other, PW::HitRecord{}, PW::HeldReload{}, 80,
+    const sim::AnimationInput input = PW::AnimationInputOf(PW::Owner{11}, PW::PlayerBody{}, other, PW::HitLog{}, PW::HeldReload{}, 80,
                                                            static_cast<std::uint64_t>(kStep), PW::HeldChange{}, PW::HoldingOf(2U));
     CHECK_MESSAGE(input.shotClip == PW::ShotClipOf(PW::Owner{11}, other), "[pvp-shot-clip-input]");
     // Over sixty-four shots one user plays both clips; at the same shots two users do not always play the same.
@@ -571,7 +582,7 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
         std::uint32_t clip = 0;
     };
     const auto punch = [](const std::uint64_t user, const float distance) {
-        ItemMatch match;
+        InventoryMatch match;
         const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
         match.World().Insert(a, PW::Owner{user});
         const K::EntityId b = match.AddPlayer({5, 0, 3 + distance}, std::numbers::pi_v<float>);
@@ -599,9 +610,10 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
 }
 
 TEST_CASE("world: a punch on the head deals the struck player's head share of the fists, at most their maximum; a punch on the last HP kills") {
-    // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.2).
+    // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.3: lower, the hands on
+    // its weapon are before it).
     const auto punch = [](const std::shared_ptr<const PW::GameContent>& content, const float height, const std::optional<std::uint32_t> hp) {
-        ItemMatch match(content);
+        InventoryMatch match(content);
         const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
         const K::EntityId b = match.AddPlayer({5, 0, 4}, std::numbers::pi_v<float>);
         if (hp) match.World().GetMut<PW::PlayerCombat>(b)->hp = *hp;
@@ -614,16 +626,17 @@ TEST_CASE("world: a punch on the head deals the struck player's head share of th
             PW::ShotRecord shot;
             PW::PlayerCombat target;
             sim::WeaponRules fists;
-            sim::CharacterStats stats;
+            sim::BodyPart part;
         };
-        return Struck{match.Shot(a), match.Combat(b), rules.weapons.at(rules.defaultWeapon).rules, rules.stats};
+        const sim::BodyPart* part = rules.characters.Player().parts.Find(match.Shot(a).part);
+        return Struck{match.Shot(a), match.Combat(b), rules.weapons.at(rules.defaultWeapon).rules, part != nullptr ? *part : sim::BodyPart{}};
     };
-    const std::uint32_t whole = ShippedContent()->character->stats.maximumHp;
+    const std::uint32_t whole = ShippedContent()->characters.Player().stats.maximumHp;
     {
         const auto head = punch(ShippedContent(), 1.68F, std::nullopt);
         REQUIRE(head.shot.kind == sim::ShotHitKind::Player);
-        CHECK_MESSAGE(head.shot.part == sim::HitPart::Head, "[pvp-punch-head]");
-        CHECK_MESSAGE(head.shot.damage == sim::ShotDamage(head.fists, head.stats, sim::HitPart::Head, whole), "[pvp-punch-head] the struck player's head share");
+        CHECK_MESSAGE(head.shot.part == PartNamed("head"), "[pvp-punch-head]");
+        CHECK_MESSAGE(head.shot.damage == std::min(whole, sim::ShotDamage(head.fists, head.part)), "[pvp-punch-head] the struck player's head share");
         CHECK_MESSAGE(head.shot.damage > head.fists.shotDamage, "[pvp-punch-head] more than a body punch");
         CHECK_MESSAGE(head.shot.damage <= head.fists.maximumShotDamage, "[pvp-punch-cap]");
     }
@@ -638,16 +651,16 @@ TEST_CASE("world: a punch on the head deals the struck player's head share of th
         REQUIRE_MESSAGE(content.has_value(), error);
         const auto shared = std::make_shared<const PW::GameContent>(*content);
         const auto head = punch(shared, 1.68F, std::nullopt);
-        REQUIRE(head.shot.part == sim::HitPart::Head);
+        REQUIRE(head.shot.part == PartNamed("head"));
         CHECK_MESSAGE(head.fists.shotDamage == 20'000U, "[pvp-punch-cap] the fists' file is read");
         CHECK_MESSAGE(head.shot.damage == head.fists.maximumShotDamage, "[pvp-punch-cap] the head's share capped at the fists' maximum");
-        const auto chest = punch(shared, 1.2F, std::nullopt);
-        REQUIRE(chest.shot.part == sim::HitPart::Body);
+        const auto chest = punch(shared, 1.3F, std::nullopt);
+        REQUIRE(chest.shot.part == PartNamed("body"));
         CHECK_MESSAGE(chest.shot.damage == 20'000U, "[pvp-punch-cap] the body under the cap");
     }
     {
         // B has less than a punch left: the punch takes it and B dies.
-        const auto last = punch(ShippedContent(), 1.2F, 10'000U);
+        const auto last = punch(ShippedContent(), 1.3F, 10'000U);
         REQUIRE(last.shot.kind == sim::ShotHitKind::Player);
         CHECK_MESSAGE(last.shot.damage == 10'000U, "[pvp-punch-kill] at most what is left");
         CHECK_MESSAGE(last.target.hp == 0U, "[pvp-punch-kill]");
@@ -695,14 +708,14 @@ TEST_CASE("world: a seated player enters with its list: the Nailer in slot 1, fo
 TEST_CASE("world: a seated player's bad entries are told in CarriedAtEntry and the rest is made; a user without a list enters empty-handed") {
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
     carried[1] = PlayerLoadout();
-    carried[1].push_back({"nailer_v2", "secondary", 12, 0});
+    carried[1].push_back({"nailer_v2", "backpack", 12, 0});
     carried[1].push_back({"ghost", "secondary", 0, 0});
     Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, 0, {}, carried);
     session.Frames(90);
     K::World& match = session.Match();
     const PW::CarriedAtEntry& entry = *match.Resource<PW::CarriedAtEntry>();
     REQUIRE_MESSAGE(entry.refused.size() == 2, "[pvp-seat-refused]");
-    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "secondary", "the item does not go in a slot of kind 'secondary'", 5}),
+    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "backpack", "the item does not go in a slot of kind 'backpack'", 5}),
                   "[pvp-seat-refused] " << entry.refused[0].reason);
     CHECK_MESSAGE(entry.refused[1] == (PW::CarriedRefusal{1, "ghost", "secondary", "no item has this id", 6}), "[pvp-seat-refused] " << entry.refused[1].reason);
     const K::EntityId one = PlayerOf(match, 1);
@@ -720,10 +733,10 @@ TEST_CASE("world: a seated player's bad entries are told in CarriedAtEntry and t
 
 TEST_CASE("world: a second weapon fires, reloads, reaches and hurts by its own table") {
     auto content = WithAmmo(WithWeapon(Shipped(), "riveter", Riveter()), "rivet_ammo", "rivet", 30);
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"riveter", "primary", 3, 0}, {"rivet_ammo", "pocket_1", 0, 30}, {"nail_ammo", "pocket_2", 0, 60}});
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
-    const std::uint32_t maximumHp = match.World().Resource<PW::GameRules>()->stats.maximumHp;
+    const std::uint32_t maximumHp = match.World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp;
     // Five ahead (in its range of 6): its damage, its magazine.
     match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
     match.Run(1);
@@ -766,7 +779,7 @@ TEST_CASE("world: a second weapon fires, reloads, reaches and hurts by its own t
 
 TEST_CASE("world: a weapon without a magazine fires on its cooldown alone, has no Magazine, and does not reload") {
     auto content = WithWeapon(Shipped(), "knife", Knife());
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"knife", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 60}});
     const K::EntityId knife = PW::HeldWeapon(match.World(), a);
     REQUIRE(knife != 0);
@@ -803,7 +816,7 @@ TEST_CASE("world: a weapon without a magazine fires on its cooldown alone, has n
 
 TEST_CASE("world: a reload does not start without a stack of the weapon's caliber") {
     auto content = WithAmmo(Shipped(), "rivet_ammo", "rivet", 30);
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId bare = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}});
     const K::EntityId rivets = match.AddPlayer({7, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"rivet_ammo", "pocket_1", 0, 30}});
     const K::EntityId nails = match.AddPlayer({3, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 30}});
@@ -823,7 +836,7 @@ TEST_CASE("world: a reload does not start without a stack of the weapon's calibe
 }
 
 TEST_CASE("world: a reload short of rounds loads what there is; the emptied stack is gone in the same step") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 5}});
     const K::EntityId stack = PW::ItemInSlot(match.World(), a, 3);
     REQUIRE(stack != 0);
@@ -850,7 +863,7 @@ TEST_CASE("world: a reload short of rounds loads what there is; the emptied stac
 }
 
 TEST_CASE("world: the weapon a player uses is the one in its ActiveItem's slot, whatever the order its items were put in") {
-    ItemMatch match;
+    InventoryMatch match;
     // A stack listed (and put in) before the weapon: the kernel's list has the stack first.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nail_ammo", "pocket_1", 0, 10}, {"nailer_v2", "primary", 12, 0}});
     REQUIRE(match.World().Get<PW::ActiveItem>(a)->slot == 1);
@@ -865,7 +878,7 @@ TEST_CASE("world: the weapon a player uses is the one in its ActiveItem's slot, 
 }
 
 TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the order the stacks were put in; the rounds add up") {
-    ItemMatch match;
+    InventoryMatch match;
     // Pocket 2 listed (and put in) before pocket 1.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 4, 0}, {"nail_ammo", "pocket_2", 0, 10}, {"nail_ammo", "pocket_1", 0, 10}});
     const K::EntityId first = PW::ItemInSlot(match.World(), a, 3);
@@ -908,7 +921,7 @@ TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the
 
 // The user's Q1 B (inventory-i4-move declaration 4.8): the character's slots first, then the worn containers'.
 TEST_CASE("world: a reload takes from the stacks on the body first, then from those in the worn pack") {
-    ItemMatch match;
+    InventoryMatch match;
     // The pack's stack listed (and put in) before the pocket's.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
                                           {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
@@ -931,7 +944,7 @@ TEST_CASE("world: a reload takes from the stacks on the body first, then from th
 }
 
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});
     const K::EntityId nailer = PW::HeldWeapon(match.World(), a);
     REQUIRE(nailer != 0);
@@ -957,13 +970,12 @@ TEST_CASE("world: a respawn fills every magazine and takes nothing from the stac
 
 TEST_CASE("world: a shot deals the target's share of its character's health; the respawn gives the character's HP after the rules' death time") {
     auto content = Shipped();
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    rig->stats.bodyPermille = 500;
-    rig->stats.maximumHp = 80'000;
-    content->character = rig;
+    auto& kind = PlayerKindOf(*content);
+    PartOf(kind, "body").permille = 500;
+    kind.stats.maximumHp = 80'000;
     // The death rules are each stage's (safehouse phase 1 declaration, T).
-    for (PW::StageContent& stage : content->rules.stages) stage.layer.tables.death.respawnSeconds = 2.0;
-    ItemMatch match(content);
+    for (PW::StageContent& stage : content->rules.stages) stage.layer.tables.death.afterSeconds = 2.0;
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
     REQUIRE(match.Combat(b).hp == 80'000U);
@@ -971,7 +983,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     match.Run(1);
     match.Steer(a, Input(0.0F, ChestPitch(5.0F)));
     REQUIRE(match.Shot(a).kind == sim::ShotHitKind::Player);
-    REQUIRE(match.Shot(a).part == sim::HitPart::Body);
+    REQUIRE(match.Shot(a).part == PartNamed("body"));
     CHECK_MESSAGE(match.Shot(a).damage == 12'500U, "[pvp-final-target-permille] half of 25 points on the body");
     CHECK(match.Combat(b).hp == 80'000U - 12'500U);
     // The last of its HP: dead; it respawns after the rules' 2 s with the character's HP.
@@ -981,7 +993,8 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     match.Run(1);
     match.Steer(a, Input(0.0F, ChestPitch(5.0F)));
     REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
-    const std::uint64_t died = match.World().Get<PW::HitRecord>(b)->tick;
+    REQUIRE(match.World().Get<PW::HitLog>(b)->Last() != nullptr);
+    const std::uint64_t died = match.World().Get<PW::HitLog>(b)->Last()->tick;
     CHECK_MESSAGE(match.Combat(b).respawnTick == died + Ticks(2.0), "[pvp-final-death-seconds] " << match.Combat(b).respawnTick - died);
     match.RunTo(match.Combat(b).respawnTick);
     REQUIRE(match.Combat(b).life == sim::LifeState::Alive);
@@ -990,7 +1003,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
 
 TEST_CASE("world: a player who dies mid-reload loses the reload") {
     // On the field, where a dead player keeps its items (the training ground leaves them on a corpse: CorpseTests).
-    ItemMatch match(ShippedContent(), [](PW::WorldOptions& options) { options.stage = Field(); });
+    InventoryMatch match(ShippedContent(), Field());
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>,
                                           {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_1", 0, 60}});
@@ -1334,11 +1347,11 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     CHECK(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("pouch", "pack_1", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 1)})})})
               .refused.empty());
     // A refused container: one refusal, nothing inside it made; the numbering goes on after all it held.
-    const List refusedPack = {Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
+    const List refusedPack = {Entry("pack_basic", "secondary", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
                               Entry("nail_ammo", "pocket_2", 0, 61), Entry("nailer_v2", "primary", 12, 0)};
     const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, refusedPack);
     REQUIRE_MESSAGE(plan.refused.size() == 2, "[pvp-i4d-plan-keep-children] the container alone is refused, not what it holds");
-    CHECK_MESSAGE(plan.refused[0] == (PW::CarriedRefusal{7, "pack_basic", "pocket_1", "the item does not go in a slot of kind 'pocket'", 0}),
+    CHECK_MESSAGE(plan.refused[0] == (PW::CarriedRefusal{7, "pack_basic", "secondary", "the item does not go in a slot of kind 'weapon'", 0}),
                   "[pvp-i4d-plan-keep-children] " << plan.refused[0].reason);
     CHECK_MESSAGE(plan.refused[1].index == 4U, "[pvp-i4d-refused-index] the next item's number counts the three the refused container held");
     REQUIRE_MESSAGE(plan.items.size() == 1U, "[pvp-i4d-plan-keep-children] nothing inside the refused container is made");
@@ -1349,10 +1362,14 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
     REQUIRE(flat.refused.size() == 2);
     CHECK(flat.refused[0].index == 1U);
     CHECK(flat.refused[1].index == 2U);
+    // Not worn, with items in it: carried as the one worn is (the user's 2026-12-24).
+    const PW::CarriedPlan two = PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60)}),
+                                                              Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_3", 0, 7)})});
+    CHECK_MESSAGE((two.refused.empty() && two.items.size() == 4U && two.items.back().parent == 2U && two.items.back().slot == 3U), "[pvp-pack-full-carried] entered with");
 }
 
 TEST_CASE("world: a tree's items are made with their holders, each container first; CarriedOf gives the tree back in each holder's slots' order") {
-    ItemMatch match(WithPouch());
+    InventoryMatch match(WithPouch());
     K::World& world = match.World();
     const List list = {Entry("pack_basic", "backpack", 0, 0,
                              {Entry("pouch", "pack_4", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)}), Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_1", 7, 0)}),
@@ -1391,11 +1408,10 @@ TEST_CASE("world: a tree's items are made with their holders, each container fir
 TEST_CASE("world: the Match keeps each player's fades from step to step: a crouch fades the stand out over its time (pvp-profile)") {
     // The shipped character with every layer and rule fading over 0.15 s (more than a step).
     auto content = Shipped();
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    for (GYO::Engine::Animation::CompiledLayer& layer : rig->profile.layers) layer.fadeSeconds = 0.15F;
-    for (GYO::Engine::Animation::CompiledRule& rule : rig->profile.rules) rule.fadeSeconds = 0.15F;
-    content->character = rig;
-    ItemMatch match(content);
+    auto& rig = OwnRigOf(*content);
+    for (GYO::Engine::Animation::CompiledLayer& layer : rig.profile.layers) layer.fadeSeconds = 0.15F;
+    for (GYO::Engine::Animation::CompiledRule& rule : rig.profile.rules) rule.fadeSeconds = 0.15F;
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     match.Steer(a, Input(0.0F));
     match.Run(2);

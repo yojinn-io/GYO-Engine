@@ -3,8 +3,10 @@
 #include "FileAccess.hpp"
 
 #include "asset_builder/Manifest.hpp"
+#include "asset_builder/OutputRecord.hpp"
 
 #include "engine/asset/ContentPath.hpp"
+#include "engine/io/path/PathUtils.hpp"
 
 #include <algorithm>
 #include <set>
@@ -18,8 +20,16 @@ namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
+namespace IoPath = GYO::Engine::IO::Path;
 
 } // namespace
+
+std::optional<std::string> PathFromFolderOf(const std::string& owner, const std::string& path) {
+    const std::string folder = IoPath::Parent(owner);
+    if (folder.empty()) return path;
+    if (path.size() <= folder.size() + 1 || !path.starts_with(folder) || path[folder.size()] != '/') return std::nullopt;
+    return path.substr(folder.size() + 1);
+}
 
 Result<Asset::Content> ReadContentRoot(const std::string& root) {
     auto content = Asset::ReadContent(root);
@@ -82,7 +92,7 @@ Result<KeptFiles> KeptFiles::Of(const std::string& root, const Asset::Content& c
         files.kept_.push_back({std::move(resolved).value(), std::move(path), std::move(id)});
         return {};
     };
-    std::vector<std::string_view> named{Asset::kContentManifestName, kManifestName};
+    std::vector<std::string_view> named{Asset::kContentManifestName, kManifestName, kOutputRecordName};
     named.insert(named.end(), content.manifest.catalogs.begin(), content.manifest.catalogs.end());
     named.insert(named.end(), contentPaths.begin(), contentPaths.end());
     for (const std::string_view path : named) {

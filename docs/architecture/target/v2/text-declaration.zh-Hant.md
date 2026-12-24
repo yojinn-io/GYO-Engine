@@ -2,7 +2,7 @@
 
 更新：2026-11-23（修訂 1）。Owner：架構（GYO2 主會話開的任務卡，SDL 線子批 T）。**狀態：動工前核准（2026-11-23）；照第 10 節實作，合併前做合併前核准。**
 
-> **核准**：使用者 2026-11-23 在卡片對第 13 節三題回「照建議，1 選丁，2 同意下載，3 門檻照建議」。即：第 1 題 (丁)——換行（UAX #14）與字素（UAX #29）用 libunibreak 8.0.1，放 `src/adapters/libunibreak/`（第三個外部組件）；第 2 題同意第 12 節的下載（FreeType 2.15.0、HarfBuzz 15.2.0、libunibreak 8.0.1 的官方 release tarball，Unicode 的資料檔與 fontTools 開發時一次）；第 3 題判定 6、7 的門檻照第 9 節。以下凡寫「選 (丁) 時」的都適用，寫「(甲)」的不適用。已照四樣格式轉主會話。
+> **核准**：使用者 2026-11-23 在卡片對第 13 節三題回「照建議，1 選丁，2 同意下載，3 門檻照建議」（當時標號用甲乙丙丁，依 `-1221-label-format` 改為 A～D；原話照錄）。即：第 1 題 D——換行（UAX #14）與字素（UAX #29）用 libunibreak 8.0.1，放 `src/adapters/libunibreak/`（第三個外部組件）；第 2 題同意第 12 節的下載（FreeType 2.15.0、HarfBuzz 15.2.0、libunibreak 8.0.1 的官方 release tarball，Unicode 的資料檔與 fontTools 開發時一次）；第 3 題判定 6、7 的門檻照第 9 節。以下凡寫「選 D 時」的都適用，寫「A」的不適用。已照四樣格式轉主會話。
 
 經過：修訂 0（8bc5c17d）送 Opus／high 敵對式檢查（general-purpose、只讀；**作者與檢查者同為 Opus**：Fable 用量不足，照主會話的指示）：blocker 1、should 13、nit 9（`declaration-r0-adversarial-check.md`），全部採用，處理對照在第 17 節。修訂 1 沒有再送檢查。
 
@@ -27,7 +27,7 @@
 | 段 | 估計 | 內容 |
 |---|---|---|
 | 設計段 | 5～6 h | 讀總宣告與現況、兩份偵察、本頁、敵對式檢查與修訂 |
-| 實作段 | 36～54 h（推定；第 13 節第 1 題選 (丁) 約 33～45 h） | 第 10 節的 8 步：下載與查證 3～4、骨架與兩個 adapter 的建置 3～4、字型與 loader 3～4、shaping 與原文範圍 6～8、換行與字素 6～13（依第 1 題）、點陣化與圖集 5～7、情境測試與守衛與量測 3～5、突變與文件與收尾 7～9 |
+| 實作段 | 36～54 h（推定；第 13 節第 1 題選 D 約 33～45 h） | 第 10 節的 8 步：下載與查證 3～4、骨架與兩個 adapter 的建置 3～4、字型與 loader 3～4、shaping 與原文範圍 6～8、換行與字素 6～13（依第 1 題）、點陣化與圖集 5～7、情境測試與守衛與量測 3～5、突變與文件與收尾 7～9 |
 
 超過 1.5 倍（設計段 9 h、實作段照選定的選項的上限乘 1.5）或單一問題累計超過 2 小時，停下回報（AGENTS §14 冒頭）。
 
@@ -389,7 +389,7 @@ struct RasterResult { std::vector<GlyphPlacement> placements; /* one per layout 
 
 | 步 | 內容 | 完成的樣子 |
 |---|---|---|
-| 第 1 步 | 下載與查證（第 12 節，使用者同意後）：tarball 的 SHA-256（與上游公布的簽章或雜湊對照）；FreeType 的模組清單、選項標頭、`FT_CONFIG_OPTION_ENVIRONMENT_PROPERTIES` 關掉、三平台編譯（`SYSTEM`、GYO 的編譯選項不套）；HarfBuzz 單檔彙整在三平台編譯、不定義 `HAVE_*`、`HB_OPTIONS` 能否關、MSVC 的 `/bigobj`；FTL 的 credit 原文；Unicode 的最新版本、資料檔與兩個測試檔的檔頭（tailoring）；（選 (丁) 時）libunibreak 的版本與它支援的 Unicode 版本；fontTools 裝進 `build/` 底下的 venv；推 draft PR、手動 dispatch L1 看三平台 | 本機與 L1 三平台編得過；查證記 dev_log。不過＝停、回報 |
+| 第 1 步 | 下載與查證（第 12 節，使用者同意後）：tarball 的 SHA-256（與上游公布的簽章或雜湊對照）；FreeType 的模組清單、選項標頭、`FT_CONFIG_OPTION_ENVIRONMENT_PROPERTIES` 關掉、三平台編譯（`SYSTEM`、GYO 的編譯選項不套）；HarfBuzz 單檔彙整在三平台編譯、不定義 `HAVE_*`、`HB_OPTIONS` 能否關、MSVC 的 `/bigobj`；FTL 的 credit 原文；Unicode 的最新版本、資料檔與兩個測試檔的檔頭（tailoring）；（選 D 時）libunibreak 的版本與它支援的 Unicode 版本；fontTools 裝進 `build/` 底下的 venv；推 draft PR、手動 dispatch L1 看三平台 | 本機與 L1 三平台編得過；查證記 dev_log。不過＝停、回報 |
 | 第 2 步 | 骨架：登記檔一列、CMake、`gyo_expect_links`、`TextFailure`；先讓 `cmake.UnitRegistry` 抓到缺列（Red）再加列；建置時間量測（判定 6） | 全量 ctest 綠 |
 | 第 3 步 | 字型：測試字型的生成與子集、`FontData`、`FontLoader`（資料契約四條）、`AddFont`、`Info` | TX-10、TX-7 的 loader 部分 |
 | 第 4 步 | Shaping：分段、fallback、script、HarfBuzz、原文範圍、U+FFFD、`TX-2` 的度量比對 | TX-2、TX-3、TX-5 |
@@ -425,20 +425,20 @@ struct RasterResult { std::vector<GlyphPlacement> placements; /* one per layout 
 
 ## 12. 外部組件與資料的下載（要使用者同意才下載）
 
-FreeType、HarfBuzz（與選 (丁) 時的 libunibreak）在 CMake 設定時下載官方的 release tarball（`FetchContent` 的 `URL`＋`URL_HASH SHA256`；雜湊在第 1 步算出、和上游公布的簽章或雜湊對照後寫死）；本機每個新建置目錄第一次 configure 一次，L1 每次跑一次。Unicode 的資料與 fontTools 只在開發時下載一次（本機），產物放進 repo，L1 不下載。
+FreeType、HarfBuzz（與選 D 時的 libunibreak）在 CMake 設定時下載官方的 release tarball（`FetchContent` 的 `URL`＋`URL_HASH SHA256`；雜湊在第 1 步算出、和上游公布的簽章或雜湊對照後寫死）；本機每個新建置目錄第一次 configure 一次，L1 每次跑一次。Unicode 的資料與 fontTools 只在開發時下載一次（本機），產物放進 repo，L1 不下載。
 
 | 組件 | 來源（官方） | 版本 | 授權 | 用的部分 |
 |---|---|---|---|---|
 | FreeType | 官方的 release tarball（`download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz`〔知；第 1 步確認官方的發布位置〕；git 的官方鏡像 `github.com/freetype/freetype` 對應 commit `37515cf56ba3349656049edbed89ffc6f6466f2d`） | **2.15.0**（2026-10-11，最新） | FTL 或 GPLv2 二選一；**GYO 選 FTL**（產品的文件要寫 credit，原文含年份欄位：「Portions of this software are copyright © ⟨year⟩ The FreeType Project (www.freetype.org). All rights reserved.」〔第 1 步照 `docs/FTL.TXT` 原文查證〕） | `src/base` 的必要檔＋sfnt、truetype、cff、psaux、pshinter、psnames、smooth、autofit；不用 zlib、bzip2、PNG、Brotli、HarfBuzz |
 | HarfBuzz | 官方 GitHub release 的 `harfbuzz-15.2.0.tar.xz`（commit `ed51d202cfd0c29372d3ee056eb0dc715688a410`） | **15.2.0**（2026-11-19，最新；發布才 4 天——第 1 步若發現回歸，退到 15.1.0〔2026-11-04〕並回報） | "Old MIT" | 只編 `src/harfbuzz.cc`；不定義 `HAVE_*`（沒有 hb-ft、CoreText、DirectWrite、ICU、glib） |
-| libunibreak（**只在第 13 節第 1 題選 (丁) 時**） | 官方 GitHub release（`adah1972/libunibreak`） | **8.0.1**（2026-11-16，最新） | zlib | 換行（UAX #14）與字素（UAX #29）；在 `src/adapters/libunibreak/` |
-| Unicode 資料 | `https://www.unicode.org/Public/<版本>/ucd/`：`LineBreak.txt`、`EastAsianWidth.txt`、`emoji/emoji-data.txt`、`extracted/DerivedGeneralCategory.txt`、`auxiliary/GraphemeBreakProperty.txt`、`DerivedCoreProperties.txt`、`auxiliary/LineBreakTest.txt`、`auxiliary/GraphemeBreakTest.txt`（選 (丁) 時只要 `DerivedCoreProperties.txt` 與兩個測試檔） | 第 1 步時的最新版（多半是 **18.0.0**〔知〕；選 (丁) 時和 libunibreak 支援的版本對齊） | Unicode License v3 | 開發時下載一次；生成的表與轉換過的測試向量放進 repo（附授權告示），原始檔放主 checkout `build/evidence/gyo2-sdl-text/ucd/` |
+| libunibreak（**只在第 13 節第 1 題選 D 時**） | 官方 GitHub release（`adah1972/libunibreak`） | **8.0.1**（2026-11-16，最新） | zlib | 換行（UAX #14）與字素（UAX #29）；在 `src/adapters/libunibreak/` |
+| Unicode 資料 | `https://www.unicode.org/Public/<版本>/ucd/`：`LineBreak.txt`、`EastAsianWidth.txt`、`emoji/emoji-data.txt`、`extracted/DerivedGeneralCategory.txt`、`auxiliary/GraphemeBreakProperty.txt`、`DerivedCoreProperties.txt`、`auxiliary/LineBreakTest.txt`、`auxiliary/GraphemeBreakTest.txt`（選 D 時只要 `DerivedCoreProperties.txt` 與兩個測試檔） | 第 1 步時的最新版（多半是 **18.0.0**〔知〕；選 D 時和 libunibreak 支援的版本對齊） | Unicode License v3 | 開發時下載一次；生成的表與轉換過的測試向量放進 repo（附授權告示），原始檔放主 checkout `build/evidence/gyo2-sdl-text/ucd/` |
 | fontTools | PyPI `fonttools`（官方） | 第 1 步時的最新穩定版（寫進 `fonts/README.md`） | MIT | 開發時裝進 `build/` 底下的 venv（不放 home），只用來生成測試字型與做子集；L1 不需要 |
 | BIZ UDPGothic | 本機 `~/Code/GitHome/Object_Connect/NoviceResources/fonts/BIZUDPGothic-Regular.ttf`（不下載） | 1.051（Object_Connect 記的 SHA-256 `22f41ce6…`） | SIL OFL 1.1（沒有 Reserved Font Name） | 子集放進 `tests/common/text/fonts/`，附 OFL 全文；只給測試 |
 
 查詢方式：`gh api repos/<repo>/releases`、`tags`、`git/ref/tags`、`git/tags`（2026-11-23，只讀 metadata，沒有下載；`upstream-metadata.md`）。
 
-**授權告示的義務**（寫進 `text.zh-Hant.md`，打包在 K 做）：連到 `text` 的產品附 FreeType（FTL 的 credit）、HarfBuzz（Old MIT）、Unicode 資料（Unicode License v3）、（選 (丁) 時）libunibreak（zlib）的告示；產品自己帶的字型檔附它們自己的授權（例：BIZ UDPGothic 的 OFL）。
+**授權告示的義務**（寫進 `text.zh-Hant.md`，打包在 K 做）：連到 `text` 的產品附 FreeType（FTL 的 credit）、HarfBuzz（Old MIT）、Unicode 資料（Unicode License v3）、（選 D 時）libunibreak（zlib）的告示；產品自己帶的字型檔附它們自己的授權（例：BIZ UDPGothic 的 OFL）。
 
 ## 13. 交使用者的
 
@@ -448,16 +448,16 @@ FreeType、HarfBuzz（與選 (丁) 時的 libunibreak）在 CMake 設定時下�
 
 **背景**：Q6 定了「換行、fallback 字體、字形快取在 `text` 的 `src/`」（理由裡「禁則、fallback、快取不論選哪個都要自己做」，講的是 FreeType、HarfBuzz、SDL_ttf 都不做這些）；總宣告已核准的 T 驗收骨幹有「日文換行」。HarfBuzz 不給換行、也不給公開的字素切分（修訂 0 檢查 S3）。目前點名的 Feature 裡**沒有人需要自動換行**（Object_Connect 只有硬換行、master 的 `gyo.ui` 文字框是單行，偵察第 2、5 節），但**字素邊界是 U 的文字框一定要的**（游標、刪除）。Bevy 兩件都用成熟的函式庫（parley 內的 ICU4X）。
 
-- **(丁) 用 libunibreak 當第三個外部組件 ←建議**：成熟的 C 函式庫（zlib 授權、2026-11-16 還有發布、8.0.1），同時做 UAX #14 與 UAX #29（還有字詞邊界，之後 U 的「依字詞移動」用得到），有語言別的 tailoring〔知〕；放 `src/adapters/libunibreak/`，照 AGENTS §6 一個 adapter。官方的 `LineBreakTest`、`GraphemeBreakTest` 照樣跑（期望值不靠我們）。好處：自己寫的只有 adapter（約 200 行）；和 Bevy「規則交給成熟實作」同一個做法；Unicode 升版只換版本。代價：多一個外部組件（下載、授權告示、每個組態都建——它是小的 C 程式，建置時間可忽略〔知〕）；換行在 `text` 的 `src/`，但不是自己寫的，這一點是 Q6 理由那句話的另一種讀法，所以交你；Unicode 版本跟著 libunibreak，可能比 HarfBuzz 的晚一版。估時：第 5 步 3～5 h。
-- **(甲) 自己實作 UAX #14 與 UAX #29，表由 Unicode 資料生成**：約 30 條換行規則、40 多個類別，加字素的十幾條規則；兩個官方測試全部通過。好處：沒有第三個外部組件；Q6 那句話照字面。代價：規則與生成腳本約 1,200～1,600 行要我們維護，Unicode 每次升版都要重生、可能補規則（RC-TX4）；第 5 步 9～13 h。
-- **(乙) 簡化規則**：換行＝空白後可斷、CJK 之間可斷＋日文禁則表；字素＝基底字＋結合字元。好處：4～5 h。代價：期望值只能靠我們自己寫的測試；數字與單位、引號、emoji 組合、韓文、泰文都不對；之後換成 (丁) 或 (甲) 時，所有排好的畫面斷行位置會變。
-- **(丙) 這一批只做硬換行與簡化的字素，自動換行延到 U**：好處：T 最小。代價：改了已核准的 T 驗收骨幹（「日文換行」）；U 再做一次這一題。
+- **D 用 libunibreak 當第三個外部組件 ←建議**：成熟的 C 函式庫（zlib 授權、2026-11-16 還有發布、8.0.1），同時做 UAX #14 與 UAX #29（還有字詞邊界，之後 U 的「依字詞移動」用得到），有語言別的 tailoring〔知〕；放 `src/adapters/libunibreak/`，照 AGENTS §6 一個 adapter。官方的 `LineBreakTest`、`GraphemeBreakTest` 照樣跑（期望值不靠我們）。好處：自己寫的只有 adapter（約 200 行）；和 Bevy「規則交給成熟實作」同一個做法；Unicode 升版只換版本。代價：多一個外部組件（下載、授權告示、每個組態都建——它是小的 C 程式，建置時間可忽略〔知〕）；換行在 `text` 的 `src/`，但不是自己寫的，這一點是 Q6 理由那句話的另一種讀法，所以交你；Unicode 版本跟著 libunibreak，可能比 HarfBuzz 的晚一版。估時：第 5 步 3～5 h。
+- **A 自己實作 UAX #14 與 UAX #29，表由 Unicode 資料生成**：約 30 條換行規則、40 多個類別，加字素的十幾條規則；兩個官方測試全部通過。好處：沒有第三個外部組件；Q6 那句話照字面。代價：規則與生成腳本約 1,200～1,600 行要我們維護，Unicode 每次升版都要重生、可能補規則（RC-TX4）；第 5 步 9～13 h。
+- **B 簡化規則**：換行＝空白後可斷、CJK 之間可斷＋日文禁則表；字素＝基底字＋結合字元。好處：4～5 h。代價：期望值只能靠我們自己寫的測試；數字與單位、引號、emoji 組合、韓文、泰文都不對；之後換成 D 或 A 時，所有排好的畫面斷行位置會變。
+- **C 這一批只做硬換行與簡化的字素，自動換行延到 U**：好處：T 最小。代價：改了已核准的 T 驗收骨幹（「日文換行」）；U 再做一次這一題。
 - **改變的決定**：TX-1（多一個 adapter）、TX-4、第 5 步的估時、第 12 節的下載。
 - **證據**：`bevy-text-survey.md` 第 3 點；`master-text-object-connect-survey.md` 第 2、5 節；`declaration-r0-adversarial-check.md` S3、S12；libunibreak 的發布紀錄（`gh api repos/adah1972/libunibreak/releases`，2026-11-23）。
 
 ### 第 2 題：同意第 12 節的下載
 
-FreeType 2.15.0、HarfBuzz 15.2.0（官方 release tarball，CMake 設定時下載，每個組態、L1 每次）；選 (丁) 時 libunibreak 8.0.1（同）；Unicode 的資料檔（開發時一次）；fontTools（開發時一次，裝在 `build/` 底下）。BIZ UDPGothic 用本機 Object_Connect 的那份做子集，不下載。
+FreeType 2.15.0、HarfBuzz 15.2.0（官方 release tarball，CMake 設定時下載，每個組態、L1 每次）；選 D 時 libunibreak 8.0.1（同）；Unicode 的資料檔（開發時一次）；fontTools（開發時一次，裝在 `build/` 底下）。BIZ UDPGothic 用本機 Object_Connect 的那份做子集，不下載。
 
 ### 第 3 題：判定 6、7 的門檻（AGENTS §14.1：事前宣告的判定交使用者核准）
 
@@ -489,7 +489,7 @@ FreeType 2.15.0、HarfBuzz 15.2.0（官方 release tarball，CMake 設定時下�
 - 判定 3、4 不成立；判定 6、7 的停止條件觸發 → 停、回報（RC-TX5 等）。
 - 原因不明的失敗、同一問題換兩次方法仍無結論、超過時間（第 0 節）→ AGENTS §14 冒頭的報告形式停下。
 - 要碰 Kernel、編排層、`asset` 本身、SDL 的檔 → 停（T 不碰 SDL，總宣告第 10.1 節）。
-- 要用 hb-ft、或 FreeType、HarfBuzz（選 (丁) 時加 libunibreak）要出現在各自的 adapter 以外的地方 → 停，交使用者（AGENTS §6 的例外）。
+- 要用 hb-ft、或 FreeType、HarfBuzz（選 D 時加 libunibreak）要出現在各自的 adapter 以外的地方 → 停，交使用者（AGENTS §6 的例外）。
 - 兩個函式庫讀環境變數的路關不掉（第 5.1 節）→ 停、回報（TX-7、TX-8 守不住）。
 
 ## 17. 修訂 0 的敵對式檢查：處理對照
@@ -510,7 +510,7 @@ FreeType 2.15.0、HarfBuzz 15.2.0（官方 release tarball，CMake 設定時下�
 | S9 | 引錯 `WavLoader` 的 settings 先例 | 第 5.2 節第 3 條改成「收下、忽略」 |
 | S10 | 沒查 CCR | 根據加 CCR-9；第 15 節列要登記的四件；T9、第 8 步 |
 | S11 | `GIT_TAG`＝commit 不能淺層 clone；`/bigobj`；判定 6 用 CI 時間雜訊大 | 改 release tarball＋`URL_HASH`；第 1 步查 `/bigobj`；判定 6 改讀 `.ninja_log` |
-| S12 | 第 1 題少了現成函式庫 | 加 (丁) libunibreak 並建議；(甲) 改成含 UAX #29 |
+| S12 | 第 1 題少了現成函式庫 | 加 D libunibreak 並建議；A 改成含 UAX #29 |
 | S13 | 判定 7 的門檻沒有出處 | 判定 7 寫出處；判定 6、7 的門檻改成第 13 節第 3 題 |
 | nit | asset 型別 `"text"` 同詞異義 | 第 5.1 節 |
 | nit | Asset→Json 是 PRIVATE | 第 6 節第 5 項 |

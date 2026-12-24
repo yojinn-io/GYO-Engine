@@ -1,7 +1,8 @@
 """Mutation runner of the zone-C scanner (docs/architecture/plans/kernel/j17-scanner.zh-Hant.md,
 judgement 2).
 
-Each mutant in mutations.json replaces one exact text in one file of this directory, runs the
+Each mutant in mutations.json replaces one exact text in one file of this directory (its "file" is relative to the
+repository root, as in every mutation catalog: v8-arch-gyo2-harness-catalog-find-check Q2-A), runs the
 self-test (python -m unittest discover), and counts as killed only when the self-test fails AND its
 output matches the mutant's expected test name. Any other outcome is reported on its own: survived
 (the self-test passed), stale (the text is not found exactly once), wrong_failure (failed without the
@@ -22,11 +23,21 @@ import sys
 from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
-# The text edit shared with tests/common/mutation/run_mutations.py, loaded by its path so that nothing else of that
-# directory (it has a run_mutations.py too) can take the place of a module here.
-_SPEC = importlib.util.spec_from_file_location("find_replace", DIRECTORY.parent / "mutation" / "find_replace.py")
-find_replace = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(find_replace)
+
+
+def _mutation_module(name):
+    """A module of tests/common/mutation, loaded by its path so that nothing else of that directory (it has a
+    run_mutations.py too) can take the place of a module here."""
+    spec = importlib.util.spec_from_file_location(name, DIRECTORY.parent / "mutation" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The text edit shared with tests/common/mutation/run_mutations.py; the repository root every catalog's "file" is
+# relative to.
+find_replace = _mutation_module("find_replace")
+REPOSITORY = _mutation_module("catalogs").REPOSITORY
 CATALOG = DIRECTORY / "mutations.json"
 TIMEOUT_SECONDS = 300
 
@@ -50,7 +61,7 @@ def run_selftest():
 
 
 def run_mutant(mutant):
-    path = DIRECTORY / mutant["file"]
+    path = REPOSITORY / mutant["file"]
     original = path.read_bytes()
     try:
         mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])

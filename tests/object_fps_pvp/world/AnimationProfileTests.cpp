@@ -75,7 +75,7 @@ Choice Choose(const C::CharacterRig& rig, const Moment& m) {
 } // namespace
 
 TEST_CASE("world: the character's profile picks each layer's rule as the game's actions rank them (pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     // Standing with no weapon in hand: the character's defaults.
     Choice own = Choose(rig, At(kCharacter));
     CHECK(own.Rule("base") == "base.idle");
@@ -127,10 +127,14 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     acting.input.reloadEnd = 11.0;
     CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.pistol_reload", "[pvp-profile-actions] a reload over a shot");
     acting.input.hitSeconds = 9.9;
-    acting.input.hitPart = sim::HitPart::Head;
+    acting.input.hitPart = PartNamed("head");
     CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_head", "[pvp-profile-actions] a hit over a reload (the character's)");
-    acting.input.hitPart = sim::HitPart::Body;
+    acting.input.hitPart = PartNamed("body");
     CHECK(Choose(rig, acting).Rule("action") == "action.hit_body");
+    acting.input.hitPart = PartNamed("leg");
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_body", "[lt-hit-any] a part the profile has no value for");
+    acting.input.hitPart = static_cast<sim::HitPart>(200);
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_body", "[lt-hit-any] a part the character does not have");
     // No weapon in hand (equipment none) has no shot: its idle's motion, as before the profile.
     Moment bare = At(kCharacter);
     bare.input.shotSeconds = 9.95;
@@ -151,7 +155,7 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
 }
 
 TEST_CASE("world: the fists' shot plays the punch its variant picks (pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     for (const auto& [pick, clip] : {std::pair{0U, "Armature|Punch_Jab"}, std::pair{1U, "Armature|Punch_Cross"}, std::pair{2U, "Armature|Punch_Jab"}}) {
         CAPTURE(pick);
         Moment punching = At(kFists);
@@ -167,7 +171,7 @@ TEST_CASE("world: the fists' shot plays the punch its variant picks (pvp-profile
 }
 
 TEST_CASE("world: a body's fades move with its own Resolve only; a copy resolved leaves them as they were (pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     C::BodyPoser poser = C::MakeBodyPoser(rig);
     Anim::LayerFades fades;
     Moment m = At(kNailer);
@@ -299,7 +303,7 @@ double WorstRatio(const Sweep& sweep, const Sweep& bounds, const double fade) {
 
 // The shipped character with every layer and rule fading in over seconds (a test's variant of the profile).
 C::CharacterRig Fading(const float seconds) {
-    C::CharacterRig rig = *ShippedContent()->character;
+    C::CharacterRig rig = *ShippedContent()->characters.Player().rig;
     for (Anim::CompiledLayer& layer : rig.profile.layers) layer.fadeSeconds = seconds;
     for (Anim::CompiledRule& rule : rig.profile.rules) rule.fadeSeconds = seconds;
     return rig;
@@ -369,7 +373,7 @@ std::vector<std::vector<C::HitShape>> ShapesAcross(const C::CharacterRig& rig, c
         C::AnimateBody(rig, locomotion, fades, input, poser);
         std::vector<Math::Matrix4> modelSpace;
         C::PoseBody(rig, poser, modelSpace);
-        shapes.push_back(C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F));
+        shapes.push_back(ShapesOn(rig, modelSpace));
     }
     return shapes;
 }
@@ -387,7 +391,7 @@ double Apart(const std::vector<C::HitShape>& a, const std::vector<C::HitShape>& 
 } // namespace
 
 TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at once only within the fade; a respawn starts afresh (pvp-profile)") {
-    const C::CharacterRig& shipped = *ShippedContent()->character;
+    const C::CharacterRig& shipped = *ShippedContent()->characters.Player().rig;
     const C::CharacterRig instant = Fading(0.0F);
     using Input = std::function<sim::AnimationInput(double)>;
     const auto alive = [](const std::uint32_t holding, const double lifeStart) -> Input {
@@ -457,7 +461,7 @@ TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at 
 }
 
 TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it each on its own; posing leaves the clips as they were (scene 5, pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     // The pistol's and the rifle's rules name the same pistol clips: one entry of the profile's clips, one of the pool.
     const auto nailerIdle = Anim::FindRule(rig.profile, "base.pistol_idle");
     const auto akIdle = Anim::FindRule(rig.profile, "base.rifle_idle");
@@ -465,7 +469,7 @@ TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it e
     REQUIRE(akIdle.has_value());
     CHECK(rig.profile.rules[*nailerIdle].source.clips == rig.profile.rules[*akIdle].source.clips);
     CHECK_MESSAGE(rig.clips.size() == 23U, "the profile's clips and the character's set's, each retargeted once");
-    const std::uint64_t digest = PW::CharacterDigest(rig);
+    const std::uint64_t digest = PW::CharacterDigest(ShippedContent()->characters);
     // Two bodies, each with its own fades and moment: posed in turn, each as it is posed alone.
     const auto posed = [&rig](const sim::AnimationInput& input, Anim::LayerFades& fades, C::BodyPoser& poser) {
         std::vector<Math::Matrix4> modelSpace;
@@ -485,12 +489,12 @@ TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it e
     CHECK(LargestMove(rig, turnA, posed(a, aloneA, own)) == 0.0);
     CHECK(LargestMove(rig, turnB, posed(b, aloneB, own)) == 0.0);
     CHECK(LargestMove(rig, turnA, turnB) > 1e-3);
-    CHECK_MESSAGE(PW::CharacterDigest(rig) == digest, "posing leaves the clips, the profile and the masks as they were");
+    CHECK_MESSAGE(PW::CharacterDigest(ShippedContent()->characters) == digest, "posing leaves the clips, the profile and the masks as they were");
 }
 
 TEST_CASE("world: a kept poser serves its character from pose to pose and is made anew for another (pvp-profile)") {
-    const auto first = std::make_shared<const C::CharacterRig>(*ShippedContent()->character);
-    const auto second = std::make_shared<const C::CharacterRig>(*ShippedContent()->character);
+    const auto first = std::make_shared<const C::CharacterRig>(*ShippedContent()->characters.Player().rig);
+    const auto second = std::make_shared<const C::CharacterRig>(*ShippedContent()->characters.Player().rig);
     C::KeptPoser kept;
     const std::vector<double>* clocks = &C::PoserFor(kept, first).clocks;
     const double* buffer = clocks->data();

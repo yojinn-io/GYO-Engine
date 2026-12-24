@@ -9,10 +9,11 @@
 namespace object_fps_pvp::present {
 
 // The Client's controls: when the game takes the pointer, how a frame of keys and mouse becomes the player's input
-// for its next step, and which press is a shot. Master's PointerCapture rules (the click or Tab that takes the
-// pointer is not a shot; Tab again, Escape or losing the focus gives it back), on the frame's state instead of an
-// event list (the input Module keeps the state; the order inside one frame is not needed by these rules); and the
-// game's own request for the pointer (RequestPointer), taken as soon as the frame lets it.
+// for its next step, and which press is a shot. Master's PointerCapture rules (the click that takes the pointer is
+// not a shot; Escape or losing the focus gives it back), on the frame's state instead of an event list (the input
+// Module keeps the state; the order inside one frame is not needed by these rules); and the game's own request for the
+// pointer (RequestPointer), taken as soon as the frame lets it. Tab is not the controls': it opens the inventory, a
+// page whose box has the pointer (inventory-i4-ui declaration 4.1).
 
 // controls/controls.json (version 1): how long the holster key is held before the player holsters (seconds, positive).
 // Only the Client reads it; the rules of a step do not see it.
@@ -30,10 +31,9 @@ struct ControlsFrame final {
     bool focused = false;
     bool insideWindow = false;
     // A screen whose UI takes the input is up (a dialog over the game): the game does not have the pointer, whichever
-    // way the screen came up; its clicks and Tab are the UI's.
+    // way the screen came up; its clicks are the UI's.
     bool uiHasPointer = false;
     // Pressed this frame.
-    bool tab = false;
     bool escape = false;
     bool click = false;
     bool jump = false;
@@ -53,6 +53,8 @@ struct ControlsFrame final {
     bool holsterHeld = false;  // the holster key
     // The mouse's motion this frame, in counts (input's AccumulatedMouseMotion; only used while captured).
     GYO::Engine::Math::Vec2 motion{};
+    // The player's sensitivity in force: a count turns the view by MouseRadiansPerCount times this.
+    float mouseSensitivity = 1.0F;
 };
 
 // What the step input is made of (the World's PlayerInput carries the same fields).
@@ -87,6 +89,8 @@ struct StepInput final {
     // Not the player's: the own player has set off and its Client is ready to go on (what comes next has loaded, its
     // cutscene is over: cutscene product-deploy-shot revision 3, section 8.5); carried to the authority as ready is.
     bool readyToGo = false;
+    // Not the player's: the presses of E at a way out so far (this step's too), for the Client's own answer; not sent.
+    std::uint32_t exitsAsked = 0;
 
     // The presses (jump, fire, reload, interact, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the

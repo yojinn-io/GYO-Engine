@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 9,
   "model_asset_id": "object_fps_pvp.model.character.player_v20",
   "animation_profile_asset_id": "object_fps_pvp.player.animation_profile",
   "bone_masks_asset_id": "object_fps_pvp.player.bone_masks",
@@ -11,16 +11,26 @@
                          "Face pupil L", "Face pupil R", "Face upper lid L", "Face upper lid R"]
   },
   "body": {"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0},
-  "movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1},
+  "movement": {"mode": "walk", "movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1},
   "default_weapon": "fists/weapon.json",
   "equipment_slots": [
-    { "name": "primary",   "kind": "primary" },
-    { "name": "secondary", "kind": "secondary" },
+    { "name": "primary",   "kind": "weapon",   "wield": true },
+    { "name": "secondary", "kind": "weapon",   "wield": true },
     { "name": "pocket_1",  "kind": "pocket" },
     { "name": "pocket_2",  "kind": "pocket" },
     { "name": "pocket_3",  "kind": "pocket" },
     { "name": "pocket_4",  "kind": "pocket" },
-    { "name": "backpack",  "kind": "backpack" }
+    { "name": "backpack",  "kind": "backpack", "wear": true },
+    { "name": "pocket_5",  "kind": "pocket" },
+    { "name": "pocket_6",  "kind": "pocket" }
   ],
-  "health": { "maximum_hp": 100, "part_permille": { "head": 2000, "body": 1000, "leg": 750 } }
+  "health": {
+    "maximum_hp": 100,
+    "parts": [
+      { "name": "body", "permille": 1000, "rank": 2 },
+      { "name": "head", "permille": 2000, "rank": 3, "critical": true },
+      { "name": "leg",  "permille": 750,  "rank": 1 },
+      { "name": "arm",  "permille": 1000, "rank": 1 }
+    ]
+  }
 }

@@ -14,6 +14,7 @@
 #include "engine/kernel/detail/Storage.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -66,25 +67,23 @@ struct AccessDesc {
     bool wholeWorld = false;
 };
 
-// The record kinds of the deferred queue (spec F.1).
-// Whether an application of records derives data from the cells it adds (World::ApplySync).
-enum class Derive : std::uint8_t {
-    InitialValues,  // a change: step 5a fills each Registrar::InitialValue target of a new request cell
-    Nothing,        // a restore: the records are put back as given (DI-KS 12)
-};
-
-// How an application keeps relationships (Relationship.hpp; DI-KS 30 to 34).
-struct Relationships {
-    enum class Mode : std::uint8_t {
-        Change,   // keeps the targets and expands the Despawn relationships
-        Restore,  // keeps the targets; no Despawn expansion (a restore gives the whole alive set)
+// What one application of records is (World::ApplySync): a change, or a restore that puts back what it is
+// given. Applying records and notifying (OnAdd, OnRemove, observers) is the same for both; deriving new data
+// from a cell and expanding the Despawn relationships belong to a change.
+struct Application {
+    enum class Kind : std::uint8_t {
+        Change,   // step 5a fills each Registrar::InitialValue target of a new request cell; the targets are
+                  // kept and the Despawn relationships expanded (DI-KS 30 to 34)
+        Restore,  // derives nothing (DI-KS 12); the targets are kept with no Despawn expansion (a restore
+                  // gives the whole alive set)
     };
-    Mode mode = Mode::Change;
+    Kind kind = Kind::Change;
     // A restore's target components its RestoreSet names: put back as given, not kept (DI-KS 33). One per
     // relationship: the others are kept.
     std::vector<ComponentId> givenTargets;
 };
 
+// The record kinds of the deferred queue (spec F.1).
 enum class RecordKind : std::uint8_t {
     Spawn,
     Insert,
@@ -128,6 +127,10 @@ struct Record {
     // One per System and per hook (its access description); compared for equality only
     // (spec F-13: records of one id from one emitter keep the first).
     const void* emitterKey = nullptr;
+    // Where the record's window starts (kernel-follow-target declaration 3.2): the World's destroy count
+    // (World::destroyCount_) when the recorder could first see the World it records against. A target
+    // destroyed after it lived in the window. The largest value: no window (nothing counts).
+    std::uint64_t windowStart = std::numeric_limits<std::uint64_t>::max();
     std::unique_ptr<ValueBox> value;
     std::vector<BundleValue> bundle;
 
@@ -312,7 +315,7 @@ struct ImmediateOutcome {
 // initial values, then OnAdd: a hook sees every cell put back), then the hook
 // rounds, as ApplyImmediate; refused and failing as ApplyImmediate. Its Spawn
 // records carry restore (no allotter range check) and an empty bundle.
-// targetsGiven: the relationship targets the RestoreSet names (Relationships::givenTargets).
+// targetsGiven: the relationship targets the RestoreSet names (Application::givenTargets).
 [[nodiscard]] Engine::Base::Result<void, KernelError> ApplyRestore(SystemContext& call, std::vector<Record> records,
                                                                    ChangeStamp stamp, bool inClosure,
                                                                    std::vector<TypeKey> targetsGiven);

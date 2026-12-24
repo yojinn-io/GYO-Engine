@@ -26,9 +26,8 @@ set(SDL_HAPTIC OFF CACHE BOOL "" FORCE)
 set(SDL_SENSOR OFF CACHE BOOL "" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3
-    URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.0/SDL3-3.4.0.tar.gz
-    URL_HASH SHA256=082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+    URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427)
 FetchContent_MakeAvailable(SDL3)
 
 set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
@@ -38,8 +37,7 @@ set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_SKIP_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_Declare(gyo_spirvcross
     URL https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/1a6169566c73d3da552748fc372fe2bbb856e46e
-    URL_HASH SHA256=0f295b214b164e42a1d21537c8da7b44569806c16220dda9798558edfaacd11e
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL_HASH SHA256=0f295b214b164e42a1d21537c8da7b44569806c16220dda9798558edfaacd11e)
 FetchContent_MakeAvailable(gyo_spirvcross)
 # Warnings in SPIRV-Cross's own sources are not GYO's to fix (as inkcpp's, plugins/ink/CMakeLists.txt): its CMake
 # builds them as C++11, where MSVC warns about the [[fallthrough]] they use (C5051).
@@ -53,7 +51,6 @@ endforeach()
 FetchContent_Declare(gyo_shadercross
     URL https://codeload.github.com/libsdl-org/SDL_shadercross/tar.gz/e55cf5e31ced6f3d1be5cc6d0c50e99384f9f4ba
     URL_HASH SHA256=342bb6a8e734745eb5951f25c87fa7aad62f46b3736def8681d9fa7ad046887f
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR gyo-no-upstream-cmake)
 FetchContent_MakeAvailable(gyo_shadercross)
 
@@ -63,7 +60,6 @@ if(WIN32)
     FetchContent_Declare(gyo_dxc
         URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2602/dxc_2026_02_20.zip
         URL_HASH SHA256=a1e89031421cf3c1fca6627766ab3020ca4f962ac7e2caa7fab2b33a8436151e
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         SOURCE_SUBDIR gyo-no-upstream-cmake)
     FetchContent_MakeAvailable(gyo_dxc)
     if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
@@ -82,7 +78,6 @@ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR M
     FetchContent_Declare(gyo_dxc
         URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2602/linux_dxc_2026_02_20.x86_64.tar.gz
         URL_HASH SHA256=a1d3e3b5e1c5685b3eb27d5e8890e41d87df45def05112a2d6f1a63a931f7d60
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         SOURCE_SUBDIR gyo-no-upstream-cmake)
     FetchContent_MakeAvailable(gyo_dxc)
     add_library(gyo_host_dxcompiler SHARED IMPORTED GLOBAL)

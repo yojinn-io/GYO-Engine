@@ -2,12 +2,14 @@
 
 #include "object_fps_pvp/data/Utf8.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "engine/net/Replication.hpp"
 
 #include <algorithm>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -110,6 +112,10 @@ N::Codec<HandInCarried> HandInCarriedCodec() {
             [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 2};
 }
 
+N::Codec<WearCarried> WearCarriedCodec() {
+    return {[](N::NetWriter& w, const WearCarried& v) { WriteItems(w, v.items); }, [](N::NetReader& r, WearCarried& v) { return ReadItems(r, v.items); }, 1};
+}
+
 // The Peer is not on the wire (the recipient's); a Client reads 0. Its encoding is version 1's; a refused entry's index
 // is now a place in pre-order, read only with HandInCarried's version 2 (one hand-in: the two ends never mix them).
 N::Codec<CarriedReceived> CarriedReceivedCodec() {
@@ -126,8 +132,16 @@ N::Codec<CarriedOut> CarriedOutCodec() {
                 w.Value(v.request);
                 WriteRefused(w, v.refused);
                 WriteItems(w, v.items);
+                w.Value(static_cast<std::uint8_t>(v.result));
             },
-            [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 2};
+            [](N::NetReader& r, CarriedOut& v) {
+                std::uint8_t result = 0;
+                if (!(r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items) && r.Value(result))) return false;
+                if (result > static_cast<std::uint8_t>(RoundResult::Failed)) return false;
+                v.result = static_cast<RoundResult>(result);
+                return true;
+            },
+            3};
 }
 
 // Neither has a field on the wire (LeftMatch's Peer is the recipient's; a Client reads 0).
@@ -148,12 +162,16 @@ void RegisterCarriedWire(GYO::Engine::Orchestration::WorldSetup& setup) {
     r.Message<LeaveMatch>({.name = "LeaveMatch"});
     r.Message<LeftMatch>({.name = "LeftMatch"});
     N::NetEntry net(setup);
-    net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());
-    net.ServerMessage<CarriedReceived>("CarriedReceived", CarriedReceivedCodec(),
+    // One channel for the whole flow: a hand-in is read before a later leave (NetChannels.hpp).
+    const std::string channel(kMatchFlowChannel);
+    net.ClientMessage<HandInCarried>("HandInCarried", channel, HandInCarriedCodec());
+    net.ServerMessage<CarriedReceived>("CarriedReceived", channel, CarriedReceivedCodec(),
                                        [](const CarriedReceived& m) -> std::optional<K::EntityId> { return m.peer; });
-    net.ServerMessage<CarriedOut>("CarriedOut", CarriedOutCodec(), [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
-    net.ClientMessage<LeaveMatch>("LeaveMatch", LeaveMatchCodec());
-    net.ServerMessage<LeftMatch>("LeftMatch", LeftMatchCodec(), [](const LeftMatch& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ServerMessage<CarriedOut>("CarriedOut", channel, CarriedOutCodec(),
+                                  [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ClientMessage<LeaveMatch>("LeaveMatch", channel, LeaveMatchCodec());
+    net.ServerMessage<LeftMatch>("LeftMatch", channel, LeftMatchCodec(),
+                                 [](const LeftMatch& m) -> std::optional<K::EntityId> { return m.peer; });
 }
 
 } // namespace object_fps_pvp::world

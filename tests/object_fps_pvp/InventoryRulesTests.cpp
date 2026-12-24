@@ -279,7 +279,7 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(nailer->id == "nailer_v2");
     CHECK_MESSAGE(nailer->name == (ItemLine{"item.nailer_v2.name", "ネイラー"}), "[pvp-item-name-read]");
     CHECK_MESSAGE(!nailer->description.has_value(), "[pvp-item-description-read] none written");
-    CHECK(nailer->slots == (std::vector<std::string>{"primary", "pack"}));
+    CHECK(nailer->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK_MESSAGE(nailer->container.empty(), "[pvp-item-container-read] not a container");
     CHECK_MESSAGE(nailer->weaponPath == std::optional<std::string>{"nailer_v2/weapon.json"}, "[pvp-item-read]");
     CHECK_MESSAGE(!nailer->weapon.has_value(), "[pvp-item-read] the weapon's index is the content's to resolve");
@@ -293,11 +293,11 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
-    // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
+    // The AK (weapon-switch declaration 0.6): a weapon slot, its own rounds.
     const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
     REQUIRE_MESSAGE(ak.has_value(), error);
     CHECK(ak->name.text == "パッチウッド AK");
-    CHECK(ak->slots == (std::vector<std::string>{"secondary", "pack"}));
+    CHECK(ak->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
     const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
     REQUIRE_MESSAGE(rifle.has_value(), error);
@@ -305,17 +305,17 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(rifle->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(rifle->stack == std::optional<std::uint32_t>{60});
     CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
-    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, six slots of the pack kind inside.
+    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, and a pocket; eighteen slots of the pack kind inside.
     const auto pack = ParseItem(ReadShipped("items/pack_basic/item.json"), error);
     REQUIRE_MESSAGE(pack.has_value(), error);
     CHECK(pack->id == "pack_basic");
     CHECK(pack->name.text == "バックパック");
-    CHECK(pack->slots == std::vector<std::string>{"backpack"});
+    CHECK_MESSAGE(pack->slots == (std::vector<std::string>{"backpack", "pocket"}), "[pvp-pack-not-nested] no pack's slot");
     CHECK(!pack->weaponPath.has_value());
     CHECK(!pack->stack.has_value());
-    const std::vector<EquipmentSlot> inside = {{"pack_1", "pack"}, {"pack_2", "pack"}, {"pack_3", "pack"},
-                                               {"pack_4", "pack"}, {"pack_5", "pack"}, {"pack_6", "pack"}};
-    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] six slots in order");
+    std::vector<EquipmentSlot> inside;
+    for (int n = 1; n <= 18; ++n) inside.push_back({"pack_" + std::to_string(n), "pack"});
+    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] eighteen slots in order");
 }
 
 TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, names one twice or none is refused") {
@@ -394,6 +394,8 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
         {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "slot 'pack_1' has wield"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wear": true}])"}, "slot 'pack_1' has wear"},
         {ItemText{.weapon = "", .container = R"([{"name": "", "kind": "pack"}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": ""}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": ")" + std::string(33, 'n') + R"(", "kind": "pack"}])"},
@@ -515,10 +517,15 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     std::string error;
     const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK_MESSAGE(shipped->respawnSeconds == 3.0, "[pvp-death-read]");
+    CHECK_MESSAGE(shipped->afterSeconds == 3.0, "[pvp-death-read]");
     const auto other = ParseDeathRules(R"({"version": 2, "after_death": {"respawn": {"seconds": 0.25}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(other.has_value(), error);
-    CHECK_MESSAGE(other->respawnSeconds == 0.25, "[pvp-death-read]");
+    CHECK_MESSAGE(other->afterSeconds == 0.25, "[pvp-death-read]");
+    CHECK_MESSAGE(other->after == AfterDeath::Respawn, "[pvp-extract-death-read]");
+    const auto end = ParseDeathRules(R"({"version": 2, "after_death": {"end": {"seconds": 2}}, "items": {"on_death": "corpse"}})", error);
+    REQUIRE_MESSAGE(end.has_value(), error);
+    CHECK_MESSAGE(end->after == AfterDeath::End, "[pvp-extract-death-read] the round ends");
+    CHECK_MESSAGE(end->afterSeconds == 2.0, "[pvp-extract-death-read]");
     const std::string items = R"({"on_death": "keep"})";
     const auto death = [&items](const std::string& after, const std::string& version = "2") {
         return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
@@ -532,6 +539,8 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         {death(R"({"respawn": {"seconds": 3}, "settle": {}})"), "after_death names"},
         {death(R"({"settle": {}})"), "after_death names a way the game does not know: 'settle'"},
         {death(R"({"respawn": 3})"), "after_death.respawn"},
+        {death(R"({"respawn": {"seconds": 3}, "end": {"seconds": 3}})"), "after_death names 2 ways, not one"},
+        {death(R"({"end": {"seconds": 0}})"), "after_death.end.seconds is not a finite positive number"},
         {death(R"({"respawn": {}})"), "missing member seconds"},
         {death(R"({"respawn": {"seconds": 0}})"), "after_death.respawn.seconds is not a finite positive number"},
         {death(R"({"respawn": {"seconds": -3}})"), "after_death.respawn.seconds is not a finite positive number"},
@@ -556,7 +565,7 @@ TEST_CASE("PvP death rules: items: the shipped values, each word read, and each 
     CHECK_MESSAGE(shipped->onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-shipped] death_rules.json on_death");
     const auto training = ParseDeathRules(ReadShipped("rules/death_training.json"), error);
     REQUIRE_MESSAGE(training.has_value(), error);
-    CHECK(training->respawnSeconds == 3.0);
+    CHECK(training->afterSeconds == 3.0);
     CHECK_MESSAGE(training->onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-shipped] death_training.json on_death");
     const auto rules = [](const std::string& items, const std::string& more = "") {
         return R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": )" + items + more + "}";

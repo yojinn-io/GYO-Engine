@@ -282,7 +282,7 @@
     "tools-port-declaration 7.1 T0-k"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "        Img::AddFontFromBytes(atlas, options.font, options.fontSize);\n",
+   "find": "        Img::AddFontFromBytes(atlas, options.fonts.front(), options.fontSize);\n",
    "replace": "",
    "target": "gyo_imgui_tests",
    "cases": "imgui_font:*",
@@ -417,6 +417,85 @@
    "target": "gyo_imgui_tests",
    "cases": "imgui_camera: of two cameras*",
    "expect": "\\[imgui-tie-larger-entity\\]"
+  },
+  {
+   "id": "tools-imgui-font-fallback-dropped",
+   "what": "the options' fonts after the first are not merged",
+   "guards": [
+    "WorldImguiOptions::fonts (v8-arch-gyo2-tools-ui, pure review D1)"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "            Img::MergeFontFromBytes(atlas, options.fonts[index], options.fontSize);\n",
+   "replace": "            static_cast<void>(index);\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-fallback\\]"
+  },
+  {
+   "id": "tools-imgui-font-fallback-not-merged",
+   "what": "a font after the first is added as a font of its own, not merged into the first (MergeMode false)",
+   "guards": [
+    "WorldImguiOptions::fonts (v8-arch-gyo2-tools-ui, pure review D1)"
+   ],
+   "file": "plugins/imgui/src/ImguiFont.cpp",
+   "find": "    config.MergeMode = merge;\n",
+   "replace": "    config.MergeMode = false;\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-fallback\\]"
+  },
+  {
+   "id": "tools-imgui-font-fallback-reversed",
+   "what": "the fonts after the first are merged last first",
+   "guards": [
+    "WorldImguiOptions::fonts (v8-arch-gyo2-tools-ui, pure review D1)"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "        for (std::size_t index = 1; index < options.fonts.size(); ++index) {",
+   "replace": "        for (std::size_t index = options.fonts.size() - 1; index >= 1; --index) {",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-fallback-order\\]"
+  },
+  {
+   "id": "tools-imgui-font-default-no-fallback",
+   "what": "world_imgui's default list is the engine's first font alone: the others are not merged",
+   "guards": [
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/include/plugins/world_imgui/WorldImguiPlugin.hpp",
+   "find": "        for (const Engine::DefaultFonts::EmbeddedFont& font : Engine::DefaultFonts::Fonts()) bytes.push_back(font.bytes);\n",
+   "replace": "        bytes.push_back(Engine::DefaultFonts::Fonts()[0].bytes);\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default\\]"
+  },
+  {
+   "id": "tools-imgui-font-first-merged-again",
+   "what": "the first font of the options is merged again into itself (the merge starts at the first)",
+   "guards": [
+    "WorldImguiOptions::fonts (v8-arch-gyo2-tools-ui, pure review D1)",
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "        for (std::size_t index = 1; index < options.fonts.size(); ++index) {",
+   "replace": "        for (std::size_t index = 0; index < options.fonts.size(); ++index) {",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default-source\\]"
+  },
+  {
+   "id": "tools-imgui-font-default-main",
+   "what": "world_imgui's default list is not in Fonts()'s order: Noto Sans CJK TC is the font, BIZ UDPGothic merged into it",
+   "guards": [
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/include/plugins/world_imgui/WorldImguiPlugin.hpp",
+   "find": "        for (const Engine::DefaultFonts::EmbeddedFont& font : Engine::DefaultFonts::Fonts()) bytes.push_back(font.bytes);\n",
+   "replace": "        for (const Engine::DefaultFonts::EmbeddedFont& font : std::vector(Engine::DefaultFonts::Fonts().rbegin(), Engine::DefaultFonts::Fonts().rend())) bytes.push_back(font.bytes);\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default-source\\]"
   }
  ]
 }

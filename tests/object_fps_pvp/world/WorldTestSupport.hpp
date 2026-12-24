@@ -4,11 +4,14 @@
 // step a frame) and a Match with Clients over memory links (the net Module's MemoryLink; the server's end of several
 // links is HubLink, as the net Module's scenario test).
 
+#include <cmath>
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -32,6 +35,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -45,6 +49,16 @@ namespace PW = object_fps_pvp::world;
 
 // One fixed step of 1/64 s a frame, whatever the clock.
 inline constexpr std::int64_t kStep = 15'625'000;
+
+// The input that looks from an eye at a point (present, nothing pressed).
+inline PW::PlayerInput LookFrom(const GYO::Engine::Math::Vec3 eye, const GYO::Engine::Math::Vec3 point) {
+    const GYO::Engine::Math::Vec3 d = point - eye;
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    return look;
+}
 
 // The asset store's jobs run at once, on the thread that submits them: a World generates in the same number of frames
 // every run (the store's results still reach a World at its apply point). A Submit made from inside a job is queued and
@@ -249,12 +263,19 @@ inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object
                                                                    GYO::Engine::Animation::LayerFades fades = {},
                                                                    const Math::Vec3& feet = {}, const float yaw = 0.0F) {
     namespace C = object_fps_pvp::character;
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterDefinition& kind = ShippedContent()->characters.Player();
+    const C::CharacterRig& rig = *kind.rig;
     C::BodyPoser poser = C::MakeBodyPoser(rig);
     C::ResolveBody(rig, locomotion, input, fades, poser);
     std::vector<Math::Matrix4> modelSpace;
     C::PoseBody(rig, poser, modelSpace);
-    return C::PlaceHitShapes(rig, modelSpace, feet, yaw);
+    return C::PlaceHitShapes(kind, modelSpace, feet, yaw);
+}
+// The shipped character's hit shapes on a pose of a rig of its skeleton, standing at the origin.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOn(const object_fps_pvp::character::CharacterRig& rig,
+                                                                const std::vector<Math::Matrix4>& modelSpace) {
+    const object_fps_pvp::character::PosedBody posed{rig, modelSpace};
+    return object_fps_pvp::character::PlaceHitShapes(ShippedContent()->characters.Player().hitShapes, &posed, {}, 0.0F);
 }
 
 // The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
@@ -265,7 +286,7 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), change, holding);
     return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
 }
@@ -279,30 +300,55 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), {}, holding);
     return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
+}
+
+// The number of a part of the shipped character, by its name.
+inline object_fps_pvp::sim::HitPart PartNamed(const std::string_view name) {
+    const object_fps_pvp::sim::HitPart part = ShippedContent()->characters.Player().parts.Named(name);
+    REQUIRE_MESSAGE(part != object_fps_pvp::sim::HitPart::None, "the character has a part " << name);
+    return part;
+}
+// A part of a kind of character, to change in a copy of it.
+inline object_fps_pvp::sim::BodyPart& PartOf(object_fps_pvp::character::CharacterDefinition& kind, const std::string_view name) {
+    return kind.parts.list.at(object_fps_pvp::sim::IndexOf(kind.parts.Named(name)));
+}
+// The players' kind of character of a test's own content, to change before a World is built of it; and its model, a copy
+// of its own put in its place.
+inline object_fps_pvp::character::CharacterDefinition& PlayerKindOf(PW::GameContent& content) {
+    return content.characters.kinds.at(content.characters.player);
+}
+inline object_fps_pvp::character::CharacterRig& OwnRigOf(PW::GameContent& content) {
+    auto own = std::make_shared<object_fps_pvp::character::CharacterRig>(*PlayerKindOf(content).rig);
+    PlayerKindOf(content).rig = own;
+    return *own;
 }
 
 // The middle of the head among a pose's hit shapes.
 inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>& shapes) {
     for (const auto& shape : shapes) {
-        if (shape.part == object_fps_pvp::sim::HitPart::Head) return (shape.a + shape.b) * 0.5F;
+        if (shape.part == PartNamed("head")) return (shape.a + shape.b) * 0.5F;
     }
     FAIL("the pose has no head");
     return {};
 }
 
-// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.
+// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once; failed:
+// those whose round failed.
 struct EndRounds final {
     static constexpr bool kInSummary = false;
     std::vector<std::uint64_t> users;
+    std::vector<std::uint64_t> failed;
 };
 
 inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWriter<PW::EndRound> writer) {
-    if (ends.Read().users.empty()) return {};
+    if (ends.Read().users.empty() && ends.Read().failed.empty()) return {};
     for (const std::uint64_t user : ends.Read().users) writer.Send(PW::EndRound{user});
+    for (const std::uint64_t user : ends.Read().failed) writer.Send(PW::EndRound{user, PW::RoundResult::Failed});
     ends->users.clear();
+    ends->failed.clear();
     return {};
 }
 
@@ -361,7 +407,7 @@ inline std::size_t Field() {
 // death rules are each stage's): a Client of it cannot play with a Match of the shipped.
 inline std::shared_ptr<PW::GameContent> OtherRules() {
     auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
+    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.afterSeconds += 1.0;
     return other;
 }
 
@@ -377,13 +423,16 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
 }
 
 // The item request results an authority sent, as a test reads them (WithItemDriver wraps the World with them); a test
-// puts its requests in the World's ItemRequestLedger inbox itself, as the Match's AskItemRequests does.
+// puts its requests in the World's ItemInbox itself, as the Match's AskItemRequests does.
 struct ItemDriver final {
     static constexpr bool kInSummary = false;
     std::vector<PW::ItemRequestResult> results;
+    std::vector<PW::WeaponTaken> taken;
 };
 
-inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results) {
+inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results,
+                                  K::MessageReader<PW::WeaponTaken> taken) {
+    for (const PW::WeaponTaken* weapon : taken.Read()) driver->taken.push_back(*weapon);
     for (const PW::ItemRequestResult* result : results.Read()) driver->results.push_back(*result);
     return {};
 }
@@ -437,6 +486,55 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
     };
 }
 
+// What a Client World was told of the Match, kept by a test across the Client's Worlds: the generations of the Match's
+// Worlds that replaced the one it mirrors (net's ServerWorldReplaced), in the order told, and the leg of each Match World
+// its connection met (WorldLeg), by generation.
+struct LegsTold final {
+    std::vector<std::uint32_t> generations;
+    std::map<std::uint32_t, PW::WorldLeg> legs;
+};
+
+struct LegsToldKept final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<LegsTold> told;
+};
+
+inline K::SystemResult KeepLegsTold(K::MessageReader<N::ServerWorldReplaced> replaced,
+                                    K::MessageReader<N::FromServerWorld<PW::WorldLeg>> legs, K::Res<LegsToldKept> kept) {
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) kept->told->generations.push_back(notice->generation);
+    for (const N::FromServerWorld<PW::WorldLeg>* leg : legs.Read()) kept->told->legs[leg->generation] = leg->message;
+    return {};
+}
+
+// A Client World's description that keeps what it is told in told (BuildClient's adjust).
+inline std::function<void(O::WorldDescription&)> NotingLegs(std::shared_ptr<LegsTold> told) {
+    return [told = std::move(told)](O::WorldDescription& world) {
+        world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<LegsToldKept>({.name = "test.LegsToldKept"});
+            K::SystemOptions keep;
+            keep.name = "test.KeepLegsTold";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::update);
+            keep.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&KeepLegsTold>(std::move(keep));
+        };
+        world.prepare.push_back([told](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(LegsToldKept{told});
+            return {};
+        });
+    };
+}
+
+// The leg a WorldLeg names in content (none: an id content lacks).
+inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::WorldLeg& move) {
+    const auto arena = content.FindArena(move.arenaId);
+    const auto stage = content.FindStage(move.stageId);
+    if (!arena || !stage) return std::nullopt;
+    return Leg{*arena, *stage};
+}
+
 // A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
 // and the expedition's index (for an ExpeditionProgress).
 inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,
@@ -466,6 +564,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Server;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -497,6 +596,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Client;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -587,9 +687,12 @@ struct Session {
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
                            std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), adjust, wrapMatch);
+        // The Clients are built on the Match's stage (a Client World joins the Match World of its own leg).
+        const std::optional<std::size_t> stage = clientContent->FindStage(GameWorld(*match).Resource<PW::ThisLeg>()->leg.stageId);
+        REQUIRE(stage.has_value());
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
-                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
+                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules, {}, *stage));
         }
     }
     K::World& Match() { return GameWorld(*match); }
@@ -788,7 +891,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -878,18 +981,8 @@ struct PlayedMatch {
         body.feet = feet;
         body.yaw = yaw;
         PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
+        combat.hp = World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp;
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: Equip
         Equip(World(), id, nextItem, list);
         return id;
     }
@@ -916,6 +1009,10 @@ struct PlayedMatch {
         Run(8);
     }
     const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
+    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+    // The rounds and the timing of the weapon a player holds.
+    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
+    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 } // namespace object_fps_pvp::test

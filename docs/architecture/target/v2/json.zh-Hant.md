@@ -8,10 +8,10 @@ Engine 讀寫 JSON 的唯一入口：GYO 自己的介面（`Document`、`Value`�
 
 ## Design Invariants
 
-守衛欄：行為的測試照常是守衛；綁實作方式的含入掃描在情境測試通過之後才立（AGENTS §3「ガードを立てる時期」）。
+守衛欄：行為的測試照常是守衛；綁實作方式的含入掃描在情境測試通過之後才立（舊 AGENTS §3「ガードを立てる時期」）。
 
 <a id="j-1"></a>
-**J-1 唯一的 adapter。** yyjson 的標頭、型別、呼叫只在 `engine/modules/json/src/adapters/yyjson/`，fast_float 的只在 `engine/modules/json/src/adapters/fast_float/`；`engine/modules/json/include/` 不含它們，也不露出它們的型別；Engine 的其他 Module 經 `GYO::Json` 讀寫 JSON，不直接連 `gyo_yyjson`、`gyo_fast_float`。（AGENTS §6；「一個外部組件」的數法：yyjson 一個、fast_float 一個。守衛只守 Engine 這一側：`adapter-plugins-plan` 第 15 行；`tests/common/json/` 是 adapter 自己的測試，准許。）
+**J-1 唯一的 adapter。** yyjson 的標頭、型別、呼叫只在 `engine/modules/json/src/adapters/yyjson/`，fast_float 的只在 `engine/modules/json/src/adapters/fast_float/`；`engine/modules/json/include/` 不含它們，也不露出它們的型別；Engine 的其他 Module 經 `GYO::Json` 讀寫 JSON，不直接連 `gyo_yyjson`、`gyo_fast_float`。（AGENTS §1-4；「一個外部組件」的數法：yyjson 一個、fast_float 一個。守衛只守 Engine 這一側：`adapter-plugins-plan` 第 15 行；`tests/common/json/` 是 adapter 自己的測試，准許。）
 守衛：`gyo_expect_links(gyo_json GYO::Base gyo_yyjson gyo_fast_float)` 與「不露出給使用者」（`tests/common/json/CMakeLists.txt`）；ctest `json.adapter_guard`（`tests/common/json/json_guard.py`：兩條含入規則、連結規則、正例、根目錄不存在時失敗）與 `json.adapter_guard_selftest`。
 
 <a id="j-2"></a>
@@ -19,7 +19,7 @@ Engine 讀寫 JSON 的唯一入口：GYO 自己的介面（`Document`、`Value`�
 守衛：`gyo_json_tests`（`ReadTests.cpp`、`NumberTests.cpp`）；本機 JSONTestSuite 的判定（宣告判定 3）。
 
 <a id="j-3"></a>
-**J-3 數字走原文路、三平台同值。** 讀出的數值只由本 Module 的轉換得到：小數 fast_float、整數 `std::from_chars`；不用函式庫自帶的數字轉換，也不用平台的 `strtod`。同一份文字在 L1 三平台得到逐位元相同的值（determinism §4.7a 的契約資料解析路徑）。整數讀取只收整數字面（`1.0`、`1e2` 是 `WrongKind`）；`-0` 讀成 `-0.0`（小數）與 `0`（整數，含無號）；`AsUint64` 讀負數是 `NumberOutOfRange`。
+**J-3 數字走原文路、跨平台同值。** 讀出的數值只由本 Module 的轉換得到：小數 fast_float、整數 `std::from_chars`；不用函式庫自帶的數字轉換，也不用平台的 `strtod`。同一份文字在 linux-x64、windows-x64、macos-arm64 得到逐位元相同的值；合併前由 L1 檢查前兩個，macos-arm64 只在選用的 workflow 有結果時檢查（determinism §4.7a 的契約資料解析路徑）。整數讀取只收整數字面（`1.0`、`1e2` 是 `WrongKind`）；`-0` 讀成 `-0.0`（小數）與 `0`（整數，含無號）；`AsUint64` 讀負數是 `NumberOutOfRange`。
 守衛：`json.vectors.generate`＋`gyo_json_vector_tests`（調查的全部數字向量 210,050 個，在 L1 重生並以 SHA-256 確認是同一組）；`NumberTests.cpp`。
 
 <a id="j-4"></a>
@@ -52,7 +52,7 @@ Engine 讀寫 JSON 的唯一入口：GYO 自己的介面（`Document`、`Value`�
 
 - **RC-1 換函式庫**：要維持 J-2，得在 adapter 裡自己再寫一個語彙分析器（例：yyjson 改版後原文旗標放寬文法）；或 yyjson 12 個月沒有 commit、授權改變。→ 換 `src/adapters/yyjson/`，介面（J-4）不變。`gyo_json_component_tests` 固定了組件本身的行為，升版時先在那裡失敗。
 - **RC-2 數字轉換獨立**：Engine 裡第二個 Module 需要十進位轉 double 時，把 `src/adapters/fast_float/` 搬出 JSON Module 成為自己的 adapter，JSON Module 改用它；不讓別的模組經 JSON 拿數字轉換，也不另連一份 fast_float。
-- **RC-3 型別對應**：三份以上的資料契約重複同樣的「逐欄讀、型別錯誤補 context」程式，提出型別對應（反射或 schema 綁定）的設計交使用者；不在 JSON Module 裡長出設定語言（AGENTS §9）。
+- **RC-3 型別對應**：三份以上的資料契約重複同樣的「逐欄讀、型別錯誤補 context」程式，提出型別對應（反射或 schema 綁定）的設計交使用者；不在 JSON Module 裡長出設定語言（舊 AGENTS §9）。
 - **RC-4 view 的生命週期**：觀察到 `Value` 或取出的字串活得比 `Document` 久的缺陷，評估改成擁有型的樹。
 - **RC-5 預算**：本機量測（宣告判定 6）中，5.3 MB 的解析超過 150 ms、比 yyjson 單獨解析慢 10 倍以上、或單筆紀錄的寫出超過 5 µs——停下重看 adapter 的走訪或 `Writer` 的形狀。
 - **RC-6 數字寫出的單一實作**：跨平台 golden 在任一平台分歧，或 yyjson 升版改變數字格式（golden 變），停下、交使用者（換寫出的實作或改 golden 都是 J-5 的變更）。

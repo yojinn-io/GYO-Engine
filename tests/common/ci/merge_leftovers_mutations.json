@@ -1,0 +1,732 @@
+{
+ "version": 1,
+ "description": "Clause mutants of v8-arch-gyo2-harness-merge-leftovers (docs/architecture/target/v2/harness-merge-leftovers-declaration.zh-Hant.md): what tools/merge_step.py leftovers lists, what it leaves out, and that rule-class shows it without changing its verdict; and (ml-batch-going-unnamed, ml-records-version-silent, uc-*) those of v8-arch-gyo2-harness-audit-followups. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/merge_leftovers_mutations.json (no target is built; remove __pycache__ under tests/common/ci, tools and build/ first).",
+ "mutants": [
+  {
+   "id": "ml-row-any-mention",
+   "what": "a row that only mentions the pull request counts as its row",
+   "file": "tools/merge_step.py",
+   "find": "rows = [cells(line)[0] for",
+   "replace": "rows = [line for",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_program_merge_without_its_row_is_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (a)"
+   ]
+  },
+  {
+   "id": "ml-row-number-prefix",
+   "what": "the row of #100 stands in for #10",
+   "file": "tools/merge_step.py",
+   "find": "rf\"merge-{number}(?!\\d)\"",
+   "replace": "rf\"merge-{number}\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_program_merge_without_its_row_is_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (a)"
+   ]
+  },
+  {
+   "id": "ml-row-archives-unread",
+   "what": "a row in an archived HANDOFF is not seen",
+   "file": "tools/merge_step.py",
+   "find": "for path in (handoff, *archives)",
+   "replace": "for path in (handoff,)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_row_in_an_archived_handoff_counts ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (a)"
+   ]
+  },
+  {
+   "id": "ml-batch-marker-anywhere",
+   "what": "a marker below the first line makes a batch document",
+   "file": "tools/merge_step.py",
+   "find": "if number == \"1\" and marker:",
+   "replace": "if marker:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_merged_batch_still_in_the_tree_is_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (b)"
+   ]
+  },
+  {
+   "id": "ml-batch-going-listed",
+   "what": "a card with unmerged commits is listed",
+   "file": "tools/merge_step.py",
+   "find": "if not merged.going(batch)]",
+   "replace": "if True]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_batch_with_unmerged_commits_is_still_going ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (b)"
+   ]
+  },
+  {
+   "id": "ml-batch-code-prefix",
+   "what": "another batch whose code begins with this one's keeps it off the list",
+   "file": "tools/merge_step.py",
+   "find": "{re.escape(code)}(?![A-Za-z0-9_-])\"",
+   "replace": "{re.escape(code)}\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_batch_with_unmerged_commits_is_still_going ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (b)"
+   ]
+  },
+  {
+   "id": "ml-trigger-any-merged",
+   "what": "one merged pull request of several is enough",
+   "file": "tools/merge_step.py",
+   "find": "if set() in missing:",
+   "replace": "if any(len(names) < 2 for names in missing):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_follow_up_still_waiting_or_handled_is_not_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (c)"
+   ]
+  },
+  {
+   "id": "ml-trigger-handled-listed",
+   "what": "a row marked handled is listed",
+   "file": "tools/merge_step.py",
+   "find": "trigger is None or HANDLED.search(text)",
+   "replace": "trigger is None",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_follow_up_still_waiting_or_handled_is_not_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (c)"
+   ]
+  },
+  {
+   "id": "ml-trigger-next-time-listed",
+   "what": "a trigger that also waits for the next touch is listed",
+   "file": "tools/merge_step.py",
+   "find": "(?!，(?:下一次|下次))",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_follow_up_still_waiting_or_handled_is_not_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (c)"
+   ]
+  },
+  {
+   "id": "ml-struck-listed",
+   "what": "a struck item is listed",
+   "file": "tools/merge_step.py",
+   "find": "if not row[0].startswith(\"~~\"):",
+   "replace": "if True:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_struck_item_is_not_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1 (c)"
+   ]
+  },
+  {
+   "id": "ml-table-gone-passes",
+   "what": "a follow-up table that is gone reads as nothing left",
+   "file": "tools/merge_step.py",
+   "find": "    if not tables:\n",
+   "replace": "    if False:\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_table_that_cannot_be_read_is_an_error_not_a_pass ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1"
+   ]
+  },
+  {
+   "id": "ml-document-gone-passes",
+   "what": "a record that is gone reads as nothing left",
+   "file": "tools/merge_step.py",
+   "find": "        raise ValueError(f\"{path} is not at {revision}\")\n",
+   "replace": "        return \"\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_missing_document_is_an_error_not_a_pass ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1"
+   ]
+  },
+  {
+   "id": "ml-verdict-lost",
+   "what": "something left still exits 0",
+   "file": "tools/merge_step.py",
+   "find": "    return VERDICT if found else 0\n",
+   "replace": "    return 0\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_program_merge_without_its_row_is_left ",
+   "guards": [
+    "harness-merge-leftovers-declaration §1"
+   ]
+  },
+  {
+   "id": "ml-rule-class-silent",
+   "what": "rule-class does not show the leftovers",
+   "file": "tools/merge_step.py",
+   "find": "            print(f\"  {item}\")\n        print(summary)\n",
+   "replace": "            pass\n        print(summary)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_rule_class_shows_the_leftovers_and_keeps_its_verdict ",
+   "guards": [
+    "harness-merge-leftovers-declaration §4 Q1-B"
+   ]
+  },
+  {
+   "id": "ml-rule-class-breaks",
+   "what": "leftovers that cannot be read take the rule-class verdict down",
+   "file": "tools/merge_step.py",
+   "find": "    except Exception as error:",
+   "replace": "    except KeyError as error:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict ",
+   "guards": [
+    "harness-merge-leftovers-declaration §4 Q1-B"
+   ]
+  },
+  {
+   "id": "ml-batch-trigger-unseen",
+   "what": "a batch no master commit names counts as merged",
+   "file": "tools/merge_step.py",
+   "find": "return self.names(self.titles, code) and not self.going(code)",
+   "replace": "return not self.going(code)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_follow_up_waits_for_the_batches_it_names ",
+   "guards": [
+    "harness-merge-leftovers-declaration §2 Q3-A"
+   ]
+  },
+  {
+   "id": "ml-batch-going-unnamed",
+   "what": "a batch skipped because an unmerged commit names it is not named in the summary",
+   "file": "tools/merge_step.py",
+   "find": "{', '.join(going) or 'none'}",
+   "replace": "none",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_batch_with_unmerged_commits_is_still_going ",
+   "guards": [
+    "harness-audit-followups-declaration §1-8"
+   ]
+  },
+  {
+   "id": "ml-records-version-silent",
+   "what": "rule-class reads the records of the base without saying so",
+   "file": "tools/merge_step.py",
+   "find": "if records != \"HEAD\":",
+   "replace": "if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_rule_class_on_a_checkout_behind_the_base_reads_the_records_of_the_base ",
+   "guards": [
+    "harness-audit-followups-declaration §1-8"
+   ]
+  },
+  {
+   "id": "uc-unclassified-passes",
+   "what": "a survivor without a classification passes",
+   "file": "tools/merge_step.py",
+   "find": "if result.returncode == 1 and not result.stderr:\n        return VERDICT",
+   "replace": "if result.returncode == 1 and not result.stderr:\n        return 0",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_result_without_a_classification_is_a_verdict_and_is_shown ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
+   ]
+  },
+  {
+   "id": "uc-no-ledger-passes",
+   "what": "a branch without a ledger passes",
+   "file": "tools/merge_step.py",
+   "find": "return 1 if result.returncode else 0\n\n\ndef run_cold_store",
+   "replace": "return 1 if result.returncode == 1 else 0\n\n\ndef run_cold_store",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_branch_without_a_ledger_is_neither_a_pass_nor_a_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
+   ]
+  },
+  {
+   "id": "uc-broken-ledger-is-a-verdict",
+   "what": "a ledger that breaks reads as a survivor left to classify",
+   "file": "tools/merge_step.py",
+   "find": "if result.returncode == 1 and not result.stderr:",
+   "replace": "if result.returncode == 1:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_ledger_that_breaks_is_an_error_not_a_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
+   ]
+  },
+  {
+   "id": "ml-search-failure-passes",
+   "what": "a failed search for batch markers reads as no batch",
+   "file": "tools/merge_step.py",
+   "find": "    if listing.returncode not in (0, 1):",
+   "replace": "    if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_search_for_batches_that_fails_is_an_error_not_a_pass ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-summary-names-master",
+   "what": "the summary names master's commit, not the one the records were read at",
+   "file": "tools/merge_step.py",
+   "find": "git(root, \"rev-parse\", \"--short\", head)",
+   "replace": "git(root, \"rev-parse\", \"--short\", master)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_documents_are_read_at_the_head_not_on_master ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-nested-merge-unseen",
+   "what": "a pull request merged into another before master counts as still open",
+   "file": "tools/merge_step.py",
+   "find": "self.titles = git(root, \"log\", \"--format=%s\", master)",
+   "replace": "self.titles = git(root, \"log\", \"--first-parent\", \"--format=%s\", master)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_pull_request_merged_into_another_has_merged_with_it ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-row-any-document",
+   "what": "a row in any document beside the HANDOFF counts",
+   "file": "tools/merge_step.py",
+   "find": "folder + \"handoff-*.md\"",
+   "replace": "folder + \"*.md\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_row_in_any_other_document_does_not_count ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-head-default-pushed",
+   "what": "without --head the records are read on origin/master, not in the checkout",
+   "file": "tools/merge_step.py",
+   "find": "left.add_argument(\"--head\", default=\"HEAD\"",
+   "replace": "left.add_argument(\"--head\", default=\"origin/master\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_documents_are_read_at_the_head_not_on_master ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-rule-class-no-reason",
+   "what": "rule-class does not say why the leftovers could not be read",
+   "file": "tools/merge_step.py",
+   "find": "above stands.\n        print(f\"leftovers: could not be read: {error}\"",
+   "replace": "above stands.\n        print(\"leftovers: could not be read\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-farthest-results",
+   "what": "the oldest commit with results is compared, not the last",
+   "file": "tools/merge_step.py",
+   "find": "last = min(ran,",
+   "replace": "last = max(ran,",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_what_changed_since_the_last_commit_with_results_is_named_and_changes_no_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-base-files-named",
+   "what": "the files that came with the base are named as the change's own",
+   "file": "tools/merge_step.py",
+   "find": "own = [path for path in changed if path in made]",
+   "replace": "own = changed",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_what_changed_since_the_last_commit_with_results_is_named_and_changes_no_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-documents-named",
+   "what": "a document changed since the results counts as a program",
+   "file": "tools/merge_step.py",
+   "find": "               if not ci_scope.is_documentation(path) or fnmatch.fnmatchcase(Path(path).name, mutant_lists)]",
+   "replace": "               ]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_documents_changed_since_the_results_says_none ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-results-elsewhere",
+   "what": "results of a commit the change does not contain count",
+   "file": "tools/merge_step.py",
+   "find": "           if contains(root, head, commit)]",
+   "replace": "           ]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_results_of_no_commit_in_the_change_are_said_to_be_so ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-docs-catalog-unseen",
+   "what": "a mutation catalog under docs/ that changed after the results is taken for a document",
+   "file": "tools/merge_step.py",
+   "find": " or fnmatch.fnmatchcase(Path(path).name, mutant_lists)]",
+   "replace": "]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_mutation_catalog_under_docs_is_no_document ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-wrong-head-passes",
+   "what": "a head that is not there reads as a branch without results",
+   "file": "tools/merge_step.py",
+   "find": "    for revision in (arguments.base, arguments.head):",
+   "replace": "    for revision in (arguments.base,):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_revision_that_is_not_there_is_an_error_not_a_branch_without_results ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  }
+ ]
+}

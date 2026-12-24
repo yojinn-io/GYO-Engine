@@ -5,7 +5,9 @@ add_executable(gyo_imgui_tests TestMain.cpp ImguiTests.cpp)
 target_link_libraries(gyo_imgui_tests PRIVATE GYO::WorldImgui GYO::ImguiRender GYO::Imgui GYO::Input GYO::Window
                       GYO::WindowCamera GYO::Camera GYO::Transform GYO::WorldTime GYO::WorldRender GYO::RenderWorld
                       GYO::CameraRender GYO::EntityIds GYO::Render GYO::OS gyo_test_support doctest::doctest)
-target_compile_definitions(gyo_imgui_tests PRIVATE GYO_IMGUI_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(gyo_imgui_tests PRIVATE GYO_IMGUI_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+    GYO_IMGUI_TEST_LATIN_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestLatin.ttf"
+    GYO_IMGUI_TEST_KANA_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestKana.otf")
 if(MSVC)
     target_compile_options(gyo_imgui_tests PRIVATE /W4 /permissive- /utf-8)
     target_compile_definitions(gyo_imgui_tests PRIVATE NOMINMAX)

@@ -595,3 +595,47 @@ TEST_CASE("OS files read an existing file under a path longer than 300 character
     std::error_code ignored;
     std::filesystem::remove_all(SetupPath(temp.Path() / std::string(40, 'a')), ignored);
 }
+
+TEST_CASE("OS files list the names in a folder, one level, sorted by their UTF-8 bytes") {
+    const TempDirectory temp("gyo-os-list");
+    temp.Write("b.txt", "b");
+    temp.Write("A.txt", "a");
+    temp.Write("sub/inner.txt", "i");
+    temp.Write("\xE6\x97\xA5\xE6\x9C\xAC.txt", "j");
+    const auto names = ListDirectory(Utf8(temp.Path()));
+    REQUIRE(names);
+    CHECK(names.value() == std::vector<std::string>{"A.txt", "b.txt", "sub", "\xE6\x97\xA5\xE6\x9C\xAC.txt"});
+
+    std::filesystem::create_directories(temp.Path() / "empty");
+    const auto empty = ListDirectory(Utf8(temp.Path() / "empty"));
+    REQUIRE(empty);
+    CHECK(empty.value().empty());
+}
+
+TEST_CASE("OS files list a link by its own name") {
+    const TempDirectory temp("gyo-os-list-link");
+    temp.Write("target/file.txt", "x");
+    std::error_code error;
+    std::filesystem::create_directory_symlink(temp.Path() / "target", temp.Path() / "link", error);
+    if (error) {
+        // Windows needs Developer Mode or a privilege to create links.
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    const auto names = ListDirectory(Utf8(temp.Path()));
+    REQUIRE(names);
+    CHECK(names.value() == std::vector<std::string>{"link", "target"});
+}
+
+TEST_CASE("OS files tell why a folder cannot be listed") {
+    const TempDirectory temp("gyo-os-list-fail");
+    const auto file = temp.Write("file.txt", "x");
+    const auto missing = ListDirectory(Utf8(temp.Path() / "missing"));
+    REQUIRE_FALSE(missing);
+    CHECK(missing.error().code == OSErrorCode::NotFound);
+    CHECK_FALSE(ListDirectory(Utf8(file)));
+    CHECK(ListDirectory("").error().code == OSErrorCode::InvalidPath);
+#if defined(_WIN32)
+    CHECK(ListDirectory(Utf8(temp.Path()) + "/*").error().code == OSErrorCode::InvalidPath);
+#endif
+}

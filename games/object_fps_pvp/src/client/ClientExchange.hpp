@@ -4,6 +4,7 @@
 // (ConfigureClient makes it), shared by every screen.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -63,11 +64,12 @@ struct HeldView final {
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
+    std::optional<PW::CharacterKindId> kind;
     // None: it holds no weapon.
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
-    std::optional<PW::HitRecord> hits;
+    std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
     std::optional<PW::PlayerName> name;
@@ -101,9 +103,10 @@ struct GroundItemSnapshot final {
     // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
     bool search = false;
 };
-// A fixture of the scene as the Sim World has it (a merchant, a stash chest or a deploy gate; safehouse-phase1
-// declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
-enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
+// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
+// it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
 struct FixtureSnapshot final {
     K::EntityId id = 0;
     FixtureKind kind = FixtureKind::Stash;
@@ -112,9 +115,11 @@ struct FixtureSnapshot final {
     std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
+// searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).
 struct CorpseSnapshot final {
     K::EntityId id = 0;
     PW::Corpse corpse;
+    bool searching = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;
@@ -122,8 +127,9 @@ struct WorldSnapshot final {
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
-    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate, extraction point and loot chest, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
+    InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
@@ -192,6 +198,20 @@ public:
         return std::pair{handIn_, handInSends_};
     }
 
+    // The carried list of the save the Frame World asks the Sim (or Solo) World to say the player wears (WornSave), and
+    // how many sends were asked so far, as the hand-in's.
+    void AskWear(const std::vector<world::CarriedItem>& list, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (sends == wearSends_) return;
+        wear_ = list;
+        wearSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<std::vector<world::CarriedItem>, std::uint64_t>> TakeWear(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (wearSends_ == taken) return std::nullopt;
+        return std::pair{wear_, wearSends_};
+    }
+
     // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
     // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
     void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
@@ -214,12 +234,24 @@ public:
         return std::exchange(itemRequests_, {});
     }
 
+    // The item ops the inventory page asks (inventory-i4-ui declaration 4.3, 4.8): the Frame World's out adds them, the
+    // Sim (or Solo) World's in takes them all, in the order asked, and sends each as a request.
+    void AskItemOps(const std::vector<world::ItemOp>& ops) {
+        if (ops.empty()) return;
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        itemOps_.insert(itemOps_.end(), ops.begin(), ops.end());
+    }
+    [[nodiscard]] std::vector<world::ItemOp> TakeItemOps() {
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        return std::exchange(itemOps_, {});
+    }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
 
     // A screen change (both Worlds are being replaced): neither the picture nor the controls of the World that goes
-    // reach the next one.
+    // reach the next one, nor the item ops it asked.
     void Reset() {
         {
             const std::lock_guard<std::mutex> lock(snapshotLock_);
@@ -233,6 +265,15 @@ public:
             paused_.store(false, std::memory_order_relaxed);
         }
         leaveSends_.store(0, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(itemOpsLock_);
+            itemOps_.clear();
+        }
+        {
+            const std::lock_guard<std::mutex> lock(wearLock_);
+            wear_.clear();
+            wearSends_ = 0;
+        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -251,8 +292,13 @@ private:
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
     std::atomic<std::uint64_t> leaveSends_{0};
+    std::mutex wearLock_;
+    std::vector<world::CarriedItem> wear_;
+    std::uint64_t wearSends_ = 0;
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
+    std::mutex itemOpsLock_;
+    std::vector<world::ItemOp> itemOps_;
 };
 
 } // namespace object_fps_pvp::client

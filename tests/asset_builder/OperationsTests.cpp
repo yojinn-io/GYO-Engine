@@ -111,17 +111,18 @@ TEST_CASE("[ab-ops-check] asset.check answers up to date, or what a build would 
     const auto stale = Call("asset.check", arguments);
     REQUIRE(stale.has_value());
     CHECK(stale->text == "missing e.anim_events.json\nmissing e.event_sounds.json\n"
-                         "unregistered game.anim_events.e\nunregistered game.event_sounds.e\n");
+                         "unregistered game.anim_events.e\nunregistered game.event_sounds.e\n"
+                         "record asset_build.outputs.json is not what a build writes\n");
     CHECK(stale->data == R"({"up_to_date":false,"missing":["e.anim_events.json","e.event_sounds.json"],"different":[],)"
-                         R"("unregistered":["game.anim_events.e","game.event_sounds.e"]})");
+                         R"("unregistered":["game.anim_events.e","game.event_sounds.e"],"stale":[],"stale_entries":[],"record_outdated":true})");
     const auto built = Call("asset.build", arguments);
     REQUIRE(built.has_value());
     CHECK(built->text == "wrote e.anim_events.json\nwrote e.event_sounds.json\nwrote asset_catalog.json\n"
-                         "registered game.anim_events.e\nregistered game.event_sounds.e\n");
+                         "wrote asset_build.outputs.json\nregistered game.anim_events.e\nregistered game.event_sounds.e\n");
     const auto clean = Call("asset.check", arguments);
     REQUIRE(clean.has_value());
     CHECK(clean->text == "up to date\n");
-    CHECK(clean->data == R"({"up_to_date":true,"missing":[],"different":[],"unregistered":[]})");
+    CHECK(clean->data == R"({"up_to_date":true,"missing":[],"different":[],"unregistered":[],"stale":[],"stale_entries":[],"record_outdated":false})");
 
     const auto missing = Call("asset.check", "{\"content\":" + Quoted(Utf8(root / "nothing")) + "}");
     REQUIRE_FALSE(missing.has_value());
@@ -133,7 +134,7 @@ TEST_CASE("[ab-ops-check] asset.check answers up to date, or what a build would 
 
 TEST_CASE("[ab-ops-schema] every operation's arguments have a JSON Schema that reads back") {
     const OperationTable table = MakeOperationTable();
-    CHECK(table.Infos().size() == 3);
+    CHECK(table.Infos().size() == 4);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.rfind("asset.", 0) == 0);
@@ -141,8 +142,8 @@ TEST_CASE("[ab-ops-schema] every operation's arguments have a JSON Schema that r
         REQUIRE(schema.has_value());
         CHECK(Json::Parse(*schema).has_value());
     }
-    for (const std::string_view command : {"import", "build", "check"}) {
+    for (const std::string_view command : {"import", "build", "check", "bake"}) {
         REQUIRE(table.Find(OperationForCommand(command)) != nullptr);
     }
-    CHECK(OperationForCommand("bake").empty());
+    CHECK(OperationForCommand("bake-all").empty());
 }

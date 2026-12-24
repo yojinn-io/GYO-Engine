@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "description": "Declared mutants of physics_picking (docs/architecture/target/v2/picking.zh-Hant.md, section backends; declaration picking-p5-p6-declaration.zh-Hant.md section 8; ids ppk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/physics_picking/mutations.json --build-dir <build dir>. One per decision of PK-13 that is physics_picking's own: the camera (Camera3d), the query error returned, the depth from the near plane. Every collider on the ray, the pose rules and the scale error are physics_3d's (p3-ray-hits-first-only, p3-scale-not-checked).",
+  "mutants": [
+    {
+      "id": "ppk-any-camera",
+      "what": "the rays of a camera that is not a Camera3d hit colliders",
+      "guards": [
+        "picking-p5-p6-declaration PK-13",
+        "picking-p5-p6-declaration F1"
+      ],
+      "file": "engine/modules/physics_picking/src/PhysicsPickingModule.cpp",
+      "find": "Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::With<Camera::Camera3d>>;",
+      "replace": "Kernel::Query<Kernel::Read<Camera::Camera>>;",
+      "target": "gyo_physics_picking_tests",
+      "cases": "*only a 3D camera*",
+      "expect": "\\[ppk\\-3d\\-camera\\]"
+    },
+    {
+      "id": "ppk-error-swallowed",
+      "what": "a query error is skipped instead of being the System's error",
+      "guards": [
+        "picking-p5-p6-declaration PK-13",
+        "picking-p5-p6-declaration 4.4"
+      ],
+      "file": "engine/modules/physics_picking/src/PhysicsPickingModule.cpp",
+      "find": "        if (!met) {\n",
+      "replace": "        if (!met) continue;\n        if (false) {\n",
+      "target": "gyo_physics_picking_tests",
+      "cases": "*scale other than 1 makes the System fail*",
+      "expect": "\\[pbs\\-frame\\-failed\\]"
+    },
+    {
+      "id": "ppk-depth-from-camera",
+      "what": "the depth is from the camera's position, not from the near plane",
+      "guards": [
+        "picking-p5-p6-declaration PK-13"
+      ],
+      "file": "engine/modules/physics_picking/src/PhysicsPickingModule.cpp",
+      "find": "    data.depth = hit.t;",
+      "replace": "    data.depth = hit.t + Math::Length(ray.origin);",
+      "target": "gyo_physics_picking_tests",
+      "cases": "*depth is from the near plane*",
+      "expect": "\\[ppk\\-depth\\]"
+    }
+  ]
+}

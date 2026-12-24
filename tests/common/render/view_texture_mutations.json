@@ -64,7 +64,7 @@
   },
   {
    "id": "vt-loader-unread",
-   "what": "RD-4 (data form, version 3): the loader skips the view textures' set (the file read one u32 short) (the bytes after are read one u32 late: the file ends inside the variant's code)",
+   "what": "RD-4 (data form, version 3): the loader skips the view textures' set (the file read one u32 short): the bytes after are read one u32 late, and a variant's key reads a stage that is not one",
    "guards": [
     "render RD-4",
     "render-c-shadow-environment-declaration 2.14",
@@ -75,7 +75,7 @@
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render shader data: a material's file loads with its parameters and textures*",
-   "expect": "the shader file ends inside a part: .*the encoded variant's code"
+   "expect": "the stage is not one of ShaderStage: .*a variant's key"
   },
   {
    "id": "vt-loaded-dropped",

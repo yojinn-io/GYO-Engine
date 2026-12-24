@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 5, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 7, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -22,12 +22,19 @@ inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
 // Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
 // a rect's position read from a value source, fit_content and the size limits; version 5, pickable; version 6, a
-// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus.
-inline constexpr std::uint32_t kUiSchemaVersion = 6;
+// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus; version 7, the expand scale
+// mode.
+inline constexpr std::uint32_t kUiSchemaVersion = 7;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
+// How the design canvas is fitted into the viewport; the scale is the same in both, the largest at which the design
+// size fits (Godot's content_scale_aspect keep and expand, scene/main/window.cpp:1399-1429).
 enum class UiScaleMode : std::uint8_t {
+    // The design size, centred: a viewport of another shape has empty bars.
     Fit,
+    // Version 7: the whole viewport. The axis with room to spare is longer than the design size, so anchors reach the
+    // viewport's edges.
+    Expand,
 };
 
 struct UiDesignCanvas final {
@@ -68,8 +75,8 @@ struct UiBindingDeclaration final {
     UiBindingType type{UiBindingType::String};
     std::vector<std::string> enumValues;
     std::map<std::string, UiScalarType, std::less<>> itemFields;
-    // A sample value for an editor's preview (ComposePreview, EvaluatePreviewLayout); none: the elements that read
-    // the binding are left out of the preview. The run time (Compose, Update) never reads it.
+    // A sample value for a tool's preview (PreviewBindings, UiLayout.hpp); none: the preview's binding table has no
+    // value for it. The run time (world_ui) never reads it.
     std::optional<UiBindingValue> preview;
 };
 
@@ -254,7 +261,7 @@ struct UiCanvas final {
 struct UiDocument final {
     // Written back as is; a document built in code stays version 1 unless it
     // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
-    // fit_content or a size limit: 4).
+    // fit_content or a size limit: 4; the expand scale mode: 7).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;

@@ -30,7 +30,7 @@
 // connection ended), harm (sim/HarmRules.hpp, neither; none: the players are hurt), teammates
 // (sim/TeammateRules.hpp, neither; none: a player's shot hurts another) and departure (sim/DepartureRules.hpp,
 // neither; none: the players set off together) and search (sim/SearchRules.hpp, both: how a player searches a holder that
-// is no player). The weapons
+// is no player) and time_limit (sim/TimeLimitRules.hpp, neither; none: a leg has no limit). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
@@ -46,8 +46,10 @@
 #include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
+#include "object_fps_pvp/sim/TimeLimitRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 
 #include <array>
 #include <cstdint>
@@ -109,6 +111,7 @@ struct RuleTables final {
     sim::TeammateRules teammates;
     sim::DepartureRules departure;
     sim::SearchRules search;
+    sim::TimeLimitRules timeLimit;
 };
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).
@@ -177,10 +180,10 @@ struct ActiveRules final {
 
 // The rules digest (MatchInfo::rulesDigest): each kind's values through the Kernel's Hasher, never the files' bytes (a
 // line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the weapons
-// (each one's rules) and the items (each one's ItemDigest) in the tables' order, each table with its count first (an
-// Item names its definition by its index in the table: another order is other rules).
+// (each one's rules), the items (each one's ItemDigest) and the loot tables in the tables' order, each table with its
+// count first (an Item names its definition by its index in the table: another order is other rules).
 // Which layer named a kind does not change it.
 [[nodiscard]] std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons,
-                                        const std::vector<sim::ItemDefinition>& items);
+                                        const std::vector<sim::ItemDefinition>& items, const std::vector<LootTable>& loot);
 
 } // namespace object_fps_pvp::world

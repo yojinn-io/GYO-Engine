@@ -38,12 +38,20 @@ struct Wielded final {
     std::uint32_t weapon = 0;
 };
 
-// The values a character (a player entity) acts with.
-[[nodiscard]] sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId character);
+// The values a character of a kind acts with.
+[[nodiscard]] sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId character, CharacterKindId kind);
 
-// What a character (a player entity) moves with: its movement ability under the world's movement rules
-// (sim::MovementOf; movement-split declaration 3.1).
-[[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character);
+// What a hit on a part of a character does (its kind's row; nullopt: the kind has no part of that number).
+[[nodiscard]] std::optional<sim::BodyPart> FinalBodyPart(const StatView& view, K::EntityId character, CharacterKindId kind, sim::HitPart part);
+
+// The parts' own HP of a character that begins a life (nullopt: no part of its kind has any).
+[[nodiscard]] std::optional<PartHealth> WholePartHealth(const StatView& view, K::EntityId character, CharacterKindId kind);
+// ... of one just made, which has no items yet.
+[[nodiscard]] std::optional<PartHealth> WholePartHealth(const GameRules& rules, K::EntityId character, CharacterKindId kind);
+
+// What a character moves with: its kind's movement ability under the world's movement rules (sim::MovementOf;
+// movement-split declaration 3.1); a kind without one neither walks nor jumps.
+[[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character, CharacterKindId kind);
 
 // The weapon table's rules an item definition names (nullptr: the item is not a weapon). The base values: rules act
 // with FinalWeaponRules.

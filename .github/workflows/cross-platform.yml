@@ -74,315 +74,34 @@ jobs:
           fi
           python build/ci/common/ci_scope.py "${arguments[@]}" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
-  l1:
-    name: L1 / ${{ matrix.platform }}
-    needs: scope
-    if: needs.scope.outputs.run_l1 == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      # One job per platform builds every registered product once.
-      matrix: ${{ fromJSON(needs.scope.outputs.platforms) }}
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      PRESET: ${{ matrix.preset }}
-      # Host tools are keyed by the runner that builds and runs them.
-      GYO_HOST_TOOLS: build/target/_build/host-tools-${{ matrix.host }}
-      CC: ${{ matrix.cc }}
-      CXX: ${{ matrix.cxx }}
-      CMAKE_BUILD_PARALLEL_LEVEL: ${{ matrix.parallel }}
+  # Every mutation catalog entry's find must occur exactly once at the tested
+  # commit, or the runner cannot apply it. This runs on every event, because a
+  # documentation-only change skips L1 yet can change a file an entry names.
+  catalogs:
+    name: Mutation catalog finds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          lfs: true
+      # The check's own tests run first: a broken check must not pass silently,
+      # and documentation-only events run no other copy of these tests.
+      - name: Test the catalog find check
+        run: python -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py -v
+      - name: Check every catalog entry at the tested commit
+        run: python -B tests/common/mutation/catalog_finds.py
 
-      - name: Provision the pinned toolchain and compiler cache
-        id: setup
-        uses: ./.github/actions/native-setup
-        with:
-          platform: ${{ matrix.platform }}
-          toolchain: ${{ matrix.toolchain }}
-          preset: ${{ matrix.preset }}
-          host: ${{ matrix.host }}
-
-      # The ci-<os> preset already selects every registry-enabled game, the
-      # default tools, the engine and its tests; no product is named here.
-      - name: Configure registered products, default tools and engine tests
-        id: configure
-        run: |
-          python build/ci/common/download_retry.py cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $build = Get-Content "build/target/_build/$env:PRESET/gyo-build.json" -Raw | ConvertFrom-Json
-          "has_shader_tools=$($build.shader_host_tools.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-
-      # The configure has fetched every archive of the row's pins. L1 is the
-      # only writer of the pinned downloads entry (native-setup): it configures
-      # every registered product, and the acceptance rows of the same preset
-      # restore what it saved. A configure that failed saves nothing.
-      - name: Save the pinned downloads
-        if: steps.setup.outputs.downloads-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.downloads-path }}
-          key: ${{ steps.setup.outputs.downloads-key }}
-
-      - name: Cache pinned native shader tools
-        if: steps.configure.outputs.has_shader_tools == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.GYO_HOST_TOOLS }}
-          # sdl_gpu's shader tool host build (docs/architecture/target/v2/sdl.zh-Hant.md,
-          # sdl_gpu). The key has the pins (Dependencies.cmake), then the tool's own
-          # sources. A change of the tool alone restores the build of the same pins
-          # (restore-keys): DXC and the rest are up to date there and only the tool
-          # is built again; new pins build everything.
-          key: shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/**', 'plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp', 'engine/core/os/cmake/GyoProcessCodePage.cmake') }}
-          restore-keys: |
-            shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-
-
-      - name: Build the registered graph and its tests
-        id: build
-        run: |
-          cmake --build --preset $env:PRESET 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/build.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # Tests run as many at a time as the row compiles (its parallel level).
-      - name: Run CPU, headless and shader tests
-        id: tests
-        run: |
-          ctest --preset $env:PRESET --parallel $env:CMAKE_BUILD_PARALLEL_LEVEL --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/tests.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run host shader reflection and rejection tests
-        id: shaders
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome == 'success' && steps.configure.outputs.has_shader_tools == 'true' }}
-        run: |
-          ctest --test-dir "$env:GYO_HOST_TOOLS" -C Release -L shader --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/shader-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/shader-tests.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # The GPU tests (label gpu: sdl_gpu's 2D pass read back pixel by pixel,
-      # frames on a hidden window) on Mesa's Lavapipe under Xvfb on Linux; the
-      # Windows row runs them on WARP (below). The macOS row builds them; a
-      # machine with a GPU runs them.
-      - name: Run Linux GPU tests
-        id: gpu
-        timeout-minutes: 20
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome == 'success' }}
-        shell: bash
-        env:
-          SDL_VIDEODRIVER: x11
-          SDL_AUDIODRIVER: dummy
-        run: |
-          set -euo pipefail
-          mapfile -t icds < <(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print)
-          if [ "${#icds[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one Mesa Lavapipe ICD, found ${#icds[@]}"
-            exit 1
-          fi
-          export VK_DRIVER_FILES="${icds[0]}"
-          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/gyo-xdg-runtime"
-          mkdir -p "$XDG_RUNTIME_DIR"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          xvfb-run -a -s '-screen 0 1920x1080x24' vulkaninfo --summary > "build/target/_build/$PRESET/logs/vulkan-info.log" 2>&1
-          xvfb-run -a -s '-screen 0 1920x1080x24' ctest \
-            --test-dir "build/target/_build/$PRESET" -L gpu \
-            --no-tests=error --output-on-failure \
-            --output-junit "$GITHUB_WORKSPACE/build/target/_build/$PRESET/logs/gpu-tests.xml" \
-            2>&1 | tee "build/target/_build/$PRESET/logs/gpu-tests.log"
-
-      # The same GPU tests on Windows' software Direct3D 12 device (WARP) with
-      # the debug layer on (windows-warp-ci-declaration.zh-Hant.md). The runner
-      # has no GPU, so WARP is the adapter SDL takes, and its image has the
-      # debug layer (Graphics Tools). SDL logs the layer's messages and the
-      # adapter's name; CTest keeps every test's whole output in the JUnit file,
-      # which the message check reads: no "D3D12 ERROR", the layer's #821
-      # warning seen (the control that the layer and SDL's logging are on), and
-      # WARP on every device made.
-      - name: Run Windows GPU tests on WARP with the debug layer
-        id: gpu_windows
-        timeout-minutes: 20
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
-        env:
-          SDL_GPU_DRIVER: direct3d12
-          SDL_LOGGING: gpu=info
-          SDL_AUDIODRIVER: dummy
-        run: |
-          $junit = "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/gpu-tests.xml"
-          ctest --test-dir "build/target/_build/$env:PRESET" -L gpu --no-tests=error --output-on-failure --test-output-size-passed 10485760 --test-output-size-failed 10485760 --output-junit $junit 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-tests.log"
-          $tests = $LASTEXITCODE
-          python build/ci/windows/d3d12_messages.py --junit $junit --adapter "Microsoft Basic Render Driver" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-messages.log"
-          $messages = $LASTEXITCODE
-          if ($tests -ne 0) { exit $tests }
-          exit $messages
-
-      # Same command as the toolchain packaging row, which also runs it on
-      # Windows: the core preset leaves MSVC on /Zi, whose shared per-target
-      # PDB is unsafe behind sccache; embedded (/Z7) debug info is MSVC-only.
-      # Once the checkout's own build and tests are done, it removes the SDL
-      # Plugins and their register rows from the checkout, builds and tests the
-      # rest with every remaining Plugin selected, checks SDL was neither added
-      # nor fetched (Design Invariant SDL-2,
-      # docs/architecture/target/v2/sdl.zh-Hant.md) and restores the checkout.
-      # It builds from the checkout's own paths, not a copy: a compiler-cache hit
-      # across two source trees keeps the other tree's std::source_location
-      # paths (sccache with MSVC did, and authority.authority_sources failed).
-      - name: Build and test core without the SDL Plugins
-        id: core
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.setup.outcome == 'success' }}
-        run: |
-          python build/ci/common/plugin_removal.py remove --repository . --family sdl 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-removal.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "build/target/_build/$env:PRESET-core" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-build.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir "build/target/_build/$env:PRESET-core" --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/core-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-tests.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python build/ci/common/plugin_removal.py check --build "build/target/_build/$env:PRESET-core" --family sdl 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python build/ci/common/plugin_removal.py restore --repository . 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # File watching off on macOS and Windows (render-pipeline declaration 20,
-      # Q-B3-4 C): Linux's core build above already builds everything with it
-      # off; elsewhere only the OS layer differs (no native backend, no
-      # CoreServices on Apple; configure runs the OS link check), so only its
-      # file-watch test is built and run.
-      - name: Build and test the OS layer with file watching off
-        id: os_off
-        if: ${{ !cancelled() && runner.os != 'Linux' && steps.setup.outcome == 'success' }}
-        run: |
-          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-os-off" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-configure.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "build/target/_build/$env:PRESET-os-off" --target gyo_os_file_watch_tests 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-build.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir "build/target/_build/$env:PRESET-os-off" -R '^os\.file_watch$' --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/os-off-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-tests.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # Compiler warnings of this row's builds against the reviewed baseline
-      # (build/ci/common/warning_baseline.json): a file and kind above its
-      # count fails the row, the rest stay visible as warning annotations.
-      # It runs after failed tests too; the core build log counts when present.
-      - name: Compare compiler warnings with the baseline
-        id: warnings
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          $logs = @("--log", "build/target/_build/$env:PRESET/logs/build.log")
-          if (Test-Path "build/target/_build/$env:PRESET/logs/core-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/core-build.log") }
-          if (Test-Path "build/target/_build/$env:PRESET/logs/os-off-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/os-off-build.log") }
-          python build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform "${{ matrix.platform }}" @logs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # Go work comes only from the configured build record, so it also runs
-      # with no registered game; the plan says when the record holds no module.
-      # It follows the native steps: a Go failure never skips C++ tests or the
-      # compiler cache seed, and the minute it adds stays off the slower rows.
-      - name: Plan the recorded Go modules and services
-        id: go_plan
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.configure.outcome == 'success' }}
-        run: |
-          python build/ci/common/go_checks.py plan --build-info "build/target/_build/$env:PRESET/gyo-build.json" --output $env:GITHUB_OUTPUT
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Provision the Go version the recorded modules declare
-        id: go_setup
-        if: ${{ !cancelled() && steps.go_plan.outputs.has_go_modules == 'true' }}
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: ${{ steps.go_plan.outputs.go_version_file }}
-          cache: true
-          cache-dependency-path: ${{ steps.go_plan.outputs.go_dependency_files }}
-
-      - name: Vet, test and race-test the recorded Go modules
-        id: go
-        if: ${{ !cancelled() && steps.go_setup.outcome == 'success' }}
-        run: |
-          python build/ci/common/go_checks.py check --build-info "build/target/_build/$env:PRESET/gyo-build.json" --race 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/go-checks.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Cross-build the declared Go services
-        id: go_services
-        if: ${{ !cancelled() && steps.go_setup.outcome == 'success' && steps.go_plan.outputs.has_go_services == 'true' }}
-        run: |
-          python build/ci/common/go_checks.py build --build-info "build/target/_build/$env:PRESET/gyo-build.json" --output-dir "build/target/_build/$env:PRESET/go-services" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/go-services.log"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      # Stopping the server flushes pending cache writes before any save.
-      # Statistics are diagnostics only and never decide the job result.
-      - name: Record compiler cache statistics
-        if: always() && steps.setup.outcome == 'success'
-        run: |
-          sccache --show-stats 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/sccache-stats.log"
-          sccache --stop-server 2>&1 | Out-Null
-          exit 0
-
-      # Only default-branch integration runs write the compiler cache. Pull
-      # requests restore these seeds and never write one that master reads.
-      - name: Seed the default-branch compiler cache
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.cache-path }}
-          key: ${{ steps.setup.outputs.cache-key }}
-
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: l1-diagnostics-${{ matrix.platform }}
-          overwrite: true
-          path: |
-            build/target/_build/${{ matrix.preset }}/logs
-            build/target/_build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
-            build/target/_build/${{ matrix.preset }}/Testing/Temporary
-            ${{ env.GYO_HOST_TOOLS }}/CMakeFiles/CMakeConfigureLog.yaml
-            ${{ env.GYO_HOST_TOOLS }}/_deps/**/CMakeFiles/CMakeConfigureLog.yaml
-            ${{ env.GYO_HOST_TOOLS }}/Testing/Temporary
-            build/target/_build/${{ matrix.preset }}-core/CMakeFiles/CMakeConfigureLog.yaml
-            build/target/_build/${{ matrix.preset }}-core/Testing/Temporary
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Summarize the merge gate boundary
-        if: always()
-        env:
-          L1_PLATFORM: ${{ matrix.platform }}
-          L1_HOST: ${{ matrix.host }}
-          CPU_EXECUTION: ${{ matrix.cpu_execution }}
-          BUILD_RESULT: ${{ steps.build.outcome }}
-          TEST_RESULT: ${{ steps.tests.outcome }}
-          SHADER_RESULT: ${{ steps.shaders.outcome }}
-          GPU_RESULT: ${{ steps.gpu.outcome }}
-          GPU_WINDOWS_RESULT: ${{ steps.gpu_windows.outcome }}
-          CORE_RESULT: ${{ steps.core.outcome }}
-          GO_RESULT: ${{ steps.go.outcome }}
-          GO_SERVICES_RESULT: ${{ steps.go_services.outcome }}
-        run: |
-          @"
-          ## L1 / $env:L1_PLATFORM
-          | Check | Result |
-          | --- | --- |
-          | Build host / target | $env:L1_HOST / $env:L1_PLATFORM |
-          | Target CPU execution | $env:CPU_EXECUTION |
-          | Build (registered games, default tools, engine, tests) | $env:BUILD_RESULT |
-          | CPU / headless tests | $env:TEST_RESULT |
-          | Host shader tests (Linux) | $env:SHADER_RESULT |
-          | GPU tests on Lavapipe (Linux) | $env:GPU_RESULT |
-          | GPU tests on WARP with the D3D12 debug layer (Windows) | $env:GPU_WINDOWS_RESULT |
-          | Core baseline (Linux) | $env:CORE_RESULT |
-          | Go vet / test / race (Linux) | $env:GO_RESULT |
-          | Go service cross-builds (Linux) | $env:GO_SERVICES_RESULT |
-
-          L1 builds and tests only. Packaging and installed acceptance run on master integration.
-          Linux runs the GPU tests on Lavapipe (software Vulkan) and Windows on WARP (software Direct3D 12) with the debug layer; the macOS row builds them. macos-x64 is a local build target only and has no L1 row.
-          "@ >> $env:GITHUB_STEP_SUMMARY
+  # GitHub names a called job "<caller name> / <called name>", so the checks
+  # are "L1 / <platform>": the L1 reuse check and dispatch_report read them.
+  l1:
+    name: L1
+    needs: scope
+    if: needs.scope.outputs.run_l1 == 'true'
+    uses: ./.github/workflows/l1.yml
+    with:
+      platforms: ${{ needs.scope.outputs.platforms }}
 
   quick:
     name: Quick acceptance
@@ -394,10 +113,11 @@ jobs:
       profile: quick
 
   # The only required check. It always runs (a skipped job would count as
-  # passing) and accepts exactly a selected success or an unselected skip.
+  # passing) and accepts exactly a selected success or an unselected skip, and
+  # only a success of the catalog check, which no event deselects.
   gate:
     name: CI gate
-    needs: [scope, l1, quick]
+    needs: [scope, catalogs, l1, quick]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -406,6 +126,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           SCOPE_REASON: ${{ needs.scope.outputs.reason }}
+          CATALOGS_RESULT: ${{ needs.catalogs.result }}
           RUN_L1: ${{ needs.scope.outputs.run_l1 }}
           RUN_QUICK: ${{ needs.scope.outputs.run_quick }}
           L1_RESULT: ${{ needs.l1.result }}
@@ -416,6 +137,13 @@ jobs:
             exit 1
           fi
           status=0
+          # The catalog check is never deselected, so only its success passes.
+          if [ "$CATALOGS_RESULT" = success ]; then
+            echo "- Mutation catalog finds: passed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The mutation catalog find check finished as '$CATALOGS_RESULT'; only a success passes."
+            status=1
+          fi
           for tier in L1 Quick; do
             if [ "$tier" = L1 ]; then
               selected=$RUN_L1 result=$L1_RESULT

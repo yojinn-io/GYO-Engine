@@ -8,7 +8,8 @@
 namespace object_fps_pvp::world {
 
 const std::vector<SceneKind>& SceneKinds() {
-    static const std::vector<SceneKind> kinds{DoorsKind(), TargetsKind(), PickupsKind(), MerchantsKind(), StashKind(), DeployKind()};
+    static const std::vector<SceneKind> kinds{DoorsKind(),     TargetsKind(), PickupsKind(), MerchantsKind(),
+                                              StashKind(), DeployKind(),  ExtractsKind(), ChestsKind()};
     return kinds;
 }
 

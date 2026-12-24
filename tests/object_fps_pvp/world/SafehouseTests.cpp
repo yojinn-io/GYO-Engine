@@ -39,7 +39,7 @@ namespace T = GYO::Engine::Transform;
 constexpr K::EntityId kMerchant = PW::SceneEntity(301);
 constexpr K::EntityId kStash = PW::SceneEntity(401);
 
-std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
+std::uint32_t MaximumHp() { return ShippedContent()->characters.Player().stats.maximumHp; }
 
 
 // The rules a Match plays with a content's survival on a stage.
@@ -79,7 +79,7 @@ Shot ShootOnce(std::shared_ptr<const PW::GameContent> content, const std::size_t
     match.Steer(a, Look(0.0F, chest));
     match.Run(2);
     REQUIRE(match.World().Get<PW::ShotRecord>(a)->target == b);
-    return Shot{match.World().Get<PW::PlayerCombat>(b)->hp, *match.World().Get<PW::ShotRecord>(a), match.World().Get<PW::HitRecord>(b)->hits};
+    return Shot{match.World().Get<PW::PlayerCombat>(b)->hp, *match.World().Get<PW::ShotRecord>(a), match.World().Get<PW::HitLog>(b)->Count()};
 }
 
 // The shipped content with the survival team rule's teammates rules said.
@@ -158,11 +158,15 @@ struct GateSession {
         session.Match().GetMut<PW::PlayerBody>(two)->feet = kBeforeGate + Math::Vec3{0.0F, 0.0F, 0.4F};
         session.Frames(30, {Gaze(), Gaze()});
     }
-    // Client i presses E in one step; both look on for frames, ready to go on or not.
+    // Client i presses E in one step (its next tick); both look on until the Match has stepped that tick (the Client is
+    // ahead of it by its clock sync's lead), then for frames more, ready to go on or not.
     void Deploy(const std::size_t i, const int frames = 40, const Ready ready = Ready::Yes) {
         std::vector<std::optional<PW::PlayerInput>> inputs{Gaze(ready), Gaze(ready)};
         inputs[i] = GazeUsing(ready);
+        const auto pressed = TickOf(session.Client(i)) + 1;
         session.Frame(inputs);
+        for (int f = 0; f < 60 && TickOf(session.Match()) < pressed; ++f) session.Frame({Gaze(ready), Gaze(ready)});
+        REQUIRE_MESSAGE(TickOf(session.Match()) >= pressed, "the Match has stepped the press's tick");
         session.Frames(frames, {Gaze(ready), Gaze(ready)});
     }
     K::World& Match() { return session.Match(); }
@@ -331,7 +335,13 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
     }
     const PW::PlayedRules safehouse = Multi(content, Stage("safehouse"));
     CHECK_MESSAGE(!safehouse.tables.harm.playersTakeDamage, "[pvp-safe-shipped] nobody is hurt in the safehouse");
-    CHECK_MESSAGE(!safehouse.tables.entry.carried, "[pvp-safe-shipped] the safehouse takes nothing from the save");
+    // It takes nothing (the save stays the one place the items are): the player wears a copy (pvp-safehouse-body declaration
+    // 4.1), which a death leaves on it.
+    for (const PW::WorldEnd end : {PW::WorldEnd::Match, PW::WorldEnd::Local}) {
+        const PW::RuleTables tables = content.RulesOf(end, 0, Stage("safehouse")).tables;
+        CHECK_MESSAGE(tables.entry.carried == sim::CarriedEntry::Worn, "[pvp-wear-shipped] the save's items are worn, not taken");
+        CHECK_MESSAGE(tables.death.onDeath == sim::ItemsOnDeath::Keep, "[pvp-wear-shipped] a death leaves them on the player");
+    }
     CHECK(!content.RulesOf(PW::WorldEnd::Local, 0, Stage("safehouse")).tables.harm.playersTakeDamage);
     CHECK_MESSAGE(safehouse.tables.teammates.friendlyFire, "[pvp-safe-shipped] survival: a player's shot hurts another");
     const auto expedition = content.FindExpedition("safehouse_team");
@@ -359,7 +369,10 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     const Shot field = ShootOnce(ShippedContent(), Stage("field"));
     CHECK(field.hp == full - 25'000);
     CHECK(field.hits == 1);
-    const Shot safe = ShootOnce(ShippedContent(), Stage("safehouse"));
+    // Where the save's items are worn no gun fires (WearTests): the shot is on a safehouse where none are.
+    auto armed = std::make_shared<PW::GameContent>(*ShippedContent());
+    armed->rules.stages[Stage("safehouse")].layer.tables.entry.carried = sim::CarriedEntry::None;
+    const Shot safe = ShootOnce(armed, Stage("safehouse"));
     CHECK_MESSAGE(safe.hp == full, "[pvp-safe-no-shot-damage] a shot takes no HP in the safehouse");
     CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Player, "[pvp-safe-no-shot-damage] the shot still meets the player");
     CHECK(safe.shot.damage == 0);
@@ -505,8 +518,8 @@ TEST_CASE("world: deploy: a player in a vacant seat does not hold the others; on
     SUBCASE("left") {
         GateSession gate;
         const K::EntityId peer = [&] {
-            for (const auto& [peer, player] : gate.Match().Resource<PW::SeatedPlayers>()->byPeer) {
-                if (player == gate.two) return peer;
+            for (const auto& [seatedPeer, player] : gate.Match().Resource<PW::SeatedPlayers>()->byPeer) {
+                if (player == gate.two) return seatedPeer;
             }
             return K::EntityId{0};
         }();

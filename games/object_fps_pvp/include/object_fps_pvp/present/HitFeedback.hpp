@@ -63,20 +63,25 @@ struct HitFeedbackSettings final {
 // What the settings do not write, one line each: the section and what so does not show.
 [[nodiscard]] std::vector<std::string> LeftOut(const HitFeedbackSettings& settings);
 
-// The hits a player took in its current life: which life it is, and how many
-// hits it has taken in it. A new life starts again from no hits.
+// The hits a player took in its current life: which life it is, and for each hit
+// in it (in order) where its attacker is in the same state (none when the
+// attacker is not in it). A new life starts again from no hits.
 struct LifeHitRecord final {
     std::uint64_t lifeGeneration{1};
-    std::uint32_t damageCount{};
+    std::vector<std::optional<GYO::Engine::Math::Vec3>> attackers;
 };
 
 struct HitFeedbackSample final {
     float flashAlpha{};
     bool hpHighlighted{};
-    // Bearing of the attacker relative to the view yaw (0 ahead, positive to
-    // the right) and the indicator's alpha; none without a usable attacker.
-    std::optional<float> directionRadians;
-    float directionAlpha{};
+    // One per new hit with a usable attacker, while it shows: the attacker's
+    // bearing relative to the view yaw (0 ahead, positive to the right) and
+    // the indicator's alpha (each fades from its own hit's observation).
+    struct Direction final {
+        float radians{};
+        float alpha{};
+    };
+    std::vector<Direction> directions;
     // Render-camera offsets only.
     float shakePitchRadians{}, shakeRollRadians{};
 };
@@ -97,17 +102,14 @@ struct HitFeedbackObservation final {
 class LocalHitFeedback final {
 public:
     void Reset() noexcept { *this = {}; }
-    // The own hit record of the newest state, with the own and the attacker's
-    // positions from that same state (none when the attacker is not in it),
-    // at a monotonic presentation time. A new hit is a damage count above the
-    // last one seen in the same life: duplicate or late states and a count
-    // that jumps several hits at once start one effect, and the first state
-    // seen in a life (a join or a new life) never replays. Death suppresses
-    // the effect.
+    // The own hit record of the newest state, with the own position from that
+    // same state, at a monotonic presentation time. A new hit is one past the
+    // count last seen in the same life: duplicate or late states start
+    // nothing, a state that brings several hits at once starts one effect and
+    // a direction for each of them, and the first state seen in a life (a join
+    // or a new life) never replays. Death suppresses the effect.
     HitFeedbackObservation Observe(const LifeHitRecord& own, sim::LifeState lifeState,
-                                   GYO::Engine::Math::Vec3 ownPosition,
-                                   std::optional<GYO::Engine::Math::Vec3> attackerPosition,
-                                   double nowSeconds) noexcept;
+                                   GYO::Engine::Math::Vec3 ownPosition, double nowSeconds);
     [[nodiscard]] HitFeedbackSample Sample(double nowSeconds, float viewYaw,
                                            const HitFeedbackSettings& settings) const noexcept;
 
@@ -117,7 +119,11 @@ private:
     std::uint32_t damageCount_{};
     bool active_{};
     double startSeconds_{};
-    std::optional<float> attackerBearing_;
+    struct Bearing final {
+        float radians{};
+        double startSeconds{};
+    };
+    std::vector<Bearing> bearings_;
 };
 
 // The hit marker of the own shots (the HUD's X beside the crosshair, as in COD): the own player's last judged shot

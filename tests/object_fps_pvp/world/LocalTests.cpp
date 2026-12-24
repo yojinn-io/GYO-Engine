@@ -4,16 +4,19 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/ContentHash.hpp"
+
 using namespace object_fps_pvp::test;
 
 namespace {
 
-std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {}) {
+std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
+                                       std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
     description.worlds.push_back(
-        Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -35,7 +38,7 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
     CHECK_MESSAGE(PW::OwnPlayer(world) == player, "it is the World's own player (it has a PlayerInput)");
     const GYO::Engine::Math::Vec3 start = world.Get<PW::PlayerBody>(player)->feet;
     CHECK_MESSAGE(GYO::Engine::Math::Length(start - arena.spawns[1].position) < 1e-3F, "[pvp-local-spawn] at spawn 1");
-    CHECK(world.Resource<PW::MatchInfo>()->arenaId == arena.id);
+    CHECK(world.Resource<PW::MatchInfo>()->wallsDigest != 0);
     // One player only, frame after frame.
     REQUIRE(static_cast<bool>(product->RunFrame()));
     std::size_t players = 0;
@@ -52,6 +55,19 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
         REQUIRE(static_cast<bool>(product->RunFrame()));
     }
     CHECK_MESSAGE(GYO::Engine::Math::Length(world.Get<PW::PlayerBody>(player)->feet - start) > 0.5F, "[pvp-local-moves]");
+}
+
+TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    PartOf(PlayerKindOf(*content), "leg").maximumHp = 30'000;
+    content->characterDigest = PW::CharacterDigest(content->characters);
+    auto product = BuildLocal(0, 9, {}, content);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(GameWorld(*product), 9);
+    REQUIRE(player != 0);
+    const PW::PartHealth* health = GameWorld(*product).Get<PW::PartHealth>(player);
+    REQUIRE_MESSAGE(health != nullptr, "[lt-local-spawn-whole]");
+    CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000, 0}), "[lt-local-spawn-whole]");
 }
 
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {
@@ -76,10 +92,15 @@ TEST_CASE("world: a Local World is its own authority: its dead player respawns, 
     dead.life = object_fps_pvp::sim::LifeState::Dead;
     dead.respawnTick = TickOf(world) + 10;
     world.Insert(player, dead);
+    // The hits of the life that ended.
+    world.GetMut<PW::HitLog>(player)->hits = {PW::Hit{TickOf(world), 77, object_fps_pvp::test::PartNamed("body")}};
     for (int i = 0; i < 16; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const PW::PlayerCombat& now = *world.Get<PW::PlayerCombat>(player);
     CHECK_MESSAGE(now.life == object_fps_pvp::sim::LifeState::Alive, "[pvp-local-respawns] RespawnPlayers runs in a Local World");
     CHECK(now.lives == 2);
+    // Without net the entry only applies: the new life has no hits, and no history is made.
+    CHECK_MESSAGE(world.Get<PW::HitLog>(player)->Count() == 0, "[pvp-local-hitlog-clear] the respawn empties the HitLog");
+    CHECK(world.Get<N::DiffHistory<PW::HitLog>>(player) == nullptr);
     CHECK_MESSAGE(world.Resource<PW::LocalDeaths>()->count == 1, "[pvp-local-deaths] the death is counted once");
 }
 
@@ -115,7 +136,7 @@ TEST_CASE("world: a Local World's player enters with its list; CarriedOf gives i
 
 TEST_CASE("world: a Local World's player enters with a tree; a refusal inside a container is numbered in pre-order; CarriedOf gives the tree back") {
     const std::vector<PW::CarriedItem> list = {
-        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_9", 0, 1}}},
+        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_19", 0, 1}}},
         PW::CarriedItem{"nailer_v2", "primary", 7, 0}};
     auto product = BuildLocal(0, 9, list);
     K::World& world = GameWorld(*product);

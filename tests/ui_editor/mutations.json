@@ -1,0 +1,318 @@
+{
+ "version": 1,
+ "description": "Mutants of the UI editor (tools/ui_editor: its document gyo.ui_source, the document's paths and broken references, a game's gyo.ui opened as an import, and editing with undo); tools-port declaration section 7.8.9 (T4). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Master's ui_editor had no mutants of the gizmo, so none are carried; its rule is held by GizmoTests.cpp. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/ui_editor/mutations.json.",
+ "mutants": [
+  {
+   "id": "tools-ui-source-version",
+   "what": "the document's outer version becomes 2",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/include/ui_editor/UiSource.hpp",
+   "find": "inline constexpr std::uint64_t kVersion = 1;",
+   "replace": "inline constexpr std::uint64_t kVersion = 2;",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*has exactly schema*",
+   "expect": "another version is refused"
+  },
+  {
+   "id": "tools-ui-source-unknown-field-kept",
+   "what": "a member the outer object does not have is read past",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/UiSource.cpp",
+   "find": "return Base::Err(Invalid(\"a member this version does not have\", std::string(member.key)));",
+   "replace": "continue;",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*has exactly schema*",
+   "expect": "an unknown outer member is refused"
+  },
+  {
+   "id": "tools-ui-path-absolute",
+   "what": "a path is written as the absolute host path the editor holds",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/References.cpp",
+   "find": "path = std::move(reference).value();",
+   "replace": "static_cast<void>(reference);",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*relative to the document's folder*",
+   "expect": "paths are written relative to the document"
+  },
+  {
+   "id": "tools-ui-path-backslash",
+   "what": "a path is written with '\\\\' between its names",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/References.cpp",
+   "find": "path = std::move(reference).value();",
+   "replace": "path = std::move(reference).value();\n        for (char& name : path) {\n            if (name == '/') name = '\\\\';\n        }",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*relative to the document's folder*",
+   "expect": "paths are written with '/'"
+  },
+  {
+   "id": "tools-ui-broken-rewritten",
+   "what": "a broken reference is written as a path from the document's folder",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4 (T3 revision 7's rules)"
+   ],
+   "file": "tools/ui_editor/src/References.cpp",
+   "find": "if (const BrokenReason* reason = broken.ReasonOf(field)) {",
+   "replace": "if (const BrokenReason* reason = broken.ReasonOf(field); reason != nullptr && false) {",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*names no file is kept as written*",
+   "expect": "a broken reference is written back as written"
+  },
+  {
+   "id": "tools-ui-missing-file-refused",
+   "what": "a save is refused while a file the document names is not there",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/Editor.cpp",
+   "find": "auto relative = ReferencesTo(Document(), path, Broken());",
+   "replace": "if (!MissingFiles().empty()) return Base::Err(InvalidDocument(\"a file is not there\"));\n    auto relative = ReferencesTo(Document(), path, Broken());",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*A file that is not there is told*",
+   "expect": "a file that is not there does not stop the save"
+  },
+  {
+   "id": "tools-ui-import-writes-gyo-ui",
+   "what": "an imported document is saved in the game's format (its gyo.ui alone)",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/Editor.cpp",
+   "find": "auto text = UiSourceText(*relative);",
+   "replace": "auto text = UiSourceText(*relative);\n    if (text && !importedFrom_.empty()) {\n        const std::size_t at = text->find(\"\\\"document\\\": \") + 12;\n        *text = text->substr(at, text->size() - at - 2) + \"\\n\";\n    }",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*opens again as the game's document*",
+   "expect": "an import is saved as a gyo.ui_source"
+  },
+  {
+   "id": "tools-ui-undo-not-coalesced",
+   "what": "each change of a drag is a step of its own",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/DocumentHistory.cpp",
+   "find": "*transaction_ = std::move(draft);",
+   "replace": "*transaction_ = draft;\n        Push(std::move(draft));",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*A drag is one step*",
+   "expect": "a drag is one step"
+  },
+  {
+   "id": "tools-ui-preview-texture-not-swapped",
+   "what": "the preview's copy keeps the image's file instead of the Handle's id",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Preview.cpp",
+   "find": "                element.textureAsset = *drawn;\n",
+   "replace": "                static_cast<void>(*drawn);\n",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*image file is added*",
+   "expect": "the picture is one more texture"
+  },
+  {
+   "id": "tools-ui-preview-not-rebuilt",
+   "what": "the preview's copy is built once and an edit is not shown",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Preview.cpp",
+   "find": "const bool rebuilt = preview.revision != revision || preview.filesGeneration != s.files.generation;",
+   "replace": "const bool rebuilt = !preview.revision.has_value();",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*draws its document into the preview*",
+   "expect": "Node\\(panel\\)"
+  },
+  {
+   "id": "tools-ui-preview-input-always",
+   "what": "the preview's root takes the input outside interactive mode",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Canvas.cpp",
+   "find": "s_.view = PreviewView{{width, height}, s_.interactive};",
+   "replace": "s_.view = PreviewView{{width, height}, true};",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*preview pointer reaches*",
+   "expect": "PreviewActions\\(DocumentWorld\\(\\*product\\)\\)\\.empty\\(\\)"
+  },
+  {
+   "id": "tools-ui-preview-pointer-window-target",
+   "what": "the preview's pointer is put on the window's target, not the preview's",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/EditorView.cpp",
+   "find": "input.location = Picking::PointerLocation{*s.preview->target, position};",
+   "replace": "input.location = Picking::PointerLocation{GYO::Engine::Camera::CameraTarget{}, position};",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*preview pointer reaches*",
+   "expect": "actions\\.size\\(\\) == 1"
+  },
+  {
+   "id": "tools-ui-gizmo-canvas-offset",
+   "what": "the gizmo takes the canvas at the viewport's corner, not where world_ui fits it",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Canvas.cpp",
+   "find": "return {fit.offset.x, fit.offset.y, fit.size.x * fit.scale, fit.size.y * fit.scale};",
+   "replace": "return {0.0F, 0.0F, fit.size.x * fit.scale, fit.size.y * fit.scale};",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*gizmo agrees*",
+   "expect": "is not the canvas world_ui lays out"
+  },
+  {
+   "id": "tools-ui-gizmo-design-scale",
+   "what": "the gizmo takes one screen pixel per design pixel",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Canvas.cpp",
+   "find": "GizmoRectOf(element->rect), fit->scale / perPixel.x};",
+   "replace": "GizmoRectOf(element->rect), 1.0F};",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*gizmo agrees*",
+   "expect": "the gizmo meant"
+  },
+  {
+   "id": "tools-ui-window-replace-skips-prompt",
+   "what": "New and Open replace the document without asking about unsaved changes",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/EditorWindow.cpp",
+   "find": "if (auto now = s_.replace.Ask(guard_, std::move(replacement))) ReplaceNow(*now);",
+   "replace": "ReplaceNow(replacement);",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*waits for the unsaved prompt*",
+   "expect": "AskingBeforeReplace"
+  },
+  {
+   "id": "tools-ui-window-save-answer-ignores-failure",
+   "what": "the prompt's Save goes on when the save failed",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/EditorWindow.cpp",
+   "find": "            return view_.Call(op::kSave, NoArguments()).has_value();\n",
+   "replace": "            static_cast<void>(view_.Call(op::kSave, NoArguments()));\n            return true;\n",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*waits for the unsaved prompt*",
+   "expect": "a\\.ui_source\\.json"
+  },
+  {
+   "id": "tools-ui-unchosen-refused",
+   "what": "an import's asset id or a file not chosen yet is refused on save where its text reads as a path, as a path that did not resolve is",
+   "guards": [
+    "tools-port-declaration 7.8.3 (6), 7.8.4"
+   ],
+   "file": "tools/ui_editor/src/References.cpp",
+   "find": "if (reason->kind == BrokenKind::Unresolved && FS::ResolveNativeReference(documentPath, path)) {",
+   "replace": "if (FS::ResolveNativeReference(documentPath, path)) {",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*not chosen yet is saved as written*",
+   "expect": "a file not chosen yet is not refused"
+  },
+  {
+   "id": "tools-ui-preview-no-substitute",
+   "what": "an image whose file is not read is left without a picture in the preview",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Preview.cpp",
+   "find": "                element.textureAsset = std::move(id);\n",
+   "replace": "                static_cast<void>(id);\n",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*image file is added*",
+   "expect": "the substitute is one more texture"
+  },
+  {
+   "id": "tools-ui-gizmo-unsupported-drawn",
+   "what": "the window draws a gizmo for an element world_ui sizes by its content",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/gui/Canvas.cpp",
+   "find": "view_.root->spawnedCanvas != s_.canvas || GizmoUnsupported(element->rect)) {",
+   "replace": "view_.root->spawnedCanvas != s_.canvas) {",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*gizmo is off for an element*",
+   "expect": "a gizmo for an element sized by its content"
+  },
+  {
+   "id": "tools-ui-gizmo-source-held",
+   "what": "the gizmo takes an element whose position is read from a binding",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/GizmoMath.cpp",
+   "find": "    if (any(rect.positionSources)) return \"its position is read from a binding or a list item\";\n",
+   "replace": "",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*gizmo leaves alone*",
+   "expect": "a position read from a binding"
+  },
+  {
+   "id": "tools-ui-gizmo-fit-one-axis",
+   "what": "the gizmo takes an element sized by its content on the second axis",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/GizmoMath.cpp",
+   "find": "((*rect.fitContent)[0] || (*rect.fitContent)[1])",
+   "replace": "((*rect.fitContent)[0])",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*gizmo leaves alone*",
+   "expect": "a size from the content"
+  },
+  {
+   "id": "tools-ui-gizmo-max-held",
+   "what": "the gizmo takes an element whose size is held below a limit",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/GizmoMath.cpp",
+   "find": "if (any(rect.minSize) || any(rect.maxSize)) return",
+   "replace": "if (any(rect.minSize)) return",
+   "target": "gyo_ui_editor_tests",
+   "cases": "*gizmo leaves alone*",
+   "expect": "a size held below a limit"
+  },
+  {
+   "id": "tools-ui-set-rect-ignores-given",
+   "what": "ui.set_rect keeps the element's members instead of the ones given",
+   "guards": [
+    "tools-port-declaration 7.8.9 T4"
+   ],
+   "file": "tools/ui_editor/src/Operations.cpp",
+   "find": "        if (arguments.Has(name)) *member = Vec2Of(arguments.Array(name));\n",
+   "replace": "        static_cast<void>(name);\n        static_cast<void>(member);\n",
+   "target": "gyo_ui_editor_tests",
+   "cases": "ui.set_rect sets the members given*",
+   "expect": "rect\\.position\\.x == 11\\.0F"
+  },
+  {
+   "id": "tools-ui-preview-no-default-fonts",
+   "what": "the preview's World leaves world_default_fonts out: a character the document's font lacks is .notdef",
+   "guards": [
+    "tools-port-declaration 7.8.12 (v8-arch-gyo2-1217-526-font-as-recommended)"
+   ],
+   "file": "tools/ui_editor/src/gui/EditorWindow.cpp",
+   "find": "\"world_ui\", \"world_default_fonts\"};\n",
+   "replace": "\"world_ui\"};\n",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*engine's fallback fonts*",
+   "expect": "\\[ui-editor-preview-fallback\\]"
+  }
+ ]
+}

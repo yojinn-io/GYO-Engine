@@ -3,7 +3,7 @@
 更新：2026-10-20（v7.1 `log-contract`，D142）；2026-10-29 加 Match quality window failed。Owner：`object_fps_pvp`。**狀態：生效。**
 本文件取代 [protocol-v7](protocol-v7.zh-Hant.md) §1「日誌只加鍵」。計畫與決策見 [v7.1 log-contract](plans/v7.1/log-contract.md)。
 
-日誌與紀錄檔是 Client、Match、Gateway 和驗收工具（凍結的分析器、各 L2 的判定工具）之間的 Data Contract（AGENTS.md §8）。本契約規定哪些行受保護、怎麼改、怎麼驗證。Engine 不認識任何產品的行族（[trace](../architecture/trace.md) Design Invariant 6）；本契約整份在產品內，刪除產品時不必改公共層。
+日誌與紀錄檔是 Client、Match、Gateway 和驗收工具（凍結的分析器、各 L2 的判定工具）之間的 Data Contract（AGENTS.md §1-7）。本契約規定哪些行受保護、怎麼改、怎麼驗證。Engine 不認識任何產品的行族（[trace](../architecture/trace.md) Design Invariant 6）；本契約整份在產品內，刪除產品時不必改公共層。
 
 ## 1. 兩級行族
 

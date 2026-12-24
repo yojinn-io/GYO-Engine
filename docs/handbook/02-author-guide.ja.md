@@ -65,8 +65,7 @@ cmake --preset dev -DGYO_GAMES=my_game -DGYO_TOOLS=
 cmake --build --preset dev --target gyo_my_game
 ```
 
-> 注：`docs/creating_games.md` には master 時代の記述（`GYO::Engine`、`SDL_RENDERER` の components）が残っている。
-> gyo2 では上の形（個別の `GYO::*` と `gyo_product_units`）が正しい。
+ファイルの置き方、catalog の書き方、ゲームのコピーは [`docs/creating_games.md`](../creating_games.md) にもまとめてある（英語）。
 
 ## 2. `main` の形
 

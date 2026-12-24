@@ -51,6 +51,7 @@
 | `image` | — | no | 画像（RGBA8、最上段が先）と png の loader | [image](../architecture/target/v2/image.zh-Hant.md) |
 | `model` | — | no | モデルの CPU データ（節点、材質、skin mesh、clip）、姿勢の sample・blend・retarget、fbx の loader | [model](../architecture/target/v2/model.zh-Hant.md) |
 | `voxel_map` | — | no | ツールが焼いた分割 voxel 地図の読み込み、検証、展開 | [voxel-map](../architecture/target/v2/voxel-map.zh-Hant.md) |
+| `navigation` | — | no | ツールが焼いた歩ける面の読み込みと検証、最も近い歩ける点、経路の探索 | [navigation](../architecture/target/v2/navigation.zh-Hant.md) |
 
 `world_asset` を使う製品は、`WA::AssetOptions`（`contentRoot` と `executor`）を `description.options` に入れる
 （`games/object_connect/src/main.cpp:192`）。
@@ -86,6 +87,8 @@
 | `ui` | — | no | `gyo.ui` Data Contract、配置、実行時の木 | [ui](../architecture/target/v2/ui.zh-Hant.md) |
 | `world_ui` | ○ | no | World 側：`UiRoot`、`UiBindings`、`UiAction` Message、UI の入力 | [ui](../architecture/target/v2/ui.zh-Hant.md) |
 | `ui_render` | ○ | no | UI の描画リストと glyph atlas の変化を描画の World へ抜き出す | [ui](../architecture/target/v2/ui.zh-Hant.md) |
+| `default_fonts` | — | no | Engine の字体（BIZ UDPGothic、Noto Sans CJK TC）をプログラムの中にバイト列として持つ | [default-fonts](../architecture/target/v2/default-fonts.zh-Hant.md) |
+| `world_default_fonts` | ○ | follow | World を作るとき、Engine の字体を `UiText` の fallback に足す | [default-fonts](../architecture/target/v2/default-fonts.zh-Hant.md) |
 | `performance_overlay` | — | no | 性能表示のデータ（直近 120 フレームの間隔） | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |
 | `world_performance_overlay` | ○ | no | UI のある World でフレーム間隔を測る | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |
 | `performance_overlay_render` | ○ | no | フレーム間隔のグラフを描画の World で描く | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |
@@ -122,6 +125,7 @@
 | `sdl_audio` | ○ | 音の出力：mixer を作る、音の loader を登録、既定の再生装置を開く | [sdl](../architecture/target/v2/sdl.zh-Hant.md) |
 | `sdl_gpu` | ○ | `RenderCommands` を SDL_GPU で窓に描く（device、swapchain、texture、shader） | [sdl](../architecture/target/v2/sdl.zh-Hant.md) |
 | `cvtt` | ○ | 圧縮 texture と mip：ビルド時に png を ktx2（BC7／BC5）にする、ktx2 の loader | [cvtt](../architecture/target/v2/cvtt.zh-Hant.md) |
+| `recast` | — | 体が歩ける面を箱から作る（Recast）。`voxel_map_editor` だけが link する | [navigation](../architecture/target/v2/navigation.zh-Hant.md) |
 | `ink` | — | ink の物語（inkcpp）：台詞、選択肢、命令、外からの seed、セーブ | [ink](../architecture/target/v2/ink.zh-Hant.md) |
 | `imgui` | — | ツール用の Dear ImGui（CJK 字体入り） | — |
 | `world_imgui` | ○ | source World の Dear ImGui：context、入力と窓の供給、描画データの写し | — |

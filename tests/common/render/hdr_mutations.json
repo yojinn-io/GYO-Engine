@@ -422,8 +422,8 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
-      "replace": "    if (samples <= 1 && !antiAliased) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;",
+      "replace": "    if (samples <= 1 && !postProcessed) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Hdr 3D cameras*",
       "expect": "\\[re\\-hdr\\-picture\\]"

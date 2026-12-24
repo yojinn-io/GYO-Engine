@@ -42,6 +42,7 @@ GYO::Base ◄── GYO::Time ◄── GYO::WorldTime ──► GYO::Orchestrat
 | `RunOneFixedStep(world, schedule)`（公開樣板，參數是任何 `ExclusiveWorld<…>`） | `Tick`+1、`FixedTime.elapsed`+步長 → `ActiveTime`＝（步長、`FixedTime.elapsed`）→ 巢狀跑固定步那一張 → Ok 時 `ActiveTime` 換回每幀的值；Err 或例外直接往上傳、不換回（World 已中斷，D2 之後 Product 結束） |
 | `RewindFixedSteps(world, k)`（公開樣板） | `Tick`−k、`FixedTime.elapsed`−k×步長；累加器不動；k 超過 `Tick` 是斷言。之後呼叫 k 次 `RunOneFixedStep` 重跑（回滾宣告 7.2） |
 | `RestoreFixedTime(world, elapsed, overstep)`（`World&` 與 `ExclusiveWorld` 兩個多載） | 讀檔放回固定步的狀態：`elapsed` 與累加器的餘數；步長以這個 World 的設定為準。存檔的餘數 ≥ 這個 World 的步長時（例：32 Hz 存、64 Hz 讀），留 `餘數 % 步長`，多的整步記進 `VirtualTime.discarded`（不發 `TimeDiscarded`：放回不在 System 裡）；負的餘數是斷言。放回的時點見 WT-3。實作：第 7 步之前餘數 ≥ 步長是斷言中止（審查 S1） |
+| `FixedStepSkipped(fixed)`（`TimeTypes.hpp`，`constexpr`） | `pending > 0`：這一幀的時間交給了固定步，但 `RunFixedSteps` 沒取走（run 條件擋住、或沒掛）。只在固定步那一段之後、下一次 `AdvanceTime` 之前有意義。讀者：`AdvanceTime`（記 `NotDriven`）、net 的 `SyncClock`（Main/Last：這一幀沒走 tick 就離開同步、不動 `Tick`，下一個有走的幀 jump；依賴 Main/Last 在 FixedMainLoop 之後，`v8-arch-gyo2-depart-shot-flaky`）。暫停（`VirtualTime` 的量為 0）時 `pending` 是 0，算「有走」 |
 | `WorldTimeModule::TickWriters()` | 驅動 `Tick` 的 System 名單＝`{"RunFixedSteps"}`（L27；對時 System 在 Client 那一批加） |
 | `WorldTimeModule::Check` | 固定步那一張不存在時回報 `WT-E1`（`Check` 只在 Kernel 沒有啟動錯誤時跑，O-2）；`fixedStep=false` 時不需要那一張、不回報 |
 

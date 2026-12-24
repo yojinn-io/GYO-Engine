@@ -17,7 +17,7 @@ namespace {
 // two producers, plays across anchors, late plays, a full queue, no free voice,
 // saturation and a master gain change), recorded on the code before the control
 // layer rebuild (v8-engine-audio-control-baseline). The rebuild must keep it
-// bit-identical. If it differs, stop and report (AGENTS §14); never re-record it.
+// bit-identical. If it differs, stop and report (AGENTS §2-5); never re-record it.
 constexpr std::uint64_t kRecordedHash = 12184034990701221815ULL;
 
 Duration Ns(const std::int64_t ns) { return std::chrono::duration_cast<Duration>(std::chrono::nanoseconds(ns)); }

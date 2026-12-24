@@ -6,7 +6,7 @@ Owner：架構。程式：`engine/modules/camera/`（`GYO::Engine::Camera`，tar
 
 ## 一個例子
 
-Object_Connect 的畫面固定 1280×720。作者生成一個相機：bundle 帶 `Camera2d` 與 `Transform`（相機的視點；`Camera` 不會自己帶 `Transform`）。Kernel 在同一個同步點補上 `Camera`、`CameraTarget{0}`、正交的 `Projection`（`Default2d()`）與 `ComputedCamera`。作者把投影的縮放模式改成 `ScalingFixed{1280, 720}`。有人把視窗大小寫進 `CameraTargetSizes`（之後由子批 W 定的膠水寫；現在是作者或測試）之後，`UpdateCameras` 算出投影。玩家把視窗拉到 2560×1440，滑鼠在右下角：`ViewportToWorld2d(computed, 相機的 GlobalTransform, {2560, 1440})` 回 (640, −360)。節點 z=2、血管 z=1、背景 z=0：z 大的在前面（使用者選 (乙)）。
+Object_Connect 的畫面固定 1280×720。作者生成一個相機：bundle 帶 `Camera2d` 與 `Transform`（相機的視點；`Camera` 不會自己帶 `Transform`）。Kernel 在同一個同步點補上 `Camera`、`CameraTarget{0}`、正交的 `Projection`（`Default2d()`）與 `ComputedCamera`。作者把投影的縮放模式改成 `ScalingFixed{1280, 720}`。有人把視窗大小寫進 `CameraTargetSizes`（之後由子批 W 定的膠水寫；現在是作者或測試）之後，`UpdateCameras` 算出投影。玩家把視窗拉到 2560×1440，滑鼠在右下角：`ViewportToWorld2d(computed, 相機的 GlobalTransform, {2560, 1440})` 回 (640, −360)。節點 z=2、血管 z=1、背景 z=0：z 大的在前面（使用者選 B）。
 
 ## 1. 位置與依賴
 
@@ -25,7 +25,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 - **`Letterbox`**（R2b 的 2D 段加，可選元件）：相機照這個比例（寬：高）出畫面，不管目標是什麼形狀——`ComputedCamera::viewport` 是相機的區域（作者的 `Camera::viewport`，沒給是整個目標）裡置中、照這個比例的最大矩形；放不下的那一邊照原樣、另一邊四捨五入到整像素，剩下的像素兩邊平分（奇數的那一個給右、下）。目標其餘的部分留給清除色（黑邊；render 頁第 7 節）。配 `ScalingFixed` 同一個大小，就是固定解析度的遊戲（Object_Connect 的 1280×720）不拉伸地縮放；只用 `ScalingFixed` 是拉伸。**不改作者的 `Camera::viewport`**：它進雜湊，視窗大小每台機器不同，寫進去會讓兩台機器的摘要不一樣——所以算在推導值裡。寬或高不是正的有限數時相機 `valid == false`。Bevy 沒有內建（作者自己改 `Camera.viewport`，或用 `ScalingMode::AutoMin` 露出多的區域）；Godot 的 stretch aspect `keep` 是同一個規則〔知〕；master 的 UI 有 `FitDesignCanvas`（等比、置中）。
 - **縮放模式**：`ScalingWindowSize`（1 世界單位＝1 邏輯像素，再乘 `scale`）、`ScalingFixed{width, height}`（固定看到這麼大、會拉伸）。區域照 Bevy：以 `viewportOrigin` 定原點、乘 `scale`。其他四種 Bevy 的模式有點名的 Feature 時再加（加法、不破壞）。
 - **`ComputedCamera`**：`valid`、目標的物理大小、縮放比、實際用的視區（夾進目標，負的位置當 0）、`clipFromView`。只由 `UpdateCameras` 寫，**值（逐位元）不同才寫**，所以 `Changed<ComputedCamera>` 代表真的變了。目標大小未知或視區大小 0 時 `valid == false`。
-- **`CameraTargetSizes`**（Resource）：目標 id → 物理大小＋縮放比。是視窗與 render target 大小的**副本**，只拿來算投影（使用者同意，AGENTS §3）。寫的是擁有者那一側的膠水：主目標是 `window_camera`，render target 是 `world_render`（A1）；兩邊都經這個 Module 的 `WriteTargetSize`／`RemoveTargetSize`——逐位元相同不寫、沒有就不拿，所以 `CameraTargetSizes` 只在大小真的變了時才標成變了（設計審查 S-3：原本兩邊各抄一份比較）。每個 World 一開始是空的（準備函式「沒有才放」）；新建或替換的 World 要由膠水在第一輪寫一次（交子批 W）。雜湊不寫內容（視窗大小每台機器不同）。
+- **`CameraTargetSizes`**（Resource）：目標 id → 物理大小＋縮放比。是視窗與 render target 大小的**副本**，只拿來算投影（使用者同意，舊 AGENTS §3）。寫的是擁有者那一側的膠水：主目標是 `window_camera`，render target 是 `world_render`（A1）；兩邊都經這個 Module 的 `WriteTargetSize`／`RemoveTargetSize`——逐位元相同不寫、沒有就不拿，所以 `CameraTargetSizes` 只在大小真的變了時才標成變了（設計審查 S-3：原本兩邊各抄一份比較）。每個 World 一開始是空的（準備函式「沒有才放」）；新建或替換的 World 要由膠水在第一輪寫一次（交子批 W）。雜湊不寫內容（視窗大小每台機器不同）。
 - **`UpdateCameras`**：預設掛 `Main`／`PostUpdate`，在 set `CameraUpdate` 裡；不讀 `GlobalTransform`，和 `TransformPropagate` 沒有先後。每幀比較（Bevy 只在視窗事件時重算）。縮放比改變時不改作者給的視區（Bevy 會照比例改）。
 - **換算**（照 Bevy）：`WorldToViewport`、`ViewportToWorld`（從近平面出發、朝遠平面的射線，方向不正規化）、`ViewportToWorld2d`。位置是目標的邏輯像素、左上原點、+Y 向下、**含視區的偏移**（黑邊時把滑鼠的視窗座標直接傳進來）。失敗是 `ViewportConversionFailure`（E2）：`NoViewportSize`、`InvalidData`、`PastNearPlane`（NDC 深度 < 0）、`PastFarPlane`（> 1；透視相機**後面**的點也是這個，同 Bevy）。
 - **骨架關掉的 World**：用 `CameraOptions{schedule, stage}` 指名。

@@ -1059,8 +1059,8 @@
         "ui-wrap-binding-declaration 3.1"
       ],
       "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
-      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);",
-      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.text) < std::tie(b.font, b.sizeBits, b.align, b.text);",
+      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackRevision);",
+      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.text, b.fallbackRevision);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: line_break*",
       "expect": "\\[ui\\-wrap\\-breaks\\]"
@@ -2083,6 +2083,84 @@
       "expect": "\\[ui\\-press\\-focus\\]"
     },
     {
+      "id": "ui-expand-centred",
+      "what": "an expanded canvas is centred as a fitted one, not from the viewport's corner",
+      "guards": [
+        "ui-expand-declaration 4.1"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "return {scale, {}, {across > scale",
+      "replace": "return {scale, {(viewport.width - design.x * scale) * 0.5F, (viewport.height - design.y * scale) * 0.5F}, {across > scale",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-expand\\-fit\\]"
+    },
+    {
+      "id": "ui-expand-other-axis",
+      "what": "an expanded canvas is longer on the axis that sets the scale, so on neither",
+      "guards": [
+        "ui-expand-declaration 4.1"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "{across > scale ? viewport.width / scale : design.x,\n                            down > scale ? viewport.height / scale : design.y}",
+      "replace": "{down > scale ? viewport.width / scale : design.x,\n                            across > scale ? viewport.height / scale : design.y}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-expand\\-fit\\]"
+    },
+    {
+      "id": "ui-expand-layout-design-size",
+      "what": "the layout starts from the design size, not from the canvas as fitted",
+      "guards": [
+        "ui-expand-declaration 4.2"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "const Math::Rect root{0.0F, 0.0F, fit.size.x, fit.size.y};",
+      "replace": "const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-expand\\-anchors\\]"
+    },
+    {
+      "id": "ui-canvas-point-unscaled",
+      "what": "ToCanvasPoint takes the pointer's logical pixels as physical ones",
+      "guards": [
+        "ui-expand-declaration 4.2"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "    const Math::Vec2 pixels = ToViewportPixels(state, logicalPixels);\n",
+      "replace": "    const Math::Vec2 pixels{logicalPixels.x - state.viewportPosition.x, logicalPixels.y - state.viewportPosition.y};\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-canvas\\-point\\]"
+    },
+    {
+      "id": "ui-v7-expand-v6-accepted",
+      "what": "version 6 reads the expand scale mode",
+      "guards": [
+        "ui-expand-declaration 4.1"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (document.designCanvas.scaleMode == UiScaleMode::Expand && document.version < 7) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v7\\-version\\]"
+    },
+    {
+      "id": "ui-v7-written-fit",
+      "what": "the writer writes every document's scale mode as fit",
+      "guards": [
+        "ui-expand-declaration 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "writer.String(ScaleModeName(document.designCanvas.scaleMode));",
+      "replace": "writer.String(\"fit\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v7\\-written\\-back\\]"
+    },
+    {
       "id": "ui-v6-hovered-v5-accepted",
       "what": "version 5 reads a hovered background",
       "guards": [
@@ -2212,6 +2290,58 @@
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-slider\\-release\\-move\\]"
+    },
+    {
+      "id": "ui-text-fallback-dropped",
+      "what": "UiText lays a text out in its own font only: the fallback fonts are not tried",
+      "guards": [
+        "ui 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiText.cpp",
+      "find": "        if (fallback != font->second) fonts.push_back(fallback);\n",
+      "replace": "        (void)fallback;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout:*",
+      "expect": "\\[ui\\-text\\-fallback\\]"
+    },
+    {
+      "id": "ui-text-fallback-order-reversed",
+      "what": "a fallback font added later is tried before the ones added earlier",
+      "guards": [
+        "ui 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiText.cpp",
+      "find": "        fallbacks_.push_back(font->second);\n",
+      "replace": "        fallbacks_.insert(fallbacks_.begin(), font->second);\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout:*",
+      "expect": "\\[ui\\-text\\-fallback\\-order\\]"
+    },
+    {
+      "id": "ui-text-cache-key-no-fallbacks",
+      "what": "UiText's cache does not tell a layout made before the fallback order changed from one after",
+      "guards": [
+        "ui 4.4"
+      ],
+      "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
+      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackRevision);",
+      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout:*",
+      "expect": "\\[ui\\-text\\-fallback\\-cache\\]"
+    },
+    {
+      "id": "ui-text-fallback-revision-unchanged",
+      "what": "the fallback order's revision goes up when a font already in the order is added again (the order did not change)",
+      "guards": [
+        "ui 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiText.cpp",
+      "find": "        fallbacks_.push_back(font->second);\n        ++fallbackRevision_;\n    }\n",
+      "replace": "        fallbacks_.push_back(font->second);\n    }\n    ++fallbackRevision_;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout:*",
+      "expect": "\\[ui\\-text\\-fallback\\-cache\\-kept\\]"
     }
   ]
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 // What the tests of the item moves share (ItemRequestTests, SearchTests): a Match with the shipped content whose test
-// puts requests in its ledger's inbox (as the Match's AskItemRequests does with a Client's ItemRequest) and reads the
+// puts requests in its ItemInbox (as the Match's AskItemRequests does with a Client's ItemRequest) and reads the
 // results; the shipped character's slots (primary, secondary, four pockets, backpack) by number.
 
 #include "CarriedTestSupport.hpp"
@@ -12,7 +12,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -35,7 +37,8 @@ inline std::uint32_t AddPouch(K::World& world) {
 struct ItemMatch : PlayedMatch {
     std::uint64_t number = 100;
 
-    ItemMatch() : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver) { Run(3); }
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent())
+        : PlayedMatch(std::move(content), Survival(), 0, &WithItemDriver) { Run(3); }
 
     // A player at feet facing yaw, carrying the list.
     K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {
@@ -61,7 +64,7 @@ struct ItemMatch : PlayedMatch {
         const std::size_t before = World().Resource<ItemDriver>()->results.size();
         for (const auto& [actor, request, op] : asks) {
             const PW::Owner* owner = World().Get<PW::Owner>(actor);
-            World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{owner != nullptr ? owner->userId : actor, 0, request, op});
+            World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{owner != nullptr ? owner->userId : actor, 0, request, op});
         }
         for (int frame = 0; frame < 20 && World().Resource<ItemDriver>()->results.size() < before + asks.size(); ++frame) Run(1);
         const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;
@@ -89,18 +92,18 @@ struct ItemMatch : PlayedMatch {
     PW::PlayerInput LookAt(const K::EntityId player, const K::EntityId item) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::OnGround& lying = *World().Get<PW::OnGround>(item);
-        const Math::Vec3 centre = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[World().Get<PW::Item>(item)->definition].ground.size.y, 0.0F};
+        return LookAtPoint(player, lying.position + Math::Vec3{0.0F, 0.5F * rules.items[World().Get<PW::Item>(item)->definition].ground.size.y, 0.0F});
+    }
+    // The input that looks from the player's eye at a point.
+    PW::PlayerInput LookAtPoint(const K::EntityId player, const Math::Vec3 centre) {
+        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::PlayerBody& body = *World().Get<PW::PlayerBody>(player);
-        const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
-        PW::PlayerInput look;
-        look.present = 1;
-        look.yaw = std::atan2(d.x, d.z);
-        look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
-        return look;
+        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, centre);
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
-    void Use(const K::EntityId player, const K::EntityId item) {
-        const PW::PlayerInput look = LookAt(player, item);
+    void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }
+    // E for one step looking that way, then with E let go (the commands applied).
+    void UseLooking(const K::EntityId player, const PW::PlayerInput& look) {
         PW::PlayerInput press = look;
         press.Press(PW::kPressInteract, true);
         Steer(player, press);

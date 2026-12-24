@@ -90,9 +90,12 @@ struct HandInSession {
         match = BuildMatch(content, std::make_shared<HubLink>(serverEnds), seats, [c = clock] { return *c; }, 0, {}, 60, 0, {}, {}, adjust);
         clients.resize(static_cast<std::size_t>(endpoints));
     }
+    // The Client is built on the Match's stage (a Client World joins the Match World of its own leg).
     void Connect(const std::size_t endpoint, const std::uint64_t user) {
+        const std::optional<std::size_t> stage = content->FindStage(Match().Resource<PW::ThisLeg>()->leg.stageId);
+        REQUIRE(stage.has_value());
         clients[endpoint] = BuildClient(content, std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; },
-                                        0, 0, AddDriver);
+                                        0, 0, AddDriver, *stage);
     }
     // The Client closes (as a program whose window closes): the Match sees the connection end at once.
     void Close(const std::size_t endpoint) {
@@ -147,10 +150,10 @@ std::size_t Items(K::World& world) {
 
 const PW::SeatedPlayers& Seated(K::World& world) { return *world.Resource<PW::SeatedPlayers>(); }
 
-// The list with an entry the Match refuses (a seventh entry: a Nailer in the secondary slot).
+// The list with an entry the Match refuses (a last entry: a Nailer in the backpack's slot).
 std::vector<PW::CarriedItem> LoadoutWithRefusal() {
     std::vector<PW::CarriedItem> list = PlayerLoadout();
-    list.push_back({"nailer_v2", "secondary", 12, 0});
+    list.push_back({"nailer_v2", "backpack", 12, 0});
     return list;
 }
 
@@ -185,6 +188,16 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     REQUIRE(PW::CarriedOutCodec().decode(outReader, outBack));
     outBack.peer = out.peer;
     CHECK(outBack == out);
+    PW::CarriedOut failed{77, 6, {}, {}, PW::RoundResult::Failed};
+    bytes.clear();
+    N::NetWriter failedWriter(bytes);
+    PW::CarriedOutCodec().encode(failedWriter, failed);
+    N::NetReader failedReader(bytes);
+    REQUIRE(PW::CarriedOutCodec().decode(failedReader, outBack));
+    CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
+    bytes.back() = std::byte{2};
+    N::NetReader unknownReader(bytes);
+    CHECK_MESSAGE(!PW::CarriedOutCodec().decode(unknownReader, outBack), "[pvp-extract-wire] a result it does not know");
 
     bytes.clear();
     N::NetWriter longWriter(bytes);
@@ -225,15 +238,6 @@ std::vector<std::byte> BackpackHandIn(const std::uint16_t inside) {
     return bytes;
 }
 
-template <class Message>
-bool RoundTrip(const GYO::Engine::Net::Codec<Message>& codec, const Message& message, Message& back) {
-    std::vector<std::byte> bytes;
-    N::NetWriter writer(bytes);
-    codec.encode(writer, message);
-    N::NetReader reader(bytes);
-    return codec.decode(reader, back) && reader.Remaining() == 0;
-}
-
 } // namespace
 
 TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at most 8 deep and 65535 items in all") {
@@ -248,7 +252,7 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 2U, "[pvp-i4d-wire-version]");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 3U, "[pvp-i4d-wire-version] 3: how the round ended");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -302,7 +306,7 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     const K::EntityId player = PlayerOf(match, 1);
     CHECK_MESSAGE(Items(match) == 5, "[sv-seat-from-list] the list's five items, the refused one not made");
     CHECK(PW::ItemInSlot(match, player, 1) != 0);
-    CHECK(PW::ItemInSlot(match, player, 2) == 0);
+    CHECK(PW::ItemInSlot(match, player, 7) == 0);
     CHECK_MESSAGE(Seated(match).pending.empty(), "[sv-list-taken] the list is taken out once used");
     CHECK(Seated(match).waiting.empty());
     REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 30));
@@ -311,7 +315,7 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     CHECK_MESSAGE(receipt.intact, "[sv-receipt-intact]");
     REQUIRE(receipt.refused.size() == 1);
     CHECK_MESSAGE(receipt.refused[0].index == 5, "[sv-receipt-refused] the refused entry by its place in the list");
-    CHECK(receipt.refused[0].reason == "the item does not go in a slot of kind 'secondary'");
+    CHECK(receipt.refused[0].reason == "the item does not go in a slot of kind 'backpack'");
     CHECK_MESSAGE(session.FramesUntil([&] { return PW::OwnPlayer(session.Client(0)) == player; }, 60), "the Client controls the player made from its list");
 }
 
@@ -865,6 +869,51 @@ TEST_CASE("world: keep seat: EndRound for a player in its vacant seat: it depart
     CHECK(session.seats->Taken() == 0);
 }
 
+TEST_CASE("world: hand-in: a failed round is settled with nothing: what the player held stays as the death rules say, and the request is settled") {
+    for (const bool corpses : {false, true}) {
+        CAPTURE(corpses);
+        HandInSession session(1, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
+        const K::EntityId player = SeatUser(session, 0, 1, 195);
+        K::World& match = session.Match();
+        const std::set<K::EntityId> held = HeldSet(match, player);
+        REQUIRE(!held.empty());
+        match.ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Frame();
+        CHECK_MESSAGE(!match.Alive(player), "[pvp-extract-failed-settled] gone in that frame");
+        CHECK(Seated(match).byPeer.empty());
+        CHECK(Seated(match).leavingAsDead.empty());
+        CHECK(OrphanItems(match).empty());
+        const std::vector<K::EntityId> left = match.Keys<PW::Corpse>();
+        REQUIRE_MESSAGE(left.size() == (corpses ? 1U : 0U), "[pvp-extract-failed-corpse]");
+        if (corpses) CHECK_MESSAGE(HeldSet(match, left.front()) == held, "[pvp-extract-failed-corpse] all it held is there to be taken");
+        if (!corpses) CHECK_MESSAGE(Items(match) == 0, "[pvp-extract-failed-corpse] kept on it: gone with it");
+        REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+        const PW::CarriedOut& out = session.Driver(0).outs.front();
+        CHECK(out.request == 195);
+        CHECK_MESSAGE(out.result == PW::RoundResult::Failed, "[pvp-extract-failed-settled]");
+        CHECK_MESSAGE(out.items.empty(), "[pvp-extract-failed-empty] nothing is carried out");
+        CHECK_MESSAGE(Seated(match).settled.at(1).at(195).result == PW::RoundResult::Failed, "[pvp-extract-failed-settled] kept for a hand-in of it");
+    }
+}
+
+TEST_CASE("world: keep seat: a round that fails while its player is away: it leaves as dead, its items on a corpse, its user has left") {
+    HandInSession session(1, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 196);
+    K::World& match = session.Match();
+    const std::set<K::EntityId> held = HeldSet(match, player);
+    session.Close(0);
+    REQUIRE(session.FramesUntil([&] { return Vacant(match, 1); }, 60));
+    match.ResourceMut<EndRounds>()->failed.push_back(1);
+    session.Frames(2);
+    CHECK_MESSAGE(!match.Alive(player), "[pvp-extract-failed-away]");
+    CHECK(!Vacant(match, 1));
+    const std::vector<K::EntityId> left = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(left.size() == 1, "[pvp-extract-failed-away] what it held is on its corpse");
+    CHECK(HeldSet(match, left.front()) == held);
+    CHECK_MESSAGE(session.seats->Left(1), "[pvp-extract-failed-away]");
+    CHECK(session.seats->Taken() == 0);
+}
+
 TEST_CASE("world: keep seat: a settled game's items leave no orphan") {
     HandInSession session(1);
     SeatUser(session, 0, 1, 191);
@@ -1089,8 +1138,11 @@ std::vector<PW::CarriedItem> PackedLoadout() {
 
 TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a respawn, a leave and a settlement leave every item in one place") {
     HandInSession session(2);
-    const K::EntityId one = SeatUser(session, 0, 1, 211, PackedLoadout());
-    const K::EntityId two = SeatUser(session, 1, 2, 212, PackedLoadout());
+    // A second pack in a pocket, nails in it.
+    std::vector<PW::CarriedItem> loadout = PackedLoadout();
+    loadout.push_back(Entry("pack_basic", "pocket_3", 0, 0, {Entry("nail_ammo", "pack_5", 0, 9)}));
+    const K::EntityId one = SeatUser(session, 0, 1, 211, loadout);
+    const K::EntityId two = SeatUser(session, 1, 2, 212, loadout);
     K::World& match = session.Match();
     REQUIRE(session.Driver(0).receipts.size() == 1);
     const PW::CarriedReceived& receipt = session.Driver(0).receipts.front();
@@ -1098,20 +1150,20 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
     REQUIRE_MESSAGE(receipt.refused.size() == 2, "[pvp-i4d-receipt-index]");
     CHECK_MESSAGE(receipt.refused[0].index == 3U, "[pvp-i4d-receipt-index] the ghost inside the backpack: fourth in pre-order");
     CHECK_MESSAGE(receipt.refused[1].index == 6U, "[pvp-i4d-receipt-index] the ghost after the backpack: past all it holds");
-    CHECK_MESSAGE(Items(match) == 2 * 5U, "each player's five: the Nailer, the backpack and its two, the stack");
+    CHECK_MESSAGE(Items(match) == 2 * 7U, "each player's seven: the Nailer, each pack and what is in it, the stack");
     CheckPlaces(match, "entered");
     // User 1 dies and respawns.
     const std::uint64_t diedAt = TickOf(match);
     match.GetMut<PW::PlayerCombat>(one)->life = object_fps_pvp::sim::LifeState::Dead;
     match.GetMut<PW::PlayerCombat>(one)->respawnTick = diedAt + 8;
     REQUIRE(session.FramesUntil([&] { return match.Get<PW::PlayerCombat>(one)->life == object_fps_pvp::sim::LifeState::Alive; }, 60));
-    CHECK(Items(match) == 2 * 5U);
+    CHECK(Items(match) == 2 * 7U);
     CheckPlaces(match, "respawned");
     // User 2 leaves: its player departs with all it holds, what is inside its backpack too.
     Leave(match, 2);
     session.Frames(2);
     CHECK(!match.Alive(two));
-    CHECK_MESSAGE(Items(match) == 5U, "[pvp-i4d-depart-tree] user 2's five went");
+    CHECK_MESSAGE(Items(match) == 7U, "[pvp-i4d-depart-tree] user 2's seven went");
     CheckPlaces(match, "left");
     // User 1's game ends: what it carries out is the tree, each level in its slots' order, the refused ghost not in it.
     match.ResourceMut<EndRounds>()->users.push_back(1);
@@ -1125,9 +1177,9 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
     CHECK(out.refused[0].index == 3U);
     CHECK(out.refused[1].index == 6U);
     const std::vector<PW::CarriedItem> expected = {
-        Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
+        Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60), Entry("pack_basic", "pocket_3", 0, 0, {Entry("nail_ammo", "pack_5", 0, 9)}),
         Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_3", 4, 0)})};
-    CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree]");
+    CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree] [pvp-pack-full-carried]");
 }
 
 namespace {
@@ -1143,13 +1195,15 @@ K::EntityId RootOf(K::World& world, K::EntityId item) {
 
 // Conservation with deaths and departures (inventory-i4-death declaration 7.2): four users on the field play a seeded
 // random sequence of deaths (a fall), LeaveMatch, connections that end and come back with another request (refused to
-// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse. Every
-// frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
+// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse; and the
+// same with rounds that fail among them (pvp-extraction-loop declaration J4), a sequence of its own: a failed user does
+// not come back, so that one need not get to a refusal. Every frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
 // settled, or (where the rules keep the items on the player) left as dead; where the rules leave a corpse, an item of a
 // player that left is on a corpse.
 TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and settlements, keeping the items or leaving corpses") {
-    for (const bool corpses : {false, true}) {
+    for (const auto& [corpses, failing] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
         CAPTURE(corpses);
+        CAPTURE(failing);
         HandInSession session(4, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
         K::World& match = session.Match();
         for (std::size_t i = 0; i < 4; ++i) SeatUser(session, i, i + 1, 400 + i);
@@ -1161,6 +1215,8 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
         std::size_t leaves = 0;
         std::size_t refusals = 0;
         std::size_t settlements = 0;
+        std::size_t failures = 0;
+        std::set<std::uint64_t> failed;  // users whose round failed: where corpses are left, none of their items goes
         for (int frame = 0; frame < 900; ++frame) {
             // Where each item is before the frame.
             // Where each item is before the frame: the user of the player at the top of its tree (0: a corpse, the
@@ -1206,6 +1262,13 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
                     ++settlements;
                 }
                 break;
+            case 5:
+                if (failing && player != 0) {
+                    match.ResourceMut<EndRounds>()->failed.push_back(user);
+                    failed.insert(user);
+                    ++failures;
+                }
+                break;
             default: break;
             }
             for (auto it = comingBack.begin(); it != comingBack.end();) {
@@ -1229,14 +1292,16 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
                 REQUIRE_MESSAGE(owner != 0, "[pvp-i4death-conservation] only a player's items leave the World, item " << id << ", frame " << frame);
                 const bool settled = Seated(match).settled.contains(owner);
                 const bool leftAsDead = !corpses && session.seats->Left(owner);
+                CHECK_MESSAGE(!(corpses && failed.contains(owner)), "[pvp-extract-conservation] a failed player's item " << id << " gone, frame " << frame);
                 CHECK_MESSAGE((settled || leftAsDead), "[pvp-i4death-conservation] item " << id << " gone with user " << owner << ", frame " << frame);
             }
         }
         // The sequence did what it is for (seed-fixed: a change of the rules that stops one of these shows here).
         CHECK(deaths > 0);
         CHECK(leaves > 0);
-        CHECK(refusals > 0);
+        if (!failing) CHECK(refusals > 0);
         CHECK(settlements > 0);
+        if (failing) CHECK(failures > 0);
         if (corpses) CHECK_MESSAGE(!match.Keys<PW::Corpse>().empty(), "[pvp-i4death-conservation] corpses left");
         CHECK(OrphanItems(match).empty());
     }
@@ -1246,7 +1311,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
     PW::ItemRequest back;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
-    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed}) {
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
@@ -1259,7 +1324,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the three, a refusal past the twelve (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the three, a refusal past the fourteen (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -1271,9 +1336,10 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     };
     CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
     CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "the byte after the number is the refusal");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{13}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{14}), "the byte after the number is the refusal");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{15}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
+    CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotEmpty) == 13U, "[pvp-pack-not-empty] added last: the others' numbers stay");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;
     N::NetWriter writer(bytes);
@@ -1285,37 +1351,11 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     CHECK_MESSAGE(bytes.at(8) == std::byte{1}, "[pvp-i4m-wire-done-zero] the first refusal: 1");
 }
 
-TEST_CASE("world: search: the codecs read back what they write; a Revealed not sorted, with a repeat or longer than its bytes does not read") {
+TEST_CASE("world: search: the codec reads back what it writes") {
+    // What was revealed has no wire form (inventory-i4-ui Q4: it is sent as the items).
     const PW::Searching searching{0x0102030405060708ULL, 0x1112131415161718ULL};
     PW::Searching searchingBack;
     CHECK_MESSAGE((RoundTrip(PW::SearchingCodec(), searching, searchingBack) && searchingBack == searching), "[pvp-i4s-wire-round-trip] Searching");
-    PW::Revealed revealed;
-    revealed.Add(7, 30);
-    revealed.Add(5, 40);
-    revealed.Add(7, 10);
-    PW::Revealed revealedBack;
-    CHECK_MESSAGE((RoundTrip(PW::RevealedCodec(), revealed, revealedBack) && revealedBack == revealed), "[pvp-i4s-wire-round-trip] Revealed");
-    CHECK(revealedBack.Has(7, 10));
-    CHECK(RoundTrip(PW::RevealedCodec(), PW::Revealed{}, revealedBack));
-    CHECK(revealedBack.items.empty());
-    const auto reads = [](const std::vector<std::pair<K::EntityId, K::EntityId>>& items, const std::uint32_t count) {
-        std::vector<std::byte> bytes;
-        N::NetWriter writer(bytes);
-        writer.Value(count);
-        for (const auto& [root, item] : items) {
-            writer.Value(root);
-            writer.Value(item);
-        }
-        N::NetReader reader(bytes);
-        PW::Revealed back;
-        return PW::RevealedCodec().decode(reader, back);
-    };
-    CHECK(reads({{1, 2}, {1, 3}}, 2));
-    CHECK_MESSAGE(reads({{1, 3}, {2, 1}}, 2), "[pvp-i4s-wire-sorted] by holder, then item");
-    CHECK_MESSAGE(!reads({{1, 3}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] not sorted");
-    CHECK_MESSAGE(!reads({{1, 2}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] a repeat");
-    CHECK_MESSAGE(!reads({{1, 2}}, 2), "[pvp-i4s-wire-count] more than its bytes hold");
-    CHECK_MESSAGE(!reads({}, 0xFFFFFFFFU), "[pvp-i4s-wire-count] a count past the bytes is not allocated");
 }
 
 TEST_CASE("world: item requests: a step queue gives what was put, in order, and only once") {
@@ -1329,7 +1369,7 @@ TEST_CASE("world: item requests: a step queue gives what was put, in order, and 
     CHECK_MESSAGE(queue.TakeAll().empty(), "[i4q-step-queue] taken once");
 }
 
-TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {
+TEST_CASE("world: item requests: the record keeps each user's latest 256 results, the oldest dropped first") {
     PW::ItemRequestRecord record;
     record.Keep(1, {500, PW::ItemRefusal::SlotTaken, 0});
     record.Keep(2, {500, std::nullopt, 3});

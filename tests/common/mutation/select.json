@@ -1,0 +1,55 @@
+{
+  "description": "The tunable numbers of selection.py (v8-arch-gyo2-harness-mutation-select 4.4): an author changes them here, not in the program. cap_per_file is 10.8's 7 (calibrated at milestones by the miss rate); line_share is the least share of the cap kept for the changed lines (10.8: at least half); counted_* say which changed files the cap counts (program files: sources and tests); fixture_ignored_* say which changed files in a test directory are not a fixture of its executable; test_directory_names are the directory names whose files count as test files; document_directories hold documents, which no source of the selection reads as code; document_extensions name documents anywhere (neither is a fixture of a command); test_helpers are the files (fnmatch patterns) in a test directory that tests import to run, not products, so no mutant is generated on them (v8-arch-gyo2-harness-mutation-python revision 3); operator_order is the order of generated mutants (an operator with usefulness_threshold classified survivors in the ledgers is ranked by its share of test gaps, in the places of the ranked ones); auto_timeout is a generated mutant's check timeout in seconds.",
+  "cap_per_file": 7,
+  "line_share": 0.5,
+  "counted_extensions": [
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".h",
+    ".hh",
+    ".hpp",
+    ".inl",
+    ".ipp",
+    ".mm",
+    ".py",
+    ".cmake",
+    ".hlsl",
+    ".hlsli",
+    ".go"
+  ],
+  "counted_names": [
+    "CMakeLists.txt"
+  ],
+  "fixture_ignored_extensions": [
+    ".py",
+    ".md",
+    ".cmake"
+  ],
+  "fixture_ignored_names": [
+    "CMakeLists.txt"
+  ],
+  "operator_order": [
+    "relational",
+    "logical",
+    "arithmetic",
+    "constant",
+    "return"
+  ],
+  "usefulness_threshold": 20,
+  "auto_timeout": 900,
+  "test_directory_names": [
+    "tests",
+    "test"
+  ],
+  "document_directories": [
+    "docs"
+  ],
+  "document_extensions": [
+    ".md"
+  ],
+  "test_helpers": [
+    "tests/common/ci/game_copy_integration.py"
+  ]
+}

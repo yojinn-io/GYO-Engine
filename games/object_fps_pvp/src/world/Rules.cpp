@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
 #include "world/ContentText.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -26,7 +27,7 @@ inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/14";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/16";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
@@ -74,6 +75,7 @@ constexpr RuleKind kRuleKinds[] = {
     Kind<&RuleTables::teammates, &sim::ParseTeammateRules>("teammates", kNoEnd),
     Kind<&RuleTables::departure, &sim::ParseDepartureRules>("departure", kNoEnd),
     Kind<&RuleTables::search, &sim::ParseSearchRules>("search", kBothEnds),
+    Kind<&RuleTables::timeLimit, &sim::ParseTimeLimitRules>("time_limit", kNoEnd),
 };
 inline constexpr std::size_t kKindCount = std::size(kRuleKinds);
 static_assert(kKindCount <= 32, "RuleLayer::kinds has a bit per kind");
@@ -324,7 +326,8 @@ RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const st
     return tables;
 }
 
-std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items) {
+std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items,
+                          const std::vector<LootTable>& loot) {
     K::Hasher h;
     HashValue(h, std::string(kRulesDigestTag));
     for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);
@@ -332,6 +335,8 @@ std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::Weapo
     for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);
     HashValue(h, static_cast<std::uint64_t>(items.size()));
     for (const sim::ItemDefinition& item : items) HashValue(h, ItemDigest(item));
+    HashValue(h, static_cast<std::uint64_t>(loot.size()));
+    for (const LootTable& table : loot) HashValue(h, table);
     return Digest64(h);
 }
 

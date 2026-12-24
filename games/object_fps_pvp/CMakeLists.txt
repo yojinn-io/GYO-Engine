@@ -43,11 +43,16 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/FocusCard.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
+    src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
+    src/present/RoundTexts.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BlockColors.cpp
+    src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
@@ -65,6 +70,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/SearchRules.cpp
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
+    src/sim/TimeLimitRules.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -72,6 +78,7 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
+    src/character/CharacterDefinition.cpp
     src/character/CharacterRig.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -82,6 +89,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp
@@ -94,9 +102,13 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemContentJson.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
+    src/world/Loot.cpp
+    src/world/LootChests.cpp
     src/world/MoveItems.cpp
+    src/world/WearItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
@@ -104,6 +116,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/RoundEnd.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -117,7 +130,7 @@ endif()
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
-    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
+    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
     SOURCES
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
@@ -125,9 +138,13 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
     src/client/DepartureView.cpp
+    src/client/CorpseView.cpp
     src/client/FixtureView.cpp
+    src/client/GameEnd.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
+    src/client/InventoryScreen.cpp
+    src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
@@ -139,10 +156,12 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
+    src/client/RoundPage.cpp
     src/client/Save.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp
-    src/client/SoloScreen.cpp)
+    src/client/SoloScreen.cpp
+    src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
 if(MSVC)

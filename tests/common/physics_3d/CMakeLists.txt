@@ -33,49 +33,18 @@ endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_physics_3d_links)
 
 # Compile-failure sample (section 4.5): a spatial query whose Query lacks Without<Kernel::ChildOf> does not compile.
-# One source, built at configure time per variant; the control must compile, and the variant must fail with a
-# static assertion's failure that names its marker (tests/common/support/ExpectStaticAssert.cmake). NO_CACHE: runs
-# on every configure; the sample and the physics_3d headers are configure dependencies.
-include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectStaticAssert.cmake")
+# One source, built per variant by a test on every run (tests/common/support/CompileFailSample.cmake); the control
+# must compile, and the variant must fail with a static assertion's failure that names its marker
+# (tests/common/support/ExpectStaticAssert.cmake).
+include("${GYO_REPOSITORY_ROOT}/tests/common/support/CompileFailSample.cmake")
 function(gyo_physics_3d_compile_fail_samples)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/SpatialQuerySample.cpp")
-    # The include directories GYO::Physics3d gives the headers the sample uses.
-    set(includes "${GYO_REPOSITORY_ROOT}/engine/modules/physics_3d/include;${GYO_REPOSITORY_ROOT}/engine/modules/transform/include;${GYO_REPOSITORY_ROOT}/engine/ecs/kernel/include;${GYO_REPOSITORY_ROOT}/engine/ecs/entity_store/include;${GYO_REPOSITORY_ROOT}/engine/core/base/include;${GYO_REPOSITORY_ROOT}/engine/core/math/include")
-    set(flags)
-    if(MSVC)
-        set(flags /Zc:preprocessor /permissive-)
-    endif()
-    file(GLOB headers "${GYO_REPOSITORY_ROOT}/engine/modules/physics_3d/include/engine/physics_3d/*.hpp")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}" ${headers})
-    try_compile(accepted SOURCES "${source}"
-        CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-        COMPILE_DEFINITIONS -DGYO_PHYSICS3D_SAMPLE_ACCEPTED ${flags}
-        CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-        OUTPUT_VARIABLE accepted_output
-        NO_CACHE)
-    if(NOT accepted)
-        message(FATAL_ERROR "physics_3d.compile_fail_sample: the control did not compile, so a sample "
-            "cannot tell its own failure from a broken setup:\n${accepted_output}")
-    endif()
-    set(summary "control compiled")
-    foreach(variant IN ITEMS NO_WITHOUT_CHILD_OF:GYO_PHYSICS3D_REQUIRE_WITHOUT_CHILD_OF)
-        string(REPLACE ":" ";" parts "${variant}")
-        list(GET parts 0 name)
-        list(GET parts 1 marker)
-        try_compile(rejected SOURCES "${source}"
-            CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-            COMPILE_DEFINITIONS -DGYO_PHYSICS3D_SAMPLE_${name} ${flags}
-            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-            OUTPUT_VARIABLE rejected_output
-            NO_CACHE)
-        if(rejected)
-            message(FATAL_ERROR "physics_3d.compile_fail_sample: variant ${name} compiled; "
-                "a spatial query no longer requires Without<Kernel::ChildOf>")
-        endif()
-        gyo_expect_static_assert_failure(physics_3d.compile_fail_sample ${name} ${marker} "${rejected_output}")
-        string(APPEND summary "; ${name} rejected with ${marker}")
-    endforeach()
-    message(STATUS "physics_3d.compile_fail_sample (try_compile): ${summary}")
+    gyo_compile_fail_sample(physics_3d.compile_fail_sample
+        SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/SpatialQuerySample.cpp"
+        CONTROL GYO_PHYSICS3D_SAMPLE_ACCEPTED PREFIX GYO_PHYSICS3D_SAMPLE_
+        REASON "a spatial query no longer requires Without<Kernel::ChildOf>"
+        INCLUDES "${GYO_REPOSITORY_ROOT}/engine/modules/physics_3d/include" "${GYO_REPOSITORY_ROOT}/engine/modules/transform/include"
+            "${GYO_REPOSITORY_ROOT}/engine/ecs/kernel/include" "${GYO_REPOSITORY_ROOT}/engine/ecs/entity_store/include"
+            "${GYO_REPOSITORY_ROOT}/engine/core/base/include" "${GYO_REPOSITORY_ROOT}/engine/core/math/include"
+        VARIANTS NO_WITHOUT_CHILD_OF:GYO_PHYSICS3D_REQUIRE_WITHOUT_CHILD_OF)
 endfunction()
 gyo_physics_3d_compile_fail_samples()

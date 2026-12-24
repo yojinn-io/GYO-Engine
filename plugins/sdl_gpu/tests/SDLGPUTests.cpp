@@ -18,8 +18,10 @@
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 
 #include "EmbeddedShaders.hpp"
+#include "GPUDevice.hpp"
 #include "PresentModes.hpp"
 #include "TestShaders.hpp"
+#include "Validation.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -165,6 +167,34 @@ TEST_CASE("sdl_gpu shaders: the bloom passes' built-in shaders use what render's
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the depth of field passes' built-in shaders use what render's ABI says") {
+    struct Expected {
+        std::string_view source;
+        std::uint32_t inputs;
+    };
+    for (const Expected& e : {Expected{Abi::kDepthOfFieldGaussianFragmentSource, Abi::kDepthOfFieldGaussianInputs},
+                              Expected{Abi::kDepthOfFieldBokehFirstFragmentSource, Abi::kDepthOfFieldBokehFirstInputs},
+                              Expected{Abi::kDepthOfFieldBokehSecondFragmentSource, Abi::kDepthOfFieldBokehSecondInputs}}) {
+        const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(e.source)));
+        REQUIRE_MESSAGE(shader != nullptr, "[sg-dof-embedded] " << e.source << " is embedded");
+        const G::ShaderResources& r = shader->resources;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == e.inputs && r.uniformBuffers == 1),
+                      "[sg-dof-abi] " << e.source << ": a fragment stage, a sampler per input, its parameters");
+        CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0), "[sg-dof-no-storage] " << e.source);
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-dof-compiled] at least one format is embedded");
+    }
+}
+
+TEST_CASE("sdl_gpu shaders: the motion blur pass's built-in shader uses what render's ABI says") {
+    const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kMotionBlurFragmentSource)));
+    REQUIRE_MESSAGE(shader != nullptr, "[sg-motion-blur-embedded] motion_blur.frag is embedded");
+    const G::ShaderResources& r = shader->resources;
+    CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == Abi::kMotionBlurInputs && r.uniformBuffers == 1),
+                  "[sg-motion-blur-abi] a fragment stage, a sampler per input (picture, motion, depth), its parameters");
+    CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0 && !shader->compiled.empty()),
+                  "[sg-motion-blur-compiled] no storage; at least one format is embedded");
+}
+
 TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
     const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
     const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));
@@ -259,6 +289,33 @@ TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain t
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, true, false) == SM::Immediate, "[sg-present-immediate] IMMEDIATE without MAILBOX");
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, false, true) == SM::Mailbox, "[sg-present-mailbox] then MAILBOX");
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, false, false) == SM::Vsync, "[sg-present-last-vsync] then VSYNC");
+}
+
+TEST_CASE("sdl_gpu validation: the option when given, else GYO_GPU_VALIDATION") {
+    for (const bool asked : {false, true}) {
+        for (const char* const environment : {static_cast<const char*>(nullptr), "", "0", "1"}) {
+            CHECK_MESSAGE(G::ValidationFrom(asked, environment) == asked, "[sg-validation-given] a given option is kept");
+        }
+    }
+    const std::optional<bool> unset;
+    CHECK_MESSAGE(!G::ValidationFrom(unset, nullptr), "[sg-validation-unset] neither: off");
+    CHECK_MESSAGE(!G::ValidationFrom(unset, ""), "[sg-validation-empty] empty: off");
+    CHECK_MESSAGE(!G::ValidationFrom(unset, "0"), "[sg-validation-zero] \"0\": off");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "1"), "[sg-validation-one] \"1\": on");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "true"), "[sg-validation-other] any other value: on");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "00"), "[sg-validation-not-zero] only \"0\" is off");
+}
+
+// The adapter reads the variable through SDL (GPUDevice::ValidationWith). Skipped in other runs: they need the variable
+// set (ctest sdl_gpu.validation_on and sdl_gpu.validation_off set it and run them with --no-skip).
+TEST_CASE("sdl_gpu validation_on: GYO_GPU_VALIDATION=1 turns it on where the option is unset" * doctest::skip()) {
+    CHECK_MESSAGE(G::GPUDevice::ValidationWith(std::nullopt), "[sg-validation-env-on] the variable turns it on");
+    CHECK_MESSAGE(!G::GPUDevice::ValidationWith(false), "[sg-validation-env-on-given] a given false is kept");
+}
+
+TEST_CASE("sdl_gpu validation_off: GYO_GPU_VALIDATION=0 leaves it off where the option is unset" * doctest::skip()) {
+    CHECK_MESSAGE(!G::GPUDevice::ValidationWith(std::nullopt), "[sg-validation-env-off] the variable leaves it off");
+    CHECK_MESSAGE(G::GPUDevice::ValidationWith(true), "[sg-validation-env-off-given] a given true is kept");
 }
 
 } // namespace GYO::Plugins::SDLGPU

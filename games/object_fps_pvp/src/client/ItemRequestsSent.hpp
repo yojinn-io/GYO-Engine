@@ -1,7 +1,8 @@
 #pragma once
 
 // The Client's item requests (inventory-i4-move declaration 4.7). The drop key asks the authority to drop the item in
-// the own player's hand (an ItemOp Drop): the request is an ItemRequest message, and the authority's result comes back
+// the own player's hand (an ItemOp Drop), and the inventory page asks its moves, splits and drops (inventory-i4-ui
+// declaration 4.3; the ops come through the exchange from the Frame World): the request is an ItemRequest message, and the authority's result comes back
 // as an ItemRequestResult, which ends its wait.
 //
 //   Sim World   the request goes to the Match. Those still waiting when the World goes are handed on
@@ -28,7 +29,8 @@ namespace object_fps_pvp::client {
 // How many of the latest results a World keeps for what shows them.
 inline constexpr std::size_t kRecentItemResults = 16;
 
-// dropAsked: a step took a press of the drop key (WriteStepInput, WriteLocalInput) not yet asked for. next: the next
+// dropAsked: a step took a press of the drop key (WriteStepInput, WriteLocalInput) not yet asked for. asked: the ops the
+// inventory page asked (through the exchange), not yet sent, oldest first. next: the next
 // request's number (drawn at random when the World is made: a Client run again does not reuse its numbers). match and
 // pending: the match the waiting requests went to and those requests, oldest first; carried: what the Sim World before
 // left waiting, until this one sends it again or drops it (another match; kept while the match has no id). recent: the
@@ -36,6 +38,7 @@ inline constexpr std::size_t kRecentItemResults = 16;
 struct ClientItemRequests final {
     static constexpr bool kInSummary = false;
     bool dropAsked = false;
+    std::vector<world::ItemOp> asked;
     std::uint64_t next = 0;
     std::uint64_t match = 0;
     std::vector<world::ItemRequest> pending;
@@ -43,7 +46,10 @@ struct ClientItemRequests final {
     std::vector<world::ItemRequestResult> recent;
 };
 
-// The resource and its Systems (Main/Update); with an exchange (a Sim World), the hand-over through it.
-void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange* exchange);
+// The resource and its Systems (Main/Update): every Client World.
+void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup);
+// A Sim World's hand-over through the exchange (after BuildItemRequests): what the Sim World before left waiting is
+// taken when this one is made; what waits when it goes is put for the next.
+void HandOverItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange& exchange);
 
 } // namespace object_fps_pvp::client

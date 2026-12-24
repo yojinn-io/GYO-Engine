@@ -5,20 +5,19 @@
 // (world/PvpWorld.hpp); the Client predicts the movement and the weapon of its own player and takes the rest from
 // the Match.
 
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
-#include "object_fps_pvp/sim/BodySize.hpp"
-#include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
-#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -32,10 +31,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace object_fps_pvp::character {
-struct CharacterRig;
-}
 
 namespace object_fps_pvp::world {
 
@@ -71,6 +66,8 @@ struct PlayerCombat final {
     std::uint32_t lives = 1;
     // The tick this life (or this death) began.
     std::uint64_t lifeTick = 0;
+    // The tick the death rules' wait after this death is over (after_death): the player respawns, or its round ends
+    // (world/RoundEnd.hpp).
     std::uint64_t respawnTick = 0;
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
@@ -93,7 +90,8 @@ struct Shootable final {
 };
 
 // The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
-// core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
+// core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
+// the number means); distance, how far the shot first met the target; kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
 // damage; kind Miss, target 0.
 struct ShotRecord final {
     std::uint64_t tick = 0;
@@ -105,14 +103,33 @@ struct ShotRecord final {
     friend bool operator==(const ShotRecord&, const ShotRecord&) = default;
 };
 
-// The hits a player took in this life: the tick of the last, how many, who and where (written only at the Match;
-// the hit feedback and the hit sounds read it).
-struct HitRecord final {
+// One hit a player took: when, by whom, where (the number of the part in its own kind's list).
+struct Hit final {
     std::uint64_t tick = 0;
-    std::uint32_t hits = 0;
     K::EntityId attacker = 0;
     sim::HitPart part = sim::HitPart::None;
-    friend bool operator==(const HitRecord&, const HitRecord&) = default;
+    friend bool operator==(const Hit&, const Hit&) = default;
+};
+
+// The hits a player took in this life, in order (written only at the Match, through Net::ApplyDiff: a hit is added, a
+// new life clears them; the net Module sends these changes, not the whole list). The hit feedback, the hit sounds, the
+// kill mark and the animation read it.
+struct HitLog final {
+    // Of the wire's meaning (net's FieldCodec). 2: Hit::part is a number of the struck player's kind's parts, no fixed
+    // head, body and leg (limb-damage-data declaration 7); the bytes are as in 1.
+    static constexpr std::uint32_t kNetVersion = 2;
+    std::vector<Hit> hits;
+    struct Diff final {
+        enum class Op : std::uint8_t { Add, Clear };
+        Op op = Op::Add;
+        Hit hit;
+    };
+    // Add appends diff.hit, Clear empties the list; both always apply.
+    static bool ApplyDiff(HitLog& log, const Diff& diff);
+    [[nodiscard]] std::uint32_t Count() const noexcept { return static_cast<std::uint32_t>(hits.size()); }
+    // The newest hit (nullptr: none in this life).
+    [[nodiscard]] const Hit* Last() const noexcept { return hits.empty() ? nullptr : &hits.back(); }
+    friend bool operator==(const HitLog&, const HitLog&) = default;
 };
 
 // When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
@@ -149,6 +166,14 @@ struct Owner final {
     std::uint64_t userId = 0;
     friend bool operator==(const Owner&, const Owner&) = default;
 };
+
+// Which kind of character an entity is: its place in the table of kinds (GameRules::characters, KindOf). Every
+// character has it from its spawn, and it never changes. Decision data the authority writes, replicated to everyone.
+struct CharacterKindId final {
+    std::uint8_t value = 0;
+    friend bool operator==(const CharacterKindId&, const CharacterKindId&) = default;
+};
+void HashValue(K::Hasher& h, const CharacterKindId& v);
 
 // The name a player signed in with (display-name declaration 5.1; empty: none, a display shows PlayerLabel's
 // fallback). The Match gives it (NamePlayers) and every Client receives it; no rule reads it, so it is not decision
@@ -227,7 +252,7 @@ private:
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
-void HashValue(K::Hasher& h, const HitRecord& v);
+void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const DepartureRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
@@ -294,13 +319,22 @@ struct ActiveItem final {
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 
-// A player picked a weapon up at this step (a decision message: written by the authority's MoveItems, in ascending
-// actor order). SwitchWeapons, the one writer of a change of weapons, reads it the next step: an empty-handed player
-// whose own slot then holds that weapon begins to take it out, as of the step it was picked up.
+// A player took a weapon at this step: picked it up, or put it in one of its weapon slots by a request, from anywhere but
+// another of them (a decision message: written by the authority's MoveItems, in ascending actor order, at most one a
+// player and step). SwitchWeapons, the one writer of a change of weapons, reads it the next step: an empty-handed player whose own slot then holds that
+// weapon begins to take it out, as of the step it was taken; another weapon in the slot in hand than before the step,
+// wherever it came from, is taken out there.
 struct WeaponTaken final {
     K::EntityId actor = 0;
     K::EntityId item = 0;
     std::uint64_t tick = 0;
+};
+
+// An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the
+// authority's MoveItems with the step's changes, by ascending item). It may lie on the ground again when the step ends
+// (dropped in the same step): where it lies then does not tell. SearchItems reads it the same step.
+struct TakenOffGround final {
+    K::EntityId item = 0;
 };
 
 void HashValue(K::Hasher& h, const Item& v);
@@ -327,7 +361,7 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // A dead character's items, left where it fell (inventory-i4-integration S13; inventory-i4-death declaration 4.2): a new
 // entity the authority spawns when a death or a departure leaves the items (the death rules' items), holding what the
 // dead held itself -- each such item's ItemIn names the corpse with the slot it had, and what is inside a container
-// stays in it. character: the dead's character, whose equipment slots are the corpse's (0: the players'); user: the dead
+// stays in it. character: the dead's kind (CharacterKindId), whose equipment slots are the corpse's; user: the dead
 // player's user (0: not a player), so a Client draws no corpse while that player still lies dead; at: on the floor
 // under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts. Decision data,
 // written once, never rolled back, replicated to everyone (what is on it is hidden: ShowPlayers).
@@ -344,9 +378,18 @@ struct Corpse final {
 };
 void HashValue(K::Hasher& h, const Corpse& v);
 
+// What each part of a character has left of its own HP, in milli-points, by the part's number less one (0 too for a part
+// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at its
+// respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers).
+struct PartHealth final {
+    std::vector<std::uint32_t> hp;
+    friend bool operator==(const PartHealth&, const PartHealth&) = default;
+};
+void HashValue(K::Hasher& h, const PartHealth& v);
+
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
-// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
-// simulation reads the body here; the character carries the pose and the hit shapes.
+// the kinds of character, the same at the Match and every Client (a Client World plays only the Match World of its own
+// leg: WorldLeg).
 struct GameRules final {
     static constexpr bool kInSummary = false;
     sim::ArenaContent arena;
@@ -355,25 +398,33 @@ struct GameRules final {
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, movement ability, base values, equipment slots (character->bodySize, movementAbility,
-    // stats, equipmentSlots: one source, copied with the rules) and default weapon (GameContent::defaultWeapon, an
-    // index into weapons: what ActiveItem 0 holds, FinalWeaponRules). A player moves with FinalMovement.
-    sim::BodySize body;
-    sim::MovementAbility movementAbility;
-    sim::CharacterStats stats;
-    std::vector<sim::EquipmentSlot> slots;
+    // The game's loot tables (world/Loot.hpp), the same everywhere too: a Client has the chances, never what was rolled.
+    std::vector<LootTable> loot;
+    // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
+    // is one, or only of a player, of the players' (characters.Player()).
+    character::CharacterTable characters;
+    // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
+    // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
-    // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
+    // The characters' (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
     // them with the Match's (MatchInfo).
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
     // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
-    // The character whose bones carry the hit shapes (LoadGameContent always gives one).
-    std::shared_ptr<const character::CharacterRig> character;
 };
+
+// The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
+[[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const CharacterKindId kind) {
+    return rules.characters.Of(kind.value);
+}
+// A corpse's: the kind of the one that died.
+[[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const Corpse& corpse) {
+    return rules.characters.Of(corpse.character);
+}
+[[nodiscard]] inline CharacterKindId PlayerKind(const GameRules& rules) { return CharacterKindId{rules.characters.player}; }
 
 // The weapon and item tables of the rules (ItemTables.hpp).
 [[nodiscard]] inline ItemTables TablesOf(const GameRules& rules) { return ItemTables{rules.weapons, rules.items}; }
@@ -382,18 +433,14 @@ struct GameRules final {
 // declaration 3.5).
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
-// The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
+// The Match tells every Client the digest of its arena's walls once they are built (replicated; port declaration PV14;
+// 0: not said yet), the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
 // (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
-// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3),
-// and which of its expedition's legs (how many it played before).
+// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
+// Which leg it plays (arena, team rule, stage) is its WorldLeg's (world/PvpWorld.hpp), not here.
 struct MatchInfo final {
     static constexpr bool kInSummary = false;
-    std::string arenaId;
     std::uint64_t wallsDigest = 0;
-    std::string teamRulesId;
-    // The stage the Match plays (its leg's: InstalledRules::stages).
-    std::string stageId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
@@ -403,9 +450,6 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
-    // How many legs of its expedition the match played before this one (safehouse-phase2 declaration E2-e): it changes
-    // when the Match moves on to its next leg (a Client follows it then).
-    std::uint32_t legsPlayed = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

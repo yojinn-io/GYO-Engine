@@ -3,7 +3,9 @@
 #include "object_fps_pvp/client/LocalFiles.hpp"
 
 #include "data/JsonFields.hpp"
+#include "gyo/GameConfig.hpp"
 
+#include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
@@ -338,6 +340,11 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
     save.carried.assign(now.begin(), now.end());
 }
 
+void FailSoloGame(PlayerSave& save, const std::uint64_t deaths) {
+    ++save.record.games;
+    save.record.deaths += deaths;
+}
+
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused) {
     StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
@@ -379,6 +386,11 @@ std::string SaveText(const SaveFailure& failure) {
     case SaveFailureCode::WriteFailed: return "記録を書けません（" + failure.detail + "）";
     }
     return failure.message;
+}
+
+void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
+    GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, GYO_GAME_ID,
+                           "the save was not written (" + std::string(what) + "): " + SaveText(failure));
 }
 
 } // namespace object_fps_pvp::client

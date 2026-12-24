@@ -36,7 +36,7 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
     return R::Color8{byte(shape.color.x), byte(shape.color.y), byte(shape.color.z), 255};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what the interaction key
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a deploy gate the Match is sending, what the interaction key
 // would do.
 K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
                              K::ResMut<FocusCard> card) {
@@ -58,17 +58,31 @@ void PromptAt(K::Query<K::Read<ShownFixture>>& shown, const InterfaceLines& line
     WriteCard(card, present::Say(lines.lines, line, {{"key", std::string(kInteractKey.name)}}).value_or(std::string()), {});
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a merchant, what the interaction key does (opens its talk:
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a merchant, what the interaction key does (opens its talk:
 // OpenTalk).
 K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     PromptAt(shown, *lines, card, FixtureKind::Merchant, present::UiLine::Merchant);
     return {};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a stash chest, what the interaction key does (opens the
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a stash chest, what the interaction key does (opens the
 // stash page: OpenStash).
 K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     PromptAt(shown, *lines, card, FixtureKind::Stash, present::UiLine::Stash);
+    return {};
+}
+
+// Frame World, Main/Update, in FocusPromptSet: when the focus is an extraction point, what the interaction key does (ends the
+// round, taking out what the player carries).
+K::SystemResult PromptExtract(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    PromptAt(shown, *lines, card, FixtureKind::Extract, present::UiLine::Extract);
+    return {};
+}
+
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a loot chest, what the interaction key does (searches it
+// and opens the inventory at it: OpenInventory). While it is searched too: the key opens the inventory again.
+K::SystemResult PromptChests(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    PromptAt(shown, *lines, card, FixtureKind::Chest, present::UiLine::Search);
     return {};
 }
 
@@ -98,6 +112,8 @@ std::vector<FixtureSnapshot> FixturesOf(K::World& world) {
     Gather<PW::MerchantStand>(world, FixtureKind::Merchant, net, fixtures);
     Gather<PW::StashChest>(world, FixtureKind::Stash, net, fixtures);
     Gather<PW::DeployGate>(world, FixtureKind::Deploy, net, fixtures);
+    Gather<PW::ExtractPoint>(world, FixtureKind::Extract, net, fixtures);
+    Gather<PW::LootChest>(world, FixtureKind::Chest, net, fixtures);
     std::sort(fixtures.begin(), fixtures.end(), [](const FixtureSnapshot& a, const FixtureSnapshot& b) { return a.id < b.id; });
     return fixtures;
 }
@@ -132,23 +148,12 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {
 void RegisterFixtureViewTypes(O::WorldSetup& setup) { setup.Registrar().Component<ShownFixture>({.name = "object_fps_pvp.ShownFixture"}); }
 
 void BuildFixtureView(O::WorldSetup& setup) {
-    K::SystemOptions options;
-    options.name = std::string(PromptDeploySystem::kName);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::string(O::DefaultSchedules::update);
-    // After the other kinds' prompts: the focus is one target, so at most one of them writes.
-    mount.after = {PromptPickupsSystem{}};
-    options.mounts.push_back(mount);
-    setup.Registrar().AddSystem<&PromptDeploy>(std::move(options));
-    K::SystemOptions merchants;
-    merchants.name = std::string(PromptMerchantsSystem::kName);
-    merchants.mounts.push_back(mount);
-    setup.Registrar().AddSystem<&PromptMerchants>(std::move(merchants));
-    K::SystemOptions stash;
-    stash.name = std::string(PromptStashSystem::kName);
-    stash.mounts.push_back(mount);
-    setup.Registrar().AddSystem<&PromptStash>(std::move(stash));
+    K::Registrar& r = setup.Registrar();
+    r.AddSystem<&PromptDeploy>(FocusPrompt("object_fps_pvp.PromptDeploy"));
+    r.AddSystem<&PromptMerchants>(FocusPrompt("object_fps_pvp.PromptMerchants"));
+    r.AddSystem<&PromptStash>(FocusPrompt("object_fps_pvp.PromptStash"));
+    r.AddSystem<&PromptExtract>(FocusPrompt("object_fps_pvp.PromptExtract"));
+    r.AddSystem<&PromptChests>(FocusPrompt("object_fps_pvp.PromptChests"));
 }
 
 } // namespace object_fps_pvp::client

@@ -34,6 +34,7 @@
 #include "../../FramesInFlight.hpp"
 #include "../../PassLabels.hpp"
 #include "../../PresentModes.hpp"
+#include "../../Validation.hpp"
 
 namespace GYO::Plugins::SDLGPU {
 
@@ -93,8 +94,9 @@ std::uint64_t AlignUp(const std::uint64_t value) noexcept { return (value + kPla
 // SDL 3.4.0's D3D12 upload copies a texture's rows to rows of 256 bytes' alignment when they are not aligned (a block
 // format's level under 64 pixels wide, any level of 1 or 2 rows): it reads every row but the last at the aligned length
 // from where the row starts, and counts rows in pixels for a block format too (src/gpu/d3d12/SDL_gpu_d3d12.c:5992-5998;
-// the last row is cut at the transfer buffer's end). Where such a copy of rows rows of rowBytes, at offset, may read
-// up to: the transfer buffer reaches there.
+// the last row is cut at the transfer buffer's end). SDL 3.4.22 copies each row at its own length, in block rows
+// (D3D12_UploadToTexture), so on it the reach is only a margin. Where such a copy of rows rows of rowBytes, at offset,
+// may read up to: the transfer buffer reaches there.
 constexpr std::uint64_t kD3d12RowAlignment = 256;
 std::uint64_t D3d12UploadReach(const std::uint64_t offset, const std::uint64_t rowBytes, const std::uint32_t rows) noexcept {
     if (rows < 2) return offset;
@@ -505,6 +507,8 @@ struct GPUDevice::State {
     SDL_GPUDevice* device = nullptr;
     SDL_Window* window = nullptr;
     bool videoStarted = false;
+    // What SDL_CreateGPUDevice was asked for (SDL tells no more: without a validation layer it only warns).
+    bool validation = false;
     std::string driver;
     std::string deviceName;
     // What KeepComposited did to the window's Metal layer when the window was claimed.
@@ -2345,13 +2349,13 @@ struct GPUDevice::State {
     // materials, the shader of the target's colour space, its textures bound in order and its values pushed, its blend
     // in its pipeline) or a depth-only pass's (DepthDraw; colour: its normal target's, of format colourFormat, drawn by
     // the Engine's prepass fragment stage, or none; a draw that names a material of materials takes its vertex stage
-    // for the prepass, else the Engine's). depth is the depth target, cleared to 1 when clearDepth, else as it is (and
+    // for the prepass, else the Engine's). depthTexture is the depth target, cleared to 1 when clearDepth, else as it is (and
     // stored, so a later pass may keep it or sample it). lighting: a 3D pass's (its view's textures), none for a
     // depth-only pass. sky: a 3D pass's sky, drawn after its opaque depth-tested draws and before the rest (render sorts
     // them first, RD-26; Bevy draws it after its opaque and alpha-mask phases, bevy_core_pipeline/src/core_3d/main_opaque_pass_3d_node.rs:83-109).
     template <class Draw>
     void RecordMeshes(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo* colour,
-                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depth, const bool clearDepth, const R::MeshGeometry& pass,
+                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depthTexture, const bool clearDepth, const R::MeshGeometry& pass,
                       const std::span<const Draw> draws, const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       SDL_GPUBuffer* ranges, const R::ViewLighting* lighting, const std::uint32_t vertexBase, const std::uint32_t indexBase,
                       const std::uint32_t instanceBase, FrameTally& tally, const DepthMotion* motion = nullptr,
@@ -2363,7 +2367,7 @@ struct GPUDevice::State {
         GYO_ASSERT((colour != nullptr || !kColour) && "a 3D pass's draws on its colour");
         const R::TargetSize size = on.size;
         SDL_GPUDepthStencilTargetInfo depthTarget{};
-        depthTarget.texture = depth;
+        depthTarget.texture = depthTexture;
         depthTarget.clear_depth = 1.0F;
         // Cleared unless the pass keeps the depth of the passes before it (SDL cycles a target only when it is
         // cleared). Stored, so a later pass may keep it.
@@ -2792,7 +2796,11 @@ struct GPUDevice::State {
     }
 };
 
-Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool debug) {
+bool GPUDevice::ValidationWith(const std::optional<bool> asked) {
+    return ValidationFrom(asked, SDL_getenv(kValidationVariable));
+}
+
+Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool validation) {
     RequireMainThread();
     using Engine::Base::Err;
     auto state = std::make_unique<State>();
@@ -2823,8 +2831,9 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     // Every embedded shader (the ones made when a pass or a material first names them too). A game shader is compiled
     // to this build's formats by the same tool (its variant without this device's format draws nothing, counted).
     for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
-    state->device = SDL_CreateGPUDevice(formats, debug, nullptr);
+    state->device = SDL_CreateGPUDevice(formats, validation, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
+    state->validation = validation;
     state->driver = SDL_GetGPUDeviceDriver(state->device);
     // SDL_gpu.h:2448: every property is optional; a driver that does not say the name leaves it empty.
     if (const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(state->device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr)) {
@@ -3106,6 +3115,7 @@ std::size_t GPUDevice::TextureCount() const noexcept {
 
 std::size_t GPUDevice::MeshCount() const noexcept { return state_->meshes.size(); }
 
+bool GPUDevice::Validation() const noexcept { return state_->validation; }
 const std::string& GPUDevice::DriverName() const noexcept { return state_->driver; }
 const std::string& GPUDevice::DeviceName() const noexcept { return state_->deviceName; }
 WindowCompositing GPUDevice::Compositing() const noexcept { return state_->compositing; }

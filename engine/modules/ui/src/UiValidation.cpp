@@ -599,6 +599,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         document.designCanvas.size.x <= 0.0F || document.designCanvas.size.y <= 0.0F) {
         return Invalid("design canvas size must be finite and positive", "/design_canvas/size");
     }
+    if (document.designCanvas.scaleMode == UiScaleMode::Expand && document.version < 7) {
+        return Invalid("the expand scale mode needs gyo.ui version 7", "/design_canvas/scale_mode",
+                       UiFailureCode::UnsupportedVersion);
+    }
     if (document.fonts.empty()) {
         return Invalid("at least one font alias is required", "/fonts");
     }

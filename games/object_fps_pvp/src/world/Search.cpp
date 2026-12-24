@@ -14,6 +14,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 namespace object_fps_pvp::world {
@@ -57,37 +58,17 @@ N::Codec<Searching> SearchingCodec() {
             [](N::NetReader& r, Searching& v) { return r.Value(v.holder) && r.Value(v.next); }, 1};
 }
 
-N::Codec<Revealed> RevealedCodec() {
-    return {[](N::NetWriter& w, const Revealed& v) {
-                w.Value(static_cast<std::uint32_t>(v.items.size()));
-                for (const RevealedItem& entry : v.items) {
-                    w.Value(entry.holder);
-                    w.Value(entry.item);
-                }
-            },
-            [](N::NetReader& r, Revealed& v) {
-                std::uint32_t count = 0;
-                if (!r.Value(count) || r.Remaining() / (2 * sizeof(K::EntityId)) < count) return false;
-                v.items.assign(count, {});
-                for (RevealedItem& entry : v.items) {
-                    if (!r.Value(entry.holder) || !r.Value(entry.item)) return false;
-                }
-                return std::is_sorted(v.items.begin(), v.items.end()) &&
-                       std::adjacent_find(v.items.begin(), v.items.end()) == v.items.end();
-            },
-            1};
-}
-
 namespace {
 
-using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<Searching>, K::Write<Revealed>>;
+using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::Write<Searching>, K::Write<Revealed>>;
 using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 
-// The holder's items in the order the search reveals them (a container on the ground: its definition's slots).
-std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchGroundQuery& ground, const PickupHeldQuery& held, const PickupInQuery& items,
+// The holder's items in the order the search reveals them (its tree's places: a standing holder's slots, a
+// container on the ground's definition's).
+std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchHolders& holders, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {
     // Read as MoveItems reads it.
-    return SearchOrderOf(rules, ItemTree::OfGround(rules, held, items, stacks, holder, ground.Get<Item>(holder)->definition));
+    return SearchOrderOf(rules, SearchedTreeOf(rules, holders, held, items, stacks, holder));
 }
 
 // The first of the holder's items not revealed to the searcher yet (0: none).
@@ -99,46 +80,41 @@ K::EntityId NextUnrevealed(const std::vector<K::EntityId>& order, const Revealed
 // Whether the searcher is within the holder's reach: from its eye (ViewRay's origin) to the holder's collider, no
 // farther than the holder's reach (its InteractionReach, else the rules' interaction reach) -- the reach a search
 // starts within (FindInteraction). Not the view's direction: a player looking at its inventory is not aiming.
-Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const PlayerBody& body, const HolderBoxes& boxes, const Reaches& reaches,
-                                                  const K::EntityId holder) {
+Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const CharacterKindId kind, const PlayerBody& body, const HolderBoxes& boxes,
+                                                  const Reaches& reaches, const K::EntityId holder) {
     const P::Collider* collider = boxes.Get<P::Collider>(holder);
     const T::Transform* pose = boxes.Get<T::Transform>(holder);
     if (collider == nullptr || pose == nullptr) return false;
     const InteractionReach* own = reaches.Get<InteractionReach>(holder);
     const float reach = own != nullptr ? own->metres : rules.tables.interaction.reach;
-    auto contact = P::FindContact(P::Shape{P::Ball{reach}}, P::Pose{ViewRay(rules, body).origin, {}}, collider->shape,
+    auto contact = P::FindContact(P::Shape{P::Ball{reach}}, P::Pose{ViewRay(KindOf(rules, kind).bodySize, body).origin, {}}, collider->shape,
                                   P::Pose{pose->translation, pose->rotation}, 0.0F);
     if (!contact) return Base::Err(std::move(contact).error());
     return contact->has_value();
 }
 
 // The authority, FixedUpdate/Last: after the sync point that ends PostUpdate, so the step's moves (MoveItems' commands)
-// and pickups are applied when it reads where each item is (declaration 4.1-4.4). For each player, by ascending id:
-//   - what is revealed to it is forgotten where the item's outermost holder is no longer the holder it was revealed
-//     under, or that holder is no longer searchable (a holder picked up: MoveItems forgot it already);
+// and pickups are applied when it reads where each item is (declaration 4.1-4.4). What MoveItems took off the ground
+// this step (TakenOffGround) is read as it happened: one dropped again in the same step lies on the ground, its own
+// outermost holder and searchable, as if nobody had taken it. For each player, by ascending id:
+//   - what is revealed to it is forgotten where the holder it was revealed under was taken off the ground this step, or
+//     the item's outermost holder is no longer that holder;
 //   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
 //     for its first item (none waits when nothing is left to reveal);
-//   - a search stops when the player is not alive, the holder is no longer searchable or the player is out of its reach;
-//     what is revealed stays (on the step it begins too);
+//   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
+//     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too.
 // A step reveals at most one item to a player. Nothing about the items themselves changes.
-K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, PickupHeldQuery held,
+K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHeldQuery held,
                             PickupInQuery items, K::Query<K::Read<Stack>> stacks, HolderBoxes boxes, Reaches reaches, K::Res<GameRules> rules,
-                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::MessageReader<TakenOffGround> taken) {
     const std::uint64_t now = tick->value;
     const std::uint64_t each = sim::TicksFor(rules->tables.search.seconds, static_cast<std::uint64_t>(time->delta));
-    // An item's outermost holder (a tree is no deeper than kMaxCarriedDepth).
-    const auto rootOf = [&](K::EntityId id) {
-        for (std::uint32_t depth = 0; depth <= kMaxCarriedDepth; ++depth) {
-            const ItemIn* up = items.Get<ItemIn>(id);
-            if (up == nullptr) break;
-            id = up->holder;
-        }
-        return id;
-    };
+    std::set<K::EntityId> takenOff;
+    for (const TakenOffGround* message : taken.Read()) takenOff.insert(message->item);
     const auto stale = [&](const RevealedItem& entry) {
-        return !Searchable(*rules, ground, entry.holder) || rootOf(entry.item) != entry.holder;
+        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
@@ -147,9 +123,10 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         const K::EntityId holder = searching.Read().holder;
         if (holder == 0) continue;
         const PlayerBody& body = *searchers.Get<PlayerBody>(player);
-        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);
+        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&
+                     Searchable(*rules, holders, holder);
         if (stays) {
-            auto within = WithinReach(*rules, body, boxes, reaches, holder);
+            auto within = WithinReach(*rules, *searchers.Get<CharacterKindId>(player), body, boxes, reaches, holder);
             if (!within) {
                 return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a search's reach failed: " + within.error().message));
             }
@@ -161,7 +138,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         }
         const std::uint64_t next = searching.Read().next;
         if (next != 0 && now < next) continue;
-        const std::vector<K::EntityId> order = OrderOf(*rules, ground, held, items, stacks, holder);
+        const std::vector<K::EntityId> order = OrderOf(*rules, holders, held, items, stacks, holder);
         if (next == 0) {
             // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.
             if (NextUnrevealed(order, revealed.Read(), holder) != 0) searching->next = now + each;
@@ -183,10 +160,10 @@ void RegisterSearch(O::WorldSetup& setup) {
     authority.Component<Revealed>("Revealed", {.rollback = A::RollbackChoice::NoRollback});
     const bool networked = Networked(setup);
     if (networked) {
-        // Only the player's own connection is sent them (ShowPlayers): what a player has found is its own.
+        // Only the player's own connection is sent the search (ShowPlayers): what a player has found is its own. What
+        // was revealed is sent as the items (ShowPlayers shows them to that connection), not as a list.
         N::NetEntry net(setup);
         net.Replicate<Searching>("Searching", SearchingCodec(), {.privateComponent = true});
-        net.Replicate<Revealed>("Revealed", RevealedCodec(), {.privateComponent = true});
     }
     // As MoveItems: decision data that does not roll back, written by a System never resimulated (AU-E6). In the stage
     // after MoveItems' (whose commands the stage's end applies): what it put into a holder is in that holder's tree.

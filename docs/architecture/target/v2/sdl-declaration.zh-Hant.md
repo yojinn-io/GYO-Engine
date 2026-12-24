@@ -731,7 +731,7 @@ v8-arch-gyo2-sdl（本宣告：統合）── Opus／high；敵對式檢查 Fab
 Q1～Q7 都已定（Q8 隨 `-plugin-in-world-rule-removed` 撤回）。下面三件是卡片照 L17 判、但碰到使用者說過的話（三件都已回覆）：
 1. **`plugins/sdl` 拆成一組 `sdl*`**（第 9.1 節 (二)）：改了使用者 11-13（P22）的「SDL 是一個 `sdl` plugin、內含多個後端 target；整個 repo 的 SDL 呼叫只在 `sdl` plugin」。**使用者 2026-11-23 確認（side chat）**：「第 1 件：沒問題，本身我認為也要分開。」比過 (二) 照角色拆列／(三) 保留一個 `sdl`、改登記檔格式；理由：一列放不進兩個 World（O-E3 逐 World 檢查依賴）、產品只帶要的那幾列（Match 一列都不帶、只測音訊只帶 `sdl_audio`）、和 Bevy 一致（`bevy_winit`〔含 runner，`bevy_winit/src/lib.rs:158`〕、`bevy_render`、`bevy_audio`、`bevy_gilrs` 各一個 crate／Plugin），使用者本身也認為要分開。（side chat 的附帶觀察，不是決定：Bevy 另有 `DefaultPlugins` 把這些包成一組，`bevy_internal/src/default_plugins.rs:14-83`；GYO 沒有「組」，產品逐列寫，等真的不方便時再議。）
 2. **B' 的「Module 只有資料」的讀法**——**已定**（主會話重新評審，使用者「照建議」，2026-11-23，HANDOFF `v8-arch-gyo2-sdl-input-via-exchange`），**之後一半被推翻**（使用者 2026-11-23，`v8-arch-gyo2-plugin-in-world-rule-removed`）：「Plugin 只在 World 外、進出由 Module 的交換點做」去掉；留下的是「`Message` 的型別與狀態邏輯屬於 `input`、`window`」。「只有資料」讀成「沒有 SDL、沒有後端介面；`Message` 的型別與狀態邏輯屬於自己」（第 3.3、6.2、9.1、9.2 節）。
-3. **Q6 的薄起步**——**已定：不採薄起步**（使用者 2026-11-23，side chat「照建議就行。」；比過 (甲) 薄起步／(乙) 一起實作 FreeType＋HarfBuzz ←選）。理由：「字形對回原文的範圍」的介面在 T 就被 HarfBuzz 驗過，不讓 `ui` 與 KeepTool 積在沒驗過的介面上（`gyo2-mechanism-not-conservative`）。代價：T 變大、`third_party` 多建一個 HarfBuzz，三平台都要過 L1。（side chat 給使用者的理由裡「`bevy_text` 第一天就帶 shaping」不對，修訂 14 在 Q6 改正；結論不受影響。）
+3. **Q6 的薄起步**——**已定：不採薄起步**（使用者 2026-11-23，side chat「照建議就行。」；比過 A 薄起步／B 一起實作 FreeType＋HarfBuzz ←選）。理由：「字形對回原文的範圍」的介面在 T 就被 HarfBuzz 驗過，不讓 `ui` 與 KeepTool 積在沒驗過的介面上（`gyo2-mechanism-not-conservative`）。代價：T 變大、`third_party` 多建一個 HarfBuzz，三平台都要過 L1。（side chat 給使用者的理由裡「`bevy_text` 第一天就帶 shaping」不對，修訂 14 在 Q6 改正；結論不受影響。）
 
 下面兩件是 Design Invariant 條文的改動，隨整份宣告的動工前核准交使用者同意（AGENTS §3）；最終文字在實作的子批合併前核准：
 
@@ -1041,7 +1041,7 @@ Q1～Q7 都已定（Q8 隨 `-plugin-in-world-rule-removed` 撤回）。下面三
 |---|---|---|
 | 讀法 2（`-sdl-system-calls-via-adapter`） | System 經 Plugin 自己的 adapter 呼叫 SDL；SDL 只在 `plugins/<名>/src/adapters/sdl/`；runner 泵事件也經 adapter（卡片照原則判）；第 6.6 節寫明只多包一層 | 第 3.3、6.2、6.6、9.1、9.2、12 節 |
 | S-1 `sdl_window` → `input` 的先後怎麼表達 | 採用：`input`、`window` 各定公開的 set（同 `InputSystems`），寫的一方 `before` 它；`input` 不提 Plugin；測試也照這樣 | 第 3.3 節、W |
-| S-2 `window` 的狀態誰寫 | 採用 (甲)：`window` 也有自己的狀態 System；剪貼簿經 `window` 的 `Message`（L-12） | 第 3.3、9.1 節 |
+| S-2 `window` 的狀態誰寫 | 採用 A：`window` 也有自己的狀態 System；剪貼簿經 `window` 的 `Message`（L-12） | 第 3.3、9.1 節 |
 | S-3 `window` 列了輸入法 | 拿掉 | 第 3.3 節 |
 | S-4 `default` 段的候選 | 改成現在的形能做的 | 第 3.3 節 |
 | S-5 兩個 World 列 `sdl_window`、O-13 的字面 | 一個 Product 只有一個 World 列它、後果寫明；其他 World 的輸入照第 9.2 節第 2 條；同執行緒的情形回報主會話 | 第 3.3、9.1、9.2、15、16 節、W |

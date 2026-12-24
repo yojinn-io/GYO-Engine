@@ -38,8 +38,8 @@ primitives here.
 | Component | What it gives | Status |
 |---|---|---|
 | `OSError` | The layer's error; the detail keeps the native error code | os-skeleton (landed) |
-| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
-| Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle |
+| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `ListDirectory`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); folder listing: v8-arch-gyo2-asset-builder (AB-bake, the user's choice of 2026-12-14); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
+| Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`); running a program and waiting for it (`Run`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle; `Run`: v8-arch-gyo2-asset-builder (AB-bake) |
 | Machine | The machine's host name as the OS reports it (`HostName`) | v8-arch-gyo2-display-name (landed; the observed pressure of a Feature, D78: the player's display name, whose default is the host name, the user's decision of 2026-11-28; declaration `docs/architecture/target/v2/display-name-declaration.zh-Hant.md`) |
 | Process code page | The manifest that makes every Windows executable of the repository run with UTF-8 as its ANSI code page, and the CMake module that embeds it in one executable (`engine/core/os/cmake`); the build layer chooses the executables (`build/cmake/GyoCodePage.cmake`) | os-utf8-codepage (landed) |
 | Console | UTF-8 command line, UTF-8 console output, shutdown requests (`CommandLineUtf8`, `Utf8ConsoleOutput`, `InstallShutdownRequests`, `RequestedShutdown`) | os-console-shutdown (landed) |
@@ -117,6 +117,14 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     a missing source is `NotFound`; a directory at the target is an error; on failure the target is unchanged; an
     error's `path_bytes` is the target's. `RemoveFile` removes a file, never a directory (`InvalidPath` on every
     platform); a missing file is `NotFound`. Both take long paths as reads do.
+  - `ListDirectory` gives the names in a folder, one level, sorted by their UTF-8 bytes, without `.` and `..`: POSIX
+    `opendir`/`readdir`, Windows `FindFirstFileExW` on `<folder>\*` (long paths as reads do; the wildcard characters
+    `* ? < > "` in the path are refused with `InvalidPath`, since the search would take them as a pattern). A link is
+    listed by its own name and not followed. A missing folder is `NotFound`; a path that is not a folder, or one
+    that cannot be read, is the native error's code; a POSIX name with no UTF-8 form is `InvalidEncoding` (the
+    whole listing, not a skipped name). It gives names only, no kind or size: FileWatch's own walks stay apart
+    (they recurse, read each entry's kind without following links and skip folders they may not read; see the
+    AB-bake dev_log).
   - `ResolvedPath` is what `std::filesystem::weakly_canonical` gives, in `/` form: `MakeAbsolute`, then links
     resolved in the longest prefix that exists, the rest appended as written and dot segments removed lexically. A
     root with nothing existing after it stays as written, as `weakly_canonical` keeps `root_path()`. POSIX finds
@@ -238,6 +246,31 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     point the platform cannot convert is `Unsupported` with the native error (Windows: after the year 3000).
   - An OS failure of `ExecutablePath` is `IOFailed` (the native error stays in the detail; no caller branches on
     the code), a path longer than Windows allows is `TooLarge`, and a path with no UTF-8 form is `InvalidEncoding`.
+  - `Run(command, output)` starts `command[0]` with the rest as its arguments, hands what it writes to `output` as it
+    arrives and returns how it ended (`RunExit`: `code` when it exited, `signal` when a POSIX signal ended it). An
+    exit status other than 0 is an answer, not an error. No shell is involved: POSIX uses `posix_spawnp` (a name
+    without `/` is looked up on `PATH`); Windows joins the arguments into one command line by the MSVC runtime's
+    rules (a run of backslashes is doubled where a quote follows it, as Rust's std `append_arg` and libuv's
+    `quote_cmd_arg` do; SDL3's `join_arguments` doubles only the last one, which the review found) and
+    `CreateProcessW` searches for the program. A `.bat` or `.cmd` program is refused with `Unsupported`: cmd reads
+    its line by its own rules (`%` expansion, `^`), no quoting brings every argument through as written (the
+    BatBadBut class of 2024; Rust refuses the arguments it cannot quote), so the caller starts `cmd /c` with the
+    line cmd should read. The program inherits the environment and the working directory,
+    reads the null device, and writes standard output and standard error to one pipe, so `output` sees them in the
+    order written, as bytes (no text conversion). The pipe is read to its end before the program is waited for, so
+    a program that writes much does not block. The pipe's ends close on exec (Linux `pipe2`; macOS `pipe` then
+    `FD_CLOEXEC`), and on Windows only the pipe and the null device reach the program
+    (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). One `Run` makes its pipe and starts its program at a time (a lock held
+    until the parent's write end is closed, as Rust's std does on Windows), so one `Run`'s program does not inherit
+    another's write end and hold its reader from the end; a program something else in the process starts in that
+    window still may. When the OS cannot say how the program ended (`waitpid` fails, as with `SIGCHLD` ignored),
+    that is `IOFailed`, not an exit status. If `output` throws, the pipe is closed
+    and the program waited for before the exception leaves. A command with no program, an argument with a NUL
+    (`InvalidPath`) or one that is not UTF-8 (`InvalidEncoding`) is refused before anything starts; a program that
+    is not there is `NotFound`, one that may not be run `AccessDenied`, other failures `IOFailed`, each with the
+    native error. Not offered: another environment or working directory, input, a time limit, running without
+    waiting. Godot's `OS::execute` is the same facility in its OS layer; SDL3 is not linked (the OS layer depends on
+    no Plugin), its quoting rules are followed.
 - **Machine.**
   - `HostName` is the machine's name on the network as the OS reports it, asked on every call: `gethostname` on
     macOS and Linux (macOS may end it with `.local`, or answer with a name the network handed it),
@@ -518,7 +551,7 @@ Known blind spots, left to review:
 7. **No product knowledge, no policy.** No product or tool name, file name, schema or log field appears in
    engine/core/os. Which socket errors are transient, what follows a shutdown request and how a time stamp is formatted
    are decided by the caller.
-8. **State authority** (AGENTS.md §3). engine/core/os owns only its own OS resources and the shutdown-request flag.
+8. **State authority** (former AGENTS.md §3). engine/core/os owns only its own OS resources and the shutdown-request flag.
    Queries (executable path, CPU time, file status) read the OS every time; nothing is cached to decide on. A
    FileWatch is a watch object that holds state of its own, as `WakeSignal` holds its pending signal: its thread, its
    queue and, polling, the last walk it compares with are the watch's, gone with it, never a query's answer kept for
@@ -599,10 +632,10 @@ Known blind spots, left to review:
    an owner declares manifest parts and how they merge (MSVC merges `.manifest` sources, a `.rc` holds one
    resource), or move the manifest out of engine/core/os.
 9. (os-closeout, D78) engine/core/os stays the only place for OS differences, and grows only with observed pressure
-   (the user's owner decision D78 for engine/core/os, stricter than AGENTS.md §2, which lets foundation architecture be designed
+   (the user's owner decision D78 for engine/core/os, stricter than former AGENTS.md §2, which lets foundation architecture be designed
    ahead from foreseen pressure). A batch that moves a site into engine/core/os is accepted
    by CI L1 and the guards alone. If it needs a real-machine L2 or L3, a ★ declaration or a changed test verdict
-   (AGENTS.md §14.4) to be accepted, it is not a pure move: stop, keep the move behaviour-preserving, and hand the
+   (former AGENTS.md §14.4) to be accepted, it is not a pure move: stop, keep the move behaviour-preserving, and hand the
    behaviour change to the product version whose Feature needs it. A component or batch that no observed pressure
    and no Feature needs is not started; OS code outside engine/core/os moves in only when pressure is observed there.
    The user's owner decision can also bring a frozen component back; such a batch is accepted as its own declaration
