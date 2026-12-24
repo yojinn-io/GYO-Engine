@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "outside_cost": 10,
+  "square": 0.01,
+  "rounds": [0.04, 0.02, 0.01],
+  "least_step": 0.0012,
+  "least_radius": 0.015,
+  "poses": ["idle/patchwood_ak/0", "idle/character/0", "jog/nailer_v2/0", "jog/patchwood_ak/1", "crouch_move/patchwood_ak/0", "reload/nailer_v2/0", "walk_shoot_aim/fists/1"],
+  "views": [
+    [0.0, 0], [22.5, 0], [45.0, 0], [67.5, 0], [90.0, 0], [112.5, 0], [135.0, 0], [157.5, 0],
+    [0, 20], [45, 20], [90, 20], [135, 20], [180, 20], [225, 20], [270, 20], [315, 20]
+  ],
+  "start_pose": "idle/character/0",
+  "label_part": "head",
+  "groups": [
+    [
+      {"part": "head", "node": "Head", "surface": ["Head"], "from": {"node": "Head", "beside": [0, 0.05, 0]}, "to": {"node": "Head", "beside": [0, 0.12, 0]}, "radius": 0.08},
+      {"part": "head", "node": "neck_01", "surface": ["neck_01"], "from": {"node": "neck_01", "beside": [0, 0, 0]}, "to": {"node": "Head", "beside": [0, 0, 0]}, "radius": 0.04, "least_along": 0}
+    ],
+    [
+      {"part": "body", "node": "spine_03", "surface": ["spine_03", "clavicle_l", "clavicle_r", "spine_02"], "from": {"node": "spine_03", "beside": [-0.06, 0.06, 0]}, "to": {"node": "spine_03", "beside": [0.06, 0.06, 0]}, "radius": 0.07},
+      {"part": "body", "node": "spine_03", "surface": ["spine_03", "clavicle_l", "clavicle_r", "spine_02"], "from": {"node": "spine_03", "beside": [-0.06, -0.02, 0]}, "to": {"node": "spine_03", "beside": [0.06, -0.02, 0]}, "radius": 0.07},
+      {"part": "body", "node": "spine_01", "surface": ["spine_01", "spine_02"], "from": {"node": "spine_01", "beside": [-0.06, 0.05, 0]}, "to": {"node": "spine_01", "beside": [0.06, 0.05, 0]}, "radius": 0.07},
+      {"part": "body", "node": "pelvis", "surface": ["pelvis", "spine_01", "root"], "from": {"node": "pelvis", "beside": [-0.06, 0.02, 0]}, "to": {"node": "pelvis", "beside": [0.06, 0.02, 0]}, "radius": 0.07}
+    ],
+    [
+      {"part": "arm", "node": "upperarm_l", "surface": ["upperarm_l"], "from": {"node": "upperarm_l", "beside": [0, 0, 0]}, "to": {"node": "lowerarm_l", "beside": [0, 0, 0]}, "radius": 0.04},
+      {"part": "arm", "node": "lowerarm_l", "surface": ["lowerarm_l"], "from": {"node": "lowerarm_l", "beside": [0, 0, 0]}, "to": {"node": "hand_l", "beside": [0, 0, 0]}, "radius": 0.035},
+      {"part": "arm", "node": "hand_l", "surface_under": "hand_l", "from": {"node": "hand_l", "beside": [0, 0, 0]}, "to": {"node": "middle_02_l", "beside": [0, 0, 0]}, "radius": 0.03}
+    ],
+    [
+      {"part": "arm", "node": "upperarm_r", "surface": ["upperarm_r"], "from": {"node": "upperarm_r", "beside": [0, 0, 0]}, "to": {"node": "lowerarm_r", "beside": [0, 0, 0]}, "radius": 0.04},
+      {"part": "arm", "node": "lowerarm_r", "surface": ["lowerarm_r"], "from": {"node": "lowerarm_r", "beside": [0, 0, 0]}, "to": {"node": "hand_r", "beside": [0, 0, 0]}, "radius": 0.035},
+      {"part": "arm", "node": "hand_r", "surface_under": "hand_r", "from": {"node": "hand_r", "beside": [0, 0, 0]}, "to": {"node": "middle_02_r", "beside": [0, 0, 0]}, "radius": 0.03}
+    ],
+    [
+      {"part": "leg", "node": "thigh_l", "surface": ["thigh_l"], "from": {"node": "thigh_l", "beside": [0, -0.05, 0]}, "to": {"node": "calf_l", "beside": [0, 0.05, 0]}, "radius": 0.06},
+      {"part": "leg", "node": "calf_l", "surface": ["calf_l"], "from": {"node": "calf_l", "beside": [0, 0, 0]}, "to": {"node": "foot_l", "beside": [0, 0.05, 0]}, "radius": 0.05},
+      {"part": "leg", "node": "foot_l", "surface_under": "foot_l", "from": {"node": "foot_l", "beside": [0, -0.04, 0]}, "to": {"node": "ball_l", "beside": [0, 0, 0]}, "radius": 0.03}
+    ],
+    [
+      {"part": "leg", "node": "thigh_r", "surface": ["thigh_r"], "from": {"node": "thigh_r", "beside": [0, -0.05, 0]}, "to": {"node": "calf_r", "beside": [0, 0.05, 0]}, "radius": 0.06},
+      {"part": "leg", "node": "calf_r", "surface": ["calf_r"], "from": {"node": "calf_r", "beside": [0, 0, 0]}, "to": {"node": "foot_r", "beside": [0, 0.05, 0]}, "radius": 0.05},
+      {"part": "leg", "node": "foot_r", "surface_under": "foot_r", "from": {"node": "foot_r", "beside": [0, -0.04, 0]}, "to": {"node": "ball_r", "beside": [0, 0, 0]}, "radius": 0.03}
+    ]
+  ]
+}

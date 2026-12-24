@@ -113,7 +113,7 @@ bool Meets(const Math::Ray& ray, const object_fps_pvp::character::HitShape& shap
 }
 
 // The input of a player in world that looks along a ray through the head of the first shapes (shrunk by margin) and
-// clear of every one of the second (grown by margin) and of the first's other shapes: searched over the head's face on a
+// clear of every one of the second (grown by margin) and of the first's shapes of other parts: searched over the head's face on a
 // grid of 2 * steps + 1 points a side.
 std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId shooter,
                                           const std::vector<std::vector<object_fps_pvp::character::HitShape>>& hit,
@@ -138,7 +138,7 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
             bool good = true;
             for (const auto& shapes : hit) {
                 good = good && shapes.front().part == PartNamed("head") && Meets(ray, shapes.front(), shapes.front().radius - margin);
-                for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + margin);
+                for (const auto& shape : shapes) good = good && (shape.part == PartNamed("head") || !Meets(ray, shape, shape.radius + margin));
             }
             for (const auto& shapes : clear) {
                 for (const auto& shape : shapes) good = good && !Meets(ray, shape, shape.radius + margin);
