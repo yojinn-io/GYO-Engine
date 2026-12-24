@@ -288,8 +288,10 @@ TEST_CASE("world: search: E at the pack searched never picks it up; a pickup tak
     match.UntilRevealed(player);
     const PW::Searching going = match.SearchOf(player);
     REQUIRE((going.holder == bag && going.next != 0U));
-    for (int press = 0; press < 3; ++press) match.Use(player, bag);
-    CHECK_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-open-e-never-picks] E again and again: it lies there");
+    for (int press = 0; press < 3; ++press) {
+        match.Use(player, bag);
+        REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-open-e-never-picks] E again and again: it lies there");
+    }
     CHECK_MESSAGE(match.SearchOf(player) == going, "[pvp-open-e-never-picks] and the search goes on, not begun anew");
 
     SUBCASE("searched") {}

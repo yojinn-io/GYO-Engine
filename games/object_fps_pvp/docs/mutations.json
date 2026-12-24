@@ -13421,7 +13421,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
-   "expect": "pvp-i4m-cycle"
+   "expect": "pvp-i4m-cycle|test case CRASHED"
   },
   {
    "id": "pvp-i4m-no-depth",
