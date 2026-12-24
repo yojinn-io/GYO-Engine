@@ -2422,19 +2422,6 @@
       "expect": "\\[ui\\-v8\\-value\\-type\\]"
     },
     {
-      "id": "ui-v8-text-reads-color",
-      "what": "a text reads a color",
-      "guards": [
-        "UI-17"
-      ],
-      "file": "engine/modules/ui/src/UiValidation.cpp",
-      "find": "if (color) return Invalid(\"a text cannot read a color\"",
-      "replace": "if (false) return Invalid(\"a text cannot read a color\"",
-      "target": "gyo_ui_contract_tests",
-      "cases": "ui_contract:*",
-      "expect": "\\[ui\\-v8\\-only\\-colours\\-read\\-color\\]"
-    },
-    {
       "id": "ui-v8-select-field-any-type",
       "what": "a selection by a list item field reads a field of any type",
       "guards": [
@@ -2560,6 +2547,45 @@
       "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
       "find": "        auto decoded = DecodeSrgbHexColor(encoded, source_, path);\n        if (!decoded) {\n            Fail(std::move(decoded).error());\n            return {};\n        }\n        return *decoded;",
       "replace": "        auto decoded = DecodeSrgbHexColor(encoded, source_, path);\n        if (!decoded) {\n            Fail(std::move(decoded).error());\n            return {};\n        }\n        return UiColor{};",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-color\\-preview\\]"
+    },
+    {
+      "id": "ui-v8-text-color-not-shown",
+      "what": "a text reading a color shows nothing",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "                return EncodeSrgbHexColor(typed);",
+      "replace": "                return std::string{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-text\\-shows\\-color\\]"
+    },
+    {
+      "id": "ui-v8-preview-out-of-range",
+      "what": "a color preview out of [0,1] passes",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "            color != nullptr && !IsUnitColor(*color)) {",
+      "replace": "            false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-color\\-preview\\]"
+    },
+    {
+      "id": "ui-v8-item-preview-out-of-range",
+      "what": "a list preview's color field out of [0,1] passes",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "                        if (IsBadColor(field->second)) {",
+      "replace": "                        if (false) {",
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract:*",
       "expect": "\\[ui\\-v8\\-color\\-preview\\]"

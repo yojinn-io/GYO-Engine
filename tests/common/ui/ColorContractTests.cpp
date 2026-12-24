@@ -3,6 +3,7 @@
 // before version 8 taking a selection or a value source. Tags "[ui-v8-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
+#include <limits>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -140,7 +141,9 @@ TEST_CASE("ui_contract: the golden of version 8 (colours read from a value sourc
     CHECK(children[3].trackColor == UiColorSource{.color = "gray"});
     REQUIRE(children[3].fillColor.has_value());
     CHECK(children[3].fillColor->kind == UiColorSourceKind::Select);
+    REQUIRE(children[3].thumbColor.has_value());
     CHECK(children[3].thumbColor->kind == UiColorSourceKind::Value);
+    REQUIRE(children[4].placeholderColor.has_value());
     CHECK(children[4].placeholderColor->kind == UiColorSourceKind::Value);
 
     // A colour written as a name before version 8 is written back as a name; a selection or a value source as an
@@ -190,7 +193,33 @@ TEST_CASE("ui_contract: what version 8 adds is a version error at the member in 
         Document(7, kFlag, Join({Panel(Select(R"("binding": "flag")")), Button(R"("normal": "white")")})), "v7"));
 }
 
-TEST_CASE("ui_contract: only a colour reads a color, and a colour reads only a color") {
+TEST_CASE("ui_contract: a color preview holds a colour, as the colors do") {
+    // A document a program builds holds linear channels in [0,1] in its previews, as hex decodes to.
+    auto golden = UiDocumentCodec::Parse(ReadContractFile("golden_v8.json"), "golden_v8.json");
+    REQUIRE(golden);
+    {
+        UiDocument document = golden.value();
+        REQUIRE(document.bindings[0].id == "item_color");
+        document.bindings[0].preview = UiColor{2.0F, 0.0F, 0.0F, 1.0F};
+        auto validation = UiDocumentCodec::Validate(document);
+        REQUIRE_FALSE(validation);
+        CHECK(validation.error().code == UiFailureCode::ValidationFailed);
+        CHECK_MESSAGE(validation.error().jsonPointer == "/bindings/0/preview", "[ui-v8-color-preview]");
+    }
+    {
+        UiDocument document = golden.value();
+        REQUIRE(document.bindings[4].id == "rooms");
+        UiList& rooms = std::get<UiList>(*document.bindings[4].preview);
+        REQUIRE_FALSE(rooms.items.empty());
+        rooms.items[0].fields.at("tint") = UiColor{0.0F, std::numeric_limits<float>::quiet_NaN(), 0.0F, 1.0F};
+        auto validation = UiDocumentCodec::Validate(document);
+        REQUIRE_FALSE(validation);
+        CHECK(validation.error().code == UiFailureCode::ValidationFailed);
+        CHECK_MESSAGE(validation.error().jsonPointer == "/bindings/4/preview/0/tint", "[ui-v8-color-preview]");
+    }
+}
+
+TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to show, not a key or a number") {
     const std::string bindings = Join({kColor, kFlag, kNumber, kText, kRows});
     const auto in = [&](const std::string_view children) { return Document(8, bindings, children); };
     const std::vector<Refused> refused{
@@ -202,20 +231,14 @@ TEST_CASE("ui_contract: only a colour reads a color, and a colour reads only a c
          UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/background/pressed", "[ui-v8-value-type]"},
         {"an item field outside a list", in(Panel(R"({"item_field": "tint"})")), UiFailureCode::ValidationFailed,
          "/canvases/0/children/0/color", "[ui-v8-item-field-outside]"},
-        {"a text reading a color", in(Text(R"({"binding": "tint"})")), UiFailureCode::BindingTypeMismatch,
-         "/canvases/0/children/0/text", "[ui-v8-only-colours-read-color]"},
-        {"a compose placeholder reading a color item field",
-         in(List(Text(R"({"compose": {"format": "{c}", "placeholders": {"c": {"item_field": "tint"}}}})"))),
-         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/template/0/text/placeholders/c",
-         "[ui-v8-only-colours-read-color]"},
         {"a text selected by a color", in(Text(R"({"select": {"binding": "tint", "cases": {}}})")),
-         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/text/binding", "[ui-v8-only-colours-read-color]"},
+         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/text/binding", "[ui-v8-color-not-a-key]"},
         {"a colour selected by a color", in(Panel(Select(R"("binding": "tint")"))), UiFailureCode::BindingTypeMismatch,
-         "/canvases/0/children/0/color/binding", "[ui-v8-only-colours-read-color]"},
+         "/canvases/0/children/0/color/binding", "[ui-v8-color-not-a-key]"},
         {"a slider bound to a color", in(Slider(R"("track_color": "white")", "tint")), UiFailureCode::BindingTypeMismatch,
-         "/canvases/0/children/0/binding", "[ui-v8-only-colours-read-color]"},
+         "/canvases/0/children/0/binding", "[ui-v8-color-not-a-key]"},
         {"visible reading a color", in(R"({"type": "container", "id": "c", "visible": {"binding": "tint"}})"),
-         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/visible", "[ui-v8-only-colours-read-color]"},
+         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/visible", "[ui-v8-color-not-a-key]"},
         {"a colour selected by a string item field",
          in(List(Text(R"({"literal": "A"})", R"("text_color": )" + Select(R"("item_field": "label")")))),
          UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/template/0/text_color/item_field",
@@ -244,6 +267,9 @@ TEST_CASE("ui_contract: only a colour reads a color, and a colour reads only a c
         in(Slider(R"("track_color": "white", "fill_color": {"binding": "tint"}, "thumb_color": )" +
                   Select(R"("binding": "flag")"))),
         in(Field(R"("placeholder_color": {"binding": "tint"})")),
+        // A text shows a color as colors writes one.
+        in(Text(R"({"binding": "tint"})")),
+        in(List(Text(R"({"compose": {"format": "{c}", "placeholders": {"c": {"item_field": "tint"}}}})"))),
     };
     for (const std::string& json : accepted) {
         auto parsed = UiDocumentCodec::Parse(json, "accepted");

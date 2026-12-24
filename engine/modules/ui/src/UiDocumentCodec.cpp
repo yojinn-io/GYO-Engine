@@ -47,8 +47,6 @@ public:
         Fail(UiFailureCode::ValidationFailed, std::move(message), std::move(path));
     }
 
-    [[nodiscard]] std::string_view Source() const noexcept { return source_; }
-
     [[nodiscard]] OptionalObject Object(const OptionalValue& value, const std::string& path) {
         if (!Usable(value)) return std::nullopt;
         auto object = value->AsObject();
@@ -126,7 +124,7 @@ public:
         return name;
     }
 
-    // A colour written as sRGB hex (#RRGGBB or #RRGGBBAA), decoded to linear (a color preview, version 8).
+    // A colour written as sRGB hex (#RRGGBB or #RRGGBBAA), decoded to linear (the colors, a color preview).
     [[nodiscard]] UiColor Color(const OptionalValue& value, const std::string& path) {
         const std::string encoded = String(value, path);
         if (Failed()) return {};
@@ -917,14 +915,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         for (const Json::Member member : *colors) {
             const std::string name(member.key);
             const std::string path = "/colors/" + name;
-            const std::string encoded = reader.String(member.value, path);
+            const UiColor color = reader.Color(member.value, path);
             if (reader.Failed()) break;
-            auto decoded = DecodeSrgbHexColor(encoded, reader.Source(), path);
-            if (!decoded) {
-                reader.Fail(std::move(decoded).error());
-                break;
-            }
-            result.colors.emplace(name, *decoded);
+            result.colors.emplace(name, color);
         }
     }
     if (reader.Failed()) return result;

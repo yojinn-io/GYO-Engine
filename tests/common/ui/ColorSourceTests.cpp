@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -260,6 +261,57 @@ TEST_CASE("ui_runtime: a background state not written falls back to the colour i
     ui.Press(go.x + 1.0F, go.y + 1.0F);
     const Drawn pressed = Draw(ui, Bindings(kGreen));
     CHECK_MESSAGE(QuadsAt(pressed.frame, go) == std::vector<UiColor>{Named("pressed")}, "[ui-v8-state-fallback] pressed");
+}
+
+TEST_CASE("ui_runtime: a text reading a color shows it as colors writes one") {
+    // The colour, read by one text, against its hex written as a literal by the other: the same glyphs, in place.
+    constexpr std::string_view kTexts = R"json({
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": { "size": [100, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF" },
+  "actions": [],
+  "bindings": [ { "id": "tint", "type": "color" } ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "text", "id": "read", "text": { "binding": "tint" },
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [100, 20] }
+        },
+        {
+          "type": "text", "id": "written", "text": { "literal": "#7A8C5CFF" },
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 40], "size_delta": [100, 20] }
+        }
+      ]
+    }
+  ]
+})json";
+    UiWorld ui(kTexts, "main", {100.0F, 100.0F}, GYO::Test::UiSupport::TextWithFont());
+    auto tint = DecodeSrgbHexColor("#7A8C5C");
+    REQUIRE(tint);
+    const Drawn drawn = Draw(ui, {{"tint", tint.value()}});
+    CHECK(drawn.frame.skipped.empty());
+    // Each glyph's atlas cell and size, and its place in the text's box.
+    const auto glyphsIn = [&](const std::string_view id) {
+        const Math::Rect box = drawn.Bounds(id);
+        std::vector<std::array<float, 7>> glyphs;
+        for (const UiGlyphDraw& glyph : All<UiGlyphDraw>(drawn.frame.drawList)) {
+            if (glyph.rect.y < box.y || glyph.rect.y >= box.y + box.height) continue;
+            glyphs.push_back({glyph.rect.x - box.x, glyph.rect.y - box.y, glyph.rect.width, glyph.rect.height,
+                              static_cast<float>(glyph.page), static_cast<float>(glyph.atlasX),
+                              static_cast<float>(glyph.atlasY)});
+        }
+        return glyphs;
+    };
+    const auto read = glyphsIn("read");
+    CHECK(read.size() == 9U);
+    CHECK_MESSAGE(read == glyphsIn("written"), "[ui-v8-text-shows-color]");
 }
 
 TEST_CASE("ui_runtime: a colour binding's preview is the editor's value") {

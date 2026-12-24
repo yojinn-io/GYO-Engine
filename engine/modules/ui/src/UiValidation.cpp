@@ -28,13 +28,19 @@ namespace {
     return Base::Err(UiFailure(code, std::move(message), {}, std::move(path)));
 }
 
-[[nodiscard]] bool IsFinite(UiColor value) noexcept {
-    return std::isfinite(value.red) && std::isfinite(value.green) &&
-           std::isfinite(value.blue) && std::isfinite(value.alpha);
-}
-
 [[nodiscard]] bool IsUnit(float value) noexcept {
     return std::isfinite(value) && value >= 0.0F && value <= 1.0F;
+}
+
+// A colour a document holds (its colors, a color preview): linear channels in [0,1], as sRGB hex decodes to.
+[[nodiscard]] bool IsUnitColor(const UiColor value) noexcept {
+    return IsUnit(value.red) && IsUnit(value.green) && IsUnit(value.blue) && IsUnit(value.alpha);
+}
+
+// A preview value holds a colour that is not one (MatchesScalar has checked its type).
+[[nodiscard]] bool IsBadColor(const UiScalarValue& value) noexcept {
+    const auto* color = std::get_if<UiColor>(&value);
+    return color != nullptr && !IsUnitColor(*color);
 }
 
 [[nodiscard]] bool MatchesScalar(
@@ -181,21 +187,6 @@ struct ValidationContext final {
     return {};
 }
 
-// A value a text reads: any single value but a colour, which only a colour an element names reads.
-[[nodiscard]] UiResult<void> ValidateTextReference(
-    const UiValueReference& reference,
-    const ValidationContext& context,
-    const UiBindingDeclaration* listBinding,
-    const std::string& path) {
-    auto validation = ValidateValueReference(reference, context, listBinding, path);
-    if (!validation) return validation;
-    const bool color = reference.kind == UiValueReferenceKind::Binding
-        ? context.bindings.at(reference.id)->type == UiBindingType::Color
-        : listBinding->itemFields.at(reference.id) == UiScalarType::Color;
-    if (color) return Invalid("a text cannot read a color", path, UiFailureCode::BindingTypeMismatch);
-    return {};
-}
-
 // A rect's version 4 members: the position's value sources, fit_content and the size limits.
 [[nodiscard]] UiResult<void> ValidateRectVersion4(
     const UiRectTransform& rect,
@@ -255,7 +246,7 @@ struct ValidationContext final {
     case UiTextSourceKind::Literal:
         return {};
     case UiTextSourceKind::Value:
-        return ValidateTextReference(source.value, context, listBinding, path);
+        return ValidateValueReference(source.value, context, listBinding, path);
     case UiTextSourceKind::Compose: {
         if (source.composeFormat.empty() || source.placeholders.empty()) {
             return Invalid("compose requires a format and at least one placeholder", path);
@@ -300,7 +291,7 @@ struct ValidationContext final {
             return Invalid("every compose placeholder must occur in format", path + "/placeholders");
         }
         for (const auto& [name, placeholder] : source.placeholders) {
-            auto validation = ValidateTextReference(
+            auto validation = ValidateValueReference(
                 placeholder.value,
                 context,
                 listBinding,
@@ -369,7 +360,7 @@ struct ValidationContext final {
 }
 
 // A pressable element's background colours, then the colours of colors (key, colour) it names besides.
-[[nodiscard]] UiResult<void> ValidateNamedColors(
+[[nodiscard]] UiResult<void> ValidateElementColors(
     const UiElement& element,
     const std::initializer_list<std::pair<std::string_view, const std::optional<UiColorSource>*>> colors,
     const ValidationContext& context,
@@ -503,7 +494,7 @@ struct CanvasElementState final {
             if (!validation) return validation;
             validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            validation = ValidateNamedColors(element, {}, context, listBinding, elementPath);
+            validation = ValidateElementColors(element, {}, context, listBinding, elementPath);
             if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
@@ -534,7 +525,7 @@ struct CanvasElementState final {
             if (!validation) return validation;
             validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            validation = ValidateNamedColors(element,
+            validation = ValidateElementColors(element,
                                              {{"track_color", &element.trackColor},
                                               {"fill_color", &element.fillColor},
                                               {"thumb_color", &element.thumbColor}},
@@ -572,7 +563,7 @@ struct CanvasElementState final {
             }
             auto validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            validation = ValidateNamedColors(element, {{"placeholder_color", &element.placeholderColor}}, context,
+            validation = ValidateElementColors(element, {{"placeholder_color", &element.placeholderColor}}, context,
                                              listBinding, elementPath);
             if (!validation) return validation;
             state.interactive.push_back(element.id);
@@ -652,9 +643,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         context.fonts.emplace(alias);
     }
     for (const auto& [name, color] : document.colors) {
-        if (name.empty() || !IsFinite(color) || color.red < 0.0F || color.red > 1.0F ||
-            color.green < 0.0F || color.green > 1.0F || color.blue < 0.0F ||
-            color.blue > 1.0F || color.alpha < 0.0F || color.alpha > 1.0F) {
+        if (name.empty() || !IsUnitColor(color)) {
             return Invalid("colors must have a name and finite linear channels in [0,1]", "/colors");
         }
         context.colors.emplace(name);
@@ -694,6 +683,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         if (binding.preview && !MatchesBinding(*binding.preview, binding.type)) {
             return Invalid("preview does not match the declared binding type", path + "/preview", UiFailureCode::BindingTypeMismatch);
         }
+        if (const auto* color = binding.preview ? std::get_if<UiColor>(&*binding.preview) : nullptr;
+            color != nullptr && !IsUnitColor(*color)) {
+            return Invalid("a color preview must have finite linear channels in [0,1]", path + "/preview");
+        }
         if (binding.type == UiBindingType::Enum) {
             std::unordered_set<std::string_view> values;
             if (binding.enumValues.empty()) {
@@ -723,6 +716,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
                         const auto field = item.fields.find(name);
                         if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
                             return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+                        }
+                        if (IsBadColor(field->second)) {
+                            return Invalid("a color preview must have finite linear channels in [0,1]",
+                                           path + "/preview/" + std::to_string(itemIndex) + "/" + name);
                         }
                     }
                 }

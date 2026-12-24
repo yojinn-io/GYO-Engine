@@ -30,6 +30,22 @@
 - **`UiNodeReads`**：本卡先加欄位；Module 審核卡改 variant 時再一起整理。
 - **流程**：照 `card-flow.zh-Hant.md`。審查（純淨 Code Review 用 Fable／high）、本機檢查、突變、L1 都在最後的 head。合併前核准頁要列出判定的變化。v1～v7 的文件不能變。
 
+## 審查後的修正（2026-12-25，動工後）
+
+設計審查（Opus／high）與純淨 Code Review（Fable／high）的報告在主 checkout 的 `build/evidence/v8-arch-gyo2-ui-runtime-color/design-review.md`、`pure-review.md`，兩份都是 blocker 0。卡片的處置：
+
+- **推翻卡片判 1**（第 3.5 節「只有顏色屬性能讀 `color` 型別」）：文字（值來源、`compose`）讀得了 `color`，顯示成 `colors` 的寫法 `#RRGGBBAA`。理由：文字本來就讀得了每一種單值，拒絕它只是擋「沒有點名的用法」，是誤用守衛（AGENTS 第 3 節）；`FormatScalar` 本來就有 hex 的寫法。`select` 的鍵、slider／list／text_field 的 `binding`、`visible`、`position` 照舊拒絕：那些由欄位本身的型別決定（布林或列舉、數值），不是守衛。
+- **preview 的顏色要在 [0,1]**：`colors` 表的合法性條件抽成共用的判斷，程式組出的文件 color 型別的 preview 與清單 preview 的 color 欄位也套用。執行期給的值不檢查（第 3.5 節的決定不變）。
+- **小修**：`colors` 表改用 reader 的顏色讀法（和 preview 共用）、`EvaluateColor` 改成 `switch`、驗證的函式改名 `ValidateElementColors`、測試補 `REQUIRE`、規格補 `backdrop_color` 照舊查名字的例外與第 6.2 節的突變段落。
+- **交使用者定（合併前核准頁）**：文字的 `select` 要不要也收 `item_field`。核准原話是「清單每一列各自挑顏色」，所以本卡只做顏色；v8 合併後再加，格式要升 v9。
+- **登記到〈後續小事〉、本卡不做**：
+  - `select` 驗證錯誤的 JSON Pointer 少一層 `/select`：v1 起的既有寫法，既有測試 5 處釘住它，本卡的 `item_field` 照同一個寫法。
+  - 「原本寫成名字的欄位」用三個 bool 表示（`takesName`、`asName`、`writtenAsName`）、狀態色在五個檔各列一次。
+  - `UiColorSource`／`UiTextSource` 改成 `std::variant`，文字的 `selectionBinding` 改成 `UiValueReference`。
+  - `MatchesScalar`／`MatchesBinding` 在驗證與 layout 各一份。
+
+這四項都交給 Module 審核卡。
+
 ## 修訂 2 改了什麼（相對修訂 1，2026-12-14）
 
 1. **基準**：從 gyo2 `95a3d1daa` 改成 master `49285792e`，所有引用都在 master 上重新核對過。
@@ -253,7 +269,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
   - `item_field` 寫在清單樣板外 → 拒。
   - v1～v7 的文件寫了 v8 的寫法 → `UnsupportedVersion`。
 - **執行期**（layout 解析時）：給的值型別不符宣告，就照現行 `MatchesBinding`／`MatchesScalar`（`UiLayout.cpp:33`、`:46`）處理：該元素記 `BindingTypeMismatch`、略過，列進 `skipped`（UI-3）。
-- **只有顏色屬性能讀 `color` 型別**（卡片判 1）：下列地方讀到 `color`，驗證都報 `BindingTypeMismatch`。理由是「顏色當文字」沒有點名的需求。
+- **只有顏色屬性能讀 `color` 型別**（卡片判 1；**審查後推翻**：文字讀得了，見「審查後的修正」）：下列地方讀到 `color`，驗證都報 `BindingTypeMismatch`。理由是「顏色當文字」沒有點名的需求。
   - 文字的值來源、`compose` 的 placeholder；
   - `select` 的鍵；
   - slider、list、text_field 的 `binding`。
@@ -545,11 +561,13 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
   3. `fit_content` 的軸拒值來源；
   4. gizmo 不給拖。
 
-  動工後實際寫的（Q2-B＋清單每一列各自 `select`，17 條，`ui-v8-*`）：
+  動工後實際寫的（Q2-B＋清單每一列各自 `select`，審查修正後 19 條，`ui-v8-*`）：
   1. 版本閘 5 條：`color` 型別的 binding、`color` 的清單欄位、值來源、字串欄位寫 `select`、以清單欄位 `select`（`*-v7-accepted`）；
-  2. 型別 3 條：值來源不比型別（`ui-v8-value-type-unchecked`）、文字讀得了 `color`（`ui-v8-text-reads-color`）、`select` 的清單欄位不限 `boolean`（`ui-v8-select-field-any-type`）；
-  3. 寫回與 preview 3 條：名字寫成物件、`color` 值寫成白、preview 不解碼；
-  4. 解析與繪製 6 條：值來源畫成白、值來源不讀這一列、`select` 不讀這一列、按鈕背景不解析、滑軌拿成滑塊的顏色、placeholder 的顏色不畫。
+  2. 型別 2 條：值來源不比型別（`ui-v8-value-type-unchecked`）、`select` 的清單欄位不限 `boolean`（`ui-v8-select-field-any-type`）；
+  3. 寫回與 preview 5 條：名字寫成物件、`color` 值寫成白、preview 不解碼、preview 與清單 preview 的顏色超出 [0,1] 也通過；
+  4. 解析與繪製 7 條：值來源畫成白、值來源不讀這一列、`select` 不讀這一列、按鈕背景不解析、滑軌拿成滑塊的顏色、placeholder 的顏色不畫、文字讀 `color` 時什麼都不顯示。
+
+  審查後拿掉 `ui-v8-text-reads-color`（卡片判 1 推翻，見「審查後的修正」）。
 
   計畫裡的「`item_field` 在樣板外被拒」由 v4 起既有的 `ValidateValueReference` 守（它的突變已在清單），不另寫；「執行期給錯型別時略過」的唯一寫法是讓型別比對一律通過，接著 `std::get<UiColor>` 丟例外、程式結束，`expect` 對不到，不寫成條款突變，由測試 `[ui-v8-runtime-type]` 守。
 - **其餘**：照 card-flow 第 4.3 節的三種選取（改動行上的、本批新加或改過的、殺它的測試本批改過的），在上限內自動產生。被上限切掉的，逐條列在核准頁。

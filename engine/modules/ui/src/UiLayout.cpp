@@ -198,15 +198,17 @@ namespace {
     const UiBindingTable& bindings,
     const UiListItem* item) {
     std::string colorId;
-    if (source.kind == UiColorSourceKind::Value) {
+    switch (source.kind) {
+    case UiColorSourceKind::Value: {
         auto value = ResolveScalar(document, bindings, source.value, item);
         if (!value) return Base::Err(std::move(value).error());
         // Validate types the source color; ResolveBinding and the item's shape check the value.
         return std::get<UiColor>(value.value());
     }
-    if (source.kind == UiColorSourceKind::Color) {
+    case UiColorSourceKind::Color:
         colorId = source.color;
-    } else {
+        break;
+    case UiColorSourceKind::Select: {
         auto key = SelectionKey(document, bindings, source.selection, item);
         if (!key) return Base::Err(std::move(key).error());
         const auto selected = source.cases.find(key.value());
@@ -216,6 +218,8 @@ namespace {
                 "color selection has no case for '" + key.value() + "'"));
         }
         colorId = selected->second;
+        break;
+    }
     }
     const auto color = document.colors.find(colorId);
     if (color == document.colors.end()) {
@@ -717,7 +721,7 @@ namespace Detail {
             } else if constexpr (std::is_same_v<T, bool>) {
                 return typed ? "true" : "false";
             } else if constexpr (std::is_same_v<T, UiColor>) {
-                // A text never reads a colour (Validate); its hex, as colors writes it, if one is formatted.
+                // A text reading a colour shows it as colors writes one.
                 return EncodeSrgbHexColor(typed);
             } else {
                 std::ostringstream output;
