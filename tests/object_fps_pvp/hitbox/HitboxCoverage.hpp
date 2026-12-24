@@ -2,11 +2,11 @@
 
 // How well a character's hit shapes fit its drawn model (pvp-hitbox-fit declaration, section 9). A shot that meets a
 // shape beside the model strikes a player it was not seen to touch; one that meets the model beside every shape goes
-// through what was seen. Both are measured as areas: the model and the shapes are looked at along parallel rays, one for
-// each square of a grid, and a square counts for what its ray meets. The shapes are asked with the game's own judgement
-// (world::CastAt), so the measure cannot differ from what a shot does.
+// through what was seen. Both are measured as areas on a grid (ViewGrid.hpp): a square counts for what its ray meets.
 //
 // Nothing here knows a character: the caller poses the model, places the shapes and names the regions.
+
+#include "ViewGrid.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
@@ -33,6 +33,11 @@ struct PosedSurface final {
     std::vector<GYO::Engine::Math::Vec3> positions;
     std::vector<std::array<std::uint32_t, 3>> triangles;
     std::vector<std::size_t> regions;
+
+    [[nodiscard]] std::array<GYO::Engine::Math::Vec3, 3> Corners(const std::size_t triangle) const {
+        const auto& t = triangles[triangle];
+        return {positions[t[0]], positions[t[1]], positions[t[2]]};
+    }
 };
 
 // The first node on the way from a node to its root that a name stands for gives the region of what hangs on it.
@@ -49,11 +54,8 @@ struct RegionRoot final {
 [[nodiscard]] PosedSurface SkinSurface(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Math::Matrix4> modelSpace,
                                        const GYO::Engine::Math::Matrix4& toWorld, std::span<const std::size_t> regionsOfNodes);
 
-// The direction of the parallel rays, in degrees: the yaw about the up axis (0 along +Z), and how far they go down.
-struct ViewAngles final {
-    float yaw = 0.0F;
-    float down = 0.0F;
-};
+// A surface of a known area: the box from -half to half, one region (0).
+[[nodiscard]] PosedSurface BoxSurface(const GYO::Engine::Math::Vec3& half);
 
 // An area in squares, and how much of it lacks its counterpart.
 struct AreaCount final {

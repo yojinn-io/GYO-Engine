@@ -1,15 +1,9 @@
 #include "HitboxCoverage.hpp"
 
-#include "object_fps_pvp/world/BodyHits.hpp"
-
 #include "engine/base/Assert.hpp"
-#include "engine/math/geometry/Ray.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
-#include <numbers>
-#include <utility>
 
 namespace object_fps_pvp::test {
 
@@ -18,122 +12,10 @@ namespace Model = GYO::Engine::Model;
 
 namespace {
 
-// The rays start this far before the nearest thing and reach as far past the farthest, so none starts inside a shape.
-constexpr float kDepthMargin = 1.0F;
-
-// The view's axes: a point is at (Dot(right), Dot(up)) on the grid, Dot(forward) deep.
-struct Axes final {
-    Math::Vec3 right;
-    Math::Vec3 up;
-    Math::Vec3 forward;
-
-    [[nodiscard]] Math::Vec3 Project(const Math::Vec3& p) const { return {Math::Dot(p, right), Math::Dot(p, up), Math::Dot(p, forward)}; }
-};
-
-Axes AxesOf(const ViewAngles& view) {
-    const float yaw = view.yaw * std::numbers::pi_v<float> / 180.0F;
-    const float down = view.down * std::numbers::pi_v<float> / 180.0F;
-    Axes axes;
-    axes.forward = {std::sin(yaw) * std::cos(down), -std::sin(down), std::cos(yaw) * std::cos(down)};
-    axes.right = {std::cos(yaw), 0.0F, -std::sin(yaw)};
-    axes.up = Math::Cross(axes.forward, axes.right);
-    return axes;
-}
-
-// A box in the view: across, up and deep.
-struct Extent final {
-    Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-    Math::Vec3 high = -low;
-
-    void Add(const Math::Vec3& p, const float around) {
-        low = {std::min(low.x, p.x - around), std::min(low.y, p.y - around), std::min(low.z, p.z - around)};
-        high = {std::max(high.x, p.x + around), std::max(high.y, p.y + around), std::max(high.z, p.z + around)};
-    }
-};
-
-Extent ExtentOf(const Axes& axes, const character::HitShape& shape) {
-    const float around = shape.box ? Math::Length(shape.box->half) : shape.radius;
-    Extent extent;
-    extent.Add(axes.Project(shape.a), around);
-    extent.Add(axes.Project(shape.b), around);
-    return extent;
-}
-
 struct Square final {
     std::uint32_t regions = 0;
     std::uint64_t parts = 0;
 };
-
-// The squares over an extent; a square is met by what is at its middle.
-class Grid final {
-public:
-    Grid(const Extent& extent, const float side)
-        : left_(extent.low.x), bottom_(extent.low.y), side_(side), across_(Count(extent.high.x - extent.low.x)),
-          upward_(Count(extent.high.y - extent.low.y)), squares_(across_ * upward_) {}
-
-    [[nodiscard]] float X(const std::size_t column) const { return left_ + (static_cast<float>(column) + 0.5F) * side_; }
-    [[nodiscard]] float Y(const std::size_t row) const { return bottom_ + (static_cast<float>(row) + 0.5F) * side_; }
-    [[nodiscard]] Square& At(const std::size_t column, const std::size_t row) { return squares_[row * across_ + column]; }
-    [[nodiscard]] const std::vector<Square>& Squares() const { return squares_; }
-
-    // The columns, or rows, whose middles lie in [from, to]: first and one past the last.
-    [[nodiscard]] std::pair<std::size_t, std::size_t> Columns(const float from, const float to) const { return Middles(from - left_, to - left_, across_); }
-    [[nodiscard]] std::pair<std::size_t, std::size_t> Rows(const float from, const float to) const { return Middles(from - bottom_, to - bottom_, upward_); }
-
-private:
-    [[nodiscard]] std::size_t Count(const float length) const { return static_cast<std::size_t>(std::ceil(length / side_)) + 1; }
-    [[nodiscard]] std::pair<std::size_t, std::size_t> Middles(const float from, const float to, const std::size_t count) const {
-        const auto within = [count](const float at) { return static_cast<std::size_t>(std::clamp(at, 0.0F, static_cast<float>(count))); };
-        const std::size_t first = within(std::ceil(from / side_ - 0.5F));
-        return {first, std::max(first, within(std::floor(to / side_ - 0.5F) + 1.0F))};
-    }
-
-    float left_;
-    float bottom_;
-    float side_;
-    std::size_t across_;
-    std::size_t upward_;
-    std::vector<Square> squares_;
-};
-
-// Marks the squares whose middle the triangle covers: between its outermost edges along each row.
-void MarkTriangle(Grid& grid, const std::array<Math::Vec3, 3>& corners, const std::size_t region) {
-    const auto [low, high] = std::minmax({corners[0].y, corners[1].y, corners[2].y});
-    const auto [firstRow, endRow] = grid.Rows(low, high);
-    for (std::size_t row = firstRow; row < endRow; ++row) {
-        const float y = grid.Y(row);
-        float from = std::numeric_limits<float>::max();
-        float to = -from;
-        for (std::size_t i = 0; i < corners.size(); ++i) {
-            const Math::Vec3& a = corners[i];
-            const Math::Vec3& b = corners[(i + 1) % corners.size()];
-            if ((a.y <= y) == (b.y <= y)) continue;
-            const float x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
-            from = std::min(from, x);
-            to = std::max(to, x);
-        }
-        if (from > to) continue;
-        const auto [firstColumn, endColumn] = grid.Columns(from, to);
-        for (std::size_t column = firstColumn; column < endColumn; ++column) grid.At(column, row).regions |= std::uint32_t{1} << region;
-    }
-}
-
-// Marks the squares whose ray meets the shape, asked only where the shape can be.
-void MarkShape(Grid& grid, const Axes& axes, const Extent& all, const character::HitShape& shape) {
-    const std::size_t part = static_cast<std::size_t>(shape.part);
-    GYO_ASSERT(part < kMostParts && "a part's number fits a square's bits");
-    const Extent extent = ExtentOf(axes, shape);
-    const float start = all.low.z - kDepthMargin;
-    const float reach = all.high.z + kDepthMargin - start;
-    const auto [firstRow, endRow] = grid.Rows(extent.low.y, extent.high.y);
-    const auto [firstColumn, endColumn] = grid.Columns(extent.low.x, extent.high.x);
-    for (std::size_t row = firstRow; row < endRow; ++row) {
-        for (std::size_t column = firstColumn; column < endColumn; ++column) {
-            const Math::Vec3 origin = axes.right * grid.X(column) + axes.up * grid.Y(row) + axes.forward * start;
-            if (world::CastAt(shape, Math::Ray{origin, axes.forward}, reach)) grid.At(column, row).parts |= std::uint64_t{1} << part;
-        }
-    }
-}
 
 template <class Bits>
 void CountEach(std::map<std::size_t, AreaCount>& counts, const Bits bits, const bool missed) {
@@ -193,6 +75,24 @@ PosedSurface SkinSurface(const Model::ModelData& model, const std::span<const Ma
     return surface;
 }
 
+PosedSurface BoxSurface(const Math::Vec3& half) {
+    PosedSurface surface;
+    for (int i = 0; i < 8; ++i) {
+        surface.positions.push_back({(i & 1) != 0 ? half.x : -half.x, (i & 2) != 0 ? half.y : -half.y, (i & 4) != 0 ? half.z : -half.z});
+    }
+    for (const std::array<std::uint32_t, 4>& face : {std::array<std::uint32_t, 4>{0, 1, 3, 2},
+                                                     {4, 5, 7, 6},
+                                                     {0, 1, 5, 4},
+                                                     {2, 3, 7, 6},
+                                                     {0, 2, 6, 4},
+                                                     {1, 3, 7, 5}}) {
+        surface.triangles.push_back({face[0], face[1], face[2]});
+        surface.triangles.push_back({face[0], face[2], face[3]});
+    }
+    surface.regions.assign(surface.triangles.size(), 0);
+    return surface;
+}
+
 AreaCount& AreaCount::operator+=(const AreaCount& other) noexcept {
     all += other.all;
     missed += other.missed;
@@ -208,31 +108,21 @@ Coverage& Coverage::operator+=(const Coverage& other) {
 }
 
 Coverage MeasureCoverage(const PosedSurface& surface, const std::span<const character::HitShape> shapes, const ViewAngles view, const float square) {
-    const Axes axes = AxesOf(view);
-    Extent all;
-    std::vector<Math::Vec3> seen;
-    seen.reserve(surface.positions.size());
-    for (const Math::Vec3& p : surface.positions) {
-        seen.push_back(axes.Project(p));
-        all.Add(seen.back(), 0.0F);
-    }
-    for (const character::HitShape& shape : shapes) {
-        const Extent extent = ExtentOf(axes, shape);
-        all.Add(extent.low, 0.0F);
-        all.Add(extent.high, 0.0F);
-    }
-    Coverage coverage;
-    if (surface.positions.empty() && shapes.empty()) return coverage;
-
-    Grid grid(all, square);
+    const ViewGrid grid(view, square, surface.positions, shapes, 0.0F);
+    std::vector<Square> squares(grid.Size());
     for (std::size_t t = 0; t < surface.triangles.size(); ++t) {
         GYO_ASSERT(surface.regions[t] < kMostRegions && "a region's number fits a square's bits");
-        const auto& corners = surface.triangles[t];
-        MarkTriangle(grid, {seen[corners[0]], seen[corners[1]], seen[corners[2]]}, surface.regions[t]);
+        const std::uint32_t region = std::uint32_t{1} << surface.regions[t];
+        grid.Triangle(surface.Corners(t), [&](const std::size_t at) { squares[at].regions |= region; });
     }
-    for (const character::HitShape& shape : shapes) MarkShape(grid, axes, all, shape);
+    for (const character::HitShape& shape : shapes) {
+        GYO_ASSERT(static_cast<std::size_t>(shape.part) < kMostParts && "a part's number fits a square's bits");
+        const std::uint64_t part = std::uint64_t{1} << static_cast<std::size_t>(shape.part);
+        grid.Shape(shape, [&](const std::size_t at) { squares[at].parts |= part; });
+    }
 
-    for (const Square& at : grid.Squares()) {
+    Coverage coverage;
+    for (const Square& at : squares) {
         const bool model = at.regions != 0;
         const bool shape = at.parts != 0;
         if (shape) coverage.shapes += AreaCount{1, model ? std::uint64_t{0} : std::uint64_t{1}};

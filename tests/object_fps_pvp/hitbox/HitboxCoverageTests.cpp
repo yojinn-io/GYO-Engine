@@ -4,18 +4,15 @@
 #include <doctest/doctest.h>
 
 #include "HitboxCoverage.hpp"
+#include "PoseCases.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
-#include "object_fps_pvp/sim/PlayerAnimation.hpp"
-
-#include "engine/animation/Resolve.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -64,80 +61,12 @@ std::vector<ViewAngles> Views() {
     return views;
 }
 
-struct Stance final {
-    std::string name;
-    sim::Locomotion locomotion;
-    sim::AnimationInput input;
-};
-
-// The weapons by sim::AnimationInput::holding, in the weapon table's order (weapons/weapons.json).
-constexpr std::uint32_t kNailer = 1;
-constexpr std::uint32_t kPatchwoodAk = 2;
-
-std::vector<Stance> Stances(const sim::AnimationRules& rules) {
-    constexpr double kNow = 10.0;
-    const auto stance = [](const std::string& name, const std::uint32_t holding, const std::function<void(Stance&)>& set) {
-        Stance s;
-        s.name = name;
-        s.locomotion.started = true;
-        s.locomotion.seconds = kNow;
-        s.locomotion.cycles = 3.3;
-        s.input.seconds = kNow;
-        s.input.lifeSeconds = 2.0;
-        s.input.holding = holding;
-        set(s);
-        return s;
-    };
-    return {
-        stance("standing", kPatchwoodAk, [](Stance&) {}),
-        stance("walking", kPatchwoodAk, [](Stance& s) { s.locomotion.moveWeight = 1.0; }),
-        stance("running", kNailer,
-               [](Stance& s) {
-                   s.locomotion.moveWeight = 1.0;
-                   s.locomotion.jogWeight = 1.0;
-               }),
-        stance("crouched and moving", kPatchwoodAk,
-               [](Stance& s) {
-                   s.input.crouched = true;
-                   s.locomotion.moveWeight = 1.0;
-               }),
-        stance("in the air", kPatchwoodAk,
-               [&rules](Stance& s) {
-                   s.locomotion.jump = sim::JumpPhase::Airborne;
-                   s.locomotion.leftGround = kNow - 0.5 - rules.jumpStartSeconds;
-                   s.locomotion.grounded = false;
-                   s.input.grounded = false;
-               }),
-        stance("reloading", kNailer,
-               [](Stance& s) {
-                   s.input.reloadStart = kNow - 0.8;
-                   s.input.reloadEnd = kNow + 1.2;
-               }),
-        stance("aiming up", kPatchwoodAk, [](Stance& s) { s.input.pitch = -1.0F; }),
-        stance("aiming down", kPatchwoodAk, [](Stance& s) { s.input.pitch = 1.0F; }),
-    };
-}
+// Standing, walking, running, crouched, in the air, reloading, and aiming up and down (PoseCases.hpp).
+constexpr std::array<const char*, 9> kStances{"idle/patchwood_ak/0",          "walk/patchwood_ak/0", "jog/nailer_v2/0",
+                                              "crouch_move/patchwood_ak/1",   "jump_airborne/patchwood_ak/0", "reload/nailer_v2/0",
+                                              "aim_up/patchwood_ak/0",        "aim_down/patchwood_ak/0",      "aim_down/patchwood_ak/1"};
 
 // --- Surfaces of known areas ------------------------------------------------------------------------------------------
-
-// The box from -half to half, one region.
-PosedSurface BoxSurface(const Math::Vec3& half) {
-    PosedSurface surface;
-    for (int i = 0; i < 8; ++i) {
-        surface.positions.push_back({(i & 1) != 0 ? half.x : -half.x, (i & 2) != 0 ? half.y : -half.y, (i & 4) != 0 ? half.z : -half.z});
-    }
-    for (const std::array<std::uint32_t, 4>& face : {std::array<std::uint32_t, 4>{0, 1, 3, 2},
-                                                     {4, 5, 7, 6},
-                                                     {0, 1, 5, 4},
-                                                     {2, 3, 7, 6},
-                                                     {0, 2, 6, 4},
-                                                     {1, 3, 7, 5}}) {
-        surface.triangles.push_back({face[0], face[1], face[2]});
-        surface.triangles.push_back({face[0], face[2], face[3]});
-    }
-    surface.regions.assign(surface.triangles.size(), 0);
-    return surface;
-}
 
 C::HitShape BallAt(const Math::Vec3& at, const float radius, const std::uint8_t part) {
     C::HitShape shape;
@@ -203,12 +132,8 @@ TEST_CASE("world: the players' hit shapes stay inside the model and cover it, in
     Coverage total;
     double worst = 0.0;
     std::string worstAt;
-    for (const Stance& stance : Stances(rig.rules)) {
-        C::BodyPoser poser = C::MakeBodyPoser(rig);
-        GYO::Engine::Animation::LayerFades fades;
-        std::vector<Math::Matrix4> modelSpace;
-        C::ResolveBody(rig, stance.locomotion, stance.input, fades, poser);
-        C::PoseBody(rig, poser, modelSpace);
+    for (const PoseCase& stance : CasesNamed(kStances)) {
+        const std::vector<Math::Matrix4> modelSpace = PoseOf(rig, stance);
         const PosedSurface surface = SkinSurface(*rig.body, modelSpace, C::BodyToWorld(rig, {0, 0, 0}, 0.0F), regions);
         const std::vector<C::HitShape> shapes = C::PlaceHitShapes(kind, modelSpace, {0, 0, 0}, 0.0F);
 
