@@ -5,6 +5,8 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/Monsters.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
 
 using namespace object_fps_pvp::test;
 
@@ -68,6 +70,38 @@ TEST_CASE("world: a Local World's player of a kind with parts of their own HP ha
     const PW::PartHealth* health = GameWorld(*product).Get<PW::PartHealth>(player);
     REQUIRE_MESSAGE(health != nullptr, "[lt-local-spawn-whole]");
     CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000}), "[lt-local-spawn-whole]");
+}
+
+TEST_CASE("world: a Local World brings out its scene's monsters, and its player kills one") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::string error;
+    auto scene = PW::ParseScene(R"({"version": 1, "id": "room", "objects": [{"id": 701, "set": "monsters",
+        "data": {"at": [5, 0, 6.3], "yaw": 3.14159265, "spawn": "hooded_spirit"}}]})",
+                                content->kinds, PW::SceneTables{PW::ItemTables{content->weapons, content->items}, content->monsterSpawns}, error);
+    REQUIRE_MESSAGE(scene.has_value(), error);
+    content->scenes[0] = std::move(*scene);
+    auto product = BuildLocal(0, 9, {}, content);
+    K::World& world = GameWorld(*product);
+    const auto run = [&](const int frames, const bool punch) {
+        for (int i = 0; i < frames; ++i) {
+            if (const K::EntityId player = PlayerOf(world, 9)) {
+                PW::PlayerInput input{.pitch = 0.4F, .present = 1};
+                input.Hold(PW::kHoldReady, true);
+                input.Press(PW::kPressFire, punch);
+                world.Insert(player, input);
+            }
+            REQUIRE(static_cast<bool>(product->RunFrame()));
+        }
+    };
+    run(10, false);
+    const std::vector<K::EntityId> monsters = world.Keys<PW::MonsterBody>();
+    REQUIRE_MESSAGE(monsters.size() == 1, "[mb-local] it is there");
+    world.GetMut<PW::MonsterHealth>(monsters.front())->hp = 1;
+    run(1, true);
+    CHECK_MESSAGE(!world.Get<PW::MonsterHealth>(monsters.front())->Alive(), "[mb-local] a punch kills it");
+    CHECK_MESSAGE(world.Get<PW::MonsterHealth>(monsters.front())->killer == PlayerOf(world, 9), "[mb-local]");
+    run(64 * 3 + 2, false);
+    CHECK_MESSAGE(world.Keys<PW::MonsterBody>().empty(), "[mb-local] and it goes");
 }
 
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {

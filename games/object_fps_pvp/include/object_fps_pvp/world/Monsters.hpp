@@ -55,8 +55,8 @@ struct MonsterPoint final {
 };
 void HashValue(K::Hasher& h, const MonsterPoint& v);
 
-// The monster a point has out (0: none) and the first tick it may bring out the next (none yet: 0, so the first step
-// does). Only the authority's.
+// The last monster a point brought out (0: none yet; it may be gone since) and the first tick it may bring out the next
+// (none yet: 0, so the first step does). Only the authority's.
 struct MonsterSlot final {
     K::EntityId monster = 0;
     std::uint64_t readyTick = 0;

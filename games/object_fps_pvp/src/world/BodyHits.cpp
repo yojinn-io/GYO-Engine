@@ -43,7 +43,7 @@ std::optional<BodyHit> StrikeStanding(const character::CharacterDefinition& kind
         const P::Capsule capsule{feet + Math::Vec3{0.0F, around->bottom, 0.0F}, feet + Math::Vec3{0.0F, around->top, 0.0F}, around->radius};
         if (!P::CastRay(P::Shape{capsule}, P::Pose{}, ray, range)) return std::nullopt;
     }
-    return StrikeBody(character::PlaceHitShapes(kind, {}, feet, yaw), kind.parts, ray, range, wall);
+    return StrikeBody(character::PlaceHitShapes(kind.hitShapes, nullptr, feet, yaw), kind.parts, ray, range, wall);
 }
 
 } // namespace object_fps_pvp::world

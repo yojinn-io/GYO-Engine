@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/sim/Arena.hpp"
 #include "world/ContentText.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
@@ -20,8 +21,8 @@ std::optional<MonsterSpawn> ParseMonsterSpawn(const std::string_view text, const
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
         MonsterSpawn spawn;
         spawn.id = data::String(data::Member(json, "id"), "id");
-        if (spawn.id.empty() || spawn.id.size() > kMaxMonsterSpawnIdBytes) {
-            throw std::runtime_error("id is not of 1 to " + std::to_string(kMaxMonsterSpawnIdBytes) + " bytes");
+        if (spawn.id.empty() || spawn.id.size() > sim::kMaxContentIdBytes) {
+            throw std::runtime_error("id is not of 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
         }
         const std::string name = data::String(data::Member(json, "character"), "character");
         const auto kind = std::find_if(characters.kinds.begin(), characters.kinds.end(), [&](const auto& one) { return one.name == name; });

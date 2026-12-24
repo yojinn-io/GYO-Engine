@@ -9,7 +9,6 @@
 
 #include "object_fps_pvp/character/CharacterDefinition.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -17,8 +16,6 @@
 #include <vector>
 
 namespace object_fps_pvp::world {
-
-inline constexpr std::size_t kMaxMonsterSpawnIdBytes = 64;
 
 struct MonsterSpawn final {
     std::string id;
@@ -28,7 +25,7 @@ struct MonsterSpawn final {
 };
 
 // Reads an entry's file against the kinds of character. nullopt with error: not version 1; a member missing or unknown;
-// an id not of 1 to kMaxMonsterSpawnIdBytes bytes; a character that is not in the list or is the players'; one with a
+// an id not of 1 to sim::kMaxContentIdBytes bytes; a character that is not in the list or is the players'; one with a
 // model (nothing poses a monster yet, and its shapes hang on bones) or with a movement (nothing moves a monster yet).
 [[nodiscard]] std::optional<MonsterSpawn> ParseMonsterSpawn(std::string_view text, const character::CharacterTable& characters, std::string& error);
 

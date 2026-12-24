@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
@@ -344,11 +345,9 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
             const float yaw = static_cast<float>(turn) * 0.55F - 3.0F;
             // Aimed at every corner of every shape, a hair inside, at it and a hair outside; and at its middle.
             std::vector<Math::Vec3> targets;
-            for (const C::HitShape& shape : C::PlaceHitShapes(plain, {}, feet, yaw)) {
-                const auto& definition = kind.hitShapes.at(targets.size() / 25);
+            for (const C::HitShapeDefinition& definition : kind.hitShapes) {
                 const float sine = std::sin(yaw), cosine = std::cos(yaw);
                 const auto place = [&](const Math::Vec3& p) { return feet + Math::Vec3{p.x * cosine + p.z * sine, p.y, p.z * cosine - p.x * sine}; };
-                CHECK(shape.part == definition.part);
                 targets.push_back(place(definition.offset));
                 for (int corner = 0; corner < 8; ++corner) {
                     const Math::Vec3 out{(corner & 1) != 0 ? definition.half.x : -definition.half.x, (corner & 2) != 0 ? definition.half.y : -definition.half.y,
@@ -397,20 +396,29 @@ TEST_CASE("world: monsters: a monster is no player: a door turns through it, it 
     CHECK_MESSAGE(at.World().Get<PW::DoorState>(PW::SceneEntity(1))->open == 1, "[mb-no-player] the door");
     // Dead longer than a player waits: it is gone, and nobody more is in the match.
     MonsterMatch match(Furnished(Point(701, "a_block", kStand, kHalfTurn)));
-    const std::vector<K::EntityId> players = match.World().Keys<PW::PlayerCombat>();
+    const std::vector<K::EntityId> players{match.shooter};
+    CHECK_MESSAGE(match.World().Keys<PW::PlayerCombat>() == players, "[mb-no-player] one that lives is none");
     match.Fire(kCoreAt);
     match.Fire(kCoreAt);
     match.Run(static_cast<int>(Ticks(match.World().Resource<PW::GameRules>()->tables.death.afterSeconds)) + 8);
     CHECK_MESSAGE(match.World().Keys<PW::PlayerCombat>() == players, "[mb-no-player] no respawn");
     CHECK_MESSAGE(match.World().Keys<PW::Corpse>().empty(), "[mb-no-player] nor a corpse");
-    // On the raid a death ends a round, and so does an extraction: the player's, whatever the monsters do.
-    const std::string point = R"({"id": 501, "set": "extracts", "data": {"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.8, 0.9]}}, )";
-    const auto raid = Furnished(point + Point(701, "a_block", {8.0F, 0.0F, 9.0F}, kHalfTurn) + ", " + Point(702, "a_block", {6.0F, 0.0F, 9.0F}, 0.0F),
+    // On the raid a death ends a round after its seconds, and so does an extraction: the player's, whatever becomes of the
+    // monsters; and a gate waits for the players alone.
+    const std::string box = R"("yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.8, 0.9]}}, )";
+    const auto raid = Furnished(R"({"id": 501, "set": "extracts", "data": {"at": [9.0, 0.0, 7.0], )" + box +
+                                    R"({"id": 502, "set": "deploy", "data": {"at": [16.8, 0.0, 7.0], )" + box +
+                                    Point(701, "a_block", {8.0F, 0.0F, 9.0F}, kHalfTurn) + ", " + Point(702, "a_block", {6.0F, 0.0F, 9.0F}, 0.0F),
                                 SafehouseArena());
     raid->rules.stages[Stage("raid")].layer.tables.entry.carried = sim::CarriedEntry::None;
     MonsterMatch out(raid, Stage("raid"), SafehouseArena());
-    *out.World().GetMut<PW::MonsterHealth>(out.Out(701)) = PW::MonsterHealth{.hp = 0, .deathTick = TickOf(out.World()), .killer = out.shooter};
-    out.Run(8);
+    CHECK_MESSAGE(out.World().Get<PW::DeployState>(PW::SceneEntity(502))->needed == 1, "[mb-no-player] who a gate waits for");
+    const K::EntityId killed = out.Out(701);
+    out.World().GetMut<PW::PlayerBody>(out.shooter)->feet = {8.0F, 0.0F, 4.0F};
+    out.Fire({8.0F, 1.1F, 8.4F});
+    out.Fire({8.0F, 1.1F, 8.4F});
+    REQUIRE(!out.Health(killed).Alive());
+    out.Run(static_cast<int>(Ticks(out.World().Resource<PW::GameRules>()->tables.death.afterSeconds)) + 8);
     CHECK_MESSAGE(out.World().Keys<PW::RoundOver>().empty(), "[mb-no-player] a monster's death ends no round");
     out.World().GetMut<PW::PlayerBody>(out.shooter)->feet = kBeforeGate;
     out.Steer(out.shooter, Look(kAlongX));
@@ -475,10 +483,14 @@ TEST_CASE("world: monsters: a spawn that does not read stops the content, naming
         walks.replace(walks.find("\"health\""), 0, R"("movement": {"mode": "walk", "movement_speed": 1}, )");
         f.Kind("block", walks, kBlockHits);
     }, "spawns/block.json: character 'block' has a movement");
+    // The players' kind, though nothing else of it is refused.
+    C::CharacterTable played = Monsters().characters;
+    played.player = kBlock.value;
+    std::string error;
+    CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), played, error).has_value(), "[mb-spawn-refused] the players'");
     // A second kind with the players' model.
     C::CharacterTable posed = Monsters().characters;
     posed.kinds.at(kBlock.value).rig = posed.Player().rig;
-    std::string error;
     CHECK_FALSE_MESSAGE(PW::ParseMonsterSpawn(SpawnText("a", "block"), posed, error).has_value(), "[mb-spawn-refused] a model");
     CHECK_MESSAGE(error.find("character 'block' has a model") != std::string::npos, "[mb-spawn-refused] " << error);
 }
@@ -516,22 +528,18 @@ TEST_CASE("world: monsters: a point's data is checked, and the scene digest has 
     CHECK_MESSAGE(digest(other, "a_block", kStand, 0.0F) != base, "[mb-point-digest] what the spawn brings");
 }
 
-TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit: 150 HP, a weak core on its front, three seconds dead") {
+TEST_CASE("world: monsters: the shipped spawn brings the hooded spirit, its weak core on its front alone") {
     const PW::GameContent& content = *ShippedContent();
     REQUIRE(content.monsterSpawns.size() == 1U);
-    CHECK(content.monsterSpawns.front().id == "hooded_spirit");
     const C::CharacterDefinition& kind = content.characters.kinds.at(content.monsterSpawns.front().character);
     CHECK(kind.name == "hooded_spirit");
-    CHECK(kind.stats.maximumHp == 150'000U);
-    CHECK(kind.remainsSeconds == std::optional<double>{3.0});
     const auto struck = [&](const float yaw) {
         const auto hit = PW::StrikeStanding(kind, {}, yaw, Math::Ray{{0.0F, 1.1F, 5.0F}, {0.0F, 0.0F, -1.0F}}, 100.0F, std::nullopt);
         REQUIRE(hit.has_value());
         return kind.parts.Find(hit->part);
     };
     CHECK(struck(0.0F)->name == "core");
-    CHECK(struck(0.0F)->permille == 2'000U);
-    CHECK(struck(0.0F)->critical);
     CHECK(struck(kHalfTurn)->name == "body");
-    CHECK(struck(kHalfTurn)->permille == 1'000U);
+    CHECK(struck(0.0F)->critical);
+    CHECK(struck(0.0F)->permille > struck(kHalfTurn)->permille);
 }

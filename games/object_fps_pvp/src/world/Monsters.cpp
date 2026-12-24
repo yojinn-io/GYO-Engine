@@ -103,6 +103,9 @@ K::SystemResult SpawnMonsters(K::Query<K::Read<MonsterPoint>, K::Write<MonsterSl
                 slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;
             }
         } else if (tick->value >= slot.readyTick) {
+            if (point.spawn >= rules->monsterSpawns.size()) {
+                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a monster point's spawn is not in the table"));
+            }
             const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};
             auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});
             if (!monster) return Base::Err(std::move(monster).error());
