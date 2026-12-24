@@ -6,7 +6,7 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 ## 現況
 
-（2026-12-24 主會話更新；master `686e6acbf`）
+（2026-12-24 主會話更新；master `690236811`）
 
 - **方針**：做新功能，照 `-1222-features-round1` 的順序。第 1 輪：撤離與回程、部位傷害資料化；第 2 輪：怪物本體與大腦（M1、M2）、尋路（N1、M3）、寶箱與戰利品表（I7）、怪物掉落（M4）；第 3 輪：任務白板與解謎（先研究）、Boss。設定頁重整＋開發者模式可隨時並行。先放著：#518、場景編輯器、#429 門。
 - **進行中的卡**（都是 Opus 5.6／high）：背包（`local_1d21ee17`；#611 已合併；下一批 `v8-product-pvp-inventory-fullscreen`，宣告 `fe7374c1d`，等 gyo.ui 延伸與屍體按 E 合併；之後 `v8-product-pvp-pack-window`，宣告 `b46815de8`）；寶箱（`local_c9520fc2`；#606 已合併；第 2 個 PR `claude/pvp-loot-chests` 與 `v8-product-pvp-corpse-open`〔含「調查中斷」，上限 2,450〕都在本機，等試玩背包-8～10 與輪到合併）；怪物本體（`local_f6654239`；#607 已合併；第 2 個 PR `claude/pvp-monster-body-match`、第 3 個 `claude/pvp-monster-body-client` 寫到可審、都在本機）；gyo.ui 延伸（`local_2aa542ca`，`claude/gyo2-ui-expand-ce6e02`，審查做完）；命中形狀（`local_71fb181c`；#612 已合併，剩試玩與延遲補償的題）；控制台與設定頁（`local_e1961310`；#603 draft；設定頁宣告 `3040a492e`）；撤離（`local_669329e6`；#596 draft；結算頁宣告 `35cb37f4e`）；尋路（`local_ceb23b8d`；第 1 批 #604 已合併；第 2 批宣告 `e09a064d3` 等動工前核准）；測試卡（`local_e56ffaa1`）。
