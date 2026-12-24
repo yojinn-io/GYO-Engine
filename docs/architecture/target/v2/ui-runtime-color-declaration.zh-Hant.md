@@ -595,7 +595,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 - 實作時若發現別的斷言也要改，照這張表補，並列在合併前核准頁。
 - Q2-A 沒有要改的既有測試。
 - 既有突變 5 條改錨到新程式（同一個突變、同一個 `expect`）：`ui-unwritten-written`、`ui-state-color-no-fallback`、`ui-hovered-fallback-focused`、`ui-editing-not-pressed`、`ui-v6-hovered-v5-accepted`。原本的 `find` 是名字（字串）的寫法，名字改成解析後的顏色後找不到。
-- 突變跑完後再改錨 1 條：`ui-color-name-empty-accepted`（守 `[ui-color-name-empty-refused]`，`RuntimeTests.cpp` 不動）。v8 起「沒寫」是 `std::optional` 的空，空字串不再代表沒寫，reader 另擋空名字的判斷成了多餘（突變存活），所以拿掉，改由驗證的「名字不在 `colors`」拒絕；突變改成「驗證放過空名字」。
+- 突變跑完後再改錨 1 條：`ui-color-name-empty-accepted`（守 `[ui-color-name-empty-refused]`，`RuntimeTests.cpp` 不動）。v8 起「沒寫」是 `std::optional` 的空，空字串不再代表沒寫，reader 另擋空名字的判斷成了多餘（突變存活），所以拿掉，改由驗證的「名字不在 `colors`」拒絕；突變改成「驗證放過空名字」。設計審查補看（`ce81c54e8..4fa5dc316`，blocker 0、should 0）後，`RuntimeTests.cpp:562` 只改註解的理由，斷言不動。
 
 ### 8.4 行數估計（additions＋deletions，含測試、突變、文件）
 

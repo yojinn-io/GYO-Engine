@@ -559,7 +559,7 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     REQUIRE_FALSE(refused);
     CHECK(refused.error().code == UiFailureCode::MissingReference);
     CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
-    // A colour name written empty is refused: the empty name is the model's "not written", not a name.
+    // A colour name written empty is refused: colors has no empty name, so validation refuses it like any name not there.
     for (const auto& [from, to, pointer] :
          {std::tuple{R"("background": { "normal": "normal" })", R"("background": { "normal": "" })",
                      "/canvases/0/children/5/background/normal"},
