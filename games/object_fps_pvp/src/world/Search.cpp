@@ -63,7 +63,7 @@ namespace {
 using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>, K::Write<Searching>, K::Write<Revealed>>;
 using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 
-// The holder's items in the order the search reveals them (its tree's places: a corpse's character's slots, a
+// The holder's items in the order the search reveals them (its tree's places: a standing holder's slots, a
 // container on the ground's definition's).
 std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchHolders& holders, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {

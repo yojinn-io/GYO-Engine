@@ -1,5 +1,5 @@
 // How a round ends (pvp-extraction-loop declaration 2.1, 2.2; world/RoundEnd.hpp), from outside: the extraction points a
-// scene places (read, and reached from every spawn of the shipped map), a player that uses one is out with what it
+// scene places (read, and reached from every spawn of the shipped map, as its loot chests are), a player that uses one is out with what it
 // carries while the others play on, and the two ways to fail: a death where the death rules end the round, and the
 // leg's time limit.
 #include <doctest/doctest.h>
@@ -12,13 +12,16 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Queries.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
 #include <map>
@@ -28,6 +31,7 @@
 #include <string>
 #include <tuple>
 #include <variant>
+#include <vector>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
@@ -109,24 +113,39 @@ std::size_t HeldCount(K::World& world, const K::EntityId holder) {
     return held != nullptr ? held->size() : 0;
 }
 
-// Where a standing body can walk on an arena's walls: cells of half a metre (the maps' voxel), from one to a side
-// neighbour at most half a metre higher or lower (a jump).
+// Where a standing body can walk on an arena's walls past its extraction points and loot chests: steps of half a metre
+// (the maps' voxel), from one place to a side neighbour at most half a metre higher or lower (a jump). The places are the
+// voxels' corners, not their middles: an opening one voxel wide is exactly as wide as the body, and no player gets
+// through it.
 struct WalkGrid final {
     using Cell = std::tuple<int, int, int>;
     static constexpr float kCell = 0.5F;
     const P::BoxSet& walls;
     const PW::GameRules& rules;
+    std::vector<PW::FixtureShape> fixtures{};
     std::map<Cell, bool> known{};
 
-    static int At(const float metres) { return static_cast<int>(std::floor(metres / kCell)); }
-    [[nodiscard]] static Cell CellOf(const Math::Vec3& feet) {
-        return {At(feet.x), static_cast<int>(std::lround(feet.y / kCell)), At(feet.z)};
-    }
+    static int At(const float metres) { return static_cast<int>(std::lround(metres / kCell)); }
+    [[nodiscard]] static Cell CellOf(const Math::Vec3& feet) { return {At(feet.x), At(feet.y), At(feet.z)}; }
     [[nodiscard]] static Math::Vec3 FeetOf(const Cell& cell) {
         const auto& [x, y, z] = cell;
-        return {(static_cast<float>(x) + 0.5F) * kCell, static_cast<float>(y) * kCell, (static_cast<float>(z) + 0.5F) * kCell};
+        return {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell, static_cast<float>(z) * kCell};
     }
-    // Whether the body, its feet there, overlaps a wall deeper than a touch.
+    // Whether a player standing there, looking at the middle of the fixture's box, uses it (FindInteraction's rule): the
+    // box within reach of the eye, no wall before it.
+    [[nodiscard]] bool Uses(const Cell& cell, const PW::FixtureShape& fixture, const float reach) const {
+        PW::PlayerBody body;
+        body.feet = FeetOf(cell);
+        const auto stands = PW::FixturePose(fixture);
+        P::Pose at;
+        at.translation = stands.translation;
+        at.rotation = stands.rotation;
+        Math::Ray ray = PW::ViewRay(rules.characters.Player().bodySize, body);
+        ray.direction = Math::Normalize(at.translation - ray.origin);
+        const auto met = P::CastRay(P::Shape{PW::FixtureBox(fixture)}, at, ray, reach);
+        return met.has_value() && !P::CastRay(P::Shape{walls}, P::Pose{}, ray, met->t).has_value();
+    }
+    // Whether the body, its feet there, overlaps a wall or a fixture deeper than a touch.
     [[nodiscard]] bool Blocked(const Math::Vec3& feet) const {
         const float radius = rules.characters.Player().bodySize.radius;
         const float half = rules.characters.Player().bodySize.height * 0.5F;
@@ -134,7 +153,20 @@ struct WalkGrid final {
         pose.translation = feet + Math::Vec3{0.0F, half, 0.0F};
         const auto contact = P::FindDeepestBoxContact(P::Shape{P::CapsuleY(half - radius, radius)}, pose, walls, P::Pose{}, 0.0F);
         REQUIRE(static_cast<bool>(contact));
-        return contact->has_value() && (*contact)->contact.distance < -1.0e-3F;
+        if (contact->has_value() && (*contact)->contact.distance < -1.0e-3F) return true;
+        return std::any_of(fixtures.begin(), fixtures.end(), [&](const PW::FixtureShape& fixture) {
+            if (std::hypot(feet.x - fixture.at.x, feet.z - fixture.at.z) > std::hypot(fixture.size.x, fixture.size.z) * 0.5F + radius) return false;
+            const Math::Vec3 size = PW::FixtureBox(fixture).halfExtents;
+            const auto box = P::BoxSet::Build(std::array{Math::Aabb{-size, size}});
+            REQUIRE(static_cast<bool>(box));
+            const auto stands = PW::FixturePose(fixture);
+            P::Pose at;
+            at.translation = stands.translation;
+            at.rotation = stands.rotation;
+            const auto touch = P::FindDeepestBoxContact(P::Shape{P::CapsuleY(half - radius, radius)}, pose, box.value(), at, 0.0F);
+            REQUIRE(static_cast<bool>(touch));
+            return touch->has_value() && (*touch)->contact.distance < -1.0e-3F;
+        });
     }
     [[nodiscard]] bool Stands(const Cell& cell) {
         const auto found = known.find(cell);
@@ -177,7 +209,7 @@ TEST_CASE("world: extraction: a scene's points read strictly; the scene digest h
     refused(SceneOf("extracts", R"({"yaw": 0.0, "size": [1, 1, 1], "color": [0, 0, 0]})"), "at");
 }
 
-TEST_CASE("world: extraction: the shipped raid's map has extraction points, each walked to from every spawn") {
+TEST_CASE("world: extraction: the shipped raid's map has extraction points and loot chests, each walked to and used from every spawn, all of them standing in the way") {
     const PW::GameContent& content = *ShippedContent();
     const std::size_t raid = Stage("raid");
     std::set<std::size_t> arenas;
@@ -195,6 +227,13 @@ TEST_CASE("world: extraction: the shipped raid's map has extraction points, each
         WalkGrid grid{std::get<P::BoxSet>(collider->shape), *match.World().Resource<PW::GameRules>()};
         const std::vector<K::EntityId> points = match.World().Keys<PW::ExtractPoint>();
         REQUIRE_MESSAGE(!points.empty(), "[pvp-extract-walk] the raid's map has a point");
+        // What a player walks to and uses, and what stands in the way: each point, each chest.
+        std::map<K::EntityId, PW::FixtureShape> places;
+        for (const K::EntityId point : points) places[point] = match.World().Get<PW::ExtractPoint>(point)->shape;
+        const std::vector<K::EntityId> chests = match.World().Keys<PW::LootChest>();
+        REQUIRE_MESSAGE(!chests.empty(), "[pvp-chest-walk] the raid's map has a chest");
+        for (const K::EntityId chest : chests) places[chest] = match.World().Get<PW::LootChest>(chest)->shape;
+        for (const auto& [place, shape] : places) grid.fixtures.push_back(shape);
         const auto& spawns = grid.rules.arena.spawns;
         for (std::size_t spawn = 0; spawn < spawns.size(); ++spawn) {
             CAPTURE(spawn);
@@ -214,14 +253,11 @@ TEST_CASE("world: extraction: the shipped raid's map has extraction points, each
                     }
                 }
             }
-            for (const K::EntityId point : points) {
-                const PW::FixtureShape& shape = match.World().Get<PW::ExtractPoint>(point)->shape;
-                const float near = std::max(shape.size.x, shape.size.z) * 0.5F + 1.0F;
-                const bool there = std::any_of(reached.begin(), reached.end(), [&](const WalkGrid::Cell& cell) {
-                    const Math::Vec3 feet = WalkGrid::FeetOf(cell);
-                    return std::abs(feet.y - shape.at.y) < 0.6F && std::hypot(feet.x - shape.at.x, feet.z - shape.at.z) < near;
-                });
-                CHECK_MESSAGE(there, "[pvp-extract-walk] the point " << point << " from spawn " << spawn);
+            for (const auto& [place, shape] : places) {
+                const auto* own = match.World().Get<PW::InteractionReach>(place);
+                const float reach = own != nullptr ? own->metres : grid.rules.tables.interaction.reach;
+                const bool there = std::any_of(reached.begin(), reached.end(), [&](const WalkGrid::Cell& cell) { return grid.Uses(cell, shape, reach); });
+                CHECK_MESSAGE(there, "[pvp-extract-walk] [pvp-chest-walk] the place " << place << " from spawn " << spawn);
             }
         }
     }

@@ -25,7 +25,7 @@ namespace T = GYO::Engine::Transform;
 
 namespace {
 
-// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
+// Frame World, Main/Update, in FocusPromptSet: when the focus is an item on the ground, what the interaction key would do
 // (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
 // holder the own player is searching is picked up whole) and what it is (its name and count).
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
@@ -117,16 +117,6 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
 
 void RegisterGroundViewTypes(O::WorldSetup& setup) { setup.Registrar().Component<ShownGroundItem>({.name = "object_fps_pvp.ShownGroundItem"}); }
 
-void BuildGroundView(O::WorldSetup& setup) {
-    K::SystemOptions options;
-    options.name = std::string(PromptPickupsSystem::kName);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::string(O::DefaultSchedules::update);
-    // After the doors' prompt: the focus is one target, so at most one of them writes.
-    mount.after = {PromptDoorsSystem{}};
-    options.mounts.push_back(std::move(mount));
-    setup.Registrar().AddSystem<&PromptPickups>(std::move(options));
-}
+void BuildGroundView(O::WorldSetup& setup) { setup.Registrar().AddSystem<&PromptPickups>(FocusPrompt("object_fps_pvp.PromptPickups")); }
 
 } // namespace object_fps_pvp::client

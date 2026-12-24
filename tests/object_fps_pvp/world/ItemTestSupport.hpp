@@ -12,7 +12,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -35,7 +37,8 @@ inline std::uint32_t AddPouch(K::World& world) {
 struct ItemMatch : PlayedMatch {
     std::uint64_t number = 100;
 
-    ItemMatch() : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver) { Run(3); }
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent())
+        : PlayedMatch(std::move(content), Survival(), 0, &WithItemDriver) { Run(3); }
 
     // A player at feet facing yaw, carrying the list.
     K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {

@@ -494,6 +494,10 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     }
     inventory.corpse = false;
     inventory.searched.pop_back();
+    inventory.chest = true;
+    CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("chest")}, "[pvp-chest-title]");
+    CHECK_MESSAGE(*bindingsAt(115.0).Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-chest-title] none of a corpse's parts");
+    inventory.chest = false;
     CHECK_MESSAGE(*bindings.Find("inv_corpse_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-corpse-parts] none on the ground");
     CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string("バックパック")}, "[pvp-invui-opened-title] the container searched");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-left-page]");

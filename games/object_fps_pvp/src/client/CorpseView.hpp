@@ -10,7 +10,6 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -32,10 +31,5 @@ void ApplyCorpses(K::World& world, const WorldSnapshot& snapshot);
 // Frame World: the types (in every screen, with the other Frame types) and the prompt's System (the game screen).
 void RegisterCorpseViewTypes(O::WorldSetup& setup);
 void BuildCorpseView(O::WorldSetup& setup);
-
-// PromptCorpses as an order target (ShowFocusCard runs after it).
-struct PromptCorpsesSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptCorpses";
-};
 
 } // namespace object_fps_pvp::client

@@ -13,7 +13,6 @@
 
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -37,10 +36,5 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
 // Frame World: the types (in every screen, with the other Frame types) and the prompt's System (the game screen).
 void RegisterGroundViewTypes(O::WorldSetup& setup);
 void BuildGroundView(O::WorldSetup& setup);
-
-// PromptPickups as an order target (ShowHud runs after it).
-struct PromptPickupsSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptPickups";
-};
 
 } // namespace object_fps_pvp::client

@@ -15,7 +15,7 @@ namespace object_fps_pvp::client {
 
 namespace {
 
-// Frame World, Main/Update, before ShowFocusCard: when the focus is a corpse, what the interaction key would do
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a corpse, what the interaction key would do
 // (world::InteractKindOf: search it; the corpse the own player searches: nothing, and the card says it is being searched).
 // No info line: what a corpse's would say is not decided (declaration 4.5).
 K::SystemResult PromptCorpses(K::Query<K::Read<ShownCorpse>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
@@ -61,16 +61,6 @@ void ApplyCorpses(K::World& world, const WorldSnapshot& snapshot) {
 
 void RegisterCorpseViewTypes(O::WorldSetup& setup) { setup.Registrar().Component<ShownCorpse>({.name = "object_fps_pvp.ShownCorpse"}); }
 
-void BuildCorpseView(O::WorldSetup& setup) {
-    K::SystemOptions options;
-    options.name = std::string(PromptCorpsesSystem::kName);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::string(O::DefaultSchedules::update);
-    // After the items' prompt: the focus is one target, so at most one of them writes.
-    mount.after = {PromptPickupsSystem{}};
-    options.mounts.push_back(std::move(mount));
-    setup.Registrar().AddSystem<&PromptCorpses>(std::move(options));
-}
+void BuildCorpseView(O::WorldSetup& setup) { setup.Registrar().AddSystem<&PromptCorpses>(FocusPrompt("object_fps_pvp.PromptCorpses")); }
 
 } // namespace object_fps_pvp::client

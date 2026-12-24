@@ -62,8 +62,8 @@ struct InventoryRegionSnapshot final {
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
 // requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
-// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse: the holder
-// searched is a corpse.
+// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse, chest: the
+// holder searched is one (neither: a container on the ground).
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
@@ -74,6 +74,7 @@ struct InventorySnapshot final {
     std::uint64_t next = 0;
     bool stash = false;
     bool corpse = false;
+    bool chest = false;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
 };
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
