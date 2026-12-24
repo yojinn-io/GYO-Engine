@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <variant>
 
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
@@ -133,6 +134,8 @@ TEST_CASE("world: loot: a table that says something wrong is refused, naming whe
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1]})"), "count is not [least, most]"},
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 2, 3]})"), "count is not [least, most]"},
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 4294967296]})"), "count is too large"},
+        // The largest number of 32 bits is read, and refused for what the item takes.
+        {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 4294967295]})"), "count is not from 1 to the item's stack"},
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [1, 61]})"), "pools[0].entries[0]: count is not from 1 to the item's stack"},
         {entry(R"({"weight": 1, "item": "nail_ammo", "count": [0, 5]})"), "count is not from 1 to the item's stack"},
         {entry(R"({"weight": 1, "item": "nail_ammo"})"), "pools[0].entries[0].count is missing"},
@@ -408,6 +411,23 @@ TEST_CASE("world: loot: a pickup point's roll that gives nothing passes its turn
     GameWorld(*once).GetMut<PW::PickupPoint>(kLootPoint)->respawn.reset();
     for (int i = 0; i < wait * 3 / 2; ++i) REQUIRE(static_cast<bool>(once->RunFrame()));
     CHECK_MESSAGE(GameWorld(*once).Get<PW::PickupSlot>(kLootPoint)->turns == 1, "[pvp-loot-point-once] once a match");
+}
+
+// No file can say these (the reader finds the index), but a point is a component anything may make.
+TEST_CASE("world: loot: a pickup point whose index is one past the items or the tables stops its step") {
+    const std::vector<std::pair<std::variant<PW::PickupContent, PW::PickupLoot>, std::string>> past{
+        {PW::PickupContent{static_cast<std::uint32_t>(ShippedContent()->items.size())}, "no item has this index"},
+        {PW::PickupLoot{static_cast<std::uint32_t>(ShippedContent()->loot.size())}, "no loot table has this index"},
+    };
+    for (const auto& [content, reason] : past) {
+        auto match = TrainingMatch([](PW::WorldOptions&) {});
+        GameWorld(*match).GetMut<PW::PickupPoint>(kLootPoint)->content = content;
+        std::string said;
+        for (int i = 0; i < 3 && said.empty(); ++i) {
+            if (auto ran = match->RunFrame(); !ran) said = GYO::Engine::Base::Describe(ran.error());
+        }
+        CHECK_MESSAGE(said.find(reason) != std::string::npos, "[pvp-loot-point-index] " << reason << ": " << said);
+    }
 }
 
 TEST_CASE("world: loot: a pickup point names a table that gives at most one item") {
