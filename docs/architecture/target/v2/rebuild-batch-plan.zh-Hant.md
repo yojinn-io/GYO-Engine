@@ -326,6 +326,12 @@ Engine 機制
 | **測試缺口：說明框在頁面邊緣翻到另一側**：測試只看離邊緣遠的位置（`InventoryScreen.cpp:476` 的自動突變存活） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | 下一次改背包頁的說明框時 |
 | **測試缺口：UI 編輯器選到沒排版或隱藏的元素時不顯示把手**（`Canvas.cpp:112` 的自動突變存活） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | 下一次改 `tools/ui_editor/src/gui/Canvas.cpp` 時 |
 | **寶箱的外觀**：現在是暫用的方塊，換成模型 | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | 有寶箱模型時 |
+| **assertion 後立刻中止時也要寫進檔案**：`Base::Log` 需要「寫完才回來」的介面 | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 實際收到一份日誌檔缺了 assertion 那一筆時 |
+| **Vulkan 驗證層的訊息接進日誌**：SDL 不給 `VkInstance`，要補丁或繞過 | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 要在 Linux 上查 GPU 誤用時 |
+| **SDL 各 adapter 的開始步驟收成一份**（接 log、設 hint、Init／Quit；現在三份，順序靠約定） | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 加第四個 `sdl*` Plugin 時 |
+| **重複訊息的省略改成 `logging` 的可選 Sink**：現在固定寫在 SDL 的 adapter，產品不能關，也只管 SDL 的訊息；同一則隔很久再發生時看不出來（Fable 審查 S1、S2） | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 有產品要關掉或改規則，或 Engine 自己的訊息也需要省略時 |
+| **GPU 驗證的 log 等級隨 device 還原**：現在放寬後不還原，影響整個行程（Fable 審查 S3） | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 同一個行程要建第二個 device 時 |
+| **SDL log 測試的整理**：`RepeatedMessages` 直接的單元測試與上限的斷言、三個 LogTests 先還原成預設輸出再開 device、`d3d12_judge_check.py` 手抄的期望值（Fable 審查 S5、M1、M2） | `v8-arch-gyo2-sdl-log`（#619，2026-12-25） | 下一次改 `plugins/sdl/src/adapters/sdl/Log.cpp` 或它的測試時 |
 
 ## 渲染管線線（全部要做，待開卡）
 
