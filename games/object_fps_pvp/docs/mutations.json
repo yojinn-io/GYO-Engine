@@ -20002,6 +20002,110 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the answer opens none",
    "expect": "pvp\\-open\\-left"
+  },
+  {
+   "id": "pvp-stop-done-too",
+   "what": "the page left ends a search done too",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (searching.Read().next != 0) Interrupt(searching.Get(), players",
+   "replace": "        Interrupt(searching.Get(), players",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-done"
+  },
+  {
+   "id": "pvp-stop-remembers",
+   "what": "a search ended keeps what it had revealed",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-forgets"
+  },
+  {
+   "id": "pvp-stop-every-holder",
+   "what": "a search ended forgets what was revealed at other holders",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "{ return entry.holder == searching.holder; }",
+   "replace": "{ return entry.holder != 0; }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-forgets"
+  },
+  {
+   "id": "pvp-stop-after-e",
+   "what": "the stop is taken after the E of its step: the new search is ended",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "    stop.mounts.front().before = {MoveItemsSystem{}};\n",
+   "replace": "    stop.mounts.front().after = {MoveItemsSystem{}};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-before\\-e"
+  },
+  {
+   "id": "pvp-stop-not-by-death",
+   "what": "a player that dies keeps what its search had revealed",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive && searching.Read().next != 0) Interrupt(searching.Get(), revealed.Get());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops when the searcher dies*",
+   "expect": "pvp\\-stop\\-death"
+  },
+  {
+   "id": "pvp-stop-not-sent",
+   "what": "the Client does not say that the page was left",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    input.Press(PW::kPressStopSearch, stops);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the inventory closed on a search not done*",
+   "expect": "pvp\\-stop\\-sent"
+  },
+  {
+   "id": "pvp-stop-old-shown",
+   "what": "the search that ends is shown until the Match has said so",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "controls->stopsAsked != snapshot->view.stopsAnswered &&",
+   "replace": "false &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the inventory closed on a search not done*",
+   "expect": "pvp\\-stop\\-unanswered"
+  },
+  {
+   "id": "pvp-stop-done-hidden",
+   "what": "a search done is hidden too until the Match has answered",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "snapshot->view.stopsAnswered && inventory.searching.next != 0",
+   "replace": "snapshot->view.stopsAnswered",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the inventory closed on a search not done*",
+   "expect": "pvp\\-stop\\-done"
   }
  ]
 }

@@ -554,6 +554,12 @@ K::SystemResult ForgetSearchAsked(K::ResMut<ClientControls> controls) {
     return {};
 }
 
+// GamePage.Exit.Inventory, whatever closed it (Tab, Esc, a death, a departure): the search is stopped (StepInput::stopsAsked).
+K::SystemResult StopSearching(K::ResMut<ClientControls> controls) {
+    ++controls->stopsAsked;
+    return {};
+}
+
 // No gesture under way: where the pointer is stays known, and the ops asked still go, their items still waiting.
 InventoryGesture Afresh(InventoryGesture& was) {
     InventoryGesture next;
@@ -922,6 +928,7 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.AddSystem<&EnterInventory>(entering("object_fps_pvp.EnterInventory", GamePage::Inventory, {fromWorld}));
     r.AddSystem<&EnterSavePage<false>>(entering("object_fps_pvp.EnterWornInventory", GamePage::Inventory, {fromSave}));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitInventory", SM::ExitScheduleName(GamePage::Inventory)));
+    r.AddSystem<&StopSearching>(OnState("object_fps_pvp.StopSearching", SM::ExitScheduleName(GamePage::Inventory)));
     r.AddSystem<&CloseInventory>(InUpdate(std::string(CloseInventorySystem::kName), {}, {inventory}));
     r.AddSystem<&DragOnPage>(InUpdate(std::string(DragInventorySystem::kName), {CloseInventorySystem{}}, {inventory}));
     r.AddSystem<&AskItemOps>(InUpdate(std::string(AskItemOpsSystem::kName), {DragInventorySystem{}}, {inventory, fromWorld}));

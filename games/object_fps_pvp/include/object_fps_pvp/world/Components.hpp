@@ -196,6 +196,8 @@ enum class PressKey : std::uint8_t {
     // E held to the Client's settings at a container lying on the ground: it is picked up, not searched (JudgeInteractions,
     // the same view). A press of its own: E alone says "search", so a tap repeated within the round trip picks nothing up.
     PickUp = 1U << 4U,
+    // The Client left the inventory page: a search not done begins anew (StopSearches). The Match cannot see the page.
+    StopSearch = 1U << 5U,
 };
 enum class HoldKey : std::uint8_t {
     Crouch = 1U << 0U,
@@ -214,6 +216,7 @@ inline constexpr PressKey kPressFire = PressKey::Fire;
 inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr PressKey kPressPickUp = PressKey::PickUp;
+inline constexpr PressKey kPressStopSearch = PressKey::StopSearch;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;

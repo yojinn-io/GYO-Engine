@@ -375,6 +375,7 @@ struct ClientView final {
     std::optional<Departure> departure;
     std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
+    std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
     std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)

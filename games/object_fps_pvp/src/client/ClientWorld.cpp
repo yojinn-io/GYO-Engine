@@ -198,6 +198,8 @@ struct SimControls final {
     bool stale = true;
     std::uint32_t exitsAsked = 0;                // StepInput::exitsAsked as the steps have it
     std::uint64_t exitTick = 0;                  // ... since this step: the press went to it (or was dropped there)
+    std::uint32_t stopsAsked = 0;                // StepInput::stopsAsked as the steps have it
+    std::uint64_t stopTick = 0;                  // ... since this step
 };
 
 // The game's own numbers (not master's): 200 ms is four frames at 20 frames a second (taken here as the lowest rate
@@ -787,6 +789,11 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules,
         state.exitsAsked = step.exitsAsked;
         state.exitTick = tick;
     }
+    const bool stops = step.stopsAsked != state.stopsAsked;
+    if (stops) {
+        state.stopsAsked = step.stopsAsked;
+        state.stopTick = tick;
+    }
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
         step.forward = step.right = 0.0F;
@@ -809,6 +816,7 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules,
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
     input.Press(PW::kPressPickUp, step.pickUp);
+    input.Press(PW::kPressStopSearch, stops);
     if (step.drop) requests.dropAsked = true;
     // Readiness is not the player's input: stale controls keep it, and so do locked ones (the readiness to go on is
     // said only once set off).
@@ -2578,6 +2586,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     // A step is confirmed whether its input arrived or not: a lost press is answered too.
     const SimControls& sent = *world.Resource<SimControls>();
     if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view.exitsAnswered = sent.exitsAsked;
+    if (view.latestConfirmed.value_or(view.tick) >= sent.stopTick) view.stopsAnswered = sent.stopsAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
     const auto* link = Find<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
@@ -2700,7 +2709,16 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
-    if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
+    if (auto* shown = world.ResourceMut<ShownInventory>()) {
+        InventorySnapshot& inventory = shown->inventory = snapshot->inventory;
+        // The page was left and the Match has not said so yet: the search seen here is the one that ends, not to be opened again.
+        if (const auto* controls = world.Resource<ClientControls>();
+            controls != nullptr && controls->stopsAsked != snapshot->view.stopsAnswered && inventory.searching.next != 0) {
+            inventory.searching = {};
+            inventory.searched.clear();
+            inventory.corpse = inventory.chest = false;
+        }
+    }
     ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
@@ -3217,6 +3235,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
         step.exitsAsked = controls.exitsAsked;
+        step.stopsAsked = controls.stopsAsked;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<DeparturePhase>()->setOff;

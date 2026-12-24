@@ -72,7 +72,7 @@ TEST_CASE("world: search: E at a pack on the ground starts a search; its items a
     CHECK_MESSAGE((match.SearchOf(player).holder == empty && match.SearchOf(player).next == 0U), "[pvp-i4s-start] an empty pack: searched, none waits");
 }
 
-TEST_CASE("world: search: a search stops when the searcher dies, walks out of reach, begins another or the pack is picked up; what was revealed stays") {
+TEST_CASE("world: search: a search stops when the searcher dies, walks out of reach, begins another or the pack is picked up; what was revealed stays, but not past a death before all was") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({}, kFeet);
     const K::EntityId bag = match.Lay(match.pack, kBefore);
@@ -109,12 +109,14 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};  // no respawn in the meantime
     match.Run(2);
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-death-stop] dead");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-stop-death] not done: begun anew the next time");
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Alive;
     match.Run(2);
 
     // Picked up by another: stopped, and what was revealed under it forgotten.
     match.Use(player, bag);
-    REQUIRE(match.SearchOf(player).holder == bag);
+    match.UntilRevealed(player);
+    REQUIRE((match.SearchOf(player).holder == bag && match.RevealedTo(player).Has(bag, first)));
     const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
     match.Run(2);
     match.Use(taker, bag);
@@ -136,6 +138,48 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     REQUIRE(match.SearchOf(player).holder == bag);
     match.UntilRevealed(player);
     CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{first}, "[pvp-i4s-keep-root] dropped again: from the start");
+}
+
+// The user's 2026-12-24: the page closed on a search not done, the next begins anew; one done need not be repeated.
+TEST_CASE("world: search: the page left before all is revealed: the search begins anew, for that player and holder alone; left after, all stays; E of the same step begins the new one") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId other = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    const K::EntityId second = match.Put(match.nails, bag, 2, 20);
+    const K::EntityId small = match.Lay(match.pack, {5.3F, 0.0F, 5.0F});
+    const K::EntityId only = match.Put(match.nails, small, 1, 30);
+    match.Run(3);
+    match.Use(player, small);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(small, only));
+    match.StopSearch(player, small);
+    CHECK_MESSAGE((match.SearchOf(player).holder == small && match.RevealedTo(player).Has(small, only)), "[pvp-stop-done] all revealed: it stays");
+
+    match.Use(player, bag);
+    match.Use(other, bag);
+    match.UntilRevealed(player);
+    match.UntilRevealed(other);
+    REQUIRE((match.RevealedTo(player).Has(bag, first) && match.SearchOf(player).left == 1U && match.RevealedTo(other).Has(bag, first)));
+    match.StopSearch(player, bag);
+    CHECK_MESSAGE(match.SearchOf(player) == PW::Searching{}, "[pvp-stop-ends] the search ended");
+    CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{only}, "[pvp-stop-forgets] what it had revealed goes, another holder's stays");
+    CHECK_MESSAGE((match.SearchOf(other).holder == bag && match.RevealedTo(other).Has(bag, first)), "[pvp-stop-own] the other's goes on");
+
+    // Again: from the first item, after its seconds.
+    match.Use(player, bag);
+    CHECK_MESSAGE((match.SearchOf(player).found == 0U && match.SearchOf(player).left == 2U), "[pvp-stop-forgets] nothing found yet");
+    match.UntilRevealed(player);
+    CHECK_MESSAGE((match.RevealedTo(player).Has(bag, first) && !match.RevealedTo(player).Has(bag, second)), "[pvp-stop-forgets] from the first");
+
+    // Left, and E again before the next step: the search that begins is the new one, not ended by the old one's stop.
+    match.StopSearch(player, bag, true);
+    CHECK_MESSAGE((match.SearchOf(player).holder == bag && match.SearchOf(player).next != 0U), "[pvp-stop-before-e] searched again");
+    CHECK_MESSAGE((match.SearchOf(player).found == 0U && !match.RevealedTo(player).Has(bag, first)), "[pvp-stop-before-e] anew");
+    match.UntilRevealed(player);
+    match.UntilRevealed(player);
+    CHECK((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Has(bag, second)));
 }
 
 TEST_CASE("world: search: a pack picked up and dropped in the same step lies on the ground; every search of it stops") {
@@ -686,7 +730,7 @@ TEST_CASE("world: search: a corpse's search stops when the searcher dies, walks 
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
     match.Run(2);
     CHECK(match.SearchOf(player).holder == 0U);
-    CHECK(match.RevealedTo(player).Has(corpse, first));
+    CHECK_MESSAGE(match.RevealedTo(player).Has(corpse, first), "[pvp-stop-done] all of it was revealed: it stays");
 }
 
 TEST_CASE("world: search: from a corpse what is revealed moves, splits and drops, what is not is NotRevealed; what a player puts on it is revealed to it; its tree goes as deep as its player's did") {

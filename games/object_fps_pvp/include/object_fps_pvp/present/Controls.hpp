@@ -96,6 +96,9 @@ struct StepInput final {
     bool readyToGo = false;
     // Not the player's: the presses of E at a way out so far (this step's too), for the Client's own answer; not sent.
     std::uint32_t exitsAsked = 0;
+    // Not the player's: how often the inventory page was left so far. The step that takes a new one sends kPressStopSearch,
+    // whatever else it drops (a dead or locked player's page closes too).
+    std::uint32_t stopsAsked = 0;
 
     // The presses (jump, fire, reload, interact, pickUp, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the

@@ -10241,12 +10241,12 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
 
     TapTab(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400), "Tab closes it");
-    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == kChest, "closed, the search goes on");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[pvp-chest-prompt] while it is searched too: " << Prompt(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0; }), "[pvp-stop-sent] closed before all was revealed: the search ends");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[pvp-chest-prompt] " << Prompt(setup));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "the game has the pointer again");
     TapE(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E again: open again");
-    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == kChest, "still searched");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == kChest, "searched again");
 }
 
 namespace {
@@ -10301,7 +10301,7 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             setup.Shown();
             LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
             REQUIRE(FocusOn(setup, kChest));
-            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"ground"}, "[pvp-open-one-layout]");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"chest"}, "[pvp-open-one-layout]");
         }
         SUBCASE("a corpse, a pack beside it being searched") {
             Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
@@ -10350,20 +10350,105 @@ TEST_CASE("client: E at a pack the Match does not let search: no page at any fra
     CHECK_MESSAGE(pages == std::vector<std::string>{"worn"}, "[pvp-open-refused] Tab");
 }
 
-// Tab opened and closed the page before the Match answered: the answer opens none over the game played on.
-TEST_CASE("client: E at a pack, and the inventory opened and closed before the Match's answer: the answer opens none") {
+// The game was left for a page before the Match answered: the answer opens none over the game played on.
+TEST_CASE("client: E at a pack, and the inventory or the pause opened and closed before the Match's answer: the answer opens none") {
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8);
     setup.Shown();
     const PackBefore at = LookAtPack(setup);
     REQUIRE(FocusOn(setup, at.pack));
     CHECK(PagesAfterE(setup, 1).empty());
-    TapTab(setup);
-    TapTab(setup);
-    REQUIRE_MESSAGE((!CanvasShown(setup, "inventory") && setup.Sim().Get<PW::Searching>(at.own)->holder == 0U), "the premise: closed, not answered");
+    const auto searching = [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder; };
     std::vector<std::string> pages;
-    PagesOver(setup, 100, pages);
-    REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: answered");
+    SUBCASE("the inventory: its search ends too") {
+        TapTab(setup);
+        TapTab(setup);
+        REQUIRE_MESSAGE((!CanvasShown(setup, "inventory") && searching() == 0U), "the premise: closed, not answered");
+        bool answered = false;
+        for (int i = 0; i < 100; ++i) {
+            PagesOver(setup, 1, pages);
+            answered = answered || searching() == at.pack;
+        }
+        REQUIRE_MESSAGE(answered, "the premise: answered");
+        CHECK_MESSAGE(searching() == 0U, "[pvp-stop-sent]");
+    }
+    SUBCASE("the pause") {
+        setup.Press(I::KeyCode::Escape);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        setup.Frames(2);
+        REQUIRE_MESSAGE((PageOf(setup) == "pause" && searching() == 0U), "the premise: paused, not answered");
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause") && searching() == at.pack; }, 400));
+        ClickAt(setup, ElementCentre(setup, "resume"));
+        PagesOver(setup, 100, pages);
+        REQUIRE(PC::StatusOf(setup.Client()).captured);
+    }
     CHECK_MESSAGE(pages.empty(), "[pvp-open-left]");
+}
+
+// The user's 2026-12-24: "調査中斷". Closed before all was revealed, E begins anew; after, all is there at once. E comes
+// before the Match has answered the stop (at the latency): what the Client still has of the old search is not shown.
+TEST_CASE("client: the inventory closed on a search not done: E again, or Tab, never shows the old one; done, E shows all of it at once; the focus lost closes nothing") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        for (const I::KeyCode closes : {I::KeyCode::Tab, I::KeyCode::Escape}) {
+            CAPTURE(delay);
+            CAPTURE(closes == I::KeyCode::Tab);
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const PackBefore at = LookAtPack(setup);
+            const K::EntityId more = 7'400'003;
+            match.Insert(more, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+            match.Insert(more, PW::ItemIn{at.pack, 2});
+            match.Insert(more, PW::Stack{35});
+            const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
+            // Pressed for one frame, let go in the next.
+            const auto tap = [&](const I::KeyCode key) {
+                setup.Next().keys.push_back(Key(key));
+                setup.Frame();
+                setup.Next().keys.push_back(Key(key, I::ButtonState::Released));
+            };
+            const auto close = [&] {
+                tap(closes);
+                REQUIRE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20));
+            };
+            // E, to the first frame of the page.
+            const auto open = [&] {
+                tap(I::KeyCode::E);
+                REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 200));
+                CHECK(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("ground"));
+            };
+            REQUIRE(FocusOn(setup, at.pack));
+            open();
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
+            REQUIRE(!found("釘 ×35"));
+
+            // The focus lost: the page stays, and so does the search.
+            setup.Client().ResourceMut<W::WindowState>()->known = true;
+            setup.Client().ResourceMut<W::WindowState>()->focused = false;
+            setup.Frames(2);
+            CHECK_MESSAGE((PageOf(setup) == "inventory" && match.Get<PW::Searching>(at.own)->holder == at.pack), "[pvp-stop-focus]");
+            setup.Client().ResourceMut<W::WindowState>()->focused = true;
+            setup.Frames(2);
+
+            close();
+            CHECK_MESSAGE((delay == 0U || match.Get<PW::Searching>(at.own)->holder == at.pack), "the premise: the Match has not heard of it");
+            // Tab: the own page, without the search that ends.
+            tap(I::KeyCode::Tab);
+            CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("worn"), "[pvp-stop-unanswered] Tab");
+            close();
+            open();
+            CHECK_MESSAGE(!found("釘 ×25"), "[pvp-stop-unanswered] E: nothing of the old search");
+            CHECK_MESSAGE(match.Get<PW::Revealed>(at.own)->items.empty(), "[pvp-stop-sent] anew at the Match too");
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25") && found("釘 ×35"); }, 400));
+            REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(at.own)->next == 0U; }));
+
+            close();
+            tap(I::KeyCode::Tab);
+            CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("ground"), "[pvp-stop-done] Tab");
+            close();
+            open();
+            CHECK_MESSAGE((found("釘 ×25") && found("釘 ×35")), "[pvp-stop-done] all of it, at once");
+        }
+    }
 }
 
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate

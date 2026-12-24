@@ -108,6 +108,24 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
     return contact->has_value();
 }
 
+// The search ends, and what it had revealed is forgotten: the next one at the holder begins with its first item.
+void Interrupt(Searching& searching, Revealed& revealed) {
+    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });
+    searching = Searching{};
+}
+
+// The authority, FixedUpdate/PostUpdate before MoveItems: a player that left its inventory page (kPressStopSearch) with
+// its search not done begins it anew the next time (the user's 2026-12-24); a search done (none waits) stays, and so does
+// what others found. Before MoveItems: an E of the same step, pressed after the page closed, begins a search this must not end.
+K::SystemResult StopSearches(K::Query<K::Read<PlayerInput>, K::Write<Searching>, K::Write<Revealed>> players) {
+    for (const K::EntityId player : players.Entities()) {
+        if (!players.Get<PlayerInput>(player)->Pressed(kPressStopSearch)) continue;
+        auto searching = players.GetMut<Searching>(player);
+        if (searching.Read().next != 0) Interrupt(searching.Get(), players.GetMut<Revealed>(player).Get());
+    }
+    return {};
+}
+
 // The authority, FixedUpdate/Last: after the sync point that ends PostUpdate, so the step's moves (MoveItems' commands)
 // and pickups are applied when it reads where each item is (declaration 4.1-4.4). What MoveItems took off the ground
 // this step (TakenOffGround) is read as it happened: one dropped again in the same step lies on the ground, its own
@@ -117,7 +135,8 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 //   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
 //     for its first item (none waits when nothing is left to reveal);
 //   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
-//     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too);
+//     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too), but not when the
+//     player died with the search not done: its page closes with it (StopSearches);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too;
 //   - how far it has come (found, left) is counted anew when its first item starts to wait, and at each revealed.
@@ -149,6 +168,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
             stays = *within;
         }
         if (!stays) {
+            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive && searching.Read().next != 0) Interrupt(searching.Get(), revealed.Get());
             searching.Get() = Searching{};
             continue;
         }
@@ -194,6 +214,10 @@ void RegisterSearch(O::WorldSetup& setup) {
     K::SystemOptions search = FixedSystem(std::string(SearchItemsSystem::kName), std::string(O::DefaultSchedules::last), {}, networked);
     RB::RollbackEntry(setup).SkipDuringResimulation(search);
     r.AddSystem<&SearchItems>(std::move(search));
+    K::SystemOptions stop = FixedSystem("StopSearches", std::string(O::DefaultSchedules::postUpdate), {}, networked);
+    stop.mounts.front().before = {MoveItemsSystem{}};
+    RB::RollbackEntry(setup).SkipDuringResimulation(stop);
+    r.AddSystem<&StopSearches>(std::move(stop));
 }
 
 } // namespace object_fps_pvp::world

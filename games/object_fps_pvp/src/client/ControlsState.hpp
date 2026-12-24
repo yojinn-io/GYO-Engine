@@ -27,6 +27,8 @@ struct ClientControls final {
     bool discardPressed = false;
     // How often E was pressed at a way out (a gate, an extraction point: the picture's focus at the press), this one too.
     std::uint32_t exitsAsked = 0;
+    // How often the inventory page was left (StepInput::stopsAsked).
+    std::uint32_t stopsAsked = 0;
     // What E was pressed at to search it, until the inventory opens at it or the game is left for a page (0: nothing).
     GYO::Kernel::EntityId searchAsked = 0;
     bool focused = true;  // the window had the focus last frame

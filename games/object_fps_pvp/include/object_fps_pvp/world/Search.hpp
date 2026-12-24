@@ -8,6 +8,8 @@
 // holder). The authority alone decides them; the Match sends the search to the player's own connection only, and what
 // was revealed only as the items themselves (inventory-i4-ui Q4: a Client knows what it was sent, not the list).
 //
+//   FixedUpdate/PostUpdate StopSearches  the authority, before MoveItems: a player that left its inventory page
+//                                     (kPressStopSearch) before its search was done begins it anew the next time
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
 //                                     stops; E at the corpse it searches does nothing); what the step took off the ground is
 //                                     a TakenOffGround each

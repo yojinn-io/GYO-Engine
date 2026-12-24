@@ -61,6 +61,18 @@ struct SearchMatch : ItemMatch {
         while (TickOf(World()) <= due) Run(1);
         Run(1);
     }
+    // What a Client that left its inventory page sends, for one step; again: with E at the holder in the same step.
+    void StopSearch(const K::EntityId player, const K::EntityId holder, const bool again = false) {
+        const PW::PlayerInput look = LookAt(player, holder);
+        PW::PlayerInput press = look;
+        press.Press(PW::kPressStopSearch, true);
+        press.Press(PW::kPressInteract, again);
+        Steer(player, press);
+        const std::uint64_t tick = TickOf(World());
+        while (TickOf(World()) == tick) Run(1);
+        Steer(player, look);
+        Run(1);
+    }
     // The taker's pickup of the pack and its Drop of the pack, in the same step (the pickup first, then its
     // requests); a few steps after. The result of the Drop.
     PW::ItemRequestResult TakeAndDropInOneStep(const K::EntityId taker, const K::EntityId bag) {
