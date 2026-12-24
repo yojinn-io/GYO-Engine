@@ -209,8 +209,9 @@ struct UiPointerDefaults;
 // spawned, or the viewport is not usable (no camera yet).
 [[nodiscard]] std::optional<UiCanvasFit> CanvasFitOf(const UiRootState& state) noexcept;
 
-// A position in logical pixels, as ToViewportPixels takes it, in design units of the root's canvas, the space of an
-// element's rect: where an author puts an element at the pointer (a tooltip, a dragged picture). None as CanvasFitOf.
+// A position in logical pixels, as ToViewportPixels takes it, in design units from the top-left corner of the root's
+// canvas: where an author puts an element at the pointer (a tooltip, a dragged picture). It is the rect position of an
+// element directly in the canvas whose anchors are [0, 0]; other anchors count theirs from elsewhere. None as CanvasFitOf.
 [[nodiscard]] std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, Math::Vec2 logicalPixels) noexcept;
 
 // The canvas of document with this id; null when it has none.

@@ -457,18 +457,19 @@ TEST_CASE("ui_world: an expanded canvas follows a window that changes shape; the
     REQUIRE(EditingId(game, root) == "chat");
     CHECK(game.Resource<In::TextInputRequest>()->areaPosition.y == 150.0F);
 
-    // 40 physical pixels taller: the field stays 5 units above the new bottom edge, from the next frame.
-    WindowOf(game, 640, 400, 2.0F);
+    // 120 physical pixels taller: the field stays 5 units above the new bottom edge, from the next frame. All of it is
+    // then below where fit would end the canvas (420).
+    WindowOf(game, 640, 480, 2.0F);
     Frames(*p);
     const Ui::UiComputedNode* laid = game.Get<Ui::UiComputedNode>(*field);
     REQUIRE_MESSAGE(laid != nullptr, "[ui-expand-resize] the element is spawned again");
-    CHECK_MESSAGE(laid->boundsPixels.y == 340.0F, "[ui-expand-resize] " << laid->boundsPixels.y);
+    CHECK_MESSAGE(laid->boundsPixels.y == 420.0F, "[ui-expand-resize] " << laid->boundsPixels.y);
     CHECK_MESSAGE(laid->boundsPixels.height == 40.0F, "[ui-expand-resize] the scale is the same");
     CHECK_MESSAGE(StateOf(game, root).Node("chat") == field, "[ui-expand-resize] the element is the same entity");
     CHECK_MESSAGE(EditingId(game, root) == "chat", "[ui-expand-resize] still edited");
     const In::TextInputRequest request = *game.Resource<In::TextInputRequest>();
     CHECK_MESSAGE(request.enabled, "[ui-expand-ime]");
-    CHECK_MESSAGE((request.areaPosition.x == 20.0F && request.areaPosition.y == 170.0F),
+    CHECK_MESSAGE((request.areaPosition.x == 20.0F && request.areaPosition.y == 210.0F),
                   "[ui-expand-ime] " << request.areaPosition.x << "," << request.areaPosition.y);
     CHECK_MESSAGE((request.areaSize.x == 160.0F && request.areaSize.y == 20.0F), "[ui-expand-ime]");
 }

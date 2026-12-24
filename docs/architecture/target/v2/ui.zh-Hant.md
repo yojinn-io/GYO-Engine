@@ -125,7 +125,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 
 - UI 排在**相機視區的實體像素**裡（`ComputedCamera::viewport`，原點在視區左上、y 向下）。設計畫布照 `scale_mode` 放進視區，倍率都是一個等比的數：兩軸各自放得下的倍率取小（`FitDesignCanvas`，結果 `UiCanvasFit{scale, offset, size}`）。倍率裡已經含 DPI（Retina 上視區是 2 倍的像素），字照 `point_size × 倍率` 點陣化，所以 Retina 上字是清楚的。
 - `fit`：畫布就是設計尺寸，置中；視區的形狀不同時兩側留空。`expand`（Godot 的 `content_scale_aspect` `expand`，`scene/main/window.cpp:1399-1429`）：畫布從視區左上角開始，較緊的一軸是設計尺寸，另一軸延伸到視區的邊。所以錨點錨在視區真正的邊，字與元素的大小和 `fit` 相同，畫布不會小於設計尺寸。兩種都不超出視區。不取整數（Godot 取）：取了右邊或下邊會差不到一個單位。效能 HUD 用 `expand`；左上角錨點排座標的整頁用 `fit`，換成 `expand` 會整頁移到角落。
-- 指標：`input` 的 `CursorPosition`、picking 的 `PointerLocation` 是 render target（視窗）的邏輯像素 → 乘 `scaleFactor`、減視區原點：`ui` 的公開函式 `ToViewportPixels(state, logicalPixels)`（`UiRoot.hpp`；只讀 `UiRootState`，不夾在視區裡，夾不夾由呼叫的一方定：抓住的滑桿要讀視區外的 x）。`UpdateUi` 與 UI backend（第 4.6 節的 `PickUiNodes`）都用它。作者要把元素放在指標的位置（提示框、拖曳的圖）時用 `ToCanvasPoint(state, logicalPixels)`：同樣的輸入換到設計單位，兩種 `scale_mode` 都對；`CanvasFitOf(state)` 給根現在的 `UiCanvasFit`（畫布的大小是 `size`）。沒有文件或視區還不能用時，兩個都沒有值。
+- 指標：`input` 的 `CursorPosition`、picking 的 `PointerLocation` 是 render target（視窗）的邏輯像素 → 乘 `scaleFactor`、減視區原點：`ui` 的公開函式 `ToViewportPixels(state, logicalPixels)`（`UiRoot.hpp`；只讀 `UiRootState`，不夾在視區裡，夾不夾由呼叫的一方定：抓住的滑桿要讀視區外的 x）。`UpdateUi` 與 UI backend（第 4.6 節的 `PickUiNodes`）都用它。作者要把元素放在指標的位置（提示框、拖曳的圖）時用 `ToCanvasPoint(state, logicalPixels)`：同樣的輸入換到設計單位，從畫布左上角算起，兩種 `scale_mode` 都對（直接放在 canvas 下、錨點 `[0, 0]` 的元素可以拿來當 `position`；別的錨點從別處算起）；`CanvasFitOf(state)` 給根現在的 `UiCanvasFit`（畫布的大小是 `size`）。沒有文件或視區還不能用時，兩個都沒有值。
 - `TextInputRequest` 的矩形：反過來，換回視窗的邏輯像素。
 - **偏離 Bevy**：Bevy 的 UI 用邏輯像素＋`UiScale`，渲染時乘縮放；GYO 的 `gyo.ui` 有設計畫布，倍率由設計畫布決定，直接排在實體像素裡少一次換算（膠水：0；接合點：指標與 `TextInputRequest` 的兩個換算）。
 

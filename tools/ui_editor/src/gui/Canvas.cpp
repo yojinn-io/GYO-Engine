@@ -33,7 +33,7 @@ ImVec2 ToImVec2(const Math::Vec2 v) { return ImVec2(v.x, v.y); }
 
 class CanvasPanel final {
 public:
-    explicit CanvasPanel(EditorView& view) : view_(view), s_(view.s), editor_(view.editor) {}
+    explicit CanvasPanel(EditorView& view) : view_(view), s_(view.s) {}
 
     void Draw() {
         ImGui::Checkbox("Interactive", &s_.interactive);
@@ -77,9 +77,8 @@ public:
     }
 
 private:
-    // The canvas's rectangle in pixels of the root's viewport (FitDesignCanvas: world_ui's fit).
-    Math::Rect CanvasRect() const {
-        const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(editor_.Document().designCanvas, view_.root->viewport);
+    // The canvas's rectangle in pixels of the root's viewport.
+    static Math::Rect CanvasRect(const Ui::UiCanvasFit& fit) {
         return {fit.offset.x, fit.offset.y, fit.size.x * fit.scale, fit.size.y * fit.scale};
     }
 
@@ -108,13 +107,14 @@ private:
             return std::nullopt;
         }
         const std::optional<Math::Rect> bounds = BoundsOf(element->id);
-        if (!bounds) return std::nullopt;
+        // Of the document the elements were laid out by, as their bounds are (the editor's may be a layout ahead).
+        const std::optional<Ui::UiCanvasFit> fit = Ui::CanvasFitOf(*view_.root);
+        if (!bounds || !fit) return std::nullopt;
         const UiElement* parent = detail::ParentOf(canvas->children, element->id);
-        std::optional<Math::Rect> parentBounds = parent != nullptr ? BoundsOf(parent->id) : std::optional<Math::Rect>(CanvasRect());
+        std::optional<Math::Rect> parentBounds = parent != nullptr ? BoundsOf(parent->id) : std::optional<Math::Rect>(CanvasRect(*fit));
         if (!parentBounds) return std::nullopt;
-        const float fit = Ui::FitDesignCanvas(editor_.Document().designCanvas, view_.root->viewport).scale;
         return GizmoFrame{ToScreen(*parentBounds, origin, perPixel), ToScreen(*bounds, origin, perPixel),
-                          GizmoRectOf(element->rect), fit / perPixel.x};
+                          GizmoRectOf(element->rect), fit->scale / perPixel.x};
     }
 
     // The element laid out on top under a screen point, by world_ui's draw order; empty: none.
@@ -233,7 +233,6 @@ private:
 
     EditorView& view_;
     EditorState& s_;
-    Editor& editor_;
 };
 
 } // namespace

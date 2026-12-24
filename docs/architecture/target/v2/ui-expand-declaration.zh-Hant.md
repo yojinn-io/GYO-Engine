@@ -292,3 +292,21 @@ std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, Math::Vec2 log
 | N4 | 選 Q2-B 時等不等 #592 說法不一 | 兩個選項都等（第 8、9 節） |
 | N5 | 行號指到定義而不是呼叫 | 改（第 8 節） |
 | N6 | 控制台沒有判定，也沒有登記 | 登記並指定誰改、誰請使用者看（第 8、10、11 節） |
+
+## 13. 設計審查與純淨 Code Review
+
+2026-12-24，對象 `4401d0a0e..f54fdcc8b`，都是唯讀。設計審查 Opus／high：blocker 0、should 0、nit 5。純淨審查 Fable／high：沒有擋合併的問題，中 2、低 3。報告的摘錄在 `build/evidence/v8-arch-gyo2-ui-expand/`（`design-review.md`、`pure-review.md`）。
+
+| 內容 | 處置 |
+|---|---|
+| `ToCanvasPoint` 沒寫清楚結果從哪裡算起、哪種元素能直接用 | 補註解與規格第 4.3 節 |
+| `MakeFit` 只剩轉呼叫 | 刪掉，四處直接用 `FitDesignCanvas` |
+| 編輯器用自己的文件重算畫布，元素的位置卻來自上一次排版 | 改讀 `CanvasFitOf`，一次呼叫只算一次；突變 `tools-ui-gizmo-design-scale` 的 `find` 跟著改，性質不變 |
+| 編輯器顯示縮放方式的名字是二選一 | 改成 `switch`，加第三種時編譯器會提醒 |
+| `FitDesignCanvas` 沒寫前提 | 補註解（兩個尺寸都大於 0） |
+| `[ui-expand-ime]` 的輸入框沒有整個落在空條裡 | 視窗改高（640×480），期望值跟著算 |
+| `[ui-editor-expand]` 靠迴圈的順序找比較對象 | 在同一輪裡切回 `fit` 再比 |
+| 縮放方式的名字做成一對公開函式，codec、writer、編輯器共用 | 不做：會多出第 4.2 節以外的公開介面；改成 `switch` 後，漏改已有編譯器提醒 |
+| 像素與設計單位的換算做成 `UiCanvasFit` 的成員 | 不做：同上；Engine 以外要換算的只有背包頁一處和編輯器一處 |
+| 版本門檻取名、版本測試改成迴圈 | 不做：整個契約既有的寫法，不是這批帶來的 |
+| 視區右緣、下緣外第一個像素可能因捨入而命中 | 不做：`fit` 原本就有同樣等級的誤差（設計審查用小程式掃過尺寸），只影響剛好在邊界上的點 |

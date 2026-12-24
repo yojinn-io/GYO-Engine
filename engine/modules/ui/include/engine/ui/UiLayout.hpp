@@ -45,6 +45,7 @@ struct UiCanvasFit final {
     // The canvas in design units: the design size; expanded, no smaller on either axis.
     Math::Vec2 size{};
 };
+// Both sizes are greater than 0. The canvas of a root as it is laid out: CanvasFitOf (UiRoot.hpp).
 [[nodiscard]] UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) noexcept;
 
 // UI hit testing is half-open (right and bottom edges excluded, empty rects never hit), unlike the closed

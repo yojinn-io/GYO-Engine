@@ -690,10 +690,6 @@ namespace Detail {
     return color->second;
 }
 
-[[nodiscard]] UiCanvasFit MakeFit(const UiDocument& document, UiViewport viewport) noexcept {
-    return FitDesignCanvas(document.designCanvas, viewport);
-}
-
 // The font asset id an element's text uses. Validate guarantees the alias exists.
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
     const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
@@ -722,7 +718,7 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
     }
     UiLayout result;
     std::size_t drawOrder = 0;
-    const UiCanvasFit fit = MakeFit(document, viewport);
+    const UiCanvasFit fit = FitDesignCanvas(document.designCanvas, viewport);
     auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
                         const UiNodeReads& read, const Kernel::EntityId node) {
         result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, node));
@@ -796,7 +792,7 @@ Math::Vec2 ToViewportPixels(const UiRootState& state, const Math::Vec2 logicalPi
 
 std::optional<UiCanvasFit> CanvasFitOf(const UiRootState& state) noexcept {
     if (state.spawnedDocument == nullptr || !IsValidViewport(state.viewport)) return std::nullopt;
-    return MakeFit(*state.spawnedDocument, state.viewport);
+    return FitDesignCanvas(state.spawnedDocument->designCanvas, state.viewport);
 }
 
 std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {

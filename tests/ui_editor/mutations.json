@@ -178,7 +178,7 @@
     "tools-port-declaration 7.8.9 T4"
    ],
    "file": "tools/ui_editor/src/gui/Canvas.cpp",
-   "find": "GizmoRectOf(element->rect), fit / perPixel.x};",
+   "find": "GizmoRectOf(element->rect), fit->scale / perPixel.x};",
    "replace": "GizmoRectOf(element->rect), 1.0F};",
    "target": "gyo_ui_editor_gui_tests",
    "cases": "*gizmo agrees*",

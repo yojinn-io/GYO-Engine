@@ -366,7 +366,6 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         Math::Vec2i window;
         std::string_view scaleMode;
     };
-    std::optional<Math::Rect> fitted; // the canvas of the first window
     for (const Preview& preview : {Preview{{1600, 960}, "fit"}, Preview{{2600, 1500}, "fit"}, Preview{{1600, 960}, "expand"}}) {
         const Math::Vec2i window = preview.window;
         const std::string scaleMode(preview.scaleMode);
@@ -408,11 +407,16 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         CHECK_MESSAGE(NearPixels(full->elementBounds, full->parentBounds),
                       ("the gizmo's parent " + Text(full->parentBounds) + " is not the canvas world_ui lays out at " +
                        Text(full->elementBounds)));
-        if (!fitted) fitted = full->parentBounds;
         if (scaleMode == "expand") {
-            CHECK_MESSAGE(full->parentBounds.width + full->parentBounds.height > fitted->width + fitted->height + 1.0F,
+            // The same preview, fitted.
+            REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": "fit"}})"));
+            Frames(*product, 3);
+            const std::optional<GizmoFrame> fitted = gui::GizmoFrameOf(DocumentWorld(*product));
+            REQUIRE(fitted.has_value());
+            CHECK_MESSAGE(full->parentBounds.width + full->parentBounds.height >
+                              fitted->parentBounds.width + fitted->parentBounds.height + 1.0F,
                           ("[ui-editor-expand] the expanded canvas " + Text(full->parentBounds) + " is no larger than the fitted " +
-                           Text(*fitted)));
+                           Text(fitted->parentBounds)));
         }
     }
 }
