@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <utility>
 
 namespace object_fps_pvp::test {
@@ -69,16 +70,17 @@ double Score(const std::span<const Sight> sights, const Worth& worth, const FitC
     return total;
 }
 
-// The ways a capsule moves by one step: one end along an axis, both together (one end alone tilts it, which may cost more
-// than the other end's move wins back), and its radius.
-constexpr std::size_t kMoves = 10;
+// The ways a capsule moves by one step: one end along an axis, both together, both against each other (it turns about its
+// middle; without these a leaning capsule stays so, for either end alone costs more than the other wins back), and its
+// radius.
+constexpr std::size_t kMoves = 13;
 FitCapsule Moved(FitCapsule capsule, const std::size_t move, const double by, const double metresPerUnit) {
     const std::size_t axis = move % 3;
-    if (move == 9) {
+    if (move == 12) {
         capsule.radius += by;
     } else {
         if (move < 3 || move >= 6) capsule.from[axis] += by / metresPerUnit;
-        if (move >= 3) capsule.to[axis] += by / metresPerUnit;
+        if (move >= 3) capsule.to[axis] += (move < 9 ? by : -by) / metresPerUnit;
     }
     return capsule;
 }
@@ -87,12 +89,13 @@ bool Allowed(const FitCapsule& capsule, const FitTask& task, const FitRules& rul
     return capsule.radius >= rules.leastRadius && (!task.leastAlong || std::min(capsule.from[1], capsule.to[1]) >= *task.leastAlong);
 }
 
-// Takes whichever move is better, one after another, until none longer than the least step is.
+// Takes the best of all moves, one after another, until none longer than the least step is better. Not the first that is
+// better: a thin capsule gains a little by leaning, and leant over it can no longer grow to its limb's thickness.
 FitCapsule Climb(const std::span<const Sight> sights, const Worth& worth, FitCapsule at, const FitTask& task, const FitRules& rules, double step,
                  const double metresPerUnit) {
     double best = Score(sights, worth, at);
     while (step > rules.leastStep) {
-        bool moved = false;
+        std::optional<FitCapsule> better;
         for (std::size_t move = 0; move < kMoves; ++move) {
             for (const double by : {step, -step}) {
                 const FitCapsule next = Moved(at, move, by, metresPerUnit);
@@ -100,12 +103,14 @@ FitCapsule Climb(const std::span<const Sight> sights, const Worth& worth, FitCap
                 const double score = Score(sights, worth, next);
                 if (score <= best) continue;
                 best = score;
-                at = next;
-                moved = true;
-                break;
+                better = next;
             }
         }
-        if (!moved) step /= 2.0;
+        if (better) {
+            at = *better;
+        } else {
+            step /= 2.0;
+        }
     }
     return at;
 }

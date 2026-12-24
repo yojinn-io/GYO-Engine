@@ -159,7 +159,7 @@ TEST_CASE("world: write the players' hit shapes" * doctest::skip()) {
 }
 
 TEST_CASE("world: a capsule fitted to a known surface fills it and stays inside (pvp-hitbox-fit)") {
-    // A post 20 cm square and 80 cm high; the capsule starts thin and short in its middle.
+    // A post 20 cm square and 80 cm high; the capsule starts thin and short along its middle.
     FitPose pose{BoxSurface({0.1F, 0.4F, 0.1F}), {Math::Matrix4{}}};
     FitTask task;
     task.capsule = {0, {0.0, -0.1, 0.0}, {0.0, 0.15, 0.0}, 0.04};
