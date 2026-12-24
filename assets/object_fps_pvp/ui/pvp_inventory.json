@@ -1025,6 +1025,7 @@
               "cases": {
                 "worn": "バックパック",
                 "corpse": "死体",
+                "chest": "宝箱",
                 "ground": "地面の物",
                 "stash": "倉庫"
               }

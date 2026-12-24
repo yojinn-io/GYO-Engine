@@ -257,7 +257,7 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    bindings.Set("inv_page", std::string(stash ? "stash" : inventory.corpse ? "corpse" : something ? "ground" : "worn"));
+    bindings.Set("inv_page", std::string(stash ? "stash" : inventory.corpse ? "corpse" : inventory.chest ? "chest" : something ? "ground" : "worn"));
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_wear_shown", cells.wear);
     bindings.Set("inv_corpse_shown", inventory.corpse);

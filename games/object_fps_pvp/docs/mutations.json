@@ -19482,6 +19482,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest*",
    "expect": "pvp\\-chest\\-prompt"
+  },
+  {
+   "id": "pvp-chest-title-ground",
+   "what": "a chest searched is titled as things on the ground",
+   "guards": [
+    "pvp-loot-tables-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a loot chest: it is drawn*",
+   "expect": "\\[pvp-chest-title\\]"
   }
  ]
 }
