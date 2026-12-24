@@ -60,6 +60,8 @@ assets/object_fps_pvp/
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
+├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
+│                                           training_supply.json〔訓練圖的補給〕
 ├── spawns/
 │   ├── spawns.json                         生成表：列出每一筆的檔（檔名，和它同一個資料夾）
 │   └── <name>.json                         version 1：一筆（id、生出哪一種角色 character）；scene 的 monsters 用 id 指它
@@ -81,6 +83,7 @@ assets/object_fps_pvp/
 | Manifest | 根目錄，固定 | `content.json`、`asset_catalog.json` |
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
 | 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
+| 戰利品表 | `loot/<table>.json`；`loot/loot.json` 依序列出它們，一張表只能引用排在它前面的表 | 檔名和表的 `id` 相同，小寫 snake_case |
 | 怪物的生成表 | `spawns/spawns.json` 與 `spawns/<name>.json` | `<name>` 和裡面的 `id` 相同，小寫 snake_case |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |

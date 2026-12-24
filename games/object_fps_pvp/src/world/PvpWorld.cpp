@@ -2182,7 +2182,7 @@ PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamR
     played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
     played.stage = stage;
     played.tables = ComposeRules(rules, play, played.teamRules, stage);
-    played.digest = RulesDigest(played.tables, weapons, items);
+    played.digest = RulesDigest(played.tables, weapons, items, loot);
     return played;
 }
 
@@ -2192,6 +2192,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.tables = tables;
     rules.weapons = content.weapons;
     rules.items = content.items;
+    rules.loot = content.loot;
     rules.characters = content.characters;
     rules.monsterSpawns = content.monsterSpawns;
     rules.characterDigest = content.characterDigest;
@@ -2259,12 +2260,16 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     }
     content.characterDigest = CharacterDigest(content.characters);
     if (!LoadItems(fs, root, content.characters.Player(), content, error)) return std::nullopt;
+    const ItemTables items{content.weapons, content.items};
+    auto loot = LoadLootTables(root, items, error);
+    if (!loot) return std::nullopt;
+    content.loot = std::move(*loot);
     auto spawns = LoadMonsterSpawns(root, content.characters, error);
     if (!spawns) return std::nullopt;
     content.monsterSpawns = std::move(*spawns);
     // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
     // name are read.
-    const SceneTables tables{ItemTables{content.weapons, content.items}, content.monsterSpawns};
+    const SceneTables tables{items, content.loot, content.monsterSpawns};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
@@ -2457,6 +2462,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveRules>({.name = "ActiveRules"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
+    r.Resource<LootSeed>({.name = "LootSeed"});
     r.Resource<LegEnd>({.name = "LegEnd"});
     const bool networked = Networked(setup);
     {
@@ -2653,6 +2659,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
+        const std::uint64_t moves = options.expedition ? options.expedition->moves : 0;
+        world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
         if (end != WorldEnd::Local) {
@@ -2759,6 +2767,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, c
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
     progress.leg = *after;
+    ++progress.moves;
     progress.expectUsers = next->expect;
     if (auto replaced = product.ReplaceWorld("Game", {}); !replaced) {
         progress = std::move(before);

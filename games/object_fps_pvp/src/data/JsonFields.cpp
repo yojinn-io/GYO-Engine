@@ -1,6 +1,7 @@
 #include "data/JsonFields.hpp"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -63,6 +64,12 @@ std::uint64_t Unsigned(const Json::Value& value, const std::string_view what) {
     const auto number = value.AsUint64();
     if (!number) Fail(what, number.error());
     return number.value();
+}
+
+std::uint32_t Unsigned32(const Json::Value& value, const std::string_view what) {
+    const std::uint64_t number = Unsigned(value, what);
+    if (number > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(std::string{what} + " is too large");
+    return static_cast<std::uint32_t>(number);
 }
 
 std::string String(const Json::Value& value, const std::string_view what) {

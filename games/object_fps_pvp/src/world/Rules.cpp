@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
 #include "world/ContentText.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -325,7 +326,8 @@ RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const st
     return tables;
 }
 
-std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items) {
+std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items,
+                          const std::vector<LootTable>& loot) {
     K::Hasher h;
     HashValue(h, std::string(kRulesDigestTag));
     for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);
@@ -333,6 +335,8 @@ std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::Weapo
     for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);
     HashValue(h, static_cast<std::uint64_t>(items.size()));
     for (const sim::ItemDefinition& item : items) HashValue(h, ItemDigest(item));
+    HashValue(h, static_cast<std::uint64_t>(loot.size()));
+    for (const LootTable& table : loot) HashValue(h, table);
     return Digest64(h);
 }
 
