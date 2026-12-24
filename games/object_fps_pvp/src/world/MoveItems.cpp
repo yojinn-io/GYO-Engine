@@ -211,7 +211,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
 }
 
 // E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
-// stops; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
+// is interrupted: Interrupt; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
 // picked up (PickUp); at anything else, nothing.
 void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
     // A holder as the step has left it: one that stands there, or a container lying on the ground.
@@ -219,7 +219,10 @@ void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
         PickUp(step, tree, used.actor, used.target, used.tick);
         return;
     }
-    if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) searching.Get() = Searching{used.target, 0};
+    if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) {
+        Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());
+        searching.Get() = Searching{used.target, 0};
+    }
 }
 
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.

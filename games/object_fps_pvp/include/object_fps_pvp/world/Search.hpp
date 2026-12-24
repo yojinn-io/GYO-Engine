@@ -15,7 +15,8 @@
 //                                     a TakenOffGround each
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
 //                                     items): a search stops (the searcher dead, the holder taken off the ground this
-//                                     step, gone or no longer searchable, the searcher out of its reach) and reveals at
+//                                     step, gone or no longer searchable, the searcher out of its reach; not done, it
+//                                     begins anew the next time: Interrupt) and reveals at
 //                                     most one item a step; what is revealed under a holder taken off the ground this
 //                                     step, or that is no longer the item's outermost holder, is forgotten by every
 //                                     player (the holder dropped again, even in the same step, is searched anew)
@@ -75,6 +76,11 @@ struct Revealed final {
     friend bool operator==(const Revealed&, const Revealed&) = default;
 };
 void HashValue(K::Hasher& h, const Revealed& v);
+
+// A search not done ends, and what it had revealed is forgotten: the next one at the holder begins with its first item (the
+// user's 2026-12-24: the page closed, the player dead, gone out of reach or searching another). One done, once, stays: also
+// while an item another put there since waits.
+void Interrupt(Searching& searching, Revealed& revealed);
 
 // The holders a System reads a search's through, as one parameter (a named struct; target/kernel DI-KS 1): the items
 // lying on the ground and the holders that stand where they are.

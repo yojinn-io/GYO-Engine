@@ -14980,8 +14980,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "searching.Read().holder != used.target) searching.Get() = Searching{used.target, 0};",
-   "replace": "searching.Read().holder != used.target) static_cast<void>(searching.Read());",
+   "find": "        searching.Get() = Searching{used.target, 0};\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-start"
@@ -15783,8 +15783,8 @@
     "inventory-i4-corpse-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "searching && searching.Read().holder != used.target) searching.Get()",
-   "replace": "searching) searching.Get()",
+   "find": "searching && searching.Read().holder != used.target) {",
+   "replace": "searching) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a corpse*",
    "expect": "pvp-i4cs-corpse-picked"
@@ -20068,6 +20068,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops when the searcher dies*",
    "expect": "pvp\\-stop\\-death"
+  },
+  {
+   "id": "pvp-stop-not-by-another",
+   "what": "a player that searches another holder keeps what its search, not done, had revealed",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops when the searcher dies*",
+   "expect": "pvp\\-stop\\-another"
+  },
+  {
+   "id": "pvp-stop-done-late",
+   "what": "that all was revealed is recorded a step after the last item",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (left == 0) allFound();",
+   "replace": "        if (left == 0) static_cast<void>(0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-done\\-at\\-once"
   },
   {
    "id": "pvp-stop-not-by-leaving",

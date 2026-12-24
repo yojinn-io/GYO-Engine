@@ -268,7 +268,7 @@ TEST_CASE("world: loot chest: a search stops when the searcher walks out of reac
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
     match.Run(2);
-    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-chest-stops] dead");
+    CHECK_MESSAGE((match.SearchOf(player).holder == 0U && !match.RevealedTo(player).Has(kChest, first)), "[pvp-chest-stops] dead");
 }
 
 TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways; a pack goes in empty") {

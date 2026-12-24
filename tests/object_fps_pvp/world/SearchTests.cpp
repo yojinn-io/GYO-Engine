@@ -102,8 +102,10 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     // Another search begun: this one stops.
     match.Use(player, other);
     CHECK_MESSAGE(match.SearchOf(player).holder == other, "[pvp-i4s-switch] E at another pack searches that one");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-stop-another] not done: begun anew the next time");
     match.Use(player, bag);
-    REQUIRE(match.SearchOf(player).holder == bag);
+    match.UntilRevealed(player);
+    REQUIRE((match.SearchOf(player).holder == bag && match.RevealedTo(player).Has(bag, first)));
 
     // Dead: stopped.
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
@@ -195,11 +197,9 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     match.StopSearch(player, bag, true);
     CHECK_MESSAGE((match.SearchOf(player).holder == bag && match.SearchOf(player).next != 0U), "[pvp-stop-before-e] searched again");
     CHECK_MESSAGE((match.SearchOf(player).found == 0U && !match.RevealedTo(player).Has(bag, first)), "[pvp-stop-before-e] anew");
-    match.UntilRevealed(player);
-    match.UntilRevealed(player);
+    for (int i = 0; i < 600 && match.SearchOf(player).next != 0U; ++i) match.Run(1);
     CHECK((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Has(bag, second)));
-    match.Run(1);
-    REQUIRE(match.RevealedTo(player).Done(bag));
+    REQUIRE_MESSAGE(match.RevealedTo(player).Done(bag), "[pvp-stop-done-at-once] in the step of the last");
     match.TakeAndDropInOneStep(player, bag);
     CHECK_MESSAGE(!match.RevealedTo(player).Done(bag), "[pvp-stop-done-anew] taken and dropped: searched anew");
 }
@@ -214,7 +214,8 @@ TEST_CASE("world: search: a pack picked up and dropped in the same step lies on 
     match.Run(3);
     match.Use(player, bag);
     match.UntilRevealed(player);
-    REQUIRE(match.RevealedTo(player).Has(bag, first));
+    match.UntilRevealed(player);
+    REQUIRE((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Done(bag)));  // done: its stopping alone forgets nothing
     match.Use(taker, bag);
     REQUIRE(match.SearchOf(taker).holder == bag);
 
