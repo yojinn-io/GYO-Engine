@@ -86,7 +86,7 @@ struct LootChest final {
 };
 void HashValue(K::Hasher&, const LootChest&);
 
-// The most slots a chest has: what the inventory page shows of a holder opened on one page.
+// The most slots a scene may give a chest (the page shows any number, turning pages: client/InventoryView.hpp).
 inline constexpr std::uint32_t kMaxChestSlots = 24;
 // A chest's slot list: any item goes in each. The lists of all chests are the first slots of one that is never gone.
 [[nodiscard]] std::span<const sim::EquipmentSlot> ChestSlots(const LootChest& chest);

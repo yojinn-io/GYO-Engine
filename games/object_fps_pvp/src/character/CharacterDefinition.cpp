@@ -48,8 +48,11 @@ HitShapeDefinition ReadHitShape(const Json::Value& value, const sim::BodyParts& 
     } else if (kind == "capsule") {
         shape.kind = HitShapeDefinition::Kind::Capsule;
         if (data::HasMember(json, "from") || data::HasMember(json, "to")) {
-            data::OnlyMembers(json, {"part", "kind", "from", "to", "radius"}, "a capsule between bones");
+            data::OnlyMembers(json, {"part", "kind", "from", "to", "offset", "offset_to", "radius"}, "a capsule on bones");
             shape.bones = HitShapeDefinition::Bones{bone("from"), bone("to")};
+            // Left out: at the bone itself.
+            if (data::HasMember(json, "offset")) shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
+            if (data::HasMember(json, "offset_to")) shape.offsetTo = data::Vector3(data::Member(json, "offset_to"), "offset_to");
         } else {
             data::OnlyMembers(json, {"part", "kind", "offset", "offset_to", "radius"}, "a capsule on the entity");
             shape.offset = data::Vector3(data::Member(json, "offset"), "offset");

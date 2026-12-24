@@ -16,12 +16,10 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
-// Whether a chest was filled (the authority's; a Client's stays as put, and nothing sends it).
+// On a chest that was filled (the authority's: nothing sends it). In the World summary by being there, as Interactable.
 struct ChestFilled final {
-    bool filled = false;
-    friend bool operator==(const ChestFilled&, const ChestFilled&) = default;
+    friend void HashValue(K::Hasher&, const ChestFilled&) {}
 };
-void HashValue(K::Hasher&, const ChestFilled&);
 
 // Registers LootChest, ChestFilled and FillChests.
 void RegisterLootChests(O::WorldSetup& setup);

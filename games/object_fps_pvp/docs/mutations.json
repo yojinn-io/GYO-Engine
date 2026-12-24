@@ -19270,7 +19270,7 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/LootChests.cpp",
-   "find": "        state->filled = true;\n",
+   "find": "        commands.Insert(id, ChestFilled{});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: the first step*",
@@ -19421,13 +19421,13 @@
   },
   {
    "id": "pvp-chest-data-walled-in",
-   "what": "a chest of the shipped map stands where no player gets to",
+   "what": "a chest of the shipped map stands in a closet whose opening is as wide as a player, a thin wall from where they walk",
    "guards": [
     "pvp-loot-tables-declaration 5.1 L16"
    ],
    "file": "assets/object_fps_pvp/scenes/kiriyu_extraction_250m.json",
-   "find": "\"at\": [104.15, 0.5, 93.0]",
-   "replace": "\"at\": [110.15, 0.5, 93.0]",
+   "find": "\"at\": [40.25, 11.5, 79.35], \"yaw\": 0.0",
+   "replace": "\"at\": [40.25, 11.5, 78.15], \"yaw\": 3.1415927",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: extraction: the shipped raid's map*",
    "expect": "pvp\\-chest\\-walk"
@@ -20198,6 +20198,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E at a pack\\, and the inventory or the pause*",
    "expect": "pvp\\-stop\\-sent"
+  },
+  {
+   "id": "hf-offset-unread",
+   "what": "a capsule's offset at its first bone is not read: the shapes lie on the bones, out of the middle of the limbs",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (1)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "            if (data::HasMember(json, \"offset\")) shape.offset =",
+   "replace": "            if (false) shape.offset =",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-(outside|uncovered)"
+  },
+  {
+   "id": "hf-offset-to-unread",
+   "what": "a capsule's offset at its second bone is not read",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "            if (data::HasMember(json, \"offset_to\")) shape.offsetTo =",
+   "replace": "            if (false) shape.offsetTo =",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-(outside|uncovered)"
+  },
+  {
+   "id": "hf-thicker",
+   "what": "every shape is 2 cm thicker than its data: a shot beside the model hurts",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        out.radius = shape.radius;\n",
+   "replace": "        out.radius = shape.radius + 0.02F;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-outside"
+  },
+  {
+   "id": "hf-thinner",
+   "what": "every shape is 3 cm thinner than its data: a shot on the model goes through",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        out.radius = shape.radius;\n",
+   "replace": "        out.radius = shape.radius - 0.03F;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the players' hit shapes stay inside*",
+   "expect": "pvp\\-hitbox\\-uncovered"
+  },
+  {
+   "id": "hf-digest-offset",
+   "what": "the character digest leaves out a shape's first offset: another hitbox.json passes for the Match's",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashVec3(h, v.offset);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match says its team rule and rules digest*",
+   "expect": "pvp\\-hitbox\\-offset\\-mismatch"
+  },
+  {
+   "id": "hf-digest-offset-to",
+   "what": "the character digest leaves out a capsule's second offset",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashVec3(h, v.offsetTo);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match says its team rule and rules digest*",
+   "expect": "pvp\\-hitbox\\-offset\\-mismatch"
+  },
+  {
+   "id": "hf-measure-last-shape",
+   "what": "the measure leaves out the last shape: what it covers outside the model is not counted",
+   "guards": [
+    "pvp-hitbox-fit-declaration 11 (6)"
+   ],
+   "file": "tests/object_fps_pvp/hitbox/HitboxCoverage.cpp",
+   "find": "    for (const character::HitShape& shape : shapes) {\n",
+   "replace": "    for (const character::HitShape& shape : shapes.first(shapes.size() - (shapes.empty() ? 0 : 1))) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the hitbox coverage of a known surface*",
+   "expect": "pvp\\-hitbox\\-measure"
   }
  ]
 }

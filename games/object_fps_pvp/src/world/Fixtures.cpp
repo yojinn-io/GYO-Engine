@@ -6,7 +6,6 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Loot.hpp"
-#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -184,12 +183,7 @@ std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTabl
         if (const std::uint32_t most = tables.loot[*table].maxItems; most > slots) {
             throw std::runtime_error("table '" + id + "' can give " + std::to_string(most) + " items, the chest has " + std::to_string(slots) + " slots");
         }
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, slots, *table});
-        scene.put = [put = std::move(scene.put)](K::World& world, const K::EntityId entity) {
-            put(world, entity);
-            world.Insert(entity, ChestFilled{});
-        };
-        return scene;
+        return FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, slots, *table});
     });
 }
 

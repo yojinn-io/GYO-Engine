@@ -285,7 +285,7 @@ UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, const std::span<const
     const Math::Rect viewportRect{0.0F, 0.0F, state.viewport.width, state.viewport.height};
     result.drawList.commands.emplace_back(UiQuadDraw{viewportRect, backdrop->second, viewportRect});
     ComposeContext context{document, state.focused, state.focusVisible, state.activated,
-                           MakeFit(document, state.viewport), appearance, result, text};
+                           FitDesignCanvas(document.designCanvas, state.viewport), appearance, result, text};
     for (const UiLaidOutElement& element : elements) ComposeElement(element, context);
     return result;
 }

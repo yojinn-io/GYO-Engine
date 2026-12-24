@@ -5397,8 +5397,9 @@ GYO::Engine::Math::Vec2 RowCentre(Setup& setup, const std::string_view id, const
 std::array<long, 2> FirstCellAt(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
     REQUIRE(state != nullptr);
-    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, {1920.0F, 1080.0F}, RowCentre(setup, id, 0));
-    return {std::lround(at.x), std::lround(at.y)};
+    const std::optional<GYO::Engine::Math::Vec2> at = GYO::Engine::Ui::ToCanvasPoint(*state, RowCentre(setup, id, 0));
+    REQUIRE(at.has_value());
+    return {std::lround(at->x), std::lround(at->y)};
 }
 // The first cells of the pockets and of the pack worn: whatever is opened; nothing opened (pvp-pack-rules declaration 7).
 constexpr std::array<long, 2> kPocketOpened{168, 264};
@@ -5860,9 +5861,10 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     CHECK_MESSAGE(text.starts_with("ネイラー（12）"), "[pvp-i4u-tip-content] " << text);
     // Right of and below the pointer (the canvas fits the window: the same pixels here).
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, state->spawnedDocument->designCanvas.size, nailer);
-    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at.x, "[pvp-i4u-tip-place]");
-    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at.y, "[pvp-i4u-tip-place]");
+    const std::optional<GYO::Engine::Math::Vec2> at = GYO::Engine::Ui::ToCanvasPoint(*state, nailer);
+    REQUIRE(at.has_value());
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at->x, "[pvp-i4u-tip-place]");
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at->y, "[pvp-i4u-tip-place]");
     // Off the items (onto the title): gone.
     setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, "inv_right_title"), {}});
     setup.Frames(2);

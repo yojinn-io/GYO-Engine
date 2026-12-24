@@ -79,7 +79,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `reach` | 五種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
 | `cutscene` | 只有 `deploy`，可省略 | 從這個出發口出發時 Client 播的過場：timeline 的 asset id（[過場宣告 product-deploy-shot](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J3、修訂 3 第 8.4 節）。權威端不讀 timeline、不檢查 id；id 錯了（catalog 裡沒有、不是 timeline、讀不了）是那個 Client 不播，照沒有過場處理。省略＝沒有過場 | 不是字串 |
 | `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀：對到 `merchants/merchants.json` 所列商人的 `id`；對不到時交流頁寫原因、交易頁沒有交易（[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.2 節） | 缺、空、超過 64 bytes |
-| `slots` | 只有 `chests` | 幾格，1～24；每一格什麼物品都放得下 | 缺、不在 1～24 |
+| `slots` | 只有 `chests` | 幾格，1～24；每一格什麼物品都放得下。放在身上物品是存檔的階段（安全屋）時，按 E 只開畫面、不會開始翻找 | 缺、不在 1～24 |
 | `table` | 只有 `chests` | 裝什麼：戰利品表的 id（`loot/`）。權威端在每個 World 的第一個固定步擲一次，從第 1 格往後放，之後不補 | 缺、沒有這張表、表最多會出的件數比 `slots` 多 |
 
 - 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
