@@ -13,6 +13,7 @@
 // wire ids do not move.
 
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/MonsterSpawns.hpp"
 
 #include "engine/json/Document.hpp"
@@ -45,6 +46,7 @@ struct SceneData final {
 // another parameter of every kind's reader.
 struct SceneTables final {
     ItemTables items;
+    std::span<const LootTable> loot;
     std::span<const MonsterSpawn> monsterSpawns;
 };
 

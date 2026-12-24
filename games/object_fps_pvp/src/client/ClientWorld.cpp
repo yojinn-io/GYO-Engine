@@ -3693,9 +3693,13 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
+        // This end is the authority here, so nothing is given away by logging it: a game can be looked into with it.
+        const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
+        Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}}},
+                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}},
+                               .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };

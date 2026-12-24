@@ -3,13 +3,15 @@
 // The pickup points (inventory-i2 declaration section 4): a scene kind (where, what, whether it comes back). The
 // authority makes each point's item an entity of its own (Item and OnGround, its state as the point gives it), as it
 // makes any item (only the authority makes or removes items: the Client is sent them); it lies on the ground and is
-// picked up as any item is (world/GroundItems.hpp).
+// picked up as any item is (world/GroundItems.hpp). What it places is one item always, or what a loot table's roll
+// gives, rolled again each time (loot-tables declaration 2.7).
 //
 //   FixedUpdate/Update     SpawnPickups     the authority: a point whose item is gone makes its next one when due
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/Loot.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
@@ -21,14 +23,14 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace object_fps_pvp::world {
 
-// What a point places: one item of a definition (an index into GameRules::items) with its state (a weapon's magazine,
-// a stack's count). The fixed content; a later kind (a loot table's roll) is another way to write it, made into an
-// item the same way (ResolvePickupContent).
+// One item of a definition (an index into GameRules::items) with its state (a weapon's magazine, a stack's count).
 struct PickupContent final {
     std::uint32_t definition = 0;
     std::uint32_t rounds = 0;
@@ -40,6 +42,12 @@ struct PickupContent final {
 // 0), count: an item that stacks names it; neither names the other's, not even as 0}), checked by PlanInstance: a
 // point's content, a merchant's offered item. Throws std::runtime_error naming the member under `name`.
 [[nodiscard]] PickupContent ReadItemContent(const GYO::Engine::Json::ObjectView& what, const ItemTables& tables, std::string_view name);
+
+// What a table's roll gives instead (an index into GameRules::loot): a table that gives at most one item, or none.
+struct PickupLoot final {
+    std::uint32_t table = 0;
+    friend bool operator==(const PickupLoot&, const PickupLoot&) = default;
+};
 
 // When a point's item is gone, how long until it places the next one (none: it places one a match).
 struct PickupRespawn final {
@@ -53,23 +61,21 @@ struct PickupRespawn final {
 struct PickupPoint final {
     Math::Vec3 at{};
     float yaw = 0.0F;
-    PickupContent content;
+    std::variant<PickupContent, PickupLoot> content;
     std::optional<PickupRespawn> respawn;
 };
 void HashValue(K::Hasher&, const PickupPoint&);
 
 // What a point has placed and when it places next (the authority's; a Client's stays as put): its item while that is
-// on the ground (0: none), and the step it may place one (none yet: 0, so the first step places it).
+// on the ground (0: none), the step it may place one (none yet: 0, so the first step places it), and how many turns it
+// had (one whose roll gave nothing too: it waits for the next as if its item had just gone).
 struct PickupSlot final {
     K::EntityId item = 0;
     std::uint64_t readyTick = 0;
+    std::uint64_t turns = 0;
     friend bool operator==(const PickupSlot&, const PickupSlot&) = default;
 };
 void HashValue(K::Hasher&, const PickupSlot&);
-
-// The item a point's content makes, checked against the rules (PlanInstance). nullopt with the reason: the content
-// names no item, or its state does not fit the item.
-[[nodiscard]] std::optional<ItemInstance> ResolvePickupContent(const GameRules& rules, const PickupContent& content, std::string& reason);
 
 // The pickup points: PickupPoint, PickupSlot and SpawnPickups.
 inline constexpr const char* kPickupsKind = "pickups";

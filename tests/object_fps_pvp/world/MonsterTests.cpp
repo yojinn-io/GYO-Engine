@@ -89,7 +89,7 @@ std::string Room(const std::string& objects) { return R"({"version": 1, "id": "r
 std::string RespawnAfter(const double seconds) { return R"(, "respawn": {"seconds": )" + std::to_string(seconds) + "}"; }
 
 std::optional<PW::SceneContent> Read(const PW::GameContent& content, const std::string& scene, std::string& error) {
-    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.monsterSpawns}, error);
+    return PW::ParseScene(scene, content.kinds, PW::SceneTables{PW::ItemTables{content.weapons, content.items}, content.loot, content.monsterSpawns}, error);
 }
 // The monsters' content with an arena furnished as said (the first: pvp_arena's).
 std::shared_ptr<PW::GameContent> Furnished(const std::string& objects, const std::size_t arena = 0) {

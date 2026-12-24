@@ -24,6 +24,8 @@ namespace object_fps_pvp::data {
 [[nodiscard]] double Number(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] std::int64_t Integer(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] std::uint64_t Unsigned(const GYO::Engine::Json::Value& value, std::string_view what);
+// ... of at most 32 bits.
+[[nodiscard]] std::uint32_t Unsigned32(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] std::string String(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] bool Boolean(const GYO::Engine::Json::Value& value, std::string_view what);
 // A number that is finite as a float.
