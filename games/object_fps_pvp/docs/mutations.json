@@ -14844,9 +14844,10 @@
   },
   {
    "id": "pvp-i4s-forget",
-   "what": "a search that stops forgets what it revealed",
+   "what": "a search done, whose player goes out of reach, forgets what it revealed",
    "guards": [
-    "inventory-i4-search-declaration 4.2"
+    "inventory-i4-search-declaration 4.2",
+    "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
    "find": "            searching.Get() = Searching{};\n",
@@ -20062,11 +20063,24 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());\n",
-   "replace": "",
+   "find": "            Interrupt(searching.Get(), revealed.Get());\n",
+   "replace": "            if (searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops when the searcher dies*",
    "expect": "pvp\\-stop\\-death"
+  },
+  {
+   "id": "pvp-stop-not-by-leaving",
+   "what": "a player that goes out of reach keeps what its search, not done, had revealed",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            Interrupt(searching.Get(), revealed.Get());\n",
+   "replace": "            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops when the searcher dies*",
+   "expect": "pvp\\-stop\\-away"
   },
   {
    "id": "pvp-stop-not-sent",

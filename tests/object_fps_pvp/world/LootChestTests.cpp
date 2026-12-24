@@ -245,7 +245,7 @@ TEST_CASE("world: loot chest: E starts a search that reveals its items one by on
     CHECK_MESSAGE(match.Body(player).feet.z < kBefore.z - 0.3F, "[pvp-chest-solid] the body stops at its front: " << match.Body(player).feet.z);
 }
 
-TEST_CASE("world: loot chest: a search stops when the searcher walks out of reach or dies; what was revealed stays") {
+TEST_CASE("world: loot chest: a search stops when the searcher walks out of reach or dies, and begins anew the next time") {
     SearchMatch match(KnownChest(kBefore));
     const K::EntityId player = match.Carrying({}, kFeet);
     match.Run(3);
@@ -257,13 +257,13 @@ TEST_CASE("world: loot chest: a search stops when the searcher walks out of reac
     match.World().GetMut<PW::PlayerBody>(player)->feet = {4.5F, 0.0F, 2.0F};
     match.Run(2);
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-chest-stops] out of reach");
-    CHECK_MESSAGE(match.RevealedTo(player).Has(kChest, first), "[pvp-chest-stops] what was revealed stays");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(kChest, first), "[pvp-stop-away] a chest too");
     CHECK_MESSAGE(match.Ask(player, Move(first, player, kPrimary)).refused.has_value(), "[pvp-chest-stops] nothing is taken from afar");
     match.World().GetMut<PW::PlayerBody>(player)->feet = kFeet;
     match.Run(2);
     UseChest(match, player);
     match.UntilRevealed(player);
-    CHECK_MESSAGE(match.RevealedTo(player).Has(kChest, second), "[pvp-chest-stops] back and E again: it goes on from the next");
+    CHECK_MESSAGE((match.RevealedTo(player).Has(kChest, first) && !match.RevealedTo(player).Has(kChest, second)), "[pvp-stop-away] from the first");
     REQUIRE(match.SearchOf(player).holder == kChest);
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};

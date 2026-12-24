@@ -111,7 +111,7 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 }
 
 // A search not done ends, and what it had revealed is forgotten: the next one at the holder begins with its first item (the
-// user's 2026-12-24). One done, once, stays: also while an item another put there since waits.
+// user's 2026-12-24: the page closed, the player dead or gone out of reach). One done, once, stays: also while an item another put there since waits.
 void Interrupt(Searching& searching, Revealed& revealed) {
     if (searching.next == 0 || revealed.Done(searching.holder)) return;
     std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });
@@ -137,8 +137,7 @@ K::SystemResult StopSearches(K::Query<K::Read<PlayerInput>, K::Write<Searching>,
 //   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
 //     for its first item (none waits when nothing is left to reveal);
 //   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
-//     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too), but not when the
-//     player died with the search not done (Interrupt);
+//     searchable, or the player is out of its reach: not done, it is interrupted (Interrupt); done, what is revealed stays;
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too;
 //   - how far it has come (found, left) is counted anew when its first item starts to wait, and at each revealed.
@@ -172,7 +171,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
             stays = *within;
         }
         if (!stays) {
-            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());
+            Interrupt(searching.Get(), revealed.Get());
             searching.Get() = Searching{};
             continue;
         }
