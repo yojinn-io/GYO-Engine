@@ -156,6 +156,14 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     REQUIRE(match.RevealedTo(player).Has(small, only));
     match.StopSearch(player, small);
     CHECK_MESSAGE((match.SearchOf(player).holder == small && match.RevealedTo(player).Has(small, only)), "[pvp-stop-done] all revealed: it stays");
+    // Another item put there since waits to be revealed: that ends nothing found before.
+    const K::EntityId added = match.Put(match.nails, small, 2, 5);
+    match.Run(2);
+    REQUIRE(match.SearchOf(player).next != 0U);
+    match.StopSearch(player, small);
+    CHECK_MESSAGE(match.RevealedTo(player).Has(small, only), "[pvp-stop-done-added] what was found stays");
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(small, added));
 
     match.Use(player, bag);
     match.Use(other, bag);
@@ -164,7 +172,7 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     REQUIRE((match.RevealedTo(player).Has(bag, first) && match.SearchOf(player).left == 1U && match.RevealedTo(other).Has(bag, first)));
     match.StopSearch(player, bag);
     CHECK_MESSAGE(match.SearchOf(player) == PW::Searching{}, "[pvp-stop-ends] the search ended");
-    CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{only}, "[pvp-stop-forgets] what it had revealed goes, another holder's stays");
+    CHECK_MESSAGE((ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{only, added}), "[pvp-stop-forgets] what it had revealed goes, another holder's stays");
     CHECK_MESSAGE((match.SearchOf(other).holder == bag && match.RevealedTo(other).Has(bag, first)), "[pvp-stop-own] the other's goes on");
 
     // Again: from the first item, after its seconds.
@@ -180,6 +188,10 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     match.UntilRevealed(player);
     match.UntilRevealed(player);
     CHECK((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Has(bag, second)));
+    match.Run(1);
+    REQUIRE(match.RevealedTo(player).Done(bag));
+    match.TakeAndDropInOneStep(player, bag);
+    CHECK_MESSAGE(!match.RevealedTo(player).Done(bag), "[pvp-stop-done-anew] taken and dropped: searched anew");
 }
 
 TEST_CASE("world: search: a pack picked up and dropped in the same step lies on the ground; every search of it stops") {

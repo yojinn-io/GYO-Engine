@@ -40,6 +40,8 @@ void HashValue(K::Hasher& h, const Revealed& v) {
         HashValue(h, entry.holder);
         HashValue(h, entry.item);
     }
+    HashValue(h, static_cast<std::uint64_t>(v.done.size()));
+    for (const K::EntityId holder : v.done) HashValue(h, holder);
 }
 
 std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree) {
@@ -108,20 +110,20 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
     return contact->has_value();
 }
 
-// The search ends, and what it had revealed is forgotten: the next one at the holder begins with its first item.
+// A search not done ends, and what it had revealed is forgotten: the next one at the holder begins with its first item (the
+// user's 2026-12-24). One done, once, stays: also while an item another put there since waits.
 void Interrupt(Searching& searching, Revealed& revealed) {
+    if (searching.next == 0 || revealed.Done(searching.holder)) return;
     std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });
     searching = Searching{};
 }
 
-// The authority, FixedUpdate/PostUpdate before MoveItems: a player that left its inventory page (kPressStopSearch) with
-// its search not done begins it anew the next time (the user's 2026-12-24); a search done (none waits) stays, and so does
-// what others found. Before MoveItems: an E of the same step, pressed after the page closed, begins a search this must not end.
+// The authority, FixedUpdate/PostUpdate before MoveItems: the players that asked for it (kPressStopSearch) have their own
+// search interrupted. Before MoveItems: an E of the same step, pressed after the page closed, begins a search this must not end.
 K::SystemResult StopSearches(K::Query<K::Read<PlayerInput>, K::Write<Searching>, K::Write<Revealed>> players) {
     for (const K::EntityId player : players.Entities()) {
         if (!players.Get<PlayerInput>(player)->Pressed(kPressStopSearch)) continue;
-        auto searching = players.GetMut<Searching>(player);
-        if (searching.Read().next != 0) Interrupt(searching.Get(), players.GetMut<Revealed>(player).Get());
+        Interrupt(players.GetMut<Searching>(player).Get(), players.GetMut<Revealed>(player).Get());
     }
     return {};
 }
@@ -136,7 +138,7 @@ K::SystemResult StopSearches(K::Query<K::Read<PlayerInput>, K::Write<Searching>,
 //     for its first item (none waits when nothing is left to reveal);
 //   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
 //     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too), but not when the
-//     player died with the search not done: its page closes with it (StopSearches);
+//     player died with the search not done (Interrupt);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too;
 //   - how far it has come (found, left) is counted anew when its first item starts to wait, and at each revealed.
@@ -151,9 +153,11 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
     const auto stale = [&](const RevealedItem& entry) {
         return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
     };
+    const auto anew = [&](const K::EntityId holder) { return takenOff.contains(holder) || !Searchable(*rules, holders, holder); };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
         if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);
+        if (std::any_of(revealed.Read().done.begin(), revealed.Read().done.end(), anew)) std::erase_if(revealed->done, anew);
         auto searching = searchers.GetMut<Searching>(player);
         const K::EntityId holder = searching.Read().holder;
         if (holder == 0) continue;
@@ -168,7 +172,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
             stays = *within;
         }
         if (!stays) {
-            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive && searching.Read().next != 0) Interrupt(searching.Get(), revealed.Get());
+            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());
             searching.Get() = Searching{};
             continue;
         }
@@ -179,6 +183,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
             // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.
             if (const Unrevealed left = UnrevealedOf(order, revealed.Read(), holder); left.first != 0) {
                 searching.Get() = Searching{holder, now + each, static_cast<std::uint16_t>(order.size() - left.count), left.count};
+            } else if (!revealed.Read().Done(holder)) {
+                revealed->done.push_back(holder);
             }
             continue;
         }

@@ -10211,7 +10211,7 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
 }
 
 // A loot chest (loot-tables declaration, section 0): E at it opens the inventory at once and begins its search; what the
-// search reveals shows there. The page closed, E opens it again and the search goes on; a chest is never picked up.
+// search reveals shows there. The page closed, E opens it again and searches anew; a chest is never picked up.
 TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory and searches it, its items showing as they are revealed; closed, E opens it again") {
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
     setup.Shown();
@@ -10370,16 +10370,23 @@ TEST_CASE("client: E at a pack, and the inventory or the pause opened and closed
         }
         REQUIRE_MESSAGE(answered, "the premise: answered");
         CHECK_MESSAGE(searching() == 0U, "[pvp-stop-sent]");
+        // The Match goes on with it, as if the press had been lost: it is asked again.
+        K::World& match = GameWorld(*setup.match);
+        *match.GetMut<PW::Searching>(at.own) = PW::Searching{at.pack, TickOf(match) + 60};
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(at.own)->holder == 0U; }, 50), "[pvp-stop-asked-again]");
+        PagesOver(setup, 20, pages);
     }
     SUBCASE("the pause") {
         setup.Press(I::KeyCode::Escape);
         setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
         setup.Frames(2);
         REQUIRE_MESSAGE((PageOf(setup) == "pause" && searching() == 0U), "the premise: paused, not answered");
-        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause") && searching() == at.pack; }, 400));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return searching() == at.pack; }), "the premise: answered");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return searching() == 0U; }, 40), "[pvp-stop-sent] no page shows it: it ends, the pause still there");
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
         ClickAt(setup, ElementCentre(setup, "resume"));
         PagesOver(setup, 100, pages);
-        REQUIRE(PC::StatusOf(setup.Client()).captured);
+        CHECK_MESSAGE(PageOf(setup) != "pause", "the premise: the game again");
     }
     CHECK_MESSAGE(pages.empty(), "[pvp-open-left]");
 }

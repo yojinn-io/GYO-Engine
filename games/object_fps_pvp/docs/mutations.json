@@ -20010,8 +20010,8 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "        if (searching.Read().next != 0) Interrupt(searching.Get(), players",
-   "replace": "        Interrupt(searching.Get(), players",
+   "find": "    if (searching.next == 0 || revealed.Done(searching.holder)) return;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
    "expect": "pvp\\-stop\\-done"
@@ -20062,7 +20062,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive && searching.Read().next != 0) Interrupt(searching.Get(), revealed.Get());\n",
+   "find": "            if (searchers.Get<PlayerCombat>(player)->life != sim::LifeState::Alive) Interrupt(searching.Get(), revealed.Get());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops when the searcher dies*",
@@ -20088,8 +20088,8 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "controls->stopsAsked != snapshot->view.stopsAnswered &&",
-   "replace": "false &&",
+   "find": "    inventory.searching = {};\n    inventory.searched.clear();\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the inventory closed on a search not done*",
    "expect": "pvp\\-stop\\-unanswered"
@@ -20101,11 +20101,63 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "snapshot->view.stopsAnswered && inventory.searching.next != 0",
-   "replace": "snapshot->view.stopsAnswered",
+   "find": "    if (inventory.searching.next == 0) return;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the inventory closed on a search not done*",
    "expect": "pvp\\-stop\\-done"
+  },
+  {
+   "id": "pvp-stop-done-ends-by-added",
+   "what": "an item another put there since makes a search done one not done",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "next == 0 || revealed.Done(searching.holder)) return;",
+   "replace": "next == 0) return;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-done\\-added"
+  },
+  {
+   "id": "pvp-stop-done-for-good",
+   "what": "a pack taken and dropped again is still searched to the end",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "{ return takenOff.contains(holder) || !Searchable(*rules, holders, holder); };",
+   "replace": "{ return !Searchable(*rules, holders, holder); };",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the page left before all is revealed*",
+   "expect": "pvp\\-stop\\-done\\-anew"
+  },
+  {
+   "id": "pvp-stop-once",
+   "what": "a stop that was lost is not asked again",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        ++world.ResourceMut<ClientControls>()->stopsAsked;\n",
+   "replace": "        world.ResourceMut<ClientControls>()->stopsAsked = 1;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: E at a pack\\, and the inventory or the pause*",
+   "expect": "pvp\\-stop\\-asked\\-again"
+  },
+  {
+   "id": "pvp-stop-page-only",
+   "what": "a search whose page never opened goes on under the pause",
+   "guards": [
+    "pvp-corpse-open-declaration 1.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "page->Current() == GamePage::Inventory ||",
+   "replace": "page->Current() != GamePage::Playing ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: E at a pack\\, and the inventory or the pause*",
+   "expect": "pvp\\-stop\\-sent"
   }
  ]
 }

@@ -2642,6 +2642,22 @@ WorldSnapshot SnapshotOf(K::World& world) {
     return snapshot;
 }
 
+// A search that goes on with no page to show it is to stop: the inventory was closed, whatever closed it, or did not open
+// (the pause came before the answer to E). Asked again when the Match answered and goes on with it: the press may be lost.
+// Until it has answered, what is seen here is the search that ends: not shown.
+void StopUnseenSearch(K::World& world, const ClientView& view, InventorySnapshot& inventory) {
+    if (inventory.searching.next == 0) return;
+    const auto* page = world.Resource<GamePageState>();
+    const ClientControls& controls = *world.Resource<ClientControls>();
+    if (controls.stopsAsked == view.stopsAnswered) {
+        if (page == nullptr || page->Current() == GamePage::Inventory || controls.searchAsked != 0) return;
+        ++world.ResourceMut<ClientControls>()->stopsAsked;
+    }
+    inventory.searching = {};
+    inventory.searched.clear();
+    inventory.corpse = inventory.chest = false;
+}
+
 // ---- The Frame World's exchange: in applies the picture, out adds the controls.
 void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     FrameMirror& mirror = *world.ResourceMut<FrameMirror>();
@@ -2710,14 +2726,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
     if (auto* shown = world.ResourceMut<ShownInventory>()) {
-        InventorySnapshot& inventory = shown->inventory = snapshot->inventory;
-        // The page was left and the Match has not said so yet: the search seen here is the one that ends, not to be opened again.
-        if (const auto* controls = world.Resource<ClientControls>();
-            controls != nullptr && controls->stopsAsked != snapshot->view.stopsAnswered && inventory.searching.next != 0) {
-            inventory.searching = {};
-            inventory.searched.clear();
-            inventory.corpse = inventory.chest = false;
-        }
+        shown->inventory = snapshot->inventory;
+        StopUnseenSearch(world, snapshot->view, shown->inventory);
     }
     ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.

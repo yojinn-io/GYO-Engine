@@ -8,8 +8,8 @@
 // holder). The authority alone decides them; the Match sends the search to the player's own connection only, and what
 // was revealed only as the items themselves (inventory-i4-ui Q4: a Client knows what it was sent, not the list).
 //
-//   FixedUpdate/PostUpdate StopSearches  the authority, before MoveItems: a player that left its inventory page
-//                                     (kPressStopSearch) before its search was done begins it anew the next time
+//   FixedUpdate/PostUpdate StopSearches  the authority, before MoveItems: a player whose Client shows its search no more
+//                                     (kPressStopSearch) before all was revealed begins it anew the next time
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
 //                                     stops; E at the corpse it searches does nothing); what the step took off the ground is
 //                                     a TakenOffGround each
@@ -58,9 +58,12 @@ struct RevealedItem final {
     friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;
 };
 
-// On every player: the items revealed to it, sorted. Only the authority writes it; it does not roll back.
+// On every player: the items revealed to it, sorted, and the holders all of whose items were (an item put there since is
+// searched for, but ends nothing: StopSearches). Only the authority writes it; it does not roll back.
 struct Revealed final {
     std::vector<RevealedItem> items;
+    std::vector<K::EntityId> done;
+    [[nodiscard]] bool Done(const K::EntityId holder) const { return std::find(done.begin(), done.end(), holder) != done.end(); }
     [[nodiscard]] bool Has(const K::EntityId holder, const K::EntityId item) const {
         return std::binary_search(items.begin(), items.end(), RevealedItem{holder, item});
     }
