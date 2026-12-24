@@ -107,7 +107,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
     | `text_color` | 外觀的 `text.color`（第 4.8 節；Engine 那份是白 (1, 1, 1, 1)） | Bevy `TextColor` 預設白（`bevy_text/src/text.rs:1492-1497`） |
     | `placeholder_color` | 這個 text_field 的文字顏色，alpha × 外觀的 `text_field.placeholder_alpha`（第 4.8 節；Engine 那份 0.6） | Godot LineEdit 的 `font_placeholder_color` 是 `font_color` 同色、alpha 0.6（`scene/theme/default_theme.cpp:101`、`:107`、`:425`） |
 
-    照舊必填：根層級 `fonts`、`default_font`、`colors`，canvas 的 `backdrop_color`。寫了的照舊檢查（顏色名字必須在 `colors` 裡；寫了空字串拒絕：空字串是記憶體裡「沒寫」的表示，不是名字）。
+    照舊必填：根層級 `fonts`、`default_font`、`colors`，canvas 的 `backdrop_color`。寫了的照舊檢查（顏色名字必須在 `colors` 裡；寫了空字串拒絕：`colors` 沒有空的名字。v8 起「沒寫」是 `std::optional` 的空，不再用空字串表示，所以由驗證的「名字不在 `colors`」拒絕，reader 不另擋）。
 - `text_overflow`（version 3；`text`、`button`、`horizontal_slider` 的文字樣式）：`clip` 或 `ellipsis`，不寫時畫成 `clip`，行為見第 4.4 節。C++ 是 `std::optional<UiTextOverflow>`（和 `color` 一樣，沒寫＝空）：v1／v2 文件寫了這個鍵（不論值，`clip` 也算）→ `UnsupportedVersion`（指到該欄位）；不認得的值 → `ValidationFailed`；`text_field` 不收（鍵清單不收；程式組出的文件設了，驗證拒絕）。writer 照讀到的寫回（寫了 `clip` 就寫 `clip`，沒寫就不寫），所以 v1／v2 文件寫回不變、三個 golden 不動。
 - version 4 的欄位（[宣告](ui-wrap-binding-declaration.zh-Hant.md)第 3 節）。v1～v3 文件寫了任一個 → `UnsupportedVersion`，指到該欄位（`/rect/position/0`、`/rect/fit_content`、`/rect/min_width`、`/visible`、`/line_break` 等）；不寫時讀出的值、畫出的結果和 v3 相同。writer 照讀到的寫回（寫了才寫，`fit_content` 寫了 `[false, false]` 也照寫；v1～v3 寫了 `[false, false]` 同樣是 `UnsupportedVersion`）。
   - `line_break`（`text`、`button` 的文字樣式）：`no_wrap`（不寫時）或 `word_boundary`。C++ `std::optional<UiLineBreak>`。其他元素寫了：鍵清單不收；程式組出的文件設了，驗證拒絕。不認得的值 → `ValidationFailed`。
@@ -313,7 +313,7 @@ picking P4（`v8-arch-gyo2-picking-p4`）的突變 34 條：觸發（`activate_o
 
 `scale_mode` 的 `expand`（`v8-arch-gyo2-ui-expand`）的突變 6 條：畫布仍置中、延伸錯軸、版面仍從設計尺寸開始、v6 也收、寫出時固定是 `fit`、`ToCanvasPoint` 不乘 `scaleFactor`；效能 HUD 的文件改回 `fit` 的那一條在 `performance_overlay_mutations.json`（`po-document-fitted`）。
 
-文件版本 8 的顏色（`v8-arch-gyo2-ui-runtime-color`）的突變 19 條（`ui-v8-*`，`guards` 是 UI-17）：版本閘五條（`color` 型別的 binding、`color` 的清單欄位、值來源、原本寫名字的欄位寫 `select`、以清單欄位 `select`）；型別兩條（值來源不比型別、`select` 的清單欄位不限 `boolean`）；寫回與 preview 五條（名字寫成物件、`color` 值寫成白、preview 不解碼、preview 與清單欄位的顏色超出 [0,1] 也通過）；解析與繪製七條（值來源畫成白、值來源與 `select` 不讀這一列、按鈕背景不解析、滑軌拿成滑塊的顏色、placeholder 的顏色不畫、文字讀 `color` 時什麼都不顯示）。既有的 5 條（`ui-unwritten-written`、`ui-state-color-no-fallback`、`ui-hovered-fallback-focused`、`ui-editing-not-pressed`、`ui-v6-hovered-v5-accepted`）的 `find` 改到解析後的顏色上，突變與 `expect` 不變。
+文件版本 8 的顏色（`v8-arch-gyo2-ui-runtime-color`）的突變 19 條（`ui-v8-*`，`guards` 是 UI-17）：版本閘五條（`color` 型別的 binding、`color` 的清單欄位、值來源、原本寫名字的欄位寫 `select`、以清單欄位 `select`）；型別兩條（值來源不比型別、`select` 的清單欄位不限 `boolean`）；寫回與 preview 五條（名字寫成物件、`color` 值寫成白、preview 不解碼、preview 與清單欄位的顏色超出 [0,1] 也通過）；解析與繪製七條（值來源畫成白、值來源與 `select` 不讀這一列、按鈕背景不解析、滑軌拿成滑塊的顏色、placeholder 的顏色不畫、文字讀 `color` 時什麼都不顯示）。既有的 5 條（`ui-unwritten-written`、`ui-state-color-no-fallback`、`ui-hovered-fallback-focused`、`ui-editing-not-pressed`、`ui-v6-hovered-v5-accepted`）的 `find` 改到解析後的顏色上，突變與 `expect` 不變；`ui-color-name-empty-accepted` 改到驗證（reader 不再另擋空名字，第 4.1 節），`expect` 不變。
 
 `UiText` 的 fallback 字型（`v8-arch-gyo2-tools-ui`）的突變 3 條：不試 fallback 字型（`ui-text-fallback-dropped`）、後加的排在前面（`ui-text-fallback-order-reversed`）、快取的鍵不含 fallback 的版本號（`ui-text-cache-key-no-fallbacks`）；鍵多了一欄，既有的 `ui-text-cache-key-no-max-width` 的 `find`／`replace` 照原意改寫。純粹審查後鍵的欄改成版本號，這兩條的 `find`／`replace` 跟著改寫，並加一條：同一個字型再加一次也加版本號（`ui-text-fallback-revision-unchanged`，`[ui-text-fallback-cache-kept]`：快取的排版照舊被拿到）。「自己的字型在清單裡時不重複」拿掉時行為相同（重複的字型不會被選到第二次），是等價的，不放。
 

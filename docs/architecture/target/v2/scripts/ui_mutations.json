@@ -715,13 +715,13 @@
     },
     {
       "id": "ui-color-name-empty-accepted",
-      "what": "a colour name written empty reads as not written",
+      "what": "a colour name written empty is not refused (validation refuses every name colors does not have, the empty one among them)",
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
-      "find": "        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference,",
-      "replace": "        if (false) Fail(UiFailureCode::MissingReference,",
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "    case UiColorSourceKind::Color:\n        if (!context.colors.contains(source.color)) {",
+      "replace": "    case UiColorSourceKind::Color:\n        if (!source.color.empty() && !context.colors.contains(source.color)) {",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-color\\-name\\-empty\\-refused\\]"

@@ -202,7 +202,7 @@ TEST_CASE("ui_contract: a color preview holds a colour, as the colors do") {
         REQUIRE(document.bindings[0].id == "item_color");
         document.bindings[0].preview = UiColor{2.0F, 0.0F, 0.0F, 1.0F};
         auto validation = UiDocumentCodec::Validate(document);
-        REQUIRE_FALSE(validation);
+        REQUIRE_MESSAGE(!validation, "[ui-v8-color-preview] a color preview out of [0,1]");
         CHECK(validation.error().code == UiFailureCode::ValidationFailed);
         CHECK_MESSAGE(validation.error().jsonPointer == "/bindings/0/preview", "[ui-v8-color-preview]");
     }
@@ -213,7 +213,7 @@ TEST_CASE("ui_contract: a color preview holds a colour, as the colors do") {
         REQUIRE_FALSE(rooms.items.empty());
         rooms.items[0].fields.at("tint") = UiColor{0.0F, std::numeric_limits<float>::quiet_NaN(), 0.0F, 1.0F};
         auto validation = UiDocumentCodec::Validate(document);
-        REQUIRE_FALSE(validation);
+        REQUIRE_MESSAGE(!validation, "[ui-v8-color-preview] a list preview's color field out of [0,1]");
         CHECK(validation.error().code == UiFailureCode::ValidationFailed);
         CHECK_MESSAGE(validation.error().jsonPointer == "/bindings/4/preview/0/tint", "[ui-v8-color-preview]");
     }
@@ -275,6 +275,13 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
         auto parsed = UiDocumentCodec::Parse(json, "accepted");
         CHECK_MESSAGE(parsed, json << "\n" << (parsed ? std::string() : parsed.error().message + " at " + parsed.error().jsonPointer));
     }
+
+    // A background written without its normal colour is written back: what is written is kept, whichever states.
+    auto pressedOnly = UiDocumentCodec::Parse(in(Button(R"("pressed": {"binding": "tint"})")), "pressed only");
+    REQUIRE(pressedOnly);
+    auto written = UiDocumentCodec::Serialize(pressedOnly.value());
+    REQUIRE(written);
+    CHECK_MESSAGE(written.value().find(R"("pressed")") != std::string::npos, "[ui-v8-written-back] a pressed colour alone");
 }
 
 } // namespace GYO::Test::Ui

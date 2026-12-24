@@ -116,14 +116,6 @@ public:
         return *array;
     }
 
-    // A colour named in the document's colors. Written, it is not empty: the empty name is the model's "not written",
-    // and no colour has it (the failure validation gives any name colors does not have).
-    [[nodiscard]] std::string ColorName(const OptionalValue& value, const std::string& path) {
-        std::string name = String(value, path);
-        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference, "unknown color ''", path);
-        return name;
-    }
-
     // A colour written as sRGB hex (#RRGGBB or #RRGGBBAA), decoded to linear (the colors, a color preview).
     [[nodiscard]] UiColor Color(const OptionalValue& value, const std::string& path) {
         const std::string encoded = String(value, path);
@@ -433,7 +425,8 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
 // A colour written as a name in colors from version 1 (a background's, a slider's track, fill and thumb, a
 // placeholder's): a name, or from version 8 a selection or a value source.
 [[nodiscard]] UiColorSource ParseNamedColorSource(Reader& reader, const OptionalValue& value, const std::string& path) {
-    if (value && value->AsString()) return {.color = reader.ColorName(value, path)};
+    // A name not in colors, the empty one among them, is refused by validation (no colour has the empty name).
+    if (value && value->AsString()) return {.color = reader.String(value, path)};
     return ParseColorSourceObject(reader, value, path, false);
 }
 

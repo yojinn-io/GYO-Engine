@@ -38,6 +38,11 @@
 - **preview 的顏色要在 [0,1]**：`colors` 表的合法性條件抽成共用的判斷，程式組出的文件 color 型別的 preview 與清單 preview 的 color 欄位也套用。執行期給的值不檢查（第 3.5 節的決定不變）。
 - **小修**：`colors` 表改用 reader 的顏色讀法（和 preview 共用）、`EvaluateColor` 改成 `switch`、驗證的函式改名 `ValidateElementColors`、測試補 `REQUIRE`、規格補 `backdrop_color` 照舊查名字的例外與第 6.2 節的突變段落。
 - **交使用者定（合併前核准頁）**：文字的 `select` 要不要也收 `item_field`。核准原話是「清單每一列各自挑顏色」，所以本卡只做顏色；v8 合併後再加，格式要升 v9。
+- **突變（`0ac626f4a`，152 條）的處置**：殺 147。
+  - wrong_failure 2（preview 範圍兩條）：測試在 `REQUIRE_FALSE` 就停下、帶標籤的斷言沒跑到，改成 `REQUIRE_MESSAGE` 帶標籤。
+  - 存活 `auto:UiSerialization.cpp:310`（`!normal &&` 改成 `||`）：只寫了 `pressed` 的背景寫回時被丟掉，沒有測試；補測試 `[ui-v8-written-back] a pressed colour alone`。
+  - 存活 `auto:UiValidation.cpp:339`（`unknown color source kind` 改成通過）：`switch` 已列出每一種，走不到，等價。
+  - 存活 `ui-color-name-empty-accepted`：見第 8.3 節。
 - **登記到〈後續小事〉、本卡不做**：
   - `select` 驗證錯誤的 JSON Pointer 少一層 `/select`：v1 起的既有寫法，既有測試 5 處釘住它，本卡的 `item_field` 照同一個寫法。
   - 「原本寫成名字的欄位」用三個 bool 表示（`takesName`、`asName`、`writtenAsName`）、狀態色在五個檔各列一次。
@@ -590,6 +595,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 - 實作時若發現別的斷言也要改，照這張表補，並列在合併前核准頁。
 - Q2-A 沒有要改的既有測試。
 - 既有突變 5 條改錨到新程式（同一個突變、同一個 `expect`）：`ui-unwritten-written`、`ui-state-color-no-fallback`、`ui-hovered-fallback-focused`、`ui-editing-not-pressed`、`ui-v6-hovered-v5-accepted`。原本的 `find` 是名字（字串）的寫法，名字改成解析後的顏色後找不到。
+- 突變跑完後再改錨 1 條：`ui-color-name-empty-accepted`（守 `[ui-color-name-empty-refused]`，`RuntimeTests.cpp` 不動）。v8 起「沒寫」是 `std::optional` 的空，空字串不再代表沒寫，reader 另擋空名字的判斷成了多餘（突變存活），所以拿掉，改由驗證的「名字不在 `colors`」拒絕；突變改成「驗證放過空名字」。
 
 ### 8.4 行數估計（additions＋deletions，含測試、突變、文件）
 
