@@ -168,7 +168,7 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     match.Use(player, bag);
     match.Use(other, bag);
     match.UntilRevealed(player);
-    match.UntilRevealed(other);
+    match.Run(4);  // the other's E came a few steps later
     REQUIRE((match.RevealedTo(player).Has(bag, first) && match.SearchOf(player).left == 1U && match.RevealedTo(other).Has(bag, first)));
     match.StopSearch(player, bag);
     CHECK_MESSAGE(match.SearchOf(player) == PW::Searching{}, "[pvp-stop-ends] the search ended");

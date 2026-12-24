@@ -2114,12 +2114,12 @@ TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches 
     ELet(setup, false);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(at.own)->holder == at.pack; }), "[pvp-open-tap] the Match: the own player searches it");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-open-ground-opens] and the inventory opens");
-    TapTab(setup);
-    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
-    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
     // One worn already, and nails in this one, as its Client knows once they are found: into a pocket all the same.
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(at.own)->Has(at.pack, at.nails); }, 400));
     setup.Frames(20);
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
     CHECK_MESSAGE(prompt() == kPackPrompt, "[pvp-open-prompt] [pvp-pack-full-prompt] while it is searched too: " << prompt());
     TapE(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-open-ground-opens] again: open again");
@@ -10417,14 +10417,14 @@ TEST_CASE("client: the inventory closed on a search not done: E again, or Tab, n
                 tap(closes);
                 REQUIRE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20));
             };
-            // E, to the first frame of the page.
-            const auto open = [&] {
-                tap(I::KeyCode::E);
+            // To the first frame of the page: its layout.
+            const auto open = [&](const I::KeyCode key) {
+                tap(key);
                 REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 200));
-                CHECK(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("ground"));
+                return PageBinding<std::string>(setup, "inv_page").value_or("?");
             };
             REQUIRE(FocusOn(setup, at.pack));
-            open();
+            CHECK(open(I::KeyCode::E) == "ground");
             REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
             REQUIRE(!found("釘 ×35"));
 
@@ -10439,20 +10439,18 @@ TEST_CASE("client: the inventory closed on a search not done: E again, or Tab, n
             close();
             CHECK_MESSAGE((delay == 0U || match.Get<PW::Searching>(at.own)->holder == at.pack), "the premise: the Match has not heard of it");
             // Tab: the own page, without the search that ends.
-            tap(I::KeyCode::Tab);
-            CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("worn"), "[pvp-stop-unanswered] Tab");
+            CHECK_MESSAGE(open(I::KeyCode::Tab) == "worn", "[pvp-stop-unanswered] Tab");
             close();
-            open();
+            CHECK(open(I::KeyCode::E) == "ground");
             CHECK_MESSAGE(!found("釘 ×25"), "[pvp-stop-unanswered] E: nothing of the old search");
             CHECK_MESSAGE(match.Get<PW::Revealed>(at.own)->items.empty(), "[pvp-stop-sent] anew at the Match too");
             REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25") && found("釘 ×35"); }, 400));
             REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(at.own)->next == 0U; }));
 
             close();
-            tap(I::KeyCode::Tab);
-            CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("ground"), "[pvp-stop-done] Tab");
+            CHECK_MESSAGE(open(I::KeyCode::Tab) == "ground", "[pvp-stop-done] Tab");
             close();
-            open();
+            CHECK(open(I::KeyCode::E) == "ground");
             CHECK_MESSAGE((found("釘 ×25") && found("釘 ×35")), "[pvp-stop-done] all of it, at once");
         }
     }
