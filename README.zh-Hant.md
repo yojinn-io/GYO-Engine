@@ -2,40 +2,43 @@
 
 # GYO-Engine
 
-GYO 是 C++20 遊戲引擎，明確區分 Base、Runtime、Asset、Math、Time、Threads、Trace、Net、Input、Collision、Model、Text、Render 與 UI。引擎程式庫靜態連結進遊戲與設計工具；遊戲擁有自己的規則與內容，引擎不依賴特定遊戲。
+GYO 是 C++20 遊戲引擎。核心是 ECS（Kernel），時間、輸入、視窗、資產、渲染、UI、音訊、物理、網路等功能都是由產品選用的 Module。引擎程式庫靜態連結進遊戲與設計工具。遊戲擁有自己的規則與內容，引擎不依賴特定的遊戲或工具。
+
+要做遊戲的人，請先讀[開發者手冊](docs/handbook/README.ja.md)（日文）。
 
 ## 目錄與責任
 
 | 目錄 | 責任 |
 |---|---|
-| `games/` | 遊戲程式碼與最小專案宣告 |
-| `assets/<game>/` | 準備完成的 runtime 內容、catalog 與 `content.json` |
-| `engine/` | 所有引擎模組、adapter、`config/games.csv` 與 `config/tools.csv` |
-| `tools/` | 設計支援，包含 UI editor 與本機遊戲 preview（目前停用） |
-| `services/` | 引擎擁有的可重用 Go 服務機制（`gyo_gateway`）；遊戲自己的服務放在 `games/<game>/` |
-| `tests/common`、`tests/<project>` | 共通引擎測試與專案專屬驗證 |
-| `build/cmake`、`build/ci` | 編譯、整合、封裝及驗收支援 |
-| `build/acceptance/` | 從產品外部執行的共通與專案專屬驗收工具 |
-| `build/target/` | Git 忽略的建置樹、可執行產品與報告 |
+| `engine/` | 引擎：`core/`（OS、數學、時間等底層）、`ecs/`（Kernel）、`orchestration/`（組裝 Product 與 World）、`modules/`（選用的功能） |
+| `plugins/` | 連接第三方軟體（SDL、Dear ImGui 等）的 Plugin，產品選了才建置 |
+| `config/` | 登記檔：`games.csv`、`tools.csv`、`modules.csv`、`plugins.csv` |
+| `games/<game>/` | 遊戲程式碼與最小專案宣告；遊戲自己的 Go 服務也放這裡 |
+| `assets/<game>/` | 遊戲的內容、catalog 與 `content.json` |
+| `tools/<tool>/` | 設計工具（地圖、音訊、模型、資產、物品、UI）；部分輔助用的 Python 腳本也在這裡 |
 | `examples/` | 示範產品怎麼使用引擎的例子程式（不是引擎、也不是測試；`GYO_BUILD_EXAMPLES`，預設跟著 `BUILD_TESTING`） |
-| `docs/`、`third_party/` | 設計文件與固定版本的第三方套件 wrapper |
+| `tests/common`、`tests/<project>` | 引擎共通測試與專案專屬測試 |
+| `build/cmake`、`build/ci` | 建置、整合、封裝的支援 |
+| `build/acceptance/` | 從產品外部執行的共通與專案專屬驗收 |
+| `build/target/` | Git 忽略的建置樹、可執行產品與日誌 |
+| `docs/`、`third_party/` | 設計文件，以及固定版本的第三方套件 wrapper |
 
-離線 shader compiler 歸 `engine/render/shaders/pipeline` 所有，根目錄 `tools/` 專供設計工具。請勿刪除整個 `build/`，其中包含需要版本管理的開發支援程式。
+請勿刪除整個 `build/`，其中包含需要版本管理的開發支援程式。
 
 ## 建置遊戲
 
-使用 CMake 3.30 以上、C++20 compiler 與 Ninja。Windows 先初始化 x64 MSVC 開發環境。資產組裝使用 Python 3，shader 使用引擎管理的原生 host compiler。第三方來源下載至建置樹，也可明確重用既有 source cache。
+需要 CMake 3.30 以上、C++20 compiler、Ninja 與 Python 3。Windows 先初始化 x64 MSVC 開發環境。第三方原始碼下載到建置樹。shader compiler 由引擎管理，和 `sdl_gpu` Plugin（`plugins/sdl_gpu/shader_tool`）一起建置成 host 用的程式。
 
 在 `config/games.csv` 啟用遊戲與目標 OS，再從儲存庫根目錄執行：
 
 ```sh
-cmake --preset dev -DGYO_GAMES=object_fps_pvp -DGYO_TOOLS=
-cmake --build --preset dev --target gyo_object_fps_pvp
+cmake --preset dev -DGYO_GAMES=object_connect -DGYO_TOOLS=
+cmake --build --preset dev --target gyo_object_connect
 ```
 
-建置狀態位於 `build/target/_build/dev`，可執行遊戲組裝於 `build/target/object_fps_pvp/bin`。遊戲只讀取執行檔相對的 `assets/object_fps_pvp`；內建與遊戲 shader 也位於其中。組裝完成的產品不需要 source checkout 才能執行。
+建置樹是 `build/target/_build/dev`，可執行的遊戲在 `build/target/object_connect/bin`。遊戲只讀執行檔旁的 `assets/object_connect`，執行時不需要原始碼樹。
 
-普通產品建置關閉測試與 CI/package acceptance，不依賴 tests、CI 程式或 editor。驗證 backend-neutral engine：
+`dev` 關閉測試、封裝與設計工具。遊戲不依賴測試、CI 程式與設計工具。不需要視窗與 GPU 的引擎部分，這樣驗證：
 
 ```sh
 cmake --preset core
@@ -43,7 +46,7 @@ cmake --build --preset core
 ctest --preset core
 ```
 
-使用 `test` preset 驗證選中的遊戲。GPU 測試需要對應圖形環境，驗證結果與 CPU/CLI 分開記錄。歷史日誌不能作為新 revision 已通過的證據。
+`test` preset 建置所有啟用的遊戲、預設工具、全部 Plugin 與它們的測試。GPU 驗證需要合適的繪圖環境。
 
 ## 設計工具與資產
 
@@ -52,29 +55,27 @@ cmake --preset dev -DGYO_GAMES= -DGYO_TOOLS=ui_editor
 cmake --build --preset dev --target gyo_ui_editor
 ```
 
-GUI editor 組裝於 `build/target/toolchain/bin`，透過唯讀 catalog 編輯 `gyo.ui` JSON。作者手動準備、複製並登錄所選來源資產，之後共通 build hook 依 `content.json` 自動組裝資產與編譯 shader。本機與 CI 使用同一路徑，遊戲 CMake 不維護資產規則。
+工具組裝到 `build/target/toolchain/bin`。工具寫出資料，遊戲只讀那些資料；沒有工具，遊戲照樣能執行。
 
-變異專案只需手動複製 `games/<game>` 與 `assets/<game>`，再新增 CSV 列。遊戲不攜帶 CI、測試、editor 或原始美術封存。詳見[建立／複製遊戲](docs/creating_games.md)。
+資產放在 `assets/<game>/`，並登記到 catalog。建置時照 catalog 組裝；需要處理的格式（shader、貼圖等）由產品選用的 Module 與 Plugin 的處理器轉換。本機與 CI 走同一條路。遊戲的 CMake 不寫資產規則。
+
+怎麼建立新遊戲、怎麼複製遊戲，見[建立與複製遊戲](docs/creating_games.md)（英文）。
 
 ## 整合與發佈
 
-`games.csv` 決定遊戲集合，`tools.csv` 決定設計工具集合，不從目錄數量推測。每個支援平台產生由 release 選取工具組成的 toolchain archive（目前為 UI Editor GUI），再為啟用遊戲產生獨立 archive。任何選中遊戲、工具或必要驗收失敗都會讓 Engine 整合失敗。零遊戲仍可成功發佈。配布物是可執行產品與必要依賴，沒有 Engine SDK 或原始碼套件。
+遊戲由 `games.csv` 選擇，工具由 `tools.csv` 選擇，不從目錄推測。必過的平台是 windows-x64 與 linux-x64；macos-arm64 在合併到 master 之後由選用的 workflow 檢查。
 
-`Prepare Release` 選擇一條發佈線（`tools` 或某個遊戲）並固定 commit，建置並驗證該發佈線的產品，再準備 tag 與 Draft Release。公開 Draft 是使用者的獨立操作。遊戲包只包含遊戲、資產與 runtime 依賴；驗收工具從產品外部執行。
+`Prepare Release` 選一條發佈線（`tools` 或一個遊戲），固定 commit，建置並驗證，再準備 tag 與 Draft Release。發佈 Draft 是另外的操作。發佈檔只含執行檔、資產與執行時的依賴，不含引擎 SDK 與原始碼。步驟見[發佈流程](docs/releasing.zh-Hant.md)。
 
-## 設計資料
+## 設計文件
 
-- [整體架構與責任邊界](docs/architecture.md)
-- [UI 標準與設計流程](docs/ui_toolchain.md)
-- [工具登錄、選取與舊 CMake 設定遷移](docs/tool_projects.md)
-- [數學基礎契約](docs/architecture/math.md)
-- [錯誤處理契約（Result／Error／Assert）](docs/architecture/error-handling.md)
-- [Trace（GYO2：Base 的門面與 trace Module）](docs/architecture/target/v2/trace.zh-Hant.md)
-- [Engine 架構文件入口](docs/architecture/README.md)
-- [目標架構（kernel 改造，尚未實作）](docs/architecture/target/README.md)
-- [kernel 改造計畫](docs/architecture/plans/kernel/README.md)
-- [跨元件規則登記](docs/cross-component-rules.md)
-- [渲染與 shader 契約](docs/rendering_architecture.zh-Hant.md)
-- [發佈程序](docs/releasing.zh-Hant.md)
+- [開發者手冊](docs/handbook/README.ja.md)（日文）：用法、Module 目錄、example 的讀法
+- [引擎架構文件的入口](docs/architecture/README.md)：Design Invariants、層與依賴、命名、現況
+- [儲存庫結構與建置](docs/architecture.md)（英文）
+- [各 Module 的契約](docs/architecture/target/v2/README.md)
+- [錯誤處理的契約（Result／Error／Assert）](docs/architecture/error-handling.md)
+- [跨部件規則登記](docs/cross-component-rules.md)
+- [工具的登記與選擇](docs/tool_projects.md)
+- [發佈流程](docs/releasing.zh-Hant.md)
 
-`games/` 底下每個遊戲都是獨立專案，引擎不依賴其中任何一個，也不定義通用遊戲 framework。目前啟用的是 `object_fps_pvp`（伺服器權威的 LAN 對戰，見[網路架構](docs/object_fps_pvp/network-architecture.zh-Hant.md)）；舊的 `object_fps` 與 `object_fps_v2` 已移除（2026-11-12，`v8-arch-remove-object-fps`；需要時從 git 歷史 `56b8dda3` 讀）。目前不包含一般 scene 管理、完整物理、GPU skinning、PBR、scripting 或動態 plugin ABI。
+現在啟用的遊戲是 2D 解謎 `object_connect` 與網路對戰 `object_fps_pvp`。兩者是獨立的專案，刪掉任何一個，引擎與其他產品仍然成立。

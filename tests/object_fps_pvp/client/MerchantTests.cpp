@@ -401,6 +401,18 @@ TEST_CASE("client: merchants: the pockets and the weapon slots full, an offer go
     CHECK_MESSAGE(none.refused.has_value(), "[i4m-merchant-pack] the backpack full: nothing given");
 }
 
+TEST_CASE("client: merchants: the backpack given is worn when none is, else it goes empty into a pocket") {
+    const PC::MerchantContent merchants = ShippedMerchantContent();
+    REQUIRE(merchants.Find("outfitter") != nullptr);
+    const std::vector<PC::MerchantOffer>& offers = merchants.Find("outfitter")->offers;
+    const auto offer = std::find_if(offers.begin(), offers.end(), [](const PC::MerchantOffer& each) { return each.id == "backpack"; });
+    REQUIRE(offer != offers.end());
+    const PC::GiveResult first = PC::GiveOffer(ShippedRules(), {}, *offer);
+    CHECK_MESSAGE(first.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack")}, "[pvp-pack-worn-first] worn");
+    const PC::GiveResult second = PC::GiveOffer(ShippedRules(), first.carried, *offer);
+    CHECK_MESSAGE((second.carried == std::vector<PW::CarriedItem>{Carried("pack_basic", "backpack"), Carried("pack_basic", "pocket_1")}), "[pvp-pack-worn-first] one worn");
+}
+
 // The save a merchant writes (GiveOfferToSave): only its carried list changes, once, when the offer is given; an offer
 // that does not fit and a save that does not read leave the file as it was.
 

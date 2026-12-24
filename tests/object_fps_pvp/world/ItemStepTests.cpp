@@ -119,6 +119,16 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
                       "[apply-drop] where it lands, with what is inside it");
     }
     {
+        // An empty pack in a pocket, where it has no slots: dropped, it is a holder with its own.
+        WorldStep step = worn.Step();
+        const K::EntityId spare = worn.match.Put(*PW::FindItem(worn.Rules(), "pack_basic"), worn.wearer, kPocket1 + 3);
+        worn.match.Run(1);
+        REQUIRE(step.PlayerTree(worn.wearer).SlotsOf(spare).empty());
+        step.Apply(worn.Plan(step, Drop(spare)).effect, PW::WorldSays{.landing = PW::OnGround{{1.0F, 0.0F, 2.0F}, 0.5F}});
+        REQUIRE_MESSAGE(step.SearchedTree(spare) != nullptr, "[pvp-pack-dropped] searched as any other");
+        CHECK_MESSAGE(step.SearchedTree(spare)->SlotsOf(spare).size() == 18U, "[pvp-pack-dropped]");
+    }
+    {
         WorldStep step = worn.Step();
         PW::ItemTree& own = step.PlayerTree(worn.wearer);
         PW::ItemTree& searched = *step.SearchedTree(worn.lying);

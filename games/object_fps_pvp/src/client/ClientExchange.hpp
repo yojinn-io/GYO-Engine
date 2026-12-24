@@ -196,6 +196,20 @@ public:
         return std::pair{handIn_, handInSends_};
     }
 
+    // The carried list of the save the Frame World asks the Sim (or Solo) World to say the player wears (WornSave), and
+    // how many sends were asked so far, as the hand-in's.
+    void AskWear(const std::vector<world::CarriedItem>& list, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (sends == wearSends_) return;
+        wear_ = list;
+        wearSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<std::vector<world::CarriedItem>, std::uint64_t>> TakeWear(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (wearSends_ == taken) return std::nullopt;
+        return std::pair{wear_, wearSends_};
+    }
+
     // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
     // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
     void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
@@ -253,6 +267,11 @@ public:
             const std::lock_guard<std::mutex> lock(itemOpsLock_);
             itemOps_.clear();
         }
+        {
+            const std::lock_guard<std::mutex> lock(wearLock_);
+            wear_.clear();
+            wearSends_ = 0;
+        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -271,6 +290,9 @@ private:
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
     std::atomic<std::uint64_t> leaveSends_{0};
+    std::mutex wearLock_;
+    std::vector<world::CarriedItem> wear_;
+    std::uint64_t wearSends_ = 0;
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
     std::mutex itemOpsLock_;

@@ -30,6 +30,8 @@ struct GameOrigin final {
     // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
     // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
     bool takesCarried = false;
+    // Whether the player wears a copy of the save's carried items (the same rules): the save is read and never written back.
+    bool wearsCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::size_t leg = 0;     // single player: the leg of that expedition (ScreenChange::leg)
     // Whether the arena's scene has an extraction point: a single player who leaves by the pause then takes nothing out

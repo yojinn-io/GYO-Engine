@@ -117,15 +117,34 @@ struct CarriedPlan final {
 // slot: false.
 [[nodiscard]] bool CanWield(const GameRules& rules, std::uint32_t slot);
 
+// Whether an item of this definition is open in the slot (nullptr: in none, as in the stash), taking items and showing
+// its slots: one the character can wear (it goes in a slot of EquipmentSlot::wear) only in such a slot; any other
+// container anywhere. Off the body such a container is shut, what is in it staying there; on the ground it is in no
+// holder and this is not asked.
+[[nodiscard]] bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot);
+// Whether the item goes with what is in it into a holder of these slots (none: the stash): one the character can wear
+// only where there is a slot to wear it in (a player, a corpse), open there or shut; into a chest or the stash it goes
+// empty.
+[[nodiscard]] bool KeepsContents(const GameRules& rules, const sim::ItemDefinition& item, std::span<const sim::EquipmentSlot> holder);
+
 // The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
 // player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held
 // in hand).
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 
+// What a planned item's kind has, given to its entity (insert(entity, component)): the one place that says it. A new state
+// is one PlanWear tells two items of a kind apart by too (world/WearItems.cpp).
+template <class Insert>
+void InsertStates(const PlannedItem& item, const K::EntityId id, Insert&& insert) {
+    if (item.weapon) insert(id, WeaponTiming{});
+    if (item.magazine) insert(id, *item.magazine);
+    if (item.stack) insert(id, *item.stack);
+}
+
 // What a plan's items are made of, the one mapping both ways of making them use: each item, in the plan's order (a
 // container before what is inside it), is spawned with its Item and its ItemIn (spawn(Item, ItemIn) -> Result<EntityId,
 // KernelError>; its holder the player or the container made for its parent), then given what its kind has
-// (insert(entity, component)): a weapon its WeaponTiming, one with a magazine its Magazine, a stackable item its Stack.
+// (InsertStates): a weapon its WeaponTiming, one with a magazine its Magazine, a stackable item its Stack.
 template <class Spawn, class Insert>
 GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& plan, const K::EntityId holder, Spawn&& spawn, Insert&& insert) {
     std::vector<K::EntityId> made;
@@ -135,9 +154,7 @@ GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& p
         auto id = spawn(item.item, ItemIn{item.parent ? made[*item.parent] : holder, item.slot});
         if (!id) return GYO::Engine::Base::Err(std::move(id).error());
         made.push_back(*id);
-        if (item.weapon) insert(*id, WeaponTiming{});
-        if (item.magazine) insert(*id, *item.magazine);
-        if (item.stack) insert(*id, *item.stack);
+        InsertStates(item, *id, insert);
     }
     return {};
 }
