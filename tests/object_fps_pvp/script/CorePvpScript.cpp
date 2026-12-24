@@ -6,8 +6,8 @@
 //
 //   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]
 //
-// Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's term) and an "input"
-// line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
+// Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's and CharacterKindId's
+// terms) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
 // And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
@@ -195,18 +195,20 @@ std::string DigestOf(K::World& world) {
     return Hex(*digest);
 }
 
-// The authority digest without PlayerInput's term: the digest is a sum of one term per decision type (mod 2^64), so
-// the term is taken out by the type's registration (interact-door declaration 9.3 (i)).
+// The authority digest without PlayerInput's and CharacterKindId's terms: the digest is a sum of one term per decision
+// type (mod 2^64), so a term is taken out by the type's registration (interact-door declaration 9.3 (i); the kind of a
+// character is a type the older side of the A/B does not have: pvp-monster-body declaration 10.1 K1).
 std::string RestOf(K::World& world) {
     const auto digest = A::Digest(world);
     if (!digest) return "error:" + digest.error().message;
     const A::AuthorityRegistry* registry = world.Resource<A::AuthorityRegistry>();
-    std::uint64_t input = 0;
+    std::uint64_t left = 0;
     for (const A::DataRecord& record : registry->data) {
-        if (record.key != K::KeyOf<PW::PlayerInput>() || record.options.digestExclude || record.ops->digest == nullptr) continue;
-        input += record.ops->digest(world, record.seq);
+        if (record.key != K::KeyOf<PW::PlayerInput>() && record.key != K::KeyOf<PW::CharacterKindId>()) continue;
+        if (record.options.digestExclude || record.ops->digest == nullptr) continue;
+        left += record.ops->digest(world, record.seq);
     }
-    return Hex(*digest - input);
+    return Hex(*digest - left);
 }
 
 std::string Bits(const float value) {
@@ -404,7 +406,7 @@ struct Coverage {
             Note("miss");
             return;
         }
-        const sim::BodyPart* part = Shipped()->character->parts.Find(shot.part);
+        const sim::BodyPart* part = Shipped()->characters.Player().parts.Find(shot.part);
         Note(part != nullptr ? part->name : "part?");
     }
 };
@@ -445,7 +447,7 @@ struct Lone {
         body.yaw = yaw;
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
-        combat.hp = rules.stats.maximumHp;
+        combat.hp = rules.characters.Player().stats.maximumHp;
         PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: PutCarried
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
@@ -562,7 +564,7 @@ void PlayFall(Coverage& coverage) {
         lone.Steer(id, Input(0, 0, 0));
         lone.Run(64 * 3);
         const PW::PlayerCombat& combat = lone.Combat(id);
-        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->stats.maximumHp) coverage.Note("landing");
+        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp) coverage.Note("landing");
     }
 }
 

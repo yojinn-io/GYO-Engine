@@ -33,6 +33,7 @@ struct ItemOp final {
 //   NoPlayer     the user has no player here
 //   NotPlaying   the game has not begun
 //   NotAlive     the player is dead
+//   WornFromSave the stage's players wear the save's items: only a change of the save moves them (sim::CarriedEntry::Worn)
 //   Gone         the item is not there, or is not an item
 //   OutOfReach   the item, or the holder it goes into, is in neither the player's own tree nor the tree of the
 //                holder it is searching
@@ -40,10 +41,12 @@ struct ItemOp final {
 //                not been revealed to it (inventory-i4-search declaration 4.5)
 //   NoSuchSlot   the holder has no such slot
 //   WrongKind    the slot's kind is none the item goes in
+//   NotEmpty     the item, or the one it would change places with, has others in it, and goes only empty where it would go
+//                (PlaceProblem::NotEmpty: a pack into a chest)
 //   Cycle        the holder is the item, or inside it
 //   TooDeep      the item's tree would go deeper than kMaxCarriedDepth
 //   SlotTaken    another item is in the slot, nothing of the item goes onto it, and the two do not change places (that
-//                one does not go where the item was; a split changes no places)
+//                one does not go where the item was; one is worn and the other another holder's; a split changes no places)
 //   BadCount     the split's count is not 1 to the stack's count - 1, or the item is not a stack
 enum class ItemRefusal : std::uint8_t {
     NoPlayer = 0,
@@ -59,7 +62,9 @@ enum class ItemRefusal : std::uint8_t {
     BadCount = 10,
     // Added after the others: the codec's numbers stay (0: done; otherwise the reason + 1).
     NotRevealed = 11,
+    WornFromSave = 12,
+    NotEmpty = 13,
 };
-inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotRevealed) + 1;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotEmpty) + 1;
 
 } // namespace object_fps_pvp::world

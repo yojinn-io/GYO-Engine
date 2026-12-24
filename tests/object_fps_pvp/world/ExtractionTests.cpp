@@ -50,7 +50,7 @@ std::shared_ptr<const PW::GameContent> PointContent(const std::optional<double> 
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes[SafehouseArena()] = std::move(*scene);
     PW::RuleTables& raid = copy->rules.stages[Stage("raid")].layer.tables;
-    raid.entry.carried = takesCarried;
+    raid.entry.carried = takesCarried ? sim::CarriedEntry::Taken : sim::CarriedEntry::None;
     raid.timeLimit.seconds = limit;
     return copy;
 }
@@ -131,8 +131,8 @@ struct WalkGrid final {
     }
     // Whether the body, its feet there, overlaps a wall or a chest deeper than a touch.
     [[nodiscard]] bool Blocked(const Math::Vec3& feet) const {
-        const float radius = rules.body.radius;
-        const float half = rules.body.height * 0.5F;
+        const float radius = rules.characters.Player().bodySize.radius;
+        const float half = rules.characters.Player().bodySize.height * 0.5F;
         P::Pose pose;
         pose.translation = feet + Math::Vec3{0.0F, half, 0.0F};
         const auto contact = P::FindDeepestBoxContact(P::Shape{P::CapsuleY(half - radius, radius)}, pose, walls, P::Pose{}, 0.0F);
@@ -296,7 +296,7 @@ TEST_CASE("world: extraction: the shipped raid ends a round at a death and after
         CHECK_MESSAGE(raid.death.afterSeconds == 3.0, "[pvp-extract-raid-shipped]");
         CHECK_MESSAGE(raid.death.onDeath == sim::ItemsOnDeath::Corpse, "[pvp-extract-raid-shipped]");
         CHECK_MESSAGE(raid.timeLimit.seconds == std::optional<double>{900.0}, "[pvp-extract-raid-shipped]");
-        CHECK_MESSAGE(raid.entry.carried, "[pvp-extract-raid-shipped] it takes what the save carries");
+        CHECK_MESSAGE(raid.entry.Takes(), "[pvp-extract-raid-shipped] it takes what the save carries");
         CHECK_MESSAGE(raid.harm.playersTakeDamage, "[pvp-extract-raid-shipped]");
         for (const char* other : {"training", "field", "safehouse"}) {
             CAPTURE(other);

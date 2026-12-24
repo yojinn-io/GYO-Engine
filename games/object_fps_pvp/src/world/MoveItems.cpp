@@ -42,10 +42,11 @@ namespace {
 // does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
 // there: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
 // that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
-Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const PlayerBody& body) {
+Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
+    const float radius = KindOf(rules, kind).bodySize.radius;
     const float distance = rules.tables.groundItems.dropDistance;
     const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
-    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, rules.body.radius, 0.0F};
+    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
     Math::Vec3 at = body.feet + ahead * distance;
     bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
     if (!blocked) {
@@ -54,7 +55,7 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
         blocked = wall->has_value();
     }
     if (blocked) at = body.feet;
-    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, rules.body.radius);
+    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, radius);
     if (!floor) return Base::Err(std::move(floor).error());
     return OnGround{*floor, body.yaw};
 }
@@ -63,7 +64,7 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
 // whether it lives, when it last picked something up; what it searches and what has been revealed to it
 // (world/Search.hpp). A change of the weapon in hand is SwitchWeapons' (declaration 4.3); a move only renames
 // the slot in hand when the weapon there changes weapon slots (HandFollows).
-using MovePlayers = K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
+using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -136,7 +137,7 @@ struct MoveOutcome final {
 
 // One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then the
 // step applies its effect. The actor reaches its own tree and the tree of the holder it searches.
-Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const PlayerBody& body,
+Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const CharacterKindId kind, const PlayerBody& body,
                                                 const Walls& walls, const ItemOp& op) {
     ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
     std::optional<SearchedReach> reach;
@@ -154,7 +155,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
         says.made = *spawned;
     }
     if (std::holds_alternative<DetachItem>(plan.effect)) {
-        auto place = DropPlace(walls, step.rules, body);
+        auto place = DropPlace(walls, step.rules, kind, body);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         says.landing = *place;
     }
@@ -319,10 +320,14 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
     MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
+    // What the players wear is a copy of the save's (sim::CarriedEntry::Worn): WearItems alone changes it.
+    const bool worn = rules->tables.entry.Wears();
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         step.taken.clear();
-        for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+        if (!worn) {
+            for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+        }
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));
@@ -333,8 +338,10 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
                 outcome.refused = ItemRefusal::NotPlaying;
             } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
                 outcome.refused = ItemRefusal::NotAlive;
+            } else if (worn) {
+                outcome.refused = ItemRefusal::WornFromSave;
             } else {
-                auto carried = Carry(step, tree, actor, *players.Get<PlayerBody>(actor), walls, request.op);
+                auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
             }

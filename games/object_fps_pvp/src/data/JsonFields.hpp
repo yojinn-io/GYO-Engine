@@ -32,6 +32,8 @@ namespace object_fps_pvp::data {
 [[nodiscard]] float Finite(const GYO::Engine::Json::Value& value, std::string_view what);
 // Three finite numbers.
 [[nodiscard]] GYO::Engine::Math::Vec3 Vector3(const GYO::Engine::Json::Value& value, std::string_view what);
+// Red, green and blue, each from 0 to 1.
+[[nodiscard]] GYO::Engine::Math::Vec3 Color(const GYO::Engine::Json::Value& value, std::string_view what);
 // Every member of object is one of names (a member it does not know is an error, naming it).
 void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_list<std::string_view> names, std::string_view what);
 // A number that is finite and positive as a float.

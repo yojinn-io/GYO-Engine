@@ -34,15 +34,18 @@ namespace {
 // Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.
 K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, PW::Reaches reaches, K::Res<PW::GameRules> rules,
                                  K::Res<PW::LocalUser> user,
-                                 K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                                 K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                                  K::ResMut<InteractionFocus> focus) {
     std::optional<K::EntityId> found;
     std::optional<PW::PlayerBody> own;
-    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
-        if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
+    PW::CharacterKindId kind;
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& its, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
+        if (owner.userId != user->userId || combat.life != sim::LifeState::Alive) return;
+        own = body;
+        kind = its;
     });
     if (own) {
-        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own);
+        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, kind, *own);
         if (!target) {
             return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
         }

@@ -34,8 +34,8 @@ using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::E
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
-// The ray from a body's eye along its view.
-[[nodiscard]] Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body);
+// The ray from a body's eye along its view. size: its kind's.
+[[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 
 // Where the ray meets the arena's floor plane (a solid half-space below it): 0 from inside it, nothing when the arena
 // has none or the ray does not go down to it.
@@ -47,9 +47,9 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 [[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
                                                                                                        Math::Vec3 at, float lift);
 
-// The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet the shapes on the
-// bones).
-[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body);
+// The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
+// size: its kind's.
+[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
 
 // Before the start the players wait: their input is none (they neither move, turn, fire nor interact). By the step, so
 // a Client simulating the steps around the start again gives each the Match's answer.

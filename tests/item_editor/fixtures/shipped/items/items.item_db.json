@@ -86,7 +86,8 @@
       "id": "pack_basic",
       "name": "バックパック",
       "slots": [
-        "backpack"
+        "backpack",
+        "pocket"
       ],
       "container": [
         {

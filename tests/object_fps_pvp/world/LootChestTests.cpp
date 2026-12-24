@@ -65,7 +65,7 @@ PW::PlayerInput LookAtChest(K::World& world, const K::EntityId player, const K::
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
     const auto* pose = world.Get<GYO::Engine::Transform::Transform>(chest);
     REQUIRE(pose != nullptr);
-    return LookFrom(world.Get<PW::PlayerBody>(player)->feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, pose->translation);
+    return LookFrom(world.Get<PW::PlayerBody>(player)->feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, pose->translation);
 }
 void UseChest(SearchMatch& match, const K::EntityId player) { match.UseLooking(player, LookAtChest(match.World(), player)); }
 // Searches the chest until nothing in it waits to be revealed.

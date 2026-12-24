@@ -306,6 +306,9 @@ string(CONCAT project_text
     "gyo_product_units(product_gadget PLUGINS gadget tool)\n"
     "get_property(requested GLOBAL PROPERTY GYO_PLUGINS_REQUESTED)\n"
     "message(STATUS \"PROBE_REQUESTED=[\${requested}]\")\n"
+    "gyo_request_plugins(lib spare)\n"
+    "get_property(requested GLOBAL PROPERTY GYO_PLUGINS_REQUESTED)\n"
+    "message(STATUS \"PROBE_REQUESTED_DIRECTLY=[\${requested}]\")\n"
     "get_target_property(links product_default LINK_LIBRARIES)\n"
     "message(STATUS \"PROBE_DEFAULT_LINKS=\${links}\")\n"
     "file(WRITE \"\${CMAKE_BINARY_DIR}/empty.cpp\" \"\")\n"
@@ -404,6 +407,9 @@ probe_line("${output}" PROBE_REQUESTED_REGISTERS requested)
 expect_equal("${requested}" "PROBE_REQUESTED_REGISTERS=[]" "a product on synthetic registers requests no Plugin")
 probe_line("${output}" PROBE_REQUESTED requested)
 expect_equal("${requested}" "PROBE_REQUESTED=[kit;tool;gadget;tool]" "the Plugins the products carry")
+# A target that links a library-only Plugin itself (a tool's bake) asks for it.
+probe_line("${output}" PROBE_REQUESTED_DIRECTLY requested)
+expect_equal("${requested}" "PROBE_REQUESTED_DIRECTLY=[kit;tool;gadget;tool;lib;spare]" "the Plugins asked for directly")
 
 # gyo_link_registered_dependencies: depends PUBLIC, private_depends PRIVATE
 # (seen as $<LINK_ONLY:...> in the interface), INTERFACE for an interface library.
@@ -437,6 +443,8 @@ string(CONCAT errors_text
     "elseif(PROBE_CASE STREQUAL \"dep_not_defined\")\n"
     "    add_library(gyo_walk INTERFACE)\n"
     "    gyo_link_registered_dependencies(walk)\n"
+    "elseif(PROBE_CASE STREQUAL \"request_module\")\n"
+    "    gyo_request_plugins(walk)\n"
     "elseif(PROBE_CASE STREQUAL \"registers_three\")\n"
     "    gyo_product_units(product REGISTERS a.csv b.csv c.csv)\n"
     "elseif(PROBE_CASE STREQUAL \"registers_none\")\n"
@@ -461,6 +469,7 @@ expect_refused_probe(link_unregistered "'ghost' is in no unit register")
 expect_refused_probe(link_no_target "no target gyo_extra for register row 'extra'")
 expect_refused_probe(link_interface_private "interface library gyo_extra has private_depends")
 expect_refused_probe(dep_not_defined "'walk' depends on 'core' (GYO::Core), which is not defined yet")
+expect_refused_probe(request_module "'walk' is no Plugin of config/plugins.csv")
 expect_refused_probe(registers_three "REGISTERS takes <modules.csv> <plugins.csv>")
 expect_refused_probe(registers_none "REGISTERS takes <modules.csv> <plugins.csv>")
 expect_refused_probe(unknown_argument "unknown arguments 'DISABLE_MODULE")
