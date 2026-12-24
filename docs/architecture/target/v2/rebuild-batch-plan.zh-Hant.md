@@ -233,7 +233,6 @@ Engine 機制
 | **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
 | **Engine `ContentPath` 加「內容路徑在某資料夾底下的那一段」**：工具裡的 `PathFromFolderOf`／`Below`／`FolderOf` 改用 Engine 的（會改 Engine 公開介面；記憶 tools-use-engine-base）〔會動到：`ContentPath`、AB-adopt〕 | dev_log `2026_12_12_gyo2_asset_builder`〈兩份審查的處理〉P-nit、〈第二輪純淨 Code Review〉9；#522 收尾轉交（2026-12-17） | `v8-product-pvp-extraction-coop` 合併後：開工具共用骨架卡 |
 | **T2 屍體焦點卡的資訊行**：屍體焦點卡顯示一行資訊；開卡時先問使用者寫死者的名字還是固定字「死体」（和 #474 核准頁偏離第 13 條「屍體欄的欄頭」是同一個選擇） | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | `v8-product-pvp-extraction-coop` 合併後：開屍體焦點卡資訊行卡（開卡前先請使用者選死者名字或固定字「死体」） |
-| **T3 焦點提示的 System 改用 SystemSet 排順序** | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | `v8-product-pvp-extraction-coop` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
 | **遊戲改用 Engine 預設字型**：`object_fps_pvp`、`object_connect` 改用 `default_fonts` 的 BIZ UDPGothic 當主字型，刪掉 `assets/object_*/fonts/` 與 `LICENSES/` 的兩份 BIZ（共約 9 MB）；gyo.ui 文件要能指到 Engine 的字型，但依賴邊指到放入值時 12-17 定案 A 會回 `ReferenceToAddedValue`，要改 ui loader 的引用規則（上段，gyo.ui 契約）；兩個遊戲的 HUD 直接開 `TextContext`（`ClientWorld.cpp:1295-1300`、`RuntimeWorld.cpp:157`），也要接 `Fonts()` 的 fallback，玩家名稱才不缺字；估 4～6 h | `tools-port-declaration.zh-Hant.md` 第 7.8.12 節 Q-F2；`-1217-526-font-as-recommended` | `v8-product-pvp-extraction-coop` 合併後：開遊戲改用 Engine 預設字型卡 |
 | **performance_overlay「沒給字型＝啟動錯誤」**：`PerformanceOverlayOptions::font` 沒給時改用 `default_fonts` 的字型（AGENTS §1.10 預設方便）；改 overlay 的公開選項與宣告〔會動到：`engine/modules/world_performance_overlay`〕 | `performance-overlay-declaration.zh-Hant.md` 第 139 行（「Engine 不帶字型」，已由 `-1217-526-font-as-recommended` 推翻）；`tools-port-declaration.zh-Hant.md` 第 7.8.12 節第 7 點 | `v8-product-pvp-settings-page` 合併後：核對還在不在，剩的由 Module 審核卡帶入 |
 | **`StartCutscene` 要等 timeline 連同依賴都就緒**（`Ready({timeline}).dependenciesFinished`）〔2026-12-23 核對：`StartCutscene`（`DepartureView.cpp:89-93`）只看 timeline 本身；載入段（`:217`）已等依賴〕 | #523 純淨 Code Review（2026-12-17 合併時登記） | `v8-product-pvp-extraction-coop` 合併後：開過場小卡（和功能線總覽的「過場的產品接上景深」一起） |
@@ -305,6 +304,7 @@ Engine 機制
 | **尋路：`SearchReach` 的預設值**：現在是 0，實際上用不到；改成必填或有用的值，看怪物怎麼用再定〔會動到：`NavMesh.hpp`〕 | `v8-arch-gyo2-navigation` 第 1 批的純淨審查第 1 條，主會話 2026-12-23 | `v8-product-pvp-monster-body` 合併後：開怪物大腦卡（M2）時帶入，在接尋路的 M3 之前定 |
 | **怪物的更新頻率與相關性**：怪物走動時每隻每步約 31 bytes，每秒 60 步約 15 kbps；net 的頻寬判定是每個 Client 512 kbps，只算怪物約 34 隻同時走動就用完（照編碼格式算的，還沒有量；怪物本體第 2 個 PR 會量 0 隻與 10 隻）。要選：降低更新頻率、壓縮欄位、或只送附近的 | 怪物本體宣告第 4.2 節（`v8-product-pvp-monster-body`；主會話 2026-12-23 審查時要求登記） | `v8-product-pvp-monster-body` 合併後：開 M3（怪物走動）卡時先選 |
 | **控制台改用 `expand`**：#603 跟上 master 時在同一個 PR 做，附貼齊畫面邊緣的測試並請使用者看畫面（12-24 已告訴設定頁卡） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | `v8-product-pvp-settings-page` 合併後：核對做了沒有 |
+| **`LootChest` 與 `FixtureShape` 搬到不含 scene 讀取的 header，畫面的「開了什麼」改成 enum** | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | `v8-product-pvp-corpse-open` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
@@ -325,6 +325,7 @@ Engine 機制
 | **主選單、背包等整頁改排成 `expand`**：要重排錨點，每頁各自做 | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | 使用者要某一頁拉滿時 |
 | **測試缺口：說明框在頁面邊緣翻到另一側**：測試只看離邊緣遠的位置（`InventoryScreen.cpp:476` 的自動突變存活） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | 下一次改背包頁的說明框時 |
 | **測試缺口：UI 編輯器選到沒排版或隱藏的元素時不顯示把手**（`Canvas.cpp:112` 的自動突變存活） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | 下一次改 `tools/ui_editor/src/gui/Canvas.cpp` 時 |
+| **寶箱的外觀**：現在是暫用的方塊，換成模型 | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | 有寶箱模型時 |
 
 ## 渲染管線線（全部要做，待開卡）
 
