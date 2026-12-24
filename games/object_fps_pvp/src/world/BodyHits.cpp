@@ -9,12 +9,6 @@ namespace object_fps_pvp::world {
 
 namespace P = GYO::Engine::Physics3d;
 
-CharacterKind KindOf(const GameRules& rules, K::EntityId) {
-    static const sim::BodyParts kNoParts;
-    if (!rules.character) return CharacterKind{kNoParts, {}, std::nullopt, nullptr};
-    return CharacterKind{rules.character->parts, rules.character->hitShapes, rules.character->labelShape, rules.character};
-}
-
 std::optional<P::RayHit> CastAt(const character::HitShape& shape, const Math::Ray& ray, const float maxT) {
     if (shape.box) return P::CastRay(P::Shape{P::Cuboid{shape.box->half}}, P::Pose{shape.a, shape.box->rotation}, ray, maxT);
     return P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, shape.radius}}, P::Pose{}, ray, maxT);

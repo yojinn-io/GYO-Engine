@@ -41,6 +41,14 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},
     {"item.left", {"count"}, 1},
+    {"item.missed", {}, 0},
+    {"item.drop", {}, 0},
+    {"item.wear", {"item"}, 1},
+    {"item.wear.taken", {"item"}, 1},
+    {"item.not_here", {"item"}, 1},
+    {"item.worn_first", {"item"}, 1},
+    {"item.holds", {}, 0},
+    {"item.put_away", {}, 0},
     {"refusal.item.no_player", {}, 0},
     {"refusal.item.not_playing", {}, 0},
     {"refusal.item.not_alive", {}, 0},
@@ -53,6 +61,17 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"refusal.item.slot_taken", {}, 0},
     {"refusal.item.bad_count", {}, 0},
     {"refusal.item.not_revealed", {}, 0},
+    {"refusal.item.worn_from_save", {}, 0},
+    {"refusal.item.not_empty", {}, 0},
+    {"refusal.stash.no_entry", {}, 0},
+    {"refusal.stash.unknown_item", {"item"}, 1},
+    {"refusal.stash.bad_state", {"item", "reason"}, 2},
+    {"refusal.stash.no_slot", {}, 0},
+    {"refusal.stash.no_room", {}, 0},
+    {"refusal.stash.carried_stage", {}, 0},
+    {"stash.put_away", {"item"}, 1},
+    {"stash.moved", {"item", "slot"}, 2},
+    {"stash.count", {"count"}, 1},
 }};
 
 // A slot's line: slot.<name>, the name of a to z, 0 to 9 and _ (as the data names slots).
@@ -71,6 +90,14 @@ constexpr bool EveryLineHasAnId() {
     return true;
 }
 static_assert(EveryLineHasAnId(), "each UiLine has its row in kKinds");
+
+constexpr bool NoLineReadsAsASlot() {
+    for (const LineKind& kind : kKinds) {
+        if (kind.id.starts_with(kSlotPrefix)) return false;
+    }
+    return true;
+}
+static_assert(NoLineReadsAsASlot(), "a line named slot.* would be read as a slot's");
 
 const std::array<LineKind, kUiLines>& Kinds() { return kKinds; }
 

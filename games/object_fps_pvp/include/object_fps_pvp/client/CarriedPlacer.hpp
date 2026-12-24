@@ -30,6 +30,13 @@ struct PlacedItem final {
     std::uint32_t left = 0;
 };
 
+// What a move did: refused as a request of the World's is (the list as it was), or done, left the count of a stack that
+// stays where it was.
+struct MovedItem final {
+    std::optional<world::ItemRefusal> refused;
+    std::uint32_t left = 0;
+};
+
 // A carried tree items are placed into one by one, each seeing the ones before it. An entry whose item the rules do not
 // know takes its slot (when its holder has the slot) and takes no stack and holds no place; one whose slot its holder
 // (the character, or the container it is inside) does not have takes none. The entries stay as they are but for the
@@ -49,6 +56,13 @@ public:
     std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
                                                std::span<const std::size_t> holder, std::string_view slot);
 
+    // The item at item moved into the slot named slot of the holder at holder, as a request of the World's moves it
+    // (world::PlanMove): whole into a free slot (at the end of its new list), a stack as much as fits onto one of its
+    // kind, else the two change places. No item there: Gone; no such holder: NoSuchSlot.
+    MovedItem Move(std::span<const std::size_t> item, std::span<const std::size_t> holder, std::string_view slot);
+    // The id in Tree of the item in the slot named slot of the holder at holder (none: 0).
+    [[nodiscard]] GYO::Kernel::EntityId InSlot(std::span<const std::size_t> holder, std::string_view slot) const;
+
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
     // The list as an item tree: each entry's id is its pre-order number plus one, the character (the root) kRoot; and
@@ -61,7 +75,13 @@ private:
     // The tree read again (after a change).
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
-
+    // The list of what is directly in a holder (kRoot: the character's), and an item taken out of its list.
+    [[nodiscard]] std::vector<world::CarriedItem>& ContentsOf(GYO::Kernel::EntityId holder);
+    void Erase(GYO::Kernel::EntityId id);
+    // The id of the holder at the indices (none: the character; not in the list: 0), and the number of its slot named
+    // slot (it has none: 0).
+    [[nodiscard]] GYO::Kernel::EntityId IdOf(std::span<const std::size_t> path) const;
+    [[nodiscard]] std::uint32_t SlotOf(GYO::Kernel::EntityId holder, std::string_view slot) const;
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;

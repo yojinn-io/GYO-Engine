@@ -148,9 +148,24 @@ public:
                                   made_.insert(says.made);
                                   joined.push_back(says.made);
                               },
+                              [&](const SwapItems& swap) {
+                                  ItemTree& first = Holding(swap.item);
+                                  ItemTree& second = Holding(swap.with);
+                                  std::vector<HeldEntry> item = first.Take(swap.item);
+                                  std::vector<HeldEntry> with = second.Take(swap.with);
+                                  if (&first != &second) {
+                                      for (const HeldEntry& entry : item) joined.push_back(entry.id);
+                                      for (const HeldEntry& entry : with) joined.push_back(entry.id);
+                                  }
+                                  const HeldEntry was = item.front();
+                                  const HeldEntry there = with.front();
+                                  second.Graft(std::move(item), there.in, there.slot);
+                                  first.Graft(std::move(with), was.in, was.slot);
+                              },
                               [&](const DetachItem& detach) {
                                   ItemTree& from = Holding(detach.item);
-                                  const std::span<const sim::EquipmentSlot> slots = from.SlotsOf(detach.item);
+                                  // Its own list: on the ground it holds items, in the slot it left it may not have.
+                                  const std::span<const sim::EquipmentSlot> slots = from.DefinitionOf(from.Find(detach.item)->item)->container;
                                   std::vector<HeldEntry> taken = from.Take(detach.item);
                                   const HeldEntry top = taken.front();
                                   taken.erase(taken.begin());

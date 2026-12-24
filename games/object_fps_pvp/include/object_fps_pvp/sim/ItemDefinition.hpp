@@ -4,12 +4,12 @@
 // relative to items/, in order), and each item's file, items/<i>/item.json (version 4; focus-card declaration 3.1):
 //
 //   { "version": 4, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
-//     "slots": ["primary", "pack"], "weapon": "nailer_v2/weapon.json",
+//     "slots": ["weapon", "pack"], "weapon": "nailer_v2/weapon.json",
 //     "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }
 //   { "version": 4, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }
 //   { "version": 4, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
-//     "slots": ["backpack"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
+//     "slots": ["backpack", "pocket"], "container": [ { "name": "pack_1", "kind": "pack" }, { "name": "pack_2", "kind": "pack" } ],
 //     "ground": { "size": [0.4, 0.5, 0.25] } }
 //
 // id is stable across versions (what a save and the list a player enters with name); name, what the player reads it as,
@@ -27,6 +27,7 @@
 
 #include "engine/math/linear/Vec3.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -52,10 +53,14 @@ struct ItemLine final {
 
 // One equipment slot of a character (character.json's equipment_slots; inventory-i1 declaration 3.2) or of a container
 // (item.json's container): its name (what a save and the list a player enters with name) and its kind (what an item's
-// slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot).
+// slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
+// can be held in hand; without it the slot only carries. wear: what is in it is worn (world::HoldsIn: an item that can be
+// worn is open only there). A character's slots alone say either, never a container's.
 struct EquipmentSlot final {
     std::string name;
     std::string kind;
+    bool wield = false;
+    bool wear = false;
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 
@@ -74,6 +79,11 @@ struct ItemDefinition final {
     GroundShape ground;
     friend bool operator==(const ItemDefinition&, const ItemDefinition&) = default;
 };
+
+// Whether the item goes in a slot of this kind (its slots name the kind).
+[[nodiscard]] inline bool GoesIn(const ItemDefinition& item, const EquipmentSlot& slot) {
+    return std::find(item.slots.begin(), item.slots.end(), slot.kind) != item.slots.end();
+}
 
 // How an item is drawn (its file's look): which item (its id) and its colour.
 struct ItemLook final {

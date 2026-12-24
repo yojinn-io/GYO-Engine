@@ -11,8 +11,8 @@ namespace object_fps_pvp::world {
 namespace Base = GYO::Engine::Base;
 namespace P = GYO::Engine::Physics3d;
 
-Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {
-    const float eye = sim::EyeHeight(rules.body, body.crouched != 0);
+Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body) {
+    const float eye = sim::EyeHeight(size, body.crouched != 0);
     return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
 }
 
@@ -36,9 +36,9 @@ Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, cons
     return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
 }
 
-P::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body) {
-    const float height = sim::BodyHeight(rules.body, body.crouched != 0);
-    const float r = rules.body.radius;
+P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
+    const float height = sim::BodyHeight(size, body.crouched != 0);
+    const float r = size.radius;
     return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
 }
 

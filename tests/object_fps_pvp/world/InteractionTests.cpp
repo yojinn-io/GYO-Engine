@@ -72,7 +72,7 @@ struct Lone : PlayedMatch {
     // A box at the eye's height of a player standing at feet, `ahead` metres along +Z.
     void Box(const K::EntityId id, const Math::Vec3 feet, const float ahead, const bool interactable) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
-        const float eye = sim::EyeHeight(rules.body, false);
+        const float eye = sim::EyeHeight(rules.characters.Player().bodySize, false);
         World().Insert(id, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         World().Insert(id, T::Transform{Math::Vec3{feet.x, feet.y + eye, feet.z + ahead}});
         if (interactable) World().Insert(id, PW::Interactable{});
@@ -149,8 +149,9 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     PW::PlayerBody body;
     body.feet = kFeet;
     world.Insert(player, body);
+    world.Insert(player, PW::PlayerKind(*world.Resource<PW::GameRules>()));
     PW::PlayerCombat combat;
-    combat.hp = ShippedContent()->character->stats.maximumHp;
+    combat.hp = ShippedContent()->characters.Player().stats.maximumHp;
     world.Insert(player, combat);
     PW::PlayerInput input;
     input.present = 1;
@@ -158,7 +159,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     world.Insert(player, input);
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
     world.Insert(kTarget, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
-    world.Insert(kTarget, T::Transform{Math::Vec3{kFeet.x, sim::EyeHeight(rules.body, false), kFeet.z + 1.0F}});
+    world.Insert(kTarget, T::Transform{Math::Vec3{kFeet.x, sim::EyeHeight(rules.characters.Player().bodySize, false), kFeet.z + 1.0F}});
     world.Insert(kTarget, PW::Interactable{});
     for (int i = 0; i < 12; ++i) {
         REQUIRE(static_cast<bool>(product->RunFrame()));

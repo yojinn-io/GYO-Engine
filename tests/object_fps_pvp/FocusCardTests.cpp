@@ -53,6 +53,15 @@ TEST_CASE("UI lines: the shipped file says every line the game knows; a line's p
     CHECK(LineId(UiLine::ItemRounds) == "item.rounds");
 }
 
+// Why the stash page moved nothing: these lines have nothing to fill (one said to have a placeholder is a program's error).
+TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the file writes them") {
+    const UiLines lines = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoEntry, {}) == std::optional<std::string>{"選んだ物がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoSlot, {}) == std::optional<std::string>{"空いている枠がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoRoom, {}) == std::optional<std::string>{"入る場所がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
+}
+
 TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
     const UiLines lines = Read(LinesText({{"prompt.pickup", "{key}{key}"}, {"item.count", "{count} {name}"}}));
     CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {{"key", "E"}}).has_value(), "[pvp-ui-lines-left-out] not shown");
@@ -100,17 +109,18 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
 }
 
 TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped file names the character's and the backpack's slots") {
-    const UiLines lines = Read(LinesText({{"slot.pocket_1", "ポケット 1"}, {"slot.armor_2", "鎧 2"}}));
-    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"ポケット 1"}, "[pvp-i4u-slot-line]");
+    const UiLines lines = Read(LinesText({{"slot.pocket_1", "所持品 1"}, {"slot.armor_2", "鎧 2"}}));
+    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"所持品 1"}, "[pvp-i4u-slot-line]");
     CHECK_MESSAGE(SlotLabel(lines, "armor_2") == std::optional<std::string>{"鎧 2"}, "[pvp-i4u-slot-line] a slot the game has no list of");
     CHECK_MESSAGE(!SlotLabel(lines, "pocket_2").has_value(), "[pvp-i4u-slot-line] not written: none");
     const std::vector<std::string> slots{"pocket_1", "pocket_2", "armor_2"};
     CHECK_MESSAGE(LeftOutSlots(lines, slots) == std::vector<std::string>{"the line slot.pocket_2 (the slot's name does not show)"}, "[pvp-i4u-slot-left-out]");
     const UiLines shipped = Read(Shipped("ui/lines.json"));
-    const std::vector<std::string> shippedSlots{"primary", "secondary", "pocket_1", "pocket_2", "pocket_3", "pocket_4", "backpack",
-                                                "pack_1",  "pack_2",    "pack_3",   "pack_4",   "pack_5",   "pack_6"};
+    std::vector<std::string> shippedSlots{"primary",  "secondary", "pocket_1", "pocket_2", "pocket_3",
+                                          "pocket_4", "pocket_5",  "pocket_6", "backpack"};
+    for (int n = 1; n <= 18; ++n) shippedSlots.push_back("pack_" + std::to_string(n));
     CHECK_MESSAGE(LeftOutSlots(shipped, shippedSlots).empty(), "[pvp-i4u-slot-line] the shipped slots");
-    CHECK(SlotLabel(shipped, "pack_6") == std::optional<std::string>{"バッグ 6"});
+    CHECK(SlotLabel(shipped, "pack_18") == std::optional<std::string>{"バッグ 18"});
     const std::vector<std::pair<std::string, std::string>> refused = {
         {LinesText({{"slot.", "x"}}), "lines[0]: the line 'slot.' names no slot"},
         {LinesText({{"slot.Pocket", "x"}}), "lines[0]: the line 'slot.Pocket' names no slot"},

@@ -59,10 +59,8 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
 
 TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    PartOf(*rig, "leg").maximumHp = 30'000;
-    content->character = rig;
-    content->characterDigest = PW::CharacterDigest(*rig);
+    PartOf(PlayerKindOf(*content), "leg").maximumHp = 30'000;
+    content->characterDigest = PW::CharacterDigest(content->characters);
     auto product = BuildLocal(0, 9, {}, content);
     REQUIRE(static_cast<bool>(product->RunFrame()));
     const K::EntityId player = PlayerOf(GameWorld(*product), 9);
@@ -138,7 +136,7 @@ TEST_CASE("world: a Local World's player enters with its list; CarriedOf gives i
 
 TEST_CASE("world: a Local World's player enters with a tree; a refusal inside a container is numbered in pre-order; CarriedOf gives the tree back") {
     const std::vector<PW::CarriedItem> list = {
-        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_9", 0, 1}}},
+        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_19", 0, 1}}},
         PW::CarriedItem{"nailer_v2", "primary", 7, 0}};
     auto product = BuildLocal(0, 9, list);
     K::World& world = GameWorld(*product);

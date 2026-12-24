@@ -25,6 +25,7 @@
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
@@ -195,6 +196,8 @@ struct SimControls final {
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
+    std::uint32_t exitsAsked = 0;                // StepInput::exitsAsked as the steps have it
+    std::uint64_t exitTick = 0;                  // ... since this step: the press went to it (or was dropped there)
 };
 
 // The game's own numbers (not master's): 200 ms is four frames at 20 frames a second (taken here as the lowest rate
@@ -277,7 +280,8 @@ struct ViewmodelPart final {
 // Each shown player's animation (the Client's own: port declaration PV6), and the first-person weapon's state.
 struct ClientCharacters final {
     static constexpr bool kInSummary = false;
-    // Each shown player's locomotion and fades of the animation profile, as the Match keeps them (PlayerMotion).
+    // Each shown player's and corpse's locomotion and fades of the animation profile, as the Match keeps them
+    // (PlayerMotion): exactly the ones posed this frame, so AddCharacters gives a body to these alone.
     std::map<K::EntityId, PW::PlayerMotion> motions;
     // The buffers posing a player takes, for the character they were made for.
     character::KeptPoser poser;
@@ -580,14 +584,15 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     if (assets.Read().requested) return {};
     ClientAssets& a = assets.Get();
     a.requested = true;
-    if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
+    const std::shared_ptr<const character::CharacterRig>& rig = rules->characters.Player().rig;
+    if (rig) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rig->bodyAssetId));
     for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
         // The socket its grip names, in the character the rules play. A grip on a socket the character lacks: that
         // weapon is not drawn in another player's hand (only the picture: the hit shapes do not use it), its model not
         // asked for, told here, once, not while a hand draws it.
         std::optional<std::uint32_t> socket;
-        if (viewmodel.held && rules->character) {
-            socket = character::SocketNode(*rules->character, viewmodel.held->socket);
+        if (viewmodel.held && rig) {
+            socket = character::SocketNode(*rig, viewmodel.held->socket);
             if (!socket) {
                 Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
                           "the grip of " + viewmodel.held->model + " names a socket the character does not have ('" +
@@ -619,7 +624,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
-                             K::Res<ClientSettings> settings,
+                             K::Res<ClientSettings> settings, K::Res<GamePageRequest> pages,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
@@ -656,7 +661,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
-    frame.interact = keys->JustPressed(kInteractKey.key);
+    // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
+    frame.interact = keys->JustPressed(kInteractKey.key) && !pages->Pending();
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -680,6 +686,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.interactPressed = frame.interact && before && c.controls.Captured();
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
+    c.discardPressed = keys->JustPressed(I::KeyCode::X);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
     if (request.Read().cursorVisible == captured || (request.Read().cursorGrab == W::CursorGrab::Locked) != captured) {
@@ -701,8 +708,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // key asks for a jump every step). Stale controls (SimControls), and those of a player who has set off (locked: its
 // cutscene follows, cutscene product-deploy-shot J9): no movement, no press, no held jump; the view and the crouch stay.
 // The drop key is no PlayerInput's: a press this step takes is the item requests' (ClientItemRequests::dropAsked).
-PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests) {
+PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests, const std::uint64_t tick) {
     present::StepInput step = state.pending;
+    if (step.exitsAsked != state.exitsAsked) {
+        state.exitsAsked = step.exitsAsked;
+        state.exitTick = tick;
+    }
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
         step.forward = step.right = 0.0F;
@@ -741,7 +752,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -757,8 +768,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // The Solo World (no net): the step's input straight into the local player's PlayerInput, FixedUpdate/First (before
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
-                                K::Res<PW::GameRules> rules, K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
+                                K::Res<PW::GameRules> rules, K::Res<WT::Tick> tick, K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -835,11 +846,11 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
 
 // The cameras at the own player's eye (EyeCamera), turned by the Client's own view (the input it sends).
 K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
-                            K::Res<ClientHud> hud, K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>> players,
+                            K::Res<ClientHud> hud, K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>> players,
                             K::Query<K::Write<T::Transform>, K::With<EyeCamera>> cameras) {
-    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body) {
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body) {
         if (owner.userId != user->userId) return;
-        const float eye = sim::EyeHeight(rules->body, body.crouched != 0);
+        const float eye = sim::EyeHeight(PW::KindOf(*rules, kind).bodySize, body.crouched != 0);
         cameras.ForEach([&](K::EntityId, K::Mut<T::Transform> camera) {
             T::Transform t = camera.Read();
             t.translation = body.feet + Math::Vec3{0.0F, eye, 0.0F};
@@ -928,13 +939,11 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 // included: the camera is on it); its parts go with it (inventory-i4-death declaration 4.7).
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<DeparturePhase> departure,
                                K::Res<RemoteView> remote,
-                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
+                               K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
                                K::Query<K::Read<PW::Corpse>> corpses,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
                                K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
                                K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
-    if (!rules->character) return {};
-    const character::CharacterRig& rig = *rules->character;
     const std::uint64_t step = sim->stepNanoseconds;
     // The other players are timed on the interpolation timeline (their copies are their states at its tick), not on
     // this Client's predicted step: their shots, hits and lives are timed on it (lightyear: an interpolated entity has
@@ -943,8 +952,9 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                                                      : static_cast<double>(sim->latestConfirmed ? *sim->latestConfirmed : sim->tick);
     const auto seen = static_cast<std::uint64_t>(shownTick);
     const double shownSeconds = shownTick * static_cast<double>(step) / 1e9;
-    // Each shown player's and corpse's pose this frame, and where it stands.
+    // Each shown player's and corpse's pose this frame, its kind and where it stands.
     struct Placed final {
+        const character::CharacterDefinition* kind = nullptr;
         Math::Vec3 feet{};
         float yaw = 0.0F;
     };
@@ -953,16 +963,17 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     std::set<K::EntityId> living;
     // The users whose player lies dead here, each with the tick of that death: the corpse of that death is its body.
     std::map<std::uint64_t, std::uint64_t> deadSince;
-    // Poses the body of a player or a corpse from its input, standing at its feet.
-    const auto poseOne = [&](const K::EntityId id, const sim::AnimationInput& input) {
+    // Poses the body of a player or a corpse of a kind with a model from its input, standing at its feet.
+    const auto poseOne = [&](const K::EntityId id, const character::CharacterDefinition& kind, const sim::AnimationInput& input) {
+        if (!kind.rig) return;
         PW::PlayerMotion& motion = characters->motions[id];
-        character::BodyPoser& poser = character::PoserFor(characters->poser, rules->character);
-        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);
-        character::PoseBody(rig, poser, modelSpace[id]);
-        bodies[id] = Placed{input.feet, input.yaw};
+        character::BodyPoser& poser = character::PoserFor(characters->poser, kind.rig);
+        character::AnimateBody(*kind.rig, motion.locomotion, motion.fades, input, poser);
+        character::PoseBody(*kind.rig, poser, modelSpace[id]);
+        bodies[id] = Placed{&kind, input.feet, input.yaw};
     };
-    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
-                        const PW::HitLog& hits) {
+    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body,
+                        const PW::PlayerCombat& combat, const PW::HitLog& hits) {
         if (combat.life == sim::LifeState::Dead) deadSince[owner.userId] = combat.lifeTick;
         if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
@@ -972,7 +983,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownSeconds;
-        poseOne(id, input);
+        poseOne(id, PW::KindOf(*rules, kind), input);
     });
     characters->corpses.clear();
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
@@ -986,21 +997,18 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         input.yaw = corpse.yaw;
         input.dead = true;
         input.lifeSeconds = static_cast<double>(corpse.tick) * static_cast<double>(step) / 1e9;
-        poseOne(id, input);
+        poseOne(id, PW::KindOf(*rules, corpse), input);
         characters->corpses.insert(id);
     });
-    // The hit shapes of each body's kind, from the same pose when it has one (the shapes the Match judges a shot on: port
+    // The hit shapes of each body's kind, from the same pose (the shapes the Match judges a shot on: port
     // inventory PV2): the middle of the one the label hangs from, and a living player's every shape for the crosshair (a
     // shot passes the dead: JudgeShots). A corpse has neither.
     characters->heads.clear();
     characters->shapes.clear();
     for (const auto& [id, at] : bodies) {
         if (characters->corpses.contains(id)) continue;
-        const PW::CharacterKind kind = PW::KindOf(*rules, id);
-        std::optional<character::PosedBody> posed;
-        if (kind.rig) posed.emplace(character::PosedBody{*kind.rig, modelSpace.at(id)});
-        const std::vector<character::HitShape> placed = character::PlaceHitShapes(kind.shapes, posed ? &*posed : nullptr, at.feet, at.yaw);
-        if (kind.label) characters->heads.emplace(id, (placed[*kind.label].a + placed[*kind.label].b) * 0.5F);
+        const std::vector<character::HitShape> placed = character::PlaceHitShapes(*at.kind, modelSpace.at(id), at.feet, at.yaw);
+        if (const auto& label = at.kind->labelShape) characters->heads.emplace(id, (placed[*label].a + placed[*label].b) * 0.5F);
         if (living.count(id) == 0) continue;
         for (const character::HitShape& shape : placed) characters->shapes.push_back(AimShape{shape, id});
     }
@@ -1021,6 +1029,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
             continue;
         }
         const Placed& body = shown->second;
+        const character::CharacterRig& rig = *body.kind->rig;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.of];
         T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
         if (which.mesh == kHeld) {
@@ -1050,7 +1059,8 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     const GYO::Engine::Model::ModelData* body = view->Get(assets->body);
     if (body == nullptr) return {};
     // The poses are the rig's (read from the same file): the drawn copy must have its nodes.
-    if (!rules->character || body->nodes.size() != rules->character->body->nodes.size()) {
+    const std::shared_ptr<const character::CharacterRig>& rig = rules->characters.Player().rig;
+    if (!rig || body->nodes.size() != rig->body->nodes.size()) {
         return Failed("the body model the store loaded does not have the character's nodes");
     }
     std::set<K::EntityId> withBody, withHeld;
@@ -1063,11 +1073,16 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         }
         return {};
     };
+    // One that was not posed (its kind has no model, or is none of the content's) has no body: its parts would lie at the
+    // origin until the next frame takes them away.
+    const auto posed = [&characters](const K::EntityId id) { return characters->motions.contains(id); };
     for (const K::EntityId corpse : characters->corpses) {
+        if (!posed(corpse)) continue;
         if (K::SystemResult given = giveBody(corpse); !given) return given;
     }
     for (const K::EntityId player : players.Entities()) {
         if (players.Get<PW::Owner>(player)->userId == user->userId && !departure->cutsceneShows) continue;
+        if (!posed(player)) continue;
         if (K::SystemResult given = giveBody(player); !given) return given;
         // The weapon it holds (none, or one without a third-person model: nothing in its hand).
         const HeldView* holding = helds.Get<HeldView>(player);
@@ -1252,7 +1267,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> victims,
+                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>, K::Read<PW::CharacterKindId>> victims,
                         K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
@@ -1300,7 +1315,8 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     // 3.5), as the labels' bars count it (NoteOwnHits).
     // The strong colour is the struck part's to ask for, by its own kind's list (a part it does not have: the plain one).
     const auto critical = [&](const PW::ShotRecord& of) {
-        const sim::BodyPart* part = PW::KindOf(*rules, of.target).parts.Find(of.part);
+        const PW::CharacterKindId* kind = victims.Get<PW::CharacterKindId>(of.target);
+        const sim::BodyPart* part = kind != nullptr ? PW::KindOf(*rules, *kind).parts.Find(of.part) : nullptr;
         return part != nullptr && part->critical;
     };
     if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now)) h.marked = *shot;
@@ -1429,8 +1445,8 @@ K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> scree
 
 K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view,
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
-                           K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::ShotRecord>,
-                                    K::Read<PW::HitLog>> players,
+                           K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>,
+                                    K::Read<PW::ShotRecord>, K::Read<PW::HitLog>> players,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
                            K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
@@ -1455,18 +1471,24 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const auto centred = [&](const present::SoundCue cue) {
         if (const auto& c = cueOf(cue)) play(*c, present::CentredGains(c->volume));
     };
-    const PW::PlayerBody* own = nullptr;
-    std::map<K::EntityId, const PW::PlayerBody*> bodies;
-    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat&,
-                        const PW::ShotRecord&, const PW::HitLog&) {
-        bodies[id] = &body;
-        if (owner.userId == user->userId) own = &body;
+    // A body, and the size of its kind.
+    struct Sized final {
+        const PW::PlayerBody* body = nullptr;
+        const sim::BodySize* size = nullptr;
+    };
+    Sized own;
+    std::map<K::EntityId, Sized> bodies;
+    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId& kind, const PW::PlayerBody& body,
+                        const PW::PlayerCombat&, const PW::ShotRecord&, const PW::HitLog&) {
+        const Sized sized{&body, &PW::KindOf(*rules, kind).bodySize};
+        bodies[id] = sized;
+        if (owner.userId == user->userId) own = sized;
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
     // them lowers them (Occluded: the same as hides a label).
     const auto heardGains = [&](const present::SoundCue cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
-        if (own == nullptr) return std::nullopt;
-        const Math::Vec3 ear = own->feet + Math::Vec3{0.0F, sim::EyeHeight(rules->body, own->crouched != 0), 0.0F};
+        if (own.body == nullptr) return std::nullopt;
+        const Math::Vec3 ear = own.body->feet + Math::Vec3{0.0F, sim::EyeHeight(*own.size, own.body->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
         return present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings);
     };
@@ -1475,30 +1497,30 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         if (!c) return;
         if (const auto gains = heardGains(cue, source)) play(*c, *gains);
     };
-    const auto middle = [&](const PW::PlayerBody& body) {
-        return body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F};
+    const auto middle = [](const Sized& of) {
+        return of.body->feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(*of.size, of.body->crouched != 0), 0.0F};
     };
-    const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) { heardAt(cue, middle(body)); };
+    const auto spatial = [&](const present::SoundCue cue, const Sized& of) { heardAt(cue, middle(of)); };
     // A shot sounds its weapon's shot sound (none: silent, the fists), at its gain times the shot cue's volume and
     // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot). A shot cue the settings do not
     // write is not heard, whatever the weapon's shot sound. It starts at the shot, from its sync point on (what comes
     // before in its clip is not heard).
-    const auto shotHeard = [&](const K::EntityId id, const bool mine, const PW::PlayerBody& body) {
+    const auto shotHeard = [&](const K::EntityId id, const bool mine, const Sized& of) {
         const HeldView* held = helds.Get<HeldView>(id);
         const auto& viewmodels = screen->presentation->viewmodels;
         if (held == nullptr || held->weapon >= viewmodels.size() || !viewmodels[held->weapon].shotSound) return;
         const present::EventSound& shot = *viewmodels[held->weapon].shotSound;
         const auto& c = cueOf(mine ? present::SoundCue::LocalShot : present::SoundCue::RemoteShot);
         if (!c) return;
-        const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(body));
+        const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(of));
         if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group, present::ClipFrameAt(shot, 0.0, AU::kSampleRate));
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
-    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
-                        const PW::ShotRecord& shot, const PW::HitLog& hits) {
+    players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::CharacterKindId&, const PW::PlayerBody& body,
+                        const PW::PlayerCombat& combat, const PW::ShotRecord& shot, const PW::HitLog& hits) {
         seen.insert(id);
         const bool mine = owner.userId == user->userId;
         auto heard = s.shotsHeard.find(id);
@@ -1508,14 +1530,14 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             if (mine) s.confirmedHeard = shot.tick;
         } else if (combat.lastShotTick > heard->second) {
             heard->second = combat.lastShotTick;
-            shotHeard(id, mine, body);
+            shotHeard(id, mine, bodies.at(id));
         }
         // A player's own sounds: the own player's at the centre, the others' where they are.
         const auto sounded = [&](const present::SoundCue cue) {
             if (mine) {
                 centred(cue);
             } else {
-                spatial(cue, body);
+                spatial(cue, bodies.at(id));
             }
         };
         // Every player's steps.
@@ -1544,7 +1566,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                 // that does not fade with distance.
                 if (shot.kind == sim::ShotHitKind::Player) {
                     if (const auto target = bodies.find(shot.target); target != bodies.end()) {
-                        spatial(present::SoundCue::HitConfirmed, *target->second);
+                        spatial(present::SoundCue::HitConfirmed, target->second);
                     }
                 }
             }
@@ -2215,7 +2237,10 @@ std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines,
         if (!text.empty()) text += "、";
         text += present::ItemLabel(lines, rules.items[item.definition].name.text, 0, item.count);
         text += " →";
-        for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) text += (s == 0 ? " " : ", ") + given.given[i].slots[s];
+        for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) {
+            const std::string& slot = given.given[i].slots[s];
+            text += (s == 0 ? " " : ", ") + present::SlotLabel(lines, slot).value_or(slot);
+        }
     }
     return text;
 }
@@ -2288,7 +2313,7 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
-                            K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
+                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
         return {};
@@ -2313,6 +2338,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
+            if (given && !given->refused) WearWritten(worn.Get(), given->carried);
             v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
         } else {
             continue;
@@ -2434,6 +2460,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
             using T = typename std::remove_reference_t<decltype(into)>::value_type;
             if (const T* value = world.Get<T>(id)) into = *value;
         };
+        copy(player.kind);
         copy(player.body);
         copy(player.combat);
         player.held = HeldViewOf(world, id);
@@ -2464,6 +2491,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* replica = Find<N::NetReplicaState>(world)) {
         if (replica->latestConfirmed) view.latestConfirmed = *replica->latestConfirmed;
     }
+    // A step is confirmed whether its input arrived or not: a lost press is answered too.
+    const SimControls& sent = *world.Resource<SimControls>();
+    if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view.exitsAnswered = sent.exitsAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
     const auto* link = Find<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
@@ -2548,6 +2578,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     for (const PlayerSnapshot& player : snapshot->players) {
         players.insert(player.id);
         put(player.id, player.owner);
+        // Its kind never changes: every player's as it is.
+        putOptional(player.id, player.kind);
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
@@ -2701,6 +2733,7 @@ void BuildSim(O::WorldSetup& setup) {
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     BuildItemRequests(setup);
+    BuildWornSends(setup);
     HandOverItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
@@ -2711,6 +2744,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -2743,6 +2777,7 @@ void BuildSolo(O::WorldSetup& setup) {
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
     BuildItemRequests(setup);
+    BuildWornSends(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2752,6 +2787,7 @@ void BuildSolo(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -2770,6 +2806,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     // The Sim World's players, as copies (the same names: one game, two Worlds).
     r.Component<PW::Owner>({.name = "Owner"});
+    r.Component<PW::CharacterKindId>({.name = "CharacterKindId"});
     r.Component<PW::PlayerBody>({.name = "PlayerBody"});
     r.Component<PW::PlayerCombat>({.name = "PlayerCombat"});
     r.Component<PW::HitLog>({.name = "HitLog"});
@@ -2929,6 +2966,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
+    BuildWornSave(setup);
     BuildRoundPage(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
@@ -2938,7 +2976,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.carried,
+    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.Takes(),
+                      .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
                       .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,
@@ -3093,6 +3132,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         if (!controls.ownLife) step = {};
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
+        step.exitsAsked = controls.exitsAsked;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<DeparturePhase>()->setOff;
@@ -3100,6 +3140,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
         exchange->AskItemOps(TakeInventoryOps(world));
+        AskWornSave(*exchange, world);
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
@@ -3528,7 +3569,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
-        load("ui/inventory.json", "the inventory's tooltip settings", present::ParseInventorySettings, leftOut, content.inventory);
+        load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";

@@ -107,7 +107,7 @@ void HashValue(GYO::Kernel::Hasher& h, const SearchRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.order));
 }
 
-void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried ? 1 : 0)); }
+void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }
 
@@ -143,6 +143,8 @@ void HashValue(GYO::Kernel::Hasher& h, const BodyPart& v) {
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
     HashValue(h, v.name);
     HashValue(h, v.kind);
+    HashValue(h, static_cast<std::uint8_t>(v.wield ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.wear ? 1 : 0));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
@@ -245,37 +247,54 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
     }
 }
 
-} // namespace
-
-std::uint64_t CharacterDigest(const character::CharacterRig& character) {
-    K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/9"));
-    HashValue(h, character.bodyAssetId);
-    HashValue(h, character.bodySize);
-    HashValue(h, character.movementAbility);
-    HashValue(h, static_cast<std::uint64_t>(character.body->nodes.size()));
-    for (const Model::Node& node : character.body->nodes) HashNode(h, node);
-    HashValue(h, static_cast<std::uint64_t>(character.clips.size()));
-    for (const Model::AnimationClip& clip : character.clips) HashClip(h, clip);
+// The model of a kind and what animates it.
+void HashRig(K::Hasher& h, const character::CharacterRig& rig) {
+    HashValue(h, rig.bodyAssetId);
+    HashValue(h, static_cast<std::uint64_t>(rig.body->nodes.size()));
+    for (const Model::Node& node : rig.body->nodes) HashNode(h, node);
+    HashValue(h, static_cast<std::uint64_t>(rig.clips.size()));
+    for (const Model::AnimationClip& clip : rig.clips) HashClip(h, clip);
     // What picks the clips and how they go onto the body: the compiled profile (the weapons' rules joined), each of its
     // clips' index in the pool and each of its masks' weights per node, and the equipment's and the weapon's values by what
     // a player holds.
-    HashValue(h, GYO::Engine::Animation::CanonicalBytes(character.profile));
-    HashValue(h, character.binding.clips);
-    HashValue(h, character.binding.masks);
-    HashValue(h, character.slots.equipment.values);
-    HashValue(h, character.slots.weapon.values);
-    HashValue(h, character.rules);
-    HashValue(h, character.scale);
-    HashVec3(h, character.anchor);
-    HashValue(h, character.hitShapes);
-    HashValue(h, static_cast<std::uint64_t>(character.labelShape ? *character.labelShape + 1 : 0));
-    HashValue(h, static_cast<std::uint64_t>(character.equipmentSlots.size()));
-    for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);
-    HashValue(h, character.stats);
-    HashValue(h, static_cast<std::uint64_t>(character.parts.list.size()));
-    for (const sim::BodyPart& part : character.parts.list) HashValue(h, part);
-    HashValue(h, character.defaultWeapon);
+    HashValue(h, GYO::Engine::Animation::CanonicalBytes(rig.profile));
+    HashValue(h, rig.binding.clips);
+    HashValue(h, rig.binding.masks);
+    HashValue(h, rig.slots.equipment.values);
+    HashValue(h, rig.slots.weapon.values);
+    HashValue(h, rig.rules);
+    HashValue(h, rig.scale);
+    HashVec3(h, rig.anchor);
+}
+
+// One kind: what the play reads of it. Its blocks' colors are the picture's (as a door's).
+void HashKind(K::Hasher& h, const character::CharacterDefinition& kind) {
+    HashValue(h, kind.name);
+    HashValue(h, kind.bodySize);
+    HashValue(h, static_cast<std::uint8_t>(kind.movementAbility.has_value()));
+    if (kind.movementAbility) HashValue(h, *kind.movementAbility);
+    HashValue(h, kind.stats);
+    HashValue(h, static_cast<std::uint64_t>(kind.parts.list.size()));
+    for (const sim::BodyPart& part : kind.parts.list) HashValue(h, part);
+    HashValue(h, static_cast<std::uint64_t>(kind.equipmentSlots.size()));
+    for (const sim::EquipmentSlot& slot : kind.equipmentSlots) HashValue(h, slot);
+    HashValue(h, kind.defaultWeapon);
+    HashValue(h, static_cast<std::uint8_t>(kind.remainsSeconds.has_value()));
+    if (kind.remainsSeconds) HashValue(h, *kind.remainsSeconds);
+    HashValue(h, kind.hitShapes);
+    HashValue(h, static_cast<std::uint64_t>(kind.labelShape ? *kind.labelShape + 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(kind.rig != nullptr));
+    if (kind.rig) HashRig(h, *kind.rig);
+}
+
+} // namespace
+
+std::uint64_t CharacterDigest(const character::CharacterTable& characters) {
+    K::Hasher h;
+    HashValue(h, std::string("gyo.object_fps_pvp.characters/1"));
+    HashValue(h, characters.player);
+    HashValue(h, static_cast<std::uint64_t>(characters.kinds.size()));
+    for (const character::CharacterDefinition& kind : characters.kinds) HashKind(h, kind);
     return Digest64(h);
 }
 

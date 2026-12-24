@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::present {
@@ -27,11 +28,65 @@ struct TooltipSettings final {
     std::array<float, 2> offsetPixels{16.0F, 16.0F};
 };
 
-// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows).
+// Cells in rows of columns, rows of them a page (more go on the next page), step apart (the canvas's pixels), from the
+// top left of their list.
+struct SlotGrid final {
+    std::uint32_t columns = 1;
+    std::uint32_t rows = 1;
+    std::array<float, 2> step{};
+    friend bool operator==(const SlotGrid&, const SlotGrid&) = default;
+};
+[[nodiscard]] constexpr std::uint32_t PageSize(const SlotGrid& grid) noexcept { return grid.columns * grid.rows; }
+// The place of the grid's index-th cell of a page.
+[[nodiscard]] std::array<float, 2> PlaceIn(const SlotGrid& grid, std::uint32_t index) noexcept;
+
+// Where the inventory page puts the slots (the lists and how a cell looks are the canvas's, ui/pvp_inventory.json). An
+// equipment slot of the character has a place of its own, by its name: in the weapons' list (a wide cell) or the gear's
+// (a square one). The character's other slots, what it wears and what is opened stand in grids, whose places are the
+// canvas's. The pockets and the pack are one part of the page, the carried, which is moved whole: what the page is about
+// stands on its left (pvp-pack-rules declaration 7), the equipment while nothing is opened, else what is carried. A
+// corpse has the character's slots: each has its place there too, the pockets and the pack it wears their grids'.
+enum class SlotList : std::uint8_t { Weapon, Gear };
+struct SlotPlace final {
+    std::string slot;
+    SlotList list = SlotList::Gear;
+    std::array<float, 2> at{};        // from its list's top left
+    std::array<float, 2> atCorpse{};  // a corpse's, from the top left of the opened's list
+    // While a holder is searched the equipment does not show, but a slot with this place: from the pockets' list's top left.
+    std::optional<std::array<float, 2>> atSearched;
+    friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
+};
+struct CarriedPlace final {
+    std::array<float, 2> at{};        // in the canvas, nothing opened
+    std::array<float, 2> atOpened{};  // whatever is opened: a holder searched or the stash
+    friend bool operator==(const CarriedPlace&, const CarriedPlace&) = default;
+};
+struct CorpsePlace final {
+    std::array<float, 2> pocket{};  // where the grids begin, from the top left of the opened's list
+    std::array<float, 2> pack{};
+    friend bool operator==(const CorpsePlace&, const CorpsePlace&) = default;
+};
+struct InventoryLayout final {
+    std::vector<SlotPlace> places;
+    CarriedPlace carried;
+    CorpsePlace corpse;
+    SlotGrid pocket;
+    SlotGrid pack;
+    SlotGrid opened;
+    // The place of the character's slot of this name (nullptr: it stands in the pockets' grid).
+    [[nodiscard]] const SlotPlace* PlaceOf(std::string_view slot) const noexcept;
+    friend bool operator==(const InventoryLayout&, const InventoryLayout&) = default;
+};
+
+// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows) and where
+// the slots stand (none: no slot shows).
 struct InventorySettings final {
     std::optional<TooltipSettings> tooltip;
+    std::optional<InventoryLayout> layout;
 };
-// Reads it (version 1: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative); none, with error.
+// Reads it (version 4: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
+// "weapon" or "gear", at, at_corpse and, or not, at_searched; "carried": at and at_opened; "corpse": pocket and pack;
+// "grids": pocket, pack and opened, each columns, rows and step; the last four come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);

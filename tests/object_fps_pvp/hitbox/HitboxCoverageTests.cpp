@@ -195,7 +195,8 @@ TEST_CASE("world: the hitbox coverage of a known surface and known shapes is the
 }
 
 TEST_CASE("world: the players' hit shapes stay inside the model and cover it, in every stance (pvp-hitbox-fit)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterDefinition& kind = ShippedContent()->characters.Player();
+    const C::CharacterRig& rig = *kind.rig;
     for (const RegionRoot& root : kRegionRoots) REQUIRE_MESSAGE(rig.body->FindNode(root.node).has_value(), "the body has no node " << root.node);
     const std::vector<std::size_t> regions = RegionsOfNodes(*rig.body, kRegionRoots, kTorso);
 
@@ -209,7 +210,7 @@ TEST_CASE("world: the players' hit shapes stay inside the model and cover it, in
         C::ResolveBody(rig, stance.locomotion, stance.input, fades, poser);
         C::PoseBody(rig, poser, modelSpace);
         const PosedSurface surface = SkinSurface(*rig.body, modelSpace, C::BodyToWorld(rig, {0, 0, 0}, 0.0F), regions);
-        const std::vector<C::HitShape> shapes = C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F);
+        const std::vector<C::HitShape> shapes = C::PlaceHitShapes(kind, modelSpace, {0, 0, 0}, 0.0F);
 
         Coverage ofStance;
         for (const ViewAngles& view : Views()) {

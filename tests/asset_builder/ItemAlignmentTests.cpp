@@ -78,21 +78,23 @@ struct Fixture final {
 
 std::string Shipped(const std::string& path) { return Lf(ReadText(kShipped / "items" / path)); }
 
-// pack_basic's six container slots as the database writes them and as its shipped file does.
+constexpr int kPackSlots = 18;
+
+// pack_basic's container slots as the database writes them and as its shipped file does.
 std::string DatabaseContainer() {
     std::string text = "\"container\": [\n";
-    for (int slot = 1; slot <= 6; ++slot) {
+    for (int slot = 1; slot <= kPackSlots; ++slot) {
         text += "        {\n          \"name\": \"pack_" + std::to_string(slot) + "\",\n          \"kind\": \"pack\"\n        }";
-        text += slot < 6 ? ",\n" : "\n";
+        text += slot < kPackSlots ? ",\n" : "\n";
     }
     return text + "      ]";
 }
 
 std::string ShippedContainer() {
     std::string text = "\"container\": [\n";
-    for (int slot = 1; slot <= 6; ++slot) {
+    for (int slot = 1; slot <= kPackSlots; ++slot) {
         text += "    { \"name\": \"pack_" + std::to_string(slot) + "\", \"kind\": \"pack\" }";
-        text += slot < 6 ? ",\n" : "\n";
+        text += slot < kPackSlots ? ",\n" : "\n";
     }
     return text + "  ]";
 }
@@ -141,6 +143,9 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
         std::string inShippedAs;
     };
     const std::string id65(65, 'a');
+    // The backpack's slots, as each file writes them.
+    const std::string packInDatabase = "\"slots\": [\n        \"backpack\",\n        \"pocket\"\n      ]";
+    const std::string packShipped = "\"slots\": [\"backpack\", \"pocket\"]";
     const std::vector<Rule> rules{
         {"id", "\"id\": \"nail_ammo\"", "\"id\": \"" + id65 + "\"", "nail_ammo/item.json", "\"id\": \"nail_ammo\"",
          "\"id\": \"" + id65 + "\""},
@@ -155,10 +160,10 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
         {"description long", "\"name\": \"釘\",", "\"name\": \"釘\", \"description\": \"" + std::string(1025, 'd') + "\",",
          "nail_ammo/item.json", "\"text\": \"釘\" },",
          "\"text\": \"釘\" }, \"description\": { \"line\": \"item.nail_ammo.description\", \"text\": \"" + std::string(1025, 'd') + "\" },"},
-        {"no slot", "\"slots\": [\n        \"backpack\"\n      ]", "\"slots\": []", "pack_basic/item.json",
-         "\"slots\": [\"backpack\"]", "\"slots\": []"},
-        {"slot long", "\"slots\": [\n        \"backpack\"\n      ]", "\"slots\": [\"" + std::string(33, 'k') + "\"]",
-         "pack_basic/item.json", "\"slots\": [\"backpack\"]", "\"slots\": [\"" + std::string(33, 'k') + "\"]"},
+        {"no slot", packInDatabase, "\"slots\": []", "pack_basic/item.json",
+         packShipped, "\"slots\": []"},
+        {"slot long", packInDatabase, "\"slots\": [\"" + std::string(33, 'k') + "\"]",
+         "pack_basic/item.json", packShipped, "\"slots\": [\"" + std::string(33, 'k') + "\"]"},
         {"stack zero", "\"stack\": 60,\n      \"caliber\": \"nail\"", "\"stack\": 0,\n      \"caliber\": \"nail\"", "nail_ammo/item.json",
          "\"stack\": 60", "\"stack\": 0"},
         {"stack large", "\"stack\": 60,\n      \"caliber\": \"nail\"", "\"stack\": 4294967296,\n      \"caliber\": \"nail\"",
@@ -172,8 +177,8 @@ TEST_CASE("AB-items IT-3: every value of an item file AssetBuilder refuses, the 
         {"weapon with stack", "\"weapon\": \"../weapons/nailer_v2/weapon.json\",", "\"weapon\": \"../weapons/nailer_v2/weapon.json\", \"stack\": 1,",
          "nailer_v2/item.json", "\"weapon\": \"nailer_v2/weapon.json\",", "\"weapon\": \"nailer_v2/weapon.json\", \"stack\": 1,"},
         {"container empty", DatabaseContainer(), "\"container\": []", "pack_basic/item.json", ShippedContainer(), "\"container\": []"},
-        {"container with stack", "\"slots\": [\n        \"backpack\"\n      ],", "\"slots\": [\"backpack\"], \"stack\": 2,",
-         "pack_basic/item.json", "\"slots\": [\"backpack\"],", "\"slots\": [\"backpack\"], \"stack\": 2,"},
+        {"container with stack", packInDatabase + ",", "\"slots\": [\"backpack\"], \"stack\": 2,",
+         "pack_basic/item.json", packShipped + ",", "\"slots\": [\"backpack\"], \"stack\": 2,"},
         {"container name twice", "\"name\": \"pack_2\"", "\"name\": \"pack_1\"", "pack_basic/item.json", "\"name\": \"pack_2\"",
          "\"name\": \"pack_1\""},
         {"container name long", "\"name\": \"pack_2\"", "\"name\": \"" + std::string(33, 'p') + "\"", "pack_basic/item.json",
