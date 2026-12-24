@@ -2238,7 +2238,7 @@ TEST_CASE("client: with a slow link, E tapped again and again at a pack only ope
 }
 
 // A corpse in focus (inventory-i4-corpse-search declaration 4.5): the card says E searches it; no info line. E searches it
-// and opens the inventory (v8-product-pvp-corpse-open, the user's A); closed, the search goes on, the card says the same
+// and opens the inventory (v8-product-pvp-corpse-open, the user's A); closed (nothing in it: all found), the card says the same
 // and E opens it again. A lines file without the search's line leaves the card's action empty (focus-card declaration 3.3).
 TEST_CASE("client: a corpse is prompted to search; E searches it and opens the inventory; closed, E opens it again; its line left out, nothing") {
     Setup setup;
@@ -2278,7 +2278,7 @@ TEST_CASE("client: a corpse is prompted to search; E searches it and opens the i
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-corpse-opens] the same press opens the inventory");
     TapTab(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400), "Tab closes it");
-    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "closed, the search goes on");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "closed, a search done stays");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-corpse-prompt] while it is searched too: " << prompt());
     CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "the game has the pointer again");
@@ -10212,7 +10212,7 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     CHECK_MESSAGE(solo.Resource<WT::Tick>()->value > tick, "[pvp-i4u-solo-not-paused] " << tick);
 }
 
-// A loot chest (loot-tables declaration, section 0): E at it opens the inventory at once and begins its search; what the
+// A loot chest (loot-tables declaration, section 0): E at it begins its search and opens the inventory; what the
 // search reveals shows there. The page closed, E opens it again and searches anew; a chest is never picked up.
 TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory and searches it, its items showing as they are revealed; closed, E opens it again") {
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
