@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the navigation Module (docs/architecture/target/v2/navigation.zh-Hant.md): the clauses of navigation-declaration section 8, batch 1, that are the Module's. The clause \"neighbours name each other\" became rule T6 (nav-side-twice): neighbours are not written in the data. The other rules are left to the mutants generated from the changed lines.",
+ "description": "Declared mutants of the navigation Module (docs/architecture/target/v2/navigation.zh-Hant.md): the clauses of navigation-declaration section 8, batch 1, and of navigation-2-declaration section 5, PR 1, that are the Module's. The clause \"neighbours name each other\" became rule T6 (nav-side-twice): neighbours are not written in the data. The other rules are left to the mutants generated from the changed lines.",
  "mutants": [
   {
    "id": "nav-version",
@@ -87,8 +87,8 @@
     "navigation-declaration 5.1"
    ],
    "file": "engine/modules/navigation/src/NavMesh.cpp",
-   "find": "if (SidewaysSquared(on, point) > sideways || ",
-   "replace": "if (",
+   "find": "        if (SidewaysSquared(on, point) > sideways) continue;\n",
+   "replace": "        (void)sideways;\n",
    "target": "gyo_navigation_tests",
    "cases": "path: starts and ends*",
    "expect": "== \"StartNotWalkable\""
@@ -105,6 +105,111 @@
    "target": "gyo_navigation_tests",
    "cases": "path: turns at the inner*",
    "expect": "1,0,1"
+  },
+  {
+   "id": "nav-height-of-polygon",
+   "what": "an answer has the polygon's height, which over steps is not the floor's",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "    return standing.Point();\n",
+   "replace": "    return on;\n",
+   "target": "gyo_navigation_tests",
+   "cases": "nearest point: the height is the floor's*",
+   "expect": "CHECK\\( Nearest\\(mesh, \\{1, 0, 0\\.5F\\}, \\{0, 0\\}\\) == \"1,0,0\\.5\" \\)"
+  },
+  {
+   "id": "nav-reach-from-polygon",
+   "what": "the reach up and down is measured before the floor is looked up",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "if (std::abs(position.y - point.y) > reach.vertical) continue;",
+   "replace": "if (std::abs(on.y - point.y) > reach.vertical) continue;",
+   "target": "gyo_navigation_tests",
+   "cases": "nearest point: the height is the floor's*",
+   "expect": "CHECK\\( Nearest\\(mesh, \\{3\\.5F, 2\\.625F, 0\\.5F\\}, \\{0, 0\\.25F\\}\\) == \"nothing\" \\)"
+  },
+  {
+   "id": "nav-any-floor-of-two",
+   "what": "where two floors meet, the first is taken instead of the nearer in height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "const double apart = std::abs(on.y - point_.y);",
+   "replace": "const double apart = 0.0;",
+   "target": "gyo_navigation_tests",
+   "cases": "nearest point: where two floors meet*",
+   "expect": "CHECK\\( Nearest\\(mesh, \\{2, 1\\.75F, 0\\.5F\\}, \\{0, 5\\}\\) == \"2,2,0\\.5\" \\)"
+  },
+  {
+   "id": "nav-corner-lowest-floor",
+   "what": "a turn is on the lowest floor that meets there, not on the one nearest to the vertex's height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "standing.emplace_back(mesh, vertex);",
+   "replace": "standing.emplace_back(mesh, Math::Vec3d{vertex.x, -1.0e9, vertex.z});",
+   "target": "gyo_navigation_tests",
+   "cases": "path: starts\\, turns and ends on the floor*",
+   "expect": "CHECK\\( corner\\(9\\) == "
+  },
+  {
+   "id": "nav-no-floor",
+   "what": "T7: a polygon without a floor under it is read",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "        if (indices->Size() == 0) return Broken(\"T7: a polygon without a floor\", path);\n",
+   "replace": "",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T7*",
+   "expect": "CHECK\\( lists\\(\"\\[\\[0\\], \\[\\]\\]\"\\)"
+  },
+  {
+   "id": "nav-floor-out-of-range",
+   "what": "T7: a floor that is not in the tile is read, and asking it reads outside",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "static_cast<std::int64_t>(tile.floors.size()) - 1;",
+   "replace": "static_cast<std::int64_t>(tile.floors.size());",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T7*",
+   "expect": "CHECK\\( lists\\(\"\\[\\[0\\], \\[2\\]\\]\"\\)"
+  },
+  {
+   "id": "nav-entry-nearest",
+   "what": "the search enters a polygon at the point nearest to where it is, so a slanting way counts as longer than it is",
+   "guards": [
+    "navigation-2-declaration 5",
+    "navigation RC-NV2"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "if (!(fromLine + goalLine > 0.0))",
+   "replace": "if (fromLine + goalLine >= 0.0)",
+   "target": "gyo_navigation_tests",
+   "cases": "path: takes the slanting way*",
+   "expect": "CHECK\\( length\\(\\{0\\.5F, 0, 2\\.5F\\}, \\{3\\.5F, 0, 0\\.5F\\}\\)"
+  },
+  {
+   "id": "nav-cost-with-height",
+   "what": "the search measures by the polygons' heights, so a way over steps counts as longer than a body walks",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/FindPath.cpp",
+   "find": "return std::sqrt(Detail::SidewaysSquared(a, b));",
+   "replace": "return Math::Length(a - b);",
+   "target": "gyo_navigation_tests",
+   "cases": "path: chooses by the length sideways*",
+   "expect": "CHECK\\( Find\\(Build\\(surface\\)"
   },
   {
    "id": "nav-link-physics",

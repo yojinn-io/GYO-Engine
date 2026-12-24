@@ -10,11 +10,8 @@
 namespace GYO::Engine::Navigation::Detail {
 
 struct SurfacePoint final {
-    // On the floor: what an answer gives.
+    // On the floor.
     Math::Vec3d position{};
-    // The same place at the polygon's own height, which a search measures by: over steps it runs straight where the floor
-    // goes up and down, as the ways between the polygons' sides do.
-    Math::Vec3d onPolygon{};
     std::uint32_t polygon = NavMesh::kNoPolygon;
 };
 

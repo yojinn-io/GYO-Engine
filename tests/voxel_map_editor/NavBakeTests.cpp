@@ -540,8 +540,8 @@ void CheckShipped(const std::string& map, const int baselinePairs) {
     CHECK(static_cast<double>(longer) <= 0.05 * static_cast<double>(ratios.size()));
 }
 
-TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") { CheckShipped("pvp_arena", 200); }
+TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") { CheckShipped("pvp_arena", 400); }
 
 // Stairs, slopes of steps and trees: 1,250 polygons over floors of many heights.
-TEST_CASE("nav bake: the biome: the surface, the paths, and their length against the shortest") { CheckShipped("biome", 100); }
+TEST_CASE("nav bake: the biome: the surface, the paths, and their length against the shortest") { CheckShipped("biome", 400); }
 #endif

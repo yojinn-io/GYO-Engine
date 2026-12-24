@@ -84,8 +84,8 @@ private:
 };
 
 // How far the walkable surface may be from a given point, in world units, sideways and up or down. The default asks
-// for a point exactly on the surface, which rounding seldom leaves: give a little sideways, and up and down more than
-// Body().maxStep, as a polygon over steps can be further than that from the floor (spec section 3, with numbers).
+// for a point exactly on the floor, which rounding seldom leaves: give a little of both, and up and down as much as
+// what asks may be off the floor under it (Body().maxStep where it is half over a step).
 struct SearchReach final {
     float horizontal = 0.0F;
     float vertical = 0.0F;
@@ -142,13 +142,13 @@ private:
 };
 
 // The walkable point nearest to point within reach, or nothing. Each polygon offers its point nearest sideways, on the
-// floor there (where two floors meet, the one nearer in height); the one with the shortest distance wins. InvalidQuery for a coordinate that is not finite or
-// a reach that is not finite and 0 or more.
+// floor there (where two floors meet, the one nearer in height); the one with the shortest distance wins. InvalidQuery
+// for a coordinate that is not finite or a reach that is not finite and 0 or more.
 [[nodiscard]] NavigationResult<std::optional<Math::Vec3>> NearestPoint(const NavMesh& mesh, Math::Vec3 point,
                                                                        SearchReach reach);
 
-// The path from start to goal: A* over the polygons, straightened (the funnel). It is short, not proven shortest: the
-// search measures through the point of each side nearest to where it entered. A goal that cannot be reached is an answer
+// The path from start to goal: A* over the polygons by their sideways length, straightened (the funnel). It is short, not
+// proven shortest: the search goes through one point of each side, where the way to the goal would be shortest. A goal that cannot be reached is an answer
 // (Path::end), not an error. StartNotWalkable or GoalNotWalkable when there is no walkable point within reach of one,
 // InvalidQuery as for NearestPoint.
 [[nodiscard]] NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, Math::Vec3 start, Math::Vec3 goal,

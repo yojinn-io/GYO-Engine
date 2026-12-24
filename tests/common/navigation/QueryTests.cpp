@@ -255,6 +255,29 @@ TEST_CASE("path: goes round a hole by the shorter side") {
     CHECK(Find(mesh, {0.5F, 0, 2.75F}, {4.5F, 0, 2.75F}) == "Goal 0.5,0,2.75 1,0,3 4,0,3 4.5,0,2.75");
 }
 
+// Entering each square at the point nearest to where the last was entered, the slanting way under the hole would count as
+// longer than the one over it, which is 4.13 long.
+TEST_CASE("path: takes the slanting way when it is the shorter") {
+    const NavMesh mesh = Build(Draw({"0000", "00.0", "0000"}));
+    const auto length = [&](const Math::Vec3 start, const Math::Vec3 goal) {
+        PathSearch search;
+        const auto path = FindPath(mesh, search, start, goal, {});
+        REQUIRE(path.has_value());
+        return path->length;
+    };
+    const double shortest = std::sqrt(1.5 * 1.5 + 1.5 * 1.5) + std::sqrt(1.5 * 1.5 + 0.5 * 0.5);
+    CHECK(length({0.5F, 0, 2.5F}, {3.5F, 0, 0.5F}) == doctest::Approx(shortest));
+    CHECK(length({3.5F, 0, 0.5F}, {0.5F, 0, 2.5F}) == doctest::Approx(shortest));
+}
+
+TEST_CASE("path: chooses by the length sideways, whatever the height on the way") {
+    Surface surface = Draw({"00000", "0...0", "0...0", "00000"});
+    for (Math::Vec3i& vertex : surface.tile.vertices) {
+        if (vertex.z <= 1 && (vertex.x == 2 || vertex.x == 3)) vertex.y = 5;
+    }
+    CHECK(Find(Build(surface), {0.5F, 0, 1.25F}, {4.5F, 0, 1.25F}) == "Goal 0.5,0,1.25 1,0,1 4,0,1 4.5,0,1.25");
+}
+
 TEST_CASE("path: a goal that cannot be reached ends at the nearest point that can, and says so") {
     const NavMesh mesh = Build(Draw({"000", "...", "0.0"}));
     CHECK(Find(mesh, {0.5F, 0, 0.5F}, {2.5F, 0, 0.25F}) == "NearestReachable 0.5,0,0.5 1,0,0.25");

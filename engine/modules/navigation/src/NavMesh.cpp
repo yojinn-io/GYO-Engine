@@ -160,7 +160,7 @@ Math::Vec3d NearestOnSegment(const Math::Vec3d& from, const Math::Vec3d& to, con
 
 SurfacePoint NearestInPolygon(const NavMesh& mesh, const std::uint32_t polygon, const Math::Vec3d& point) {
     const Math::Vec3d on = NearestAtOwnHeight(mesh, polygon, point);
-    return {OnFloorUnder(mesh, polygon, on, point.y), on, polygon};
+    return {OnFloorUnder(mesh, polygon, on, point.y), polygon};
 }
 
 std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Vec3d& point, const SearchReach reach) {
@@ -174,7 +174,7 @@ std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Ve
         if (std::abs(position.y - point.y) > reach.vertical) continue;
         const double distance = Math::LengthSquared(position - point);
         if (!nearest || distance < shortest) {
-            nearest = SurfacePoint{position, on, polygon};
+            nearest = SurfacePoint{position, polygon};
             shortest = distance;
         }
     }

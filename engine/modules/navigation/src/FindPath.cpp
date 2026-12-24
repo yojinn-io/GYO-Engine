@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -17,7 +18,7 @@ namespace {
 struct Visit final {
     // Which search wrote this; an older number is no visit.
     std::uint64_t search = 0;
-    // Where the best way so far enters, and its length up to there.
+    // Where the best way so far enters, and its length up to there, sideways.
     Math::Vec3d entry{};
     double travelled = 0.0;
     // The polygon before it, and which of that one's sides the way goes through.
@@ -31,6 +32,25 @@ struct Open final {
     double travelled = 0.0;
     std::uint32_t polygon = 0;
 };
+
+// What the search measures by: a body walks as far sideways whether the floor goes up or not, and the heights of the
+// polygons' sides are not the floor's.
+double Sideways(const Math::Vec3d& a, const Math::Vec3d& b) { return std::sqrt(Detail::SidewaysSquared(a, b)); }
+
+// The point of a side that makes the way from a point over it to the goal shortest, if the rest were straight. The
+// nearest to the point would not do: it counts a slanting way as one along the sides, and other ways then look shorter.
+Math::Vec3d EntryOn(const Math::Vec3d& left, const Math::Vec3d& right, const Math::Vec3d& from, const Math::Vec3d& goal) {
+    const double fromLine = std::abs(Detail::Turn(left, right, from));
+    const double goalLine = std::abs(Detail::Turn(left, right, goal));
+    // Both on the side's own line: over the side's point nearest to where it is, as any between the two is as short.
+    if (!(fromLine + goalLine > 0.0)) return Detail::NearestOnSegment(left, right, from);
+    // With the goal turned about the side's line to the other side of it, the shortest is where a straight line crosses.
+    const double dx = right.x - left.x;
+    const double dz = right.z - left.z;
+    const auto along = [&](const Math::Vec3d& at) { return ((at.x - left.x) * dx + (at.z - left.z) * dz) / (dx * dx + dz * dz); };
+    const double t = along(from) + (along(goal) - along(from)) * (fromLine / (fromLine + goalLine));
+    return left + (right - left) * std::clamp(t, 0.0, 1.0);
+}
 
 // For the heap: the shortest estimate first, then the lowest polygon, so ties do not depend on the order of arrival.
 bool Later(const Open& a, const Open& b) {
@@ -138,12 +158,12 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
         Visit& visit = memory.visits[polygon];
         if (visit.search == memory.search && !(travelled < visit.travelled)) return;
         visit = {memory.search, entry, travelled, by, side};
-        memory.open.push_back({travelled + Math::Length(last->onPolygon - entry), travelled, polygon});
+        memory.open.push_back({travelled + Sideways(entry, last->position), travelled, polygon});
         std::push_heap(memory.open.begin(), memory.open.end(), Later);
     };
 
     PathEnd end = PathEnd::NearestReachable;
-    come(first->polygon, first->onPolygon, 0.0, NavMesh::kNoPolygon, 0);
+    come(first->polygon, first->position, 0.0, NavMesh::kNoPolygon, 0);
     while (!memory.open.empty()) {
         std::pop_heap(memory.open.begin(), memory.open.end(), Later);
         const Open best = memory.open.back();
@@ -163,9 +183,9 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
         const auto edges = mesh.Edges(best.polygon);
         for (std::size_t i = 0; i < edges.size(); ++i) {
             if (edges[i].neighbour == NavMesh::kNoPolygon) continue;
-            const Math::Vec3d through = Detail::NearestOnSegment(mesh.Vertex(edges[i].vertex),
-                                                                 mesh.Vertex(edges[(i + 1) % edges.size()].vertex), entry);
-            come(edges[i].neighbour, through, best.travelled + Math::Length(through - entry), best.polygon, i);
+            const Math::Vec3d through = EntryOn(mesh.Vertex(edges[i].vertex), mesh.Vertex(edges[(i + 1) % edges.size()].vertex),
+                                                entry, last->position);
+            come(edges[i].neighbour, through, best.travelled + Sideways(entry, through), best.polygon, i);
         }
     }
 

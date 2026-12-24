@@ -1083,6 +1083,45 @@
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav files: a map folder*",
    "expect": "\"the settings or the body table changed\""
+  },
+  {
+   "id": "vme-nav-polygon-area-unchecked",
+   "what": "a polygon over a place no floor is under is written",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(found - AreaOf(corners)) > kSameArea)",
+   "replace": "if (found - AreaOf(corners) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(missing\\) == \"polygons\\[1\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floor-area-unchecked",
+   "what": "a floor no polygon is over is written, or left out unsaid",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(covered[f] - AreaOf(floors[f])) > kSameArea)",
+   "replace": "if (covered[f] - AreaOf(floors[f]) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(bare\\) == \"floors\\[3\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floors-of-two-heights",
+   "what": "cells of different heights are joined to one floor at the lowest height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": " && cells[end].at.y == cells[first].at.y",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: cells of one region and height*",
+   "expect": "REQUIRE\\( tile->floors\\.size\\(\\) == 3 \\)"
   }
  ]
 }
