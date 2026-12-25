@@ -1,6 +1,7 @@
 #include "voxel_map_editor/NavBake.hpp"
 
 #include "JsonRules.hpp"
+#include "NavFloors.hpp"
 #include "SurfaceRefusal.hpp"
 #include "voxel_map_editor/ChunkedMap.hpp"
 
@@ -272,7 +273,20 @@ private:
 // One value a line down to a vertex or a polygon, so a change shows as the lines it touches.
 constexpr Json::Layout kNavLayout{.indent = 1, .lines = 2};
 
-std::string TileText(const Nav::NavTileKey at, const Recast::WalkableSurface& surface) {
+// Lists of whole numbers, one a line.
+template <class T>
+void WriteLists(Json::Writer& writer, const std::string_view key, const std::vector<std::vector<T>>& lists) {
+    writer.Key(key);
+    writer.BeginArray();
+    for (const std::vector<T>& list : lists) {
+        writer.BeginArray();
+        for (const T value : list) writer.Uint(value);
+        writer.EndArray();
+    }
+    writer.EndArray();
+}
+
+std::string TileText(const Nav::NavTileDocument& tile) {
     std::string text;
     Json::Writer writer(text, kNavLayout);
     writer.BeginObject();
@@ -282,12 +296,12 @@ std::string TileText(const Nav::NavTileKey at, const Recast::WalkableSurface& su
     writer.Int(Nav::kNavMeshVersion);
     writer.Key("at");
     writer.BeginArray();
-    writer.Int(at.x);
-    writer.Int(at.z);
+    writer.Int(tile.at.x);
+    writer.Int(tile.at.z);
     writer.EndArray();
     writer.Key("vertices");
     writer.BeginArray();
-    for (const Math::Vec3i& vertex : surface.vertices) {
+    for (const Math::Vec3i& vertex : tile.vertices) {
         writer.BeginArray();
         writer.Int(vertex.x);
         writer.Int(vertex.y);
@@ -295,14 +309,9 @@ std::string TileText(const Nav::NavTileKey at, const Recast::WalkableSurface& su
         writer.EndArray();
     }
     writer.EndArray();
-    writer.Key("polygons");
-    writer.BeginArray();
-    for (const auto& polygon : surface.polygons) {
-        writer.BeginArray();
-        for (const std::uint32_t vertex : polygon) writer.Uint(vertex);
-        writer.EndArray();
-    }
-    writer.EndArray();
+    WriteLists(writer, "polygons", tile.polygons);
+    WriteLists(writer, "floors", tile.floors);
+    WriteLists(writer, "polygon_floors", tile.polygonFloors);
     writer.EndObject();
     // Integers and names only: always written.
     (void)writer.Finish();
@@ -448,13 +457,17 @@ Result<BakedNav> BakeNav(const NavSource& source) {
         {solids.volume, solids.boxes, body, [&clearance](const Math::Vec3i cell) { return clearance.Holds(cell); }});
     if (!surface) return Base::Err(SurfaceRefusal(surface.error(), source));
     if (surface->polygons.empty()) return Base::Err(BakeRefused("the body '" + source.body.name + "' can stand nowhere"));
+    auto tile = TileOf(source.tile, *surface);
+    if (!tile) return Base::Err(std::move(tile).error());
 
     BakedNav baked;
-    baked.vertices = surface->vertices.size();
-    baked.polygons = surface->polygons.size();
+    baked.vertices = tile->vertices.size();
+    baked.polygons = tile->polygons.size();
+    baked.floors = tile->floors.size();
     if (surface->watershedRefused) baked.notes.push_back(FallbackNote(*surface->watershedRefused, source));
-    baked.tile = TileText(source.tile, *surface);
+    baked.tile = TileText(*tile);
     const std::string sha256 = Base::Sha256(AsBytes(baked.tile));
+    tile->textSha256 = sha256;
     baked.tileFile = std::string(kNavTileDirectory) + "/t_" + std::to_string(source.tile.x) + "_" + std::to_string(source.tile.z) +
                      "_" + sha256.substr(0, 16) + ".json";
     const Nav::NavMeshDocument mesh{source.mapSha256,
@@ -467,7 +480,7 @@ Result<BakedNav> BakeNav(const NavSource& source) {
     baked.index = IndexText(mesh);
     const auto read = ReadBack(baked.index, baked.tile);
     if (!read) return Base::Err(read.error());
-    if (read->index != mesh || read->tile.vertices != surface->vertices || read->tile.polygons != surface->polygons) {
+    if (read->index != mesh || read->tile != *tile) {
         return Base::Err(BakeRefused("the navigation data reads back different"));
     }
     return baked;
