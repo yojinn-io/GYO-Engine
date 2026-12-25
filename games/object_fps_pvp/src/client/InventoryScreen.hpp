@@ -20,7 +20,7 @@
 // Its gestures come from the picking (inventory-i4-ui declaration 4.3): an item dragged from its slot and released onto
 // another slot asks a Move there; with Shift held as the drag began, a stack asks its count in a box first (Esc or
 // 取消 closes the box, 確定 asks the Split); released off every list, a Drop; back onto its own slot or between slots,
-// nothing. Off every list is the page's bottom bar or outside its canvas. The ops go to the Sim (or Solo) World through
+// nothing. Off every list is the page's bottom bar. The ops go to the Sim (or Solo) World through
 // the exchange, which sends each as a request. The pointer resting on an item shows its tooltip after the delay
 // (ui/inventory.json; not while dragging).
 //

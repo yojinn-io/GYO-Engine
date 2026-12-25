@@ -11788,3 +11788,205 @@ TEST_CASE("client: kinds: a player of a kind the content does not have is not sh
         setup.Frames(1);
     }
 }
+
+// ---- The inventory page over a window of any shape (pvp-inventory-fullscreen declaration).
+namespace {
+
+// Windows of the design's shape, of a higher one (16:10) and of a wider one: one canvas unit is as many pixels in each.
+constexpr std::array<std::array<int, 2>, 3> kWindows{{{1280, 720}, {1280, 800}, {1720, 720}}};
+constexpr float kUnit = 1280.0F / 1920.0F;
+
+void ResizeTo(Setup& setup, const std::array<int, 2> size) {
+    setup.Next().sizes.push_back(W::WindowResized{{size[0], size[1]}, 1.0F, {}});
+    setup.Frames(3);
+}
+
+// Where an element (a list's: of that row) is laid out, in the window's pixels.
+GYO::Engine::Math::Rect PixelsOf(Setup& setup, const std::string_view id, const std::optional<std::size_t> row = std::nullopt) {
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node != nullptr && computed != nullptr && node->root == setup.Root() && computed->shown && node->element->id == id && node->listItem == row) {
+            return computed->boundsPixels;
+        }
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+bool Near(const float a, const float b) { return std::abs(a - b) < 0.02F; }
+
+// The open inventory page in each window, compared with itself in one of the design's shape.
+void CheckInEachWindow(Setup& setup) {
+    using GYO::Engine::Math::Rect;
+    using GYO::Engine::Math::Vec2;
+    // What stands on the panels: the first cell of each list there is, and the search's bar.
+    std::vector<std::pair<std::string, std::optional<std::size_t>>> standing;
+    for (const auto& [list, cell] : {std::pair{"inv_pocket", "inv_pocket_cell"}, std::pair{"inv_pack", "inv_pack_cell"}, std::pair{"inv_opened", "inv_opened_cell"}}) {
+        if (const auto* rows = ListBinding(setup, list); rows != nullptr && !rows->items.empty()) standing.emplace_back(cell, 0);
+    }
+    const bool searching = PageBinding<bool>(setup, "inv_search_running") == true;
+    if (searching) standing.emplace_back("inv_search_track", std::nullopt);
+    std::optional<std::vector<Vec2>> first;
+    for (const std::array<int, 2> window : kWindows) {
+        CAPTURE(window[0]);
+        CAPTURE(window[1]);
+        ResizeTo(setup, window);
+        const auto width = static_cast<float>(window[0]);
+        const auto height = static_cast<float>(window[1]);
+        const Rect back = PixelsOf(setup, "inv_back");
+        const Rect bar = PixelsOf(setup, "inv_bar");
+        CHECK_MESSAGE((Near(back.x, 0.0F) && Near(back.y, 0.0F) && Near(back.width, width)), "[pvp-full-edges] the light part: " << back.x << ", " << back.y << ", " << back.width);
+        CHECK_MESSAGE((Near(bar.x, 0.0F) && Near(bar.width, width) && Near(bar.y + bar.height, height)), "[pvp-full-edges] the bar: " << bar.x << ", " << bar.y << ", " << bar.width);
+        CHECK_MESSAGE(Near(back.y + back.height, bar.y), "[pvp-full-edges] they meet");
+        CHECK_MESSAGE(Near(bar.height, 80.0F * kUnit), "[pvp-full-bar] " << bar.height);
+        const Rect left = PixelsOf(setup, "inv_left_edge");
+        const Rect right = PixelsOf(setup, "inv_right_edge");
+        CHECK_MESSAGE(Near(left.x, width - (right.x + right.width)), "[pvp-full-panels] as far from either side: " << left.x);
+        // Each distance that is the same in every window.
+        std::vector<Vec2> distances;
+        for (const char* id : {"inv_left_edge", "inv_left", "inv_right_edge", "inv_right"}) {
+            const Rect panel = PixelsOf(setup, id);
+            distances.push_back({panel.y, bar.y - (panel.y + panel.height)});
+            distances.push_back({panel.x - left.x, panel.width});
+        }
+        for (const auto& [id, row] : standing) {
+            const Rect at = PixelsOf(setup, id, row);
+            distances.push_back({at.x - left.x, at.y - left.y});
+        }
+        const Rect key = PixelsOf(setup, "inv_close_key_edge");
+        distances.push_back({key.x - left.x, key.y - bar.y});
+        if (!first) first = distances;
+        REQUIRE(distances.size() == first->size());
+        for (std::size_t i = 0; i < distances.size(); ++i) {
+            CAPTURE(i);
+            CHECK_MESSAGE((Near(distances[i].x, (*first)[i].x) && Near(distances[i].y, (*first)[i].y)),
+                          "[pvp-full-panels] " << distances[i].x << ", " << distances[i].y << " not " << (*first)[i].x << ", " << (*first)[i].y);
+        }
+    }
+    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_search_running") == true) == searching, "the premise: searched the whole time, or never");
+}
+
+} // namespace
+
+TEST_CASE("client: inventory: in a window of any shape the page is over all of it: the bar at its bottom as high as ever, the panels down to the bar and in the middle") {
+    SUBCASE("nothing opened") {
+        Setup setup;
+        setup.Shown();
+        TapTab(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        setup.Frames(3);
+        CheckInEachWindow(setup);
+    }
+    SUBCASE("a corpse, being searched") {
+        Setup setup;
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        // Nothing else in front: the items on the ground at x = 7 go.
+        std::vector<K::EntityId> lying;
+        for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+            if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+        }
+        for (const K::EntityId id : lying) match.Despawn(id);
+        const K::EntityId corpse = 7'300'001;
+        match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+        // A box in each of its pockets: the search outlasts the windows.
+        for (std::uint32_t slot = 3; slot <= 6; ++slot) {
+            const K::EntityId box = corpse + slot;
+            match.Insert(box, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+            match.Insert(box, PW::ItemIn{corpse, slot});
+            match.Insert(box, PW::Stack{25});
+        }
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }));
+        const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+        LookDownAt(setup, own, middle.y, middle.z - 4.0F);
+        REQUIRE(FocusOn(setup, corpse));
+        TapE(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        setup.Frames(3);
+        REQUIRE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("corpse"));
+        REQUIRE(PageBinding<bool>(setup, "inv_search_running") == true);
+        CheckInEachWindow(setup);
+    }
+    SUBCASE("the stash, a pack worn") {
+        const StashPageStage stage(PackedStart());
+        stage.setup->Frames(3);
+        CheckInEachWindow(*stage.setup);
+    }
+}
+
+TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragged item are by the pointer, the count box in the middle; only the bar at the bottom drops") {
+    using GYO::Engine::Math::Rect;
+    using GYO::Engine::Math::Vec2;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    const auto item = [&](const std::size_t row) { return ItemField(ListBinding(setup, "inv_pocket")->items[row], "item"); };
+    REQUIRE((item(0) == "釘 ×60" && item(3) == "釘 ×60" && item(4).empty()));
+    const auto tooltip = *setup.presentation->inventory.tooltip;
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
+    std::optional<Vec2> dragged;
+    for (const std::array<int, 2> window : kWindows) {
+        CAPTURE(window[0]);
+        CAPTURE(window[1]);
+        ResizeTo(setup, window);
+        const auto width = static_cast<float>(window[0]);
+        // The fourth pocket: in the wide window its tooltip fits beside it, past where the design's own width ends.
+        const Vec2 at = RowCentre(setup, "inv_pocket_cell", 3);
+        setup.Next().moves.push_back(I::CursorMoved{at, {}});
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_tip_shown") == true; }), "[pvp-full-pointer]");
+        setup.Frames(3);
+        const Rect tip = PixelsOf(setup, "inv_tip");
+        const float beside = tooltip.offsetPixels[0] * kUnit;
+        const bool fits = at.x + beside + tip.width <= width;
+        CHECK_MESSAGE((fits || width < 1720.0F), "the premise: in the wide window it fits");
+        CHECK_MESSAGE(Near(tip.x, fits ? at.x + beside : at.x - beside - tip.width), "[pvp-full-pointer] the tooltip: " << tip.x << ", the pointer " << at.x);
+        CHECK_MESSAGE(Near(tip.y, at.y + tooltip.offsetPixels[1] * kUnit), "[pvp-full-pointer] the tooltip: " << tip.y << ", the pointer " << at.y);
+        // Dragged along, let go on the page's title.
+        const Vec2 title = ElementCentre(setup, "inv_right_title");
+        const Vec2 from = RowCentre(setup, "inv_pocket_cell", 0);
+        setup.Next().moves.push_back(I::CursorMoved{from, {}});
+        setup.Frame();
+        button.state = I::ButtonState::Pressed;
+        button.position = from;
+        setup.Next().buttons.push_back(button);
+        setup.Frame();
+        for (const float t : {0.3F, 0.6F, 1.0F}) {
+            setup.Next().moves.push_back(I::CursorMoved{{from.x + (title.x - from.x) * t, from.y + (title.y - from.y) * t}, {}});
+            setup.Frame();
+        }
+        setup.Frames(3);
+        REQUIRE(PageBinding<bool>(setup, "inv_dragging") == true);
+        const Rect drag = PixelsOf(setup, "inv_drag");
+        const Vec2 away{drag.x - title.x, drag.y - title.y};
+        if (!dragged) dragged = away;
+        CHECK_MESSAGE((Near(away.x, dragged->x) && Near(away.y, dragged->y)), "[pvp-full-pointer] the dragged item: " << away.x << ", " << away.y);
+        button.state = I::ButtonState::Released;
+        button.position = title;
+        setup.Next().buttons.push_back(button);
+        setup.Frames(3);
+        // The count box.
+        DragFromTo(setup, from, RowCentre(setup, "inv_pocket_cell", 4), true);
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+        setup.Frames(3);
+        const Rect box = PixelsOf(setup, "inv_split");
+        CHECK_MESSAGE((Near(box.x + box.width * 0.5F, width * 0.5F) && Near(box.y + box.height * 0.5F, static_cast<float>(window[1]) * 0.5F)),
+                      "[pvp-full-split] " << box.x << ", " << box.y);
+        setup.Press(I::KeyCode::Escape);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        setup.Frames(3);
+        REQUIRE(PageBinding<bool>(setup, "inv_split_open") == false);
+    }
+    // The higher window: its top is the page (a strip beside it once, where a release dropped), its bottom the bar.
+    ResizeTo(setup, kWindows[1]);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 4.0F});
+    setup.Frames(20);
+    CHECK_MESSAGE(item(0) == "釘 ×60", "[pvp-full-drop] at the top: " << OwnRowsOf(setup));
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("枠の上で離してください"), "[pvp-full-drop] at the top");
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
+}

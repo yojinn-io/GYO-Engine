@@ -1,12 +1,12 @@
 {
   "schema": "gyo.ui",
-  "version": 5,
+  "version": 7,
   "design_canvas": {
     "size": [
       1920,
       1080
     ],
-    "scale_mode": "fit"
+    "scale_mode": "expand"
   },
   "fonts": {
     "ui": "object_fps_pvp.font.ui"
@@ -704,8 +704,8 @@
               0
             ],
             "anchor_max": [
-              0,
-              0
+              1,
+              1
             ],
             "pivot": [
               0,
@@ -716,8 +716,8 @@
               0
             ],
             "size_delta": [
-              1920,
-              1000
+              0,
+              -80
             ]
           },
           "color": {
@@ -729,24 +729,24 @@
           "id": "inv_stage",
           "rect": {
             "anchor_min": [
-              0,
+              0.5,
               0
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              1
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              0,
+              -960,
               0
             ],
             "size_delta": [
               1920,
-              1000
+              -80
             ]
           },
           "children": [
@@ -760,7 +760,7 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
@@ -772,7 +772,7 @@
                 ],
                 "size_delta": [
                   912,
-                  944
+                  -56
                 ]
               },
               "color": {
@@ -789,7 +789,7 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
@@ -801,7 +801,7 @@
                 ],
                 "size_delta": [
                   908,
-                  940
+                  -60
                 ]
               },
               "color": {
@@ -818,7 +818,7 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
@@ -830,7 +830,7 @@
                 ],
                 "size_delta": [
                   912,
-                  944
+                  -56
                 ]
               },
               "color": {
@@ -847,7 +847,7 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
@@ -859,7 +859,7 @@
                 ],
                 "size_delta": [
                   908,
-                  940
+                  -60
                 ]
               },
               "color": {
@@ -4496,11 +4496,11 @@
           "rect": {
             "anchor_min": [
               0,
-              0
+              1
             ],
             "anchor_max": [
-              0,
-              0
+              1,
+              1
             ],
             "pivot": [
               0,
@@ -4508,10 +4508,10 @@
             ],
             "position": [
               0,
-              1000
+              -80
             ],
             "size_delta": [
-              1920,
+              0,
               80
             ]
           },
@@ -4525,20 +4525,20 @@
           "id": "inv_bar_line",
           "rect": {
             "anchor_min": [
-              0,
-              0
+              0.5,
+              1
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              1
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              0,
-              1000
+              -960,
+              -80
             ],
             "size_delta": [
               1920,
@@ -4886,20 +4886,20 @@
           "id": "inv_split",
           "rect": {
             "anchor_min": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              690,
-              405
+              -270,
+              -135
             ],
             "size_delta": [
               540,

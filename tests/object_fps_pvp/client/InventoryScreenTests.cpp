@@ -212,7 +212,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
     REQUIRE(parsed->canvases.size() == 1U);
-    // On a screen that is not 16:9 the canvas leaves strips beside it: its backdrop covers them, no game shows through.
+    // What no element covers (none does not, in a window of any shape) its backdrop covers: no game shows through.
     const auto backdrop = parsed->colors.find(parsed->canvases[0].backdropColor);
     REQUIRE(backdrop != parsed->colors.end());
     CHECK_MESSAGE(backdrop->second.alpha == 1.0F, "[pvp-invui-whole-screen]");
@@ -222,7 +222,11 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         [[nodiscard]] bool In(const Box& o) const { return x >= o.x && y >= o.y && x + w <= o.x + o.w && y + h <= o.y + o.h; }
         [[nodiscard]] bool Over(const Box& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
     };
-    const auto boxOf = [](const Ui::UiElement& e) { return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y}; };
+    // In what it stands in: the stage at the design's own shape, which only the panels stretch with.
+    const auto boxOf = [&design = parsed->designCanvas.size](const Ui::UiElement& e) {
+        const double stretched = (e.rect.anchorMax.y - e.rect.anchorMin.y) * (design.y - 80.0F);
+        return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y + stretched};
+    };
     const auto& stage = StageOf(*parsed);
     const auto bar = std::ranges::find(stage, "inv_search_bar_list", &Ui::UiElement::id);
     REQUIRE((bar != stage.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));

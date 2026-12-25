@@ -1,7 +1,7 @@
 <!-- batch: v8-product-pvp-inventory-fullscreen -->
 # 宣告：背包頁在全螢幕延伸到螢幕邊緣（`v8-product-pvp-inventory-fullscreen`）
 
-2026-12-24，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。基底 master `c69dad0e9`（2026-12-25 更新；初稿是 `4401d0a0e`）。**狀態：動工前已核准（2026-12-24）；等的 `v8-arch-gyo2-ui-expand`（#614）與 `v8-product-pvp-corpse-open`（#617）都已合併。2026-12-25 照合併後的程式更新，等主會話看過再動工。** 寫這份時只讀程式、用版面資料算位置和畫示意圖，沒有建置，也沒有執行遊戲。
+2026-12-24，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。基底 master `c69dad0e9`（2026-12-25 更新；初稿是 `4401d0a0e`）。**狀態：動工前已核准（2026-12-24）；等的 `v8-arch-gyo2-ui-expand`（#614）與 `v8-product-pvp-corpse-open`（#617）都已合併。2026-12-25 照合併後的程式更新，主會話同日審過，動工。** 寫這份時只讀程式、用版面資料算位置和畫示意圖，沒有建置，也沒有執行遊戲。
 
 使用者的核心（2026-12-24，看延伸-1 後，主會話轉達）：
 
@@ -75,11 +75,12 @@
 - `[pvp-full-bar]`：底欄高度是 80 單位，三種大小都相同。
 - `[pvp-full-panels]`：面板上緣離螢幕頂、下緣離底欄的距離和 1920×1080 時相同；所持品和背包第一格離面板左上角的距離不變；21:9 時兩塊面板左右對稱。屍體搜到一半時，進度條離右面板左上角的距離也不變。
 - `[pvp-full-pointer]`：1280×800 與 1720×720 時，拖曳標籤和說明框在滑鼠旁；21:9 時右邊的格子上，說明框不提早翻面（用設計寬度 1920 判斷就會翻）。
+- `[pvp-full-split]`：分數量的小框在三種視窗的正中（動工後補：原本漏了這一條的測試）。
 - `[pvp-full-drop]`：1280×800 時，拖到最上面放開不丟；拖到底欄丟掉。
 
 改到的判定：`InventoryScreenTests.cpp` 的「the shipped page: every slot …」（含 #617 加的進度條 `[pvp-open-bar]`）與「the pockets and the pack are one part …」，改成從 `inv_stage` 裡找元素，面板的框照 1920×1080 算出來。五點：守的性質不變（每格在自己的清單與面板裡、互不重疊）；放寬無；收緊無；由同一條測試繼續守；證據是它們的執行結果，與 `pvp-invui-place-left-out`、`pvp-stash-sides` 等現有突變照樣被抓到。
 
-突變 6 條：改回 `fit`；`inv_bar` 錨回上面；`inv_stage` 不置中；面板的下緣固定不拉長；`inv_bar_line` 變成點得到；說明框用設計大小翻面。
+突變 7 條：改回 `fit`；`inv_bar` 錨回上面；`inv_stage` 不置中；面板的下緣固定不拉長；`inv_bar_line` 變成點得到；說明框用設計大小翻面；分數量的小框不在正中。
 另外，`pvp-pack-weapons-right` 的 `find` 含縮排，內容往內縮一層後要跟著改（合併後的清單裡，只有這一條的 `find` 會對不上）；它帶 `guards`，會進主會話的核對清單。沒有刪除帶 `guards` 的突變，預計不是規則類，以 `merge_step.py rule-class` 為準。
 
 ## 6. 行數
@@ -106,7 +107,7 @@
 | `games/…/present/InventoryTooltip.hpp` | 註解一句 | 不會 |
 | `tests/…/client/InventoryScreenTests.cpp` | 兩條測試找元素的地方、一句註解 | 不會（測試都在 `ClientTests.cpp`） |
 | `tests/…/client/ClientTests.cpp` | 最後面加新的測試 | 會，在背包與翻找的那幾段 |
-| `games/object_fps_pvp/docs/mutations.json` | 加 6 條，改 1 條的 `find` | 會加新的 |
+| `games/object_fps_pvp/docs/mutations.json` | 加 7 條，改 1 條的 `find` | 會加新的 |
 
   重疊只在文字，沒有同一個函式。後合併的一方跟上 master 時處理；縮排由腳本產生，重跑就好。
 - **先後**：遊戲層一次一個進 master，順序由主會話排。做完在本機等，輪到時跟上 master，突變在那時最後的 head 跑一次。小視窗接在這批之後；它的視窗要放進 `inv_stage`，動工前核對時補進那份宣告。
