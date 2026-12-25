@@ -34,7 +34,7 @@ inline constexpr K::EntityId kSettingsRoot = 3'000'032;
 inline constexpr K::EntityId kCancelRoot = 3'000'033;
 inline constexpr K::EntityId kLoadingRoot = 3'000'034;
 // The lobby's page "create", over kScreenRoot's page (OpenCreate gives it the later order).
-inline constexpr K::EntityId kCreateRoot = 3'000'035;
+inline constexpr K::EntityId kCreateRoot = 3'000'039;
 // What stands behind the pages of the screens with figures (ScreenFigures.hpp): the backdrop and its camera, the figures'.
 inline constexpr K::EntityId kBackdropCamera = 3'000'036;
 inline constexpr K::EntityId kFigureCamera = 3'000'037;

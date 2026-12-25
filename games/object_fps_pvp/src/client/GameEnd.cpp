@@ -5,6 +5,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GameReadiness.hpp"
 #include "client/Pages.hpp"
+#include "client/RoomChoices.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"

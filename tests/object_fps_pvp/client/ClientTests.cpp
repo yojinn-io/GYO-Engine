@@ -4406,6 +4406,23 @@ std::string ListLine(Setup& setup, const std::size_t row, const std::string_view
     return text != nullptr ? *text : std::string();
 }
 
+// The middles of the page's elements of these ids, from the left, in the pages' units from the window's middle.
+std::vector<float> MiddlesOf(Setup& setup, const std::set<std::string>& ids) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    REQUIRE((state != nullptr && state->shown));
+    const auto canvas = GYO::Engine::Ui::CanvasFitOf(*state);
+    REQUIRE(canvas.has_value());
+    std::set<float> middles;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || !ids.contains(node->element->id)) continue;
+        const GYO::Engine::Math::Rect& b = computed->boundsPixels;
+        middles.insert((b.x + b.width * 0.5F - canvas->offset.x) / canvas->scale - canvas->size.x * 0.5F);
+    }
+    return {middles.begin(), middles.end()};
+}
+
 // The lobby's page "create", shown (N, let go again). Its focus is on 作成; Tab goes on to the map's ◀ and ▶, the rules'
 // ◀ and ▶, 戻る.
 void OpenCreate(Setup& setup) {
@@ -12399,23 +12416,6 @@ std::vector<std::pair<float, K::EntityId>> Figures(Setup& setup) {
         if (!added) found->second = std::min(found->second, id);
     }
     return {at.begin(), at.end()};
-}
-
-// The middles of the page's elements of these ids, from the left, in the same units.
-std::vector<float> MiddlesOf(Setup& setup, const std::set<std::string>& ids) {
-    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    REQUIRE((state != nullptr && state->shown));
-    const auto canvas = GYO::Engine::Ui::CanvasFitOf(*state);
-    REQUIRE(canvas.has_value());
-    std::set<float> middles;
-    for (const K::EntityId entity : setup.Client().Entities()) {
-        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
-        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
-        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || !ids.contains(node->element->id)) continue;
-        const GYO::Engine::Math::Rect& b = computed->boundsPixels;
-        middles.insert((b.x + b.width * 0.5F - canvas->offset.x) / canvas->scale - canvas->size.x * 0.5F);
-    }
-    return {middles.begin(), middles.end()};
 }
 
 std::string NameOfItem(const std::string& id) {

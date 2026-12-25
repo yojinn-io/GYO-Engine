@@ -112,9 +112,10 @@ std::optional<ScreenChange> JudgeRoom(ResumeFlow& flow, const GatewayResult& res
         flow.said = "Gateway の接続先を読めません: " + room->connect->server;
         return std::nullopt;
     }
-    ScreenChange game = Attempt(flow, N::NetConnectTarget{*server, room->connect->userId, *token}, now);
-    game.expedition = room->map;  // (what the loading page tells; the Match says what is played)
-    return game;
+    // The room's expedition: what the loading page tells (the Match says what is played).
+    ScreenChange attempt = Attempt(flow, N::NetConnectTarget{*server, room->connect->userId, *token}, now);
+    attempt.expedition = room->map;
+    return attempt;
 }
 
 K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,

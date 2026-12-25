@@ -21115,8 +21115,8 @@
     "pvp-lobby-screens-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
-   "find": "    game.expedition = room->map;",
-   "replace": "    // game.expedition = room->map;",
+   "find": "    attempt.expedition = room->map;",
+   "replace": "    // attempt.expedition = room->map;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: through the entry*",
    "expect": "ks\\-resume\\-map\\-told"
