@@ -5,7 +5,7 @@
 // keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
 //
 //   {
-//     "version": 2,
+//     "version": 3,
 //     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 },
 //                  { "item": "pack_basic", "slot": "backpack", "contents": [ { "item": "nail_ammo", "slot": "pack_1", "count": 60 } ] } ],
 //     "stash":   [ { "item": "nail_ammo", "count": 30 }, { "item": "pack_basic", "contents": [ ... ] } ],
@@ -44,8 +44,8 @@
 
 namespace object_fps_pvp::client {
 
-// The newest version (3) and the oldest read (1). What is written is the lowest version that holds the save: every build
-// of the game on a computer shares the player's directory, and one from before quests goes on reading a save without any.
+// The newest version (3) and the oldest read (1). A save with quests is written as 3, one without as 2: every build of
+// the game on a computer shares the player's directory, and one from before quests goes on reading a save without any.
 inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 1};
 
 // Why the save could not be read or written, or was read and is not to be used for what was asked.

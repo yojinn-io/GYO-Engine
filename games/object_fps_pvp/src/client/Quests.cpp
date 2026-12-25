@@ -74,13 +74,14 @@ std::vector<QuestObjective> ReadObjectives(const Json::ObjectView& quest, const 
     return objectives;
 }
 
-std::vector<PW::PickupContent> ReadReward(const Json::ObjectView& quest, const PW::ItemTables& tables) {
+std::vector<StashedItem> ReadReward(const Json::ObjectView& quest, const PW::ItemTables& tables) {
     const auto reward = data::AsObject(data::Member(quest, "reward"), "reward");
     data::OnlyMembers(reward, {"items"}, "reward");
-    std::vector<PW::PickupContent> items;
+    std::vector<StashedItem> items;
     for (const auto item : ReadList(reward, "items", "reward.items")) {
         const std::string at = "reward.items[" + std::to_string(items.size()) + "]";
-        items.push_back(PW::ReadItemContent(data::AsObject(item, at), tables, at));
+        const PW::PickupContent content = PW::ReadItemContent(data::AsObject(item, at), tables, at);
+        items.push_back(StashedItem{tables.items[content.definition].id, content.rounds, content.count});
     }
     if (items.empty()) throw std::runtime_error("reward.items is empty");
     return items;
@@ -135,22 +136,28 @@ std::uint64_t PiecesIn(const PW::ItemTables& tables, const std::vector<Item>& it
     return pieces;
 }
 
-// Takes up to left pieces of the item id out of a list (left: what is still to take).
+// Takes what the objectives still ask for (left, by their order) out of a list. One walk for all of them, each item
+// judged before anything inside it is taken: what counted as it was is what goes, whatever the objectives' order. A
+// container emptied by one objective would otherwise count for the next.
 template <class Item>
-void TakePieces(const PW::ItemTables& tables, std::vector<Item>& items, const std::string_view id, std::uint64_t& left) {
-    for (auto item = items.begin(); item != items.end() && left != 0;) {
-        const std::uint32_t pieces = PiecesOf(tables, *item, id);
-        if (pieces > left) {
-            // Part of a stack: any other item is one piece.
-            item->count -= static_cast<std::uint32_t>(left);
-            left = 0;
-        } else if (pieces != 0) {
-            left -= pieces;
-            item = items.erase(item);
-        } else {
-            TakePieces(tables, item->contents, id, left);
-            ++item;
+void TakePieces(const PW::ItemTables& tables, std::vector<Item>& items, const std::vector<QuestObjective>& objectives, std::vector<std::uint32_t>& left) {
+    for (auto item = items.begin(); item != items.end();) {
+        std::uint32_t pieces = 0;
+        std::uint32_t taken = 0;
+        for (std::size_t i = 0; i < objectives.size(); ++i) {
+            if (item->item != objectives[i].item) continue;
+            pieces = PiecesOf(tables, *item, objectives[i].item);
+            taken = std::min(pieces, left[i]);
+            left[i] -= taken;
         }
+        TakePieces(tables, item->contents, objectives, left);
+        if (taken != 0 && taken == pieces) {
+            item = items.erase(item);
+            continue;
+        }
+        // Part of a stack: any other item is one piece.
+        if (taken != 0) item->count -= taken;
+        ++item;
     }
 }
 
@@ -274,12 +281,11 @@ std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const PW::ItemTables&
     if (kept->done) return QuestRefusal::Done;
     if (Unsettled(save)) return QuestRefusal::Unsettled;
     if (!AllThere(quest, HaveOf(quest, save, tables))) return QuestRefusal::Short;
-    for (const QuestObjective& objective : quest.objectives) {
-        std::uint64_t left = objective.count;
-        TakePieces(tables, save.carried, objective.item, left);
-        TakePieces(tables, save.stash, objective.item, left);
-    }
-    for (const PW::PickupContent& item : quest.reward) save.stash.push_back(StashedItem{tables.items[item.definition].id, item.rounds, item.count});
+    std::vector<std::uint32_t> left;
+    for (const QuestObjective& objective : quest.objectives) left.push_back(objective.count);
+    TakePieces(tables, save.carried, quest.objectives, left);
+    TakePieces(tables, save.stash, quest.objectives, left);
+    save.stash.insert(save.stash.end(), quest.reward.begin(), quest.reward.end());
     kept->done = true;
     return std::nullopt;
 }

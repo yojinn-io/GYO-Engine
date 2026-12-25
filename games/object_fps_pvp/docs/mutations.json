@@ -20661,8 +20661,8 @@
     "quest-core declaration 5.1 C4"
    ],
    "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "        TakePieces(tables, save.carried, objective.item, left);\n        TakePieces(tables, save.stash, objective.item, left);\n",
-   "replace": "        TakePieces(tables, save.stash, objective.item, left);\n        TakePieces(tables, save.carried, objective.item, left);\n",
+   "find": "    TakePieces(tables, save.carried, quest.objectives, left);\n    TakePieces(tables, save.stash, quest.objectives, left);\n",
+   "replace": "    TakePieces(tables, save.stash, quest.objectives, left);\n    TakePieces(tables, save.carried, quest.objectives, left);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a delivery takes the carried items first*",
    "expect": "qc\\-take\\-order"
@@ -20674,8 +20674,8 @@
     "quest-core declaration 5.1 C4, C7"
    ],
    "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "            item->count -= static_cast<std::uint32_t>(left);\n            left = 0;\n",
-   "replace": "            item = items.erase(item);\n            left = 0;\n",
+   "find": "if (taken != 0 && taken == pieces) {",
+   "replace": "if (taken != 0) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a delivery takes the carried items first*,client: quests: over a thousand deliveries*",
    "expect": "qc\\-(take\\-order|conserved)"
@@ -20692,6 +20692,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a container with something in it does not count*",
    "expect": "qc\\-full\\-container"
+  },
+  {
+   "id": "qc-emptied-container-given",
+   "what": "a container is judged after what is inside it was taken",
+   "guards": [
+    "quest-core declaration 5.1 C5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "        std::uint32_t pieces = 0;\n        std::uint32_t taken = 0;\n",
+   "replace": "        TakePieces(tables, item->contents, objectives, left);\n        std::uint32_t pieces = 0;\n        std::uint32_t taken = 0;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a container is not handed over for*",
+   "expect": "qc\\-emptied\\-container"
   },
   {
    "id": "qc-short-still-given",

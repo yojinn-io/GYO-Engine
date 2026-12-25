@@ -40,6 +40,7 @@ constexpr const char* kReward = R"([{"item": "patchwood_ak", "rounds": 30}, {"it
 
 // A quest's file with parts replaced.
 struct QuestText final {
+    std::string version = "1";
     std::string id = "supplies";
     std::string name = R"({"line": "quest.supplies.name", "text": "Supplies"})";
     std::string after = "[]";
@@ -47,7 +48,7 @@ struct QuestText final {
     std::string reward = kReward;
     std::string extra;
     [[nodiscard]] std::string Text() const {
-        return R"({"version": 1, "id": ")" + id + R"(", "name": )" + name + R"(, "text": {"line": "quest.supplies.text", "text": "Bring nails."}, "after": )" +
+        return R"({"version": )" + version + R"(, "id": ")" + id + R"(", "name": )" + name + R"(, "text": {"line": "quest.supplies.text", "text": "Bring nails."}, "after": )" +
                after + R"(, "objectives": )" + objectives + R"(, "reward": {"items": )" + reward + "}" + extra + "}";
     }
 };
@@ -77,7 +78,7 @@ const std::vector<PC::StashedItem> kRewardStashed{{"patchwood_ak", 30, 0}, {"rif
 PC::PlayerSave Delivered(PC::PlayerSave save, const PC::Quest& quest) {
     save.quests = {{quest.id, false}};
     const auto refused = PC::DeliverQuest(save, ShippedTables(), quest);
-    REQUIRE_FALSE_MESSAGE(refused.has_value(), "[qc-deliver] refused: " << static_cast<int>(*refused));
+    REQUIRE_FALSE_MESSAGE(refused.has_value(), "[qc-deliver] refused: " << (refused ? static_cast<int>(*refused) : 0));
     REQUIRE(save.stash.size() >= 2);
     const std::vector<PC::StashedItem> last(save.stash.end() - 2, save.stash.end());
     CHECK_MESSAGE(last == kRewardStashed, "[qc-reward] at the stash's end, with its rounds and its count");
@@ -143,6 +144,19 @@ void AddTo(Totals& totals, const std::vector<Item>& items) {
         AddTo(totals, item.contents);
     }
 }
+// The rounds in the first left weapons of a kind, in the order a delivery takes them.
+template <class Item>
+std::int64_t RoundsOfFirst(const std::vector<Item>& items, const std::string& weapon, std::uint32_t& left) {
+    std::int64_t rounds = 0;
+    for (const Item& item : items) {
+        if (item.item == weapon && left != 0) {
+            rounds += item.rounds;
+            --left;
+        }
+        rounds += RoundsOfFirst(item.contents, weapon, left);
+    }
+    return rounds;
+}
 Totals TotalsOf(const PC::PlayerSave& save) {
     Totals totals;
     AddTo(totals, save.carried);
@@ -161,9 +175,7 @@ TEST_CASE("client: quests: a quest's file reads: its words, what it comes after,
     CHECK_MESSAGE(quest.text == (sim::ItemLine{"quest.supplies.text", "Bring nails."}), "[qc-load]");
     CHECK_MESSAGE((quest.after == std::vector<std::string>{"first", "second"}), "[qc-load]");
     CHECK_MESSAGE((quest.objectives == std::vector<PC::QuestObjective>{{"nails", "nail_ammo", 50}}), "[qc-load]");
-    REQUIRE(quest.reward.size() == 2);
-    CHECK_MESSAGE(ShippedTables().items[quest.reward[0].definition].id == "patchwood_ak", "[qc-load]");
-    CHECK_MESSAGE((quest.reward[0].rounds == 30 && quest.reward[1].count == 60), "[qc-load]");
+    CHECK_MESSAGE(quest.reward == kRewardStashed, "[qc-load]");
     // The set, in the list's order; a quest may come after one listed later.
     QuestFolder folder;
     folder.WriteAfter({{"b", R"(["a"])"}, {"a", "[]"}, {"c", R"(["a", "b"])"}});
@@ -207,6 +219,11 @@ TEST_CASE("client: quests: a file that may not be read is not, its error naming 
 
         folder.Write("a.json", "{");
         folder.Refused("a.json", "");
+        refused("version", [](QuestText& text) { text.version = "2"; });
+        std::string missing = QuestText{}.Text();
+        missing.replace(missing.find(R"("after": [], )"), 13, "");
+        folder.Write("a.json", missing);
+        folder.Refused("a.json", "after");
         refused("price", [](QuestText& text) { text.extra = R"(, "price": 1)"; });
         refused("id is not 1 to 64 bytes", [](QuestText& text) { text.id.clear(); });
         refused("id is not 1 to 64 bytes", [](QuestText& text) { text.id = std::string(65, 'a'); });
@@ -332,6 +349,16 @@ TEST_CASE("client: quests: a container with something in it does not count and i
     CHECK_MESSAGE(Delivered(SaveOf({}, one), nails) == SaveOf({}, bad), "[qc-bad-state] left where they are");
 }
 
+TEST_CASE("client: quests: a container is not handed over for what the same delivery takes out of it, whatever the objectives' order") {
+    const PC::PlayerSave start = SaveOf({Carried("pack_basic", "backpack", 0, 0, {Carried("nail_ammo", "pack_1", 0, 5)})}, {{"pack_basic", 0, 0}});
+    const PC::PlayerSave expected = SaveOf({Carried("pack_basic", "backpack")}, {});
+    CHECK_MESSAGE(Delivered(start, QuestFor({{"nail_ammo", 5}, {"pack_basic", 1}})) == expected, "[qc-emptied-container]");
+    CHECK_MESSAGE(Delivered(start, QuestFor({{"pack_basic", 1}, {"nail_ammo", 5}})) == expected, "[qc-emptied-container]");
+    // Nor a stack that could not hold what was in it.
+    const std::vector<PC::StashedItem> stash{{"nail_ammo", 0, 9, {Carried("rifle_ammo", "pack_1", 0, 1)}}, {"nail_ammo", 0, 4}};
+    CHECK_MESSAGE(Delivered(SaveOf({}, stash), QuestFor({{"rifle_ammo", 1}, {"nail_ammo", 4}})) == SaveOf({}, {{"nail_ammo", 0, 9}}), "[qc-emptied-container]");
+}
+
 TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what the quest asks for, what comes is its reward, and the rest stays") {
     const PW::ItemTables tables = ShippedTables();
     std::mt19937 random(20261226);
@@ -376,10 +403,10 @@ TEST_CASE("client: quests: over a thousand deliveries what leaves a save is what
         expected["patchwood_ak"].first += 1;
         expected["patchwood_ak"].second += 30;
         expected["rifle_ammo"].first += 60;
-        // The rounds in the weapons delivered go with them: no more than their magazines hold.
-        const std::int64_t rounds = expected["nailer_v2"].second - after["nailer_v2"].second;
-        REQUIRE_MESSAGE((rounds >= 0 && rounds <= 12 * static_cast<std::int64_t>(guns)), "[qc-conserved] rounds gone: " << rounds);
-        after["nailer_v2"].second = expected["nailer_v2"].second;
+        // The rounds in the weapons delivered go with them.
+        std::uint32_t left = guns;
+        expected["nailer_v2"].second -= RoundsOfFirst(before.carried, "nailer_v2", left);
+        expected["nailer_v2"].second -= RoundsOfFirst(before.stash, "nailer_v2", left);
         for (auto& [item, total] : expected) REQUIRE_MESSAGE(after[item] == total, "[qc-conserved] " << item << ": " << after[item].first << ", expected " << total.first);
         REQUIRE_MESSAGE(after.size() == expected.size(), "[qc-conserved] no other item");
         REQUIRE(save.record == before.record);

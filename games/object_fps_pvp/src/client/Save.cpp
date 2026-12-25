@@ -94,6 +94,7 @@ SaveEntry ReadEntry(const J::ObjectView& json) {
 constexpr std::uint32_t kContainersSince = 2;
 // ... and the one that brought quests.
 constexpr std::uint32_t kQuestsSince = 3;
+static_assert(kQuestsSince <= kSaveVersion.Current(), "a save with quests is written as a version this build reads");
 
 // The items inside a container (contents; absent: none), each as carried's, the container at depth (the top 1).
 std::vector<world::CarriedItem> ReadContents(const J::ObjectView& item, std::uint64_t version, std::uint32_t depth);
@@ -118,7 +119,7 @@ std::vector<world::CarriedItem> ReadContents(const J::ObjectView& item, const st
 std::vector<SaveQuest> ReadQuests(const J::ObjectView& root, const std::uint64_t version) {
     std::vector<SaveQuest> quests;
     if (!data::HasMember(root, "quests")) return quests;
-    if (version < kQuestsSince) throw std::runtime_error("quests in a version " + std::to_string(version) + " save: they came with version 3");
+    if (version < kQuestsSince) throw std::runtime_error("quests in a version " + std::to_string(version) + " save: they came with version " + std::to_string(kQuestsSince));
     for (const auto value : List(root, "quests")) {
         const J::ObjectView item = data::AsObject(value, "an item of quests");
         SaveQuest quest{data::String(data::Member(item, "id"), "quests' id"), data::Boolean(data::Member(item, "done"), "quests' done")};
