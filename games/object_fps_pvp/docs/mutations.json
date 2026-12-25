@@ -18464,8 +18464,8 @@
     "pvp-pack-rules-declaration 7"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              136,\n",
-   "replace": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              1080,\n",
+   "find": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  136,\n",
+   "replace": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  1080,\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-stash\\-sides"
@@ -20744,6 +20744,110 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: with the inventory open*",
    "expect": "pvp-console-inventory"
+  },
+  {
+   "id": "pvp-full-fit",
+   "what": "the inventory page keeps its shape: strips beside it on a screen of another",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-bar-from-top",
+   "what": "the bottom bar stands a fixed way from the top, not at the window's bottom",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              1\n            ],\n            \"anchor_max\": [\n              1,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              -80\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "replace": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              1,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              1000\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-stage-left",
+   "what": "in a wider window the panels stay at its left",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-panel-height",
+   "what": "in a higher window a panel does not reach down to the bar",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 2 (A)"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  1\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  -60\n                ]\n              }",
+   "replace": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  940\n                ]\n              }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-bar-line-pickable",
+   "what": "what the bottom bar says is a part of the page the pointer finds: a release there drops nothing",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          \"pickable\": false,\n",
+   "replace": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-drop"
+  },
+  {
+   "id": "pvp-full-split-place",
+   "what": "the count box stands where it did in the design, not in the middle of the window",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0.5\n            ],\n            \"anchor_max\": [\n              0.5,\n              0.5\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -270,\n              -135\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "replace": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              690,\n              405\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-split"
+  },
+  {
+   "id": "pvp-full-tip-design-size",
+   "what": "the tooltip turns to the pointer's other side at the design's edge, not at the window's",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "{fit->size.x, fit->size.y}, *settings)",
+   "replace": "{1920.0F, 1080.0F}, *settings)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-pointer"
+  },
+  {
+   "id": "pvp-full-stage-short",
+   "what": "the panels end above the bottom bar's edge: the lowest cells stand out of them",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -200\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
   }
  ]
 }
