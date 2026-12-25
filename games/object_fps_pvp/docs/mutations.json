@@ -20512,6 +20512,19 @@
    "expect": "pvp-settings-developer-click"
   },
   {
+   "id": "pvp-settings-bar-takes-no-press",
+   "what": "the bottom bar is out of the pointer's hits, its Esc with it",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n",
+   "replace": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n       \"pickable\": false,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: from a game's pause*",
+   "expect": "pvp-settings-back-bar"
+  },
+  {
    "id": "pvp-settings-past-range-back",
    "what": "an arrow key outwards brings a sensitivity past the range back to its end",
    "guards": [
