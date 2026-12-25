@@ -670,9 +670,9 @@ TEST_CASE("surface: two halves are the whole, and go on into each other where ce
         over += connected.size();
     }
     MESSAGE("halved " << halved << ", refused " << refused << ", went on over " << over << " sides, " << single << " of single cells");
-    CHECK(halved > 200);
-    CHECK(over > 1000);
-    CHECK(single > 10);
+    CHECK(refused <= 3);
+    CHECK(over > 3000);
+    CHECK(single > 40);
 }
 
 // Recast takes minutes over a region with thousands of corners. A comb with n teeth is one region of 4 n + 4.

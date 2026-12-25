@@ -13,7 +13,7 @@ namespace voxel_map_editor::NavParts {
 namespace {
 
 // The four sides of a cell: the cell across, and where a counter-clockwise outline comes to the side and goes along it,
-// all from the cell's own corner. The side opposite to i is i + 2.
+// all from the cell's own corner.
 struct Side final {
     Math::Vec2i across{};
     Math::Vec2i begin{};
@@ -21,8 +21,6 @@ struct Side final {
 };
 constexpr std::array<Side, 4> kSides{Side{{1, 0}, {1, 0}, {0, 1}}, Side{{0, 1}, {1, 1}, {-1, 0}}, Side{{-1, 0}, {0, 1}, {0, -1}},
                                      Side{{0, -1}, {0, 0}, {1, 0}}};
-
-constexpr std::size_t Opposite(const std::size_t side) { return (side + 2) % kSides.size(); }
 
 // By a cell's x and z, its side and its region: the polygon that ends there, beside another tile. A region has one cell at
 // most in a column, so it is one polygon.
