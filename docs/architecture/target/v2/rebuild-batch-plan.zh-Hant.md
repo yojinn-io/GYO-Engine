@@ -305,6 +305,7 @@ Engine 機制
 | **怪物的更新頻率與相關性**：怪物走動時每隻每步約 31 bytes，每秒 60 步約 15 kbps；net 的頻寬判定是每個 Client 512 kbps，只算怪物約 34 隻同時走動就用完（照編碼格式算的，還沒有量；怪物本體第 2 個 PR 會量 0 隻與 10 隻）。要選：降低更新頻率、壓縮欄位、或只送附近的 | 怪物本體宣告第 4.2 節（`v8-product-pvp-monster-body`；主會話 2026-12-23 審查時要求登記） | `v8-product-pvp-monster-body` 合併後：開 M3（怪物走動）卡時先選 |
 | **控制台改用 `expand`**：#603 跟上 master 時在同一個 PR 做，附貼齊畫面邊緣的測試並請使用者看畫面（12-24 已告訴設定頁卡） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | `v8-product-pvp-settings-page` 合併後：核對做了沒有 |
 | **`LootChest` 與 `FixtureShape` 搬到不含 scene 讀取的 header，畫面的「開了什麼」改成 enum** | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | `v8-product-pvp-corpse-open` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
+| **`local_check.py` 送去 Linux 主機的 `refs/localcheck/head` 要能收非快進的 head**：推送時用 `+HEAD:…`；只影響本機檢查的 volume，不碰 origin | 屍體按 E（`v8-product-pvp-corpse-open`，#617 核准頁，2026-12-25） | `v8-product-pvp-opened-target` 合併後：下一個 harness 小修帶入 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
