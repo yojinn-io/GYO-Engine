@@ -1,0 +1,172 @@
+{
+  "schema": "gyo.ui",
+  "version": 7,
+  "design_canvas": {
+    "size": [
+      1280,
+      720
+    ],
+    "scale_mode": "expand"
+  },
+  "fonts": {
+    "ui": "object_fps_pvp.font.ui"
+  },
+  "default_font": "ui",
+  "colors": {
+    "clear": "#00000000",
+    "panel": "#10161FE8",
+    "rule": "#66D9EFFF",
+    "text": "#EAF1FAFF",
+    "typed": "#FFFFFFFF"
+  },
+  "bindings": [
+    {
+      "id": "output",
+      "type": "string",
+      "preview": "help で一覧"
+    },
+    {
+      "id": "line",
+      "type": "string",
+      "preview": "] show_hitboxes 1|"
+    }
+  ],
+  "actions": [],
+  "canvases": [
+    {
+      "id": "console",
+      "backdrop_color": "clear",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "panel",
+          "id": "console_panel",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              0
+            ],
+            "size_delta": [
+              0,
+              348
+            ]
+          },
+          "color": {
+            "color": "panel"
+          }
+        },
+        {
+          "type": "panel",
+          "id": "console_rule",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              348
+            ],
+            "size_delta": [
+              0,
+              2
+            ]
+          },
+          "color": {
+            "color": "rule"
+          }
+        },
+        {
+          "type": "text",
+          "id": "output",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              20,
+              8
+            ],
+            "size_delta": [
+              -40,
+              296
+            ]
+          },
+          "text": {
+            "binding": "output"
+          },
+          "point_size": 16,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "bottom"
+        },
+        {
+          "type": "text",
+          "id": "line",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              20,
+              308
+            ],
+            "size_delta": [
+              -40,
+              34
+            ]
+          },
+          "text": {
+            "binding": "line"
+          },
+          "point_size": 18,
+          "text_color": {
+            "color": "typed"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        }
+      ]
+    }
+  ]
+}

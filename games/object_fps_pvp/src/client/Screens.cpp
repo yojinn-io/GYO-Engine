@@ -116,6 +116,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
     bindings.Set("mouse_sensitivity", settings.mouseSensitivity);
+    bindings.Set("developer_mode", std::string(settings.developerMode ? "開発者モード: オン（押すとオフ）" : "開発者モード: オフ（押すとオン）"));
 }
 
 // MenuPage.Enter.Main / Exit.Main.
@@ -161,9 +162,10 @@ K::SystemResult MenuActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<Sc
 }
 
 // The settings page: pvp.resolution / pvp.window_mode / pvp.vsync / pvp.performance_overlay / pvp.mouse_sensitivity
-// (its slider's value) change what is chosen; pvp.apply puts it in force (the window: window's ResizeWindow, the
+// (its slider's value) / pvp.developer_mode change what is chosen; pvp.apply puts it in force (the window: window's ResizeWindow, the
 // physical size at its scale, and SetWindowMode; VSync: the Render World's Presentation, CopyPresentation; the
-// performance overlay: FollowPerformanceOverlay; the sensitivity: ReadControls) and saves it; pvp.settings_back goes
+// performance overlay: FollowPerformanceOverlay; the sensitivity: ReadControls; the developer mode: the game screen's
+// console, DeveloperConsole.hpp) and saves it; pvp.settings_back goes
 // back to the menu page.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SettingsEdit> edit, K::ResMut<ClientSettings> settings,
                                 K::Res<SettingsFile> file, K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
@@ -187,6 +189,8 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             edited.performanceOverlay = !edited.performanceOverlay;
         } else if (id == "pvp.mouse_sensitivity") {
             edited.mouseSensitivity = std::get<double>(action->payload);  // the document's action carries a number
+        } else if (id == "pvp.developer_mode") {
+            edited.developerMode = !edited.developerMode;
         } else if (id == "pvp.apply") {
             // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in
             // logical pixels at the window's scale factor.

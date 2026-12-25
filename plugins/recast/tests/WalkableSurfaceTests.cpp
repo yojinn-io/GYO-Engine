@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 
 using namespace GYO::Plugins::Recast;
 using GYO::Engine::Math::Vec3i;
+using Column2 = GYO::Engine::Math::Vec2i;
 
 namespace {
 
@@ -145,40 +147,95 @@ void CheckExact(const Built& built, const std::int32_t maxStep) {
     CheckRegions(built);
 }
 
-// How many parts of more than one cell the kept cells make, going from cell to cell where the body has room for the step.
-std::size_t CellParts(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
-    const auto ceiling = [&solids](const Vec3i cell) {
+using Cell = std::pair<Column, std::int32_t>;
+constexpr std::array<Column, 4> kBeside{Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}};
+
+Column Next(const Column at, const Column way) { return {at.first + way.first, at.second + way.second}; }
+
+// Whether the body can go from one cell to one beside it: a step at most, with room for it over both.
+bool Connected(const std::vector<CellBox>& solids, const WalkableBody& body, const Cell& a, const Cell& b) {
+    const auto ceiling = [&solids](const Cell& cell) {
         std::int32_t lowest = kMaxSurfaceHeight;
         for (const CellBox& solid : solids) {
-            const bool over = solid.minimum.x <= cell.x && cell.x < solid.maximum.x && solid.minimum.z <= cell.z && cell.z < solid.maximum.z;
-            if (over && solid.minimum.y >= cell.y) lowest = std::min(lowest, solid.minimum.y);
+            const auto [x, z] = cell.first;
+            const bool over = solid.minimum.x <= x && x < solid.maximum.x && solid.minimum.z <= z && z < solid.maximum.z;
+            if (over && solid.minimum.y >= cell.second) lowest = std::min(lowest, solid.minimum.y);
         }
         return lowest;
     };
-    std::set<std::pair<Column, std::int32_t>> left;
+    return std::abs(a.second - b.second) <= body.maxStep &&
+           std::min(ceiling(a), ceiling(b)) - std::max(a.second, b.second) >= body.height;
+}
+
+// How many parts of more than one cell the kept cells make, going from cell to cell.
+std::size_t CellParts(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
+    std::set<Cell> left;
     for (const auto& [column, floors] : built.kept) {
         for (const std::int32_t floor : floors) left.insert({column, floor});
     }
     std::size_t parts = 0;
     while (!left.empty()) {
-        std::vector<std::pair<Column, std::int32_t>> found{*left.begin()};
+        std::vector<Cell> found{*left.begin()};
         left.erase(left.begin());
         for (std::size_t i = 0; i < found.size(); ++i) {
-            const auto [column, floor] = found[i];
-            for (const Column& offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
-                const Column beside{column.first + offset.first, column.second + offset.second};
-                for (std::int32_t other = floor - body.maxStep; other <= floor + body.maxStep; ++other) {
-                    if (!left.contains({beside, other})) continue;
-                    const std::int32_t top = std::min(ceiling({column.first, floor, column.second}), ceiling({beside.first, other, beside.second}));
-                    if (top - std::max(floor, other) < body.height) continue;
-                    left.erase({beside, other});
-                    found.push_back({beside, other});
+            const Cell cell = found[i];
+            for (const Column& way : kBeside) {
+                for (std::int32_t other = cell.second - body.maxStep; other <= cell.second + body.maxStep; ++other) {
+                    const Cell beside{Next(cell.first, way), other};
+                    if (!left.contains(beside) || !Connected(solids, body, cell, beside)) continue;
+                    left.erase(beside);
+                    found.push_back(beside);
                 }
             }
         }
         if (found.size() > 1) ++parts;
     }
     return parts;
+}
+
+// Pairs of connected cells, both under polygons, between which a polygon ends and none goes on.
+std::size_t PartedCells(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
+    const WalkableSurface& surface = built.surface;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> sides;
+    for (const auto& polygon : surface.polygons) {
+        for (std::size_t i = 0; i < polygon.size(); ++i) sides.insert({polygon[i], polygon[(i + 1) % polygon.size()]});
+    }
+    // By region: the cell a polygon ends at, and the one across.
+    std::set<std::tuple<std::uint32_t, Column, Column>> ends;
+    for (std::size_t p = 0; p < surface.polygons.size(); ++p) {
+        const auto& polygon = surface.polygons[p];
+        for (std::size_t i = 0; i < polygon.size(); ++i) {
+            const std::uint32_t next = polygon[(i + 1) % polygon.size()];
+            if (sides.contains({next, polygon[i]})) continue;
+            const Vec3i from = surface.vertices[polygon[i]];
+            const Vec3i to = surface.vertices[next];
+            CHECK((from.x == to.x || from.z == to.z));
+            for (std::int32_t x = std::min(from.x, to.x); from.z == to.z && x < std::max(from.x, to.x); ++x) {
+                const Column above{x, from.z};
+                const Column below{x, from.z - 1};
+                ends.insert(to.x > from.x ? std::tuple{surface.regions[p], above, below} : std::tuple{surface.regions[p], below, above});
+            }
+            for (std::int32_t z = std::min(from.z, to.z); from.x == to.x && z < std::max(from.z, to.z); ++z) {
+                const Column right{from.x, z};
+                const Column left{from.x - 1, z};
+                ends.insert(to.z > from.z ? std::tuple{surface.regions[p], left, right} : std::tuple{surface.regions[p], right, left});
+            }
+        }
+    }
+    const std::set<std::uint32_t> withPolygon(surface.regions.begin(), surface.regions.end());
+    std::map<Column, std::vector<WalkableCell>> cells;
+    for (const WalkableCell& cell : surface.cells) cells[{cell.at.x, cell.at.z}].push_back(cell);
+    std::size_t parted = 0;
+    for (const WalkableCell& cell : surface.cells) {
+        const Column at{cell.at.x, cell.at.z};
+        for (const Column& way : kBeside) {
+            if (!ends.contains({cell.region, at, Next(at, way)})) continue;
+            for (const WalkableCell& other : cells[Next(at, way)]) {
+                if (withPolygon.contains(other.region) && Connected(solids, body, {at, cell.at.y}, {Next(at, way), other.at.y})) ++parted;
+            }
+        }
+    }
+    return parted;
 }
 
 // And how many the polygons make, going over the sides they share.
@@ -388,12 +445,41 @@ void Count(Shapes& shapes, const Built& built, const std::vector<CellBox>& solid
     }
 }
 
+// Cells without a polygon, which is no way on, beside connected cells of two regions or more.
+std::size_t LoneBetween(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
+    const std::set<std::uint32_t> withPolygon(built.surface.regions.begin(), built.surface.regions.end());
+    std::size_t between = 0;
+    for (const WalkableCell& cell : built.surface.cells) {
+        if (withPolygon.contains(cell.region)) continue;
+        std::set<std::uint32_t> beside;
+        for (const WalkableCell& other : built.surface.cells) {
+            if (std::abs(other.at.x - cell.at.x) + std::abs(other.at.z - cell.at.z) != 1) continue;
+            if (Connected(solids, body, {{cell.at.x, cell.at.z}, cell.at.y}, {{other.at.x, other.at.z}, other.at.y})) beside.insert(other.region);
+        }
+        if (beside.size() > 1) ++between;
+    }
+    return between;
+}
+
+// The place of a refusal: a box with a cell of the volume in it. Around a corner it reaches a cell past the volume's edge.
+void CheckPlace(const RecastError& error, const CellBox& volume) {
+    REQUIRE(error.where.has_value());
+    const auto& [low, high] = *error.where;
+    CHECK((low.x < high.x && low.x < volume.maximum.x && volume.minimum.x < high.x));
+    CHECK((low.y < high.y && low.y < volume.maximum.y && volume.minimum.y < high.y));
+    CHECK((low.z < high.z && low.z < volume.maximum.z && volume.minimum.z < high.z));
+}
+
+bool NoSideInCommon(const RecastError& error) { return error.message == "connected cells have no side in common"; }
+
 // Boxes of any size and cells refused one by one: far finer than a map. Recast cannot cut every one of these
 // into polygons, either way; then it has to say so and where, never give a surface that is not the cells.
 TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused with the place") {
     Shapes shapes;
     constexpr int kWorlds = 600;
     int refused = 0;
+    // Of the refused: cut right, but not so that a path can go straight on everywhere.
+    int parted = 0;
     int secondWay = 0;
     std::int64_t cells = 0;
     std::int64_t lost = 0;
@@ -426,33 +512,204 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
                                                    }});
         if (!surface) {
             ++refused;
+            if (NoSideInCommon(surface.error())) {
+                ++parted;
+                // Kept a cell or more from every edge, no floors meet so that this happens.
+                CHECK(body.radius == 0);
+            }
             CHECK(surface.error().code == RecastErrorCode::BuildFailed);
-            CHECK(surface.error().where.has_value());
+            CheckPlace(surface.error(), Volume(side));
             continue;
         }
         built.surface = *surface;
         if (surface->watershedRefused) ++secondWay;
+        if (surface->watershedRefused && NoSideInCommon(*surface->watershedRefused)) CHECK(body.radius == 0);
         CheckPolygons(built);
         CheckRegions(built);
         const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
         CHECK(missing >= 0);
         if (missing == 0) CHECK(PolygonParts(built.surface) == CellParts(built, solids, body));
+        CHECK(PartedCells(built, solids, body) == 0);
+        CHECK(LoneBetween(built, solids, body) == 0);
         cells += ConnectedCells(built, body.maxStep);
         lost += missing / 2;
         Count(shapes, built, solids, body, side);
     }
-    MESSAGE("refused " << refused << " of " << kWorlds << ", cut the second way " << secondWay << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
+    MESSAGE("refused " << refused << " of " << kWorlds << " (" << parted << " without a side in common), cut the second way " << secondWay << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
                        << ", corners " << shapes.corners << ", low ceilings " << shapes.lowCeilings << ", narrows " << shapes.narrows);
     // Each of the three ends is met: as usual, the second way, refused.
     CHECK(refused > 0);
     CHECK(secondWay > kWorlds / 10);
     CHECK(refused + secondWay < kWorlds);
-    CHECK(refused <= kWorlds / 50);
+    CHECK(refused - parted <= kWorlds / 50);
+    CHECK(parted <= kWorlds / 20);
     CHECK(lost <= cells / 10000);
     CHECK(shapes.loneHoles > kWorlds);
     CHECK(shapes.corners > kWorlds);
     CHECK(shapes.lowCeilings > kWorlds);
     CHECK(shapes.narrows > kWorlds);
+}
+
+// A body with little room over its steps and no radius: its regions can meet at heights so far apart that Recast gives them no
+// corner in common, though a body can go from one to the other. Such a world is cut the second way or refused.
+TEST_CASE("surface: two connected cells always have a side in common") {
+    int parted = 0;
+    int given = 0;
+    for (std::uint64_t seed = 0; seed < 300; ++seed) {
+        CAPTURE(seed);
+        Random random{seed * 131 + 7};
+        const std::int32_t side = 6 + random.Next(9);
+        std::vector<CellBox> solids{{{0, 0, 0}, {side, 1, side}}};
+        for (std::int32_t i = 3 + random.Next(12); i > 0; --i) {
+            const std::int32_t x = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t z = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t y = random.Next(7);
+            const std::int32_t width = 1 + random.Next(5);
+            const std::int32_t height = 1 + random.Next(3);
+            const std::int32_t depth = 1 + random.Next(5);
+            solids.push_back({{x, y, z}, {std::min(side, x + width), y + height, std::min(side, z + depth)}});
+        }
+        const WalkableBody body{0, 4, 3};
+        const auto surface = BuildWalkableSurface({{{0, 0, 0}, {side, 20, side}}, solids, body, {}});
+        if (!surface) {
+            CheckPlace(surface.error(), {{0, 0, 0}, {side, 20, side}});
+            if (NoSideInCommon(surface.error())) ++parted;
+            continue;
+        }
+        ++given;
+        if (surface->watershedRefused && NoSideInCommon(*surface->watershedRefused)) ++parted;
+        CHECK(PartedCells({*surface, {}}, solids, body) == 0);
+        CHECK(LoneBetween({*surface, {}}, solids, body) == 0);
+    }
+    MESSAGE("no side in common in " << parted << " of 300, " << given << " given as a surface");
+    CHECK(parted > 10);
+    CHECK(given > 100);
+}
+
+TEST_CASE("surface: a cell of another's column is not in it, only where it goes on") {
+    const auto left = [](const std::vector<CellBox>& solids, const WalkableBody& body = kBody) {
+        const auto surface = BuildWalkableSurface({Volume(20), solids, body, {}, [](const Column2 at) { return at.x < 10; }});
+        REQUIRE(surface.has_value());
+        return *surface;
+    };
+    const WalkableSurface flat = left({Floor(20)});
+    CHECK(DoubleArea(flat) == 2 * 8 * 16);
+    REQUIRE(flat.exits.size() == 16);
+    CHECK(flat.exits.front().from == Vec3i{9, 0, 2});
+    CHECK(flat.exits.front().to == Vec3i{10, 0, 2});
+    CHECK(left({Floor(20), {{10, 0, 0}, {20, 8, 20}}}).exits.front().to == Vec3i{10, 8, 2});
+    CHECK(left({Floor(20), {{10, 0, 0}, {20, 9, 20}}}).exits.empty());
+    // A ceiling on this side, with the body's 20 over the step beside it or one less.
+    const auto under = [&](const std::int32_t ceiling) {
+        return left({Floor(20), {{10, 0, 0}, {20, 8, 20}}, {{0, ceiling, 0}, {10, ceiling + 4, 20}}}, {0, 20, 8}).exits.size();
+    };
+    CHECK(under(28) == 20);
+    CHECK(under(27) == 0);
+}
+
+// Whose a column is, is asked in the caller's coordinates, wherever the volume lies.
+TEST_CASE("surface: the columns are the volume's own") {
+    const Vec3i by{-30, 0, 50};
+    const auto surface = BuildWalkableSurface({{by, Vec3i{20, 100, 20} + by}, std::vector<CellBox>{{by, by + Vec3i{20, 1, 20}}}, kBody, {},
+                                               [](const Column2 at) { return at.x < -20 && at.y < 60; }});
+    REQUIRE(surface.has_value());
+    CHECK(DoubleArea(*surface) == 2 * 8 * 8);
+    CHECK(surface->exits.size() == 16);
+}
+
+// By itself a cell has no polygon, but this one is cut off from the cells beside it only by whose they are.
+TEST_CASE("surface: a single cell that goes on into another's has a polygon") {
+    const auto surface = BuildWalkableSurface({Volume(20), std::vector<CellBox>{Floor(20)}, kBody, {}, [](const Column2 at) { return at == Column2{9, 9}; }});
+    REQUIRE(surface.has_value());
+    CHECK(surface->exits.size() == 4);
+    REQUIRE(surface->polygons.size() == 1);
+    CHECK(Corners(*surface, 0) == std::vector<Vec3i>{{9, 0, 9}, {10, 0, 9}, {10, 0, 10}, {9, 0, 10}});
+    CHECK(surface->regions == std::vector<std::uint32_t>{surface->cells.front().region});
+}
+
+// Each world whole and in two halves: together the halves are the same cells, and where they go on into each other is
+// where two cells are connected, said by both alike. Every such cell has a polygon to go on from.
+TEST_CASE("surface: two halves are the whole, and go on into each other where cells are connected") {
+    using Exit = std::pair<Cell, Cell>;
+    int halved = 0;
+    int refused = 0;
+    std::size_t over = 0;
+    std::size_t single = 0;
+    for (std::uint64_t seed = 0; seed < 300; ++seed) {
+        CAPTURE(seed);
+        Random random{seed * 57 + 3};
+        const std::int32_t side = 10 + random.Next(20);
+        const std::int32_t line = side / 2;
+        std::vector<CellBox> solids{Floor(side)};
+        for (std::int32_t i = 4 + random.Next(20); i > 0; --i) {
+            const std::int32_t x = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t z = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t y = 4 * random.Next(7);
+            const std::int32_t width = 1 + random.Next(8);
+            const std::int32_t height = 4 * (1 + random.Next(4));
+            const std::int32_t depth = 1 + random.Next(8);
+            solids.push_back({{x, y, z}, {std::min(side, x + width), y + height, std::min(side, z + depth)}});
+        }
+        const WalkableBody body{random.Next(3), 20, 8};
+        std::map<Column, std::set<std::int32_t>> all;
+        const auto keeps = [&all](const Vec3i cell) {
+            all[{cell.x, cell.z}].insert(cell.y);
+            return true;
+        };
+        std::map<Column, std::set<std::int32_t>> given;
+        std::array<std::set<Exit>, 2> exits;
+        bool both = true;
+        for (std::size_t half = 0; half < 2; ++half) {
+            const auto surface = BuildWalkableSurface({Volume(side), solids, body, keeps, [&](const Column2 at) { return (at.x < line) == (half == 0); }});
+            if (!surface) {
+                both = false;
+                CHECK(surface.error().where.has_value());
+                continue;
+            }
+            std::map<std::uint32_t, std::int64_t> doubled;
+            for (std::size_t p = 0; p < surface->polygons.size(); ++p) {
+                const auto corners = Corners(*surface, p);
+                for (std::size_t i = 1; i + 1 < corners.size(); ++i) doubled[surface->regions[p]] += Turn(corners[0], corners[i], corners[i + 1]);
+            }
+            std::map<std::uint32_t, std::int64_t> cells;
+            for (const WalkableCell& cell : surface->cells) {
+                given[{cell.at.x, cell.at.z}].insert(cell.at.y);
+                ++cells[cell.region];
+            }
+            for (const WalkableExit& exit : surface->exits) {
+                CHECK(doubled[exit.region] == 2 * cells[exit.region]);
+                if (cells[exit.region] == 1) ++single;
+                const Cell from{{exit.from.x, exit.from.z}, exit.from.y};
+                const Cell to{{exit.to.x, exit.to.z}, exit.to.y};
+                exits[half].insert(half == 0 ? Exit{from, to} : Exit{to, from});
+            }
+        }
+        if (!both) {
+            ++refused;
+            continue;
+        }
+        ++halved;
+        CHECK(given == all);
+        CHECK(exits[0] == exits[1]);
+        std::set<Exit> connected;
+        for (const auto& [column, floors] : all) {
+            if (column.first != line - 1) continue;
+            for (const std::int32_t floor : floors) {
+                const auto beside = all.find({line, column.second});
+                if (beside == all.end()) continue;
+                for (const std::int32_t other : beside->second) {
+                    const Exit exit{{column, floor}, {beside->first, other}};
+                    if (Connected(solids, body, exit.first, exit.second)) connected.insert(exit);
+                }
+            }
+        }
+        CHECK(exits[0] == connected);
+        over += connected.size();
+    }
+    MESSAGE("halved " << halved << ", refused " << refused << ", went on over " << over << " sides, " << single << " of single cells");
+    CHECK(refused <= 3);
+    CHECK(over > 3000);
+    CHECK(single > 40);
 }
 
 // Recast takes minutes over a region with thousands of corners. A comb with n teeth is one region of 4 n + 4.

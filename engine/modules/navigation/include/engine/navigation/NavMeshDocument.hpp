@@ -21,7 +21,7 @@ namespace GYO::Engine::Navigation {
 
 inline constexpr std::string_view kNavMeshSchema = "gyo.nav_mesh";
 inline constexpr std::string_view kNavTileSchema = "gyo.nav_tile";
-inline constexpr std::int64_t kNavMeshVersion = 2;
+inline constexpr std::int64_t kNavMeshVersion = 3;
 inline constexpr std::size_t kMaxNavMeshTextBytes = std::size_t{1} << 20;
 inline constexpr std::size_t kMaxNavTileTextBytes = std::size_t{16} << 20;
 inline constexpr std::int32_t kNavCoordinateLimit = 1 << 20;
@@ -69,7 +69,7 @@ struct NavMeshDocument final {
     // The world length of one unit.
     float horizontalUnit = 0.0F;
     float verticalUnit = 0.0F;
-    // This version has exactly one.
+    // Nonempty, in key order.
     std::vector<NavTileEntry> tiles;
 
     friend bool operator==(const NavMeshDocument&, const NavMeshDocument&) = default;
@@ -78,6 +78,27 @@ struct NavMeshDocument final {
 // A convex polygon: indices into the tile's vertices, its signed area in (x, z) positive (counter-clockwise on a sheet
 // with x to the right and z up). Two polygons are neighbours where one's edge (a, b) is the other's (b, a).
 using NavPolygon = std::vector<std::uint32_t>;
+
+// Where a polygon goes on in one of another tile: from from to to, in (x, z), along a side of polygon and against one of
+// across. One piece has one floor under it on each side.
+struct NavSeamPiece final {
+    std::uint32_t polygon = 0;
+    // Of the other tile.
+    std::uint32_t across = 0;
+    Math::Vec2i from{};
+    Math::Vec2i to{};
+
+    friend bool operator==(const NavSeamPiece&, const NavSeamPiece&) = default;
+};
+
+// All the pieces with one other tile. Pieces that go on in one another are one way through when they stand one after the
+// other here.
+struct NavSeam final {
+    NavTileKey tile{};
+    std::vector<NavSeamPiece> pieces;
+
+    friend bool operator==(const NavSeam&, const NavSeam&) = default;
+};
 
 struct NavTileDocument final {
     NavTileKey at{};
@@ -89,6 +110,8 @@ struct NavTileDocument final {
     // For each polygon the floors that lie under it, together all of it, by index in floors from the lowest. A floor can be
     // under several polygons. That they cover the polygon is the tool's to see to.
     std::vector<std::vector<std::uint32_t>> polygonFloors;
+    // With tiles of a later key only: each seam is written once, in the first of its two tiles. In key order.
+    std::vector<NavSeam> seams;
     // Of the text it was read from, which NavMesh::Build compares with the index.
     std::string textSha256;
 
@@ -96,13 +119,18 @@ struct NavTileDocument final {
 };
 
 // Every rule of the index: InvalidNavMesh otherwise. N1 JSON with exactly the fields, N2 schema and version, N3 the two
-// hashes and build_version, N4 the body, N5 the units, N6 the tiles, N7 the text's size.
+// hashes and build_version, N4 the body, N5 the units, N6 the tiles, one or more in key order, N7 the text's size.
 [[nodiscard]] NavigationResult<NavMeshDocument> ParseNavMesh(std::string_view text);
 
 // Every rule of a tile that needs no index: InvalidNavTile otherwise. T1 JSON with exactly the fields, T2 schema and
 // version, T3 coordinates within +-2^20, T4 polygons and floors of 3 to 16 different vertices, T5 each convex with a positive
 // area, T6 every directed edge in one polygon only (more would give an edge two neighbours), T7 one floor or more under
-// every polygon; N7 for its size.
+// every polygon, T8 seams with later tiles in key order, of pieces that have a length and a polygon of this tile, in order
+// and none over another; N7 for its size. T9, that a seam fits both its tiles, is NavMesh::Build's.
 [[nodiscard]] NavigationResult<NavTileDocument> ParseNavTile(std::string_view text);
+
+// The whole units of height within one step. A last unit that is short by no more than what floats are off by counts: 0.5
+// holds five of 0.1. A tool joins cells and NavMesh::Build checks seams by this same number.
+[[nodiscard]] std::int32_t StepUnits(float maxStep, float verticalUnit);
 
 } // namespace GYO::Engine::Navigation
