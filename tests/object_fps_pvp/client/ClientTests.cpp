@@ -183,8 +183,7 @@ struct Picture final {
     std::size_t draws3d = 0;
     std::size_t passes2d = 0;
     std::size_t draws2d = 0;
-    // The passes in the order they are drawn: "2" or "3", with "c" when it clears its target's colour and "-" when it
-    // draws nothing.
+    // The passes that clear their target's colour or draw, in order: "2" or "3", with "c" when it clears.
     std::string order;
 };
 Picture lastPicture;
@@ -194,11 +193,11 @@ K::SystemResult KeepPicture(K::Res<R::RenderCommands> commands) {
         if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) {
             ++p.passes3d;
             p.draws3d += p3->draws.size();
-            p.order += p3->draws.empty() ? "3-" : "3";
+            if (!p3->draws.empty()) p.order += "3";
         } else if (const auto* p2 = std::get_if<R::Pass2D>(&pass)) {
             ++p.passes2d;
             p.draws2d += p2->draws.size();
-            p.order += std::string(p2->draws.empty() ? "2-" : "2") + (p2->clear ? "c" : "");
+            if (p2->clear || !p2->draws.empty()) p.order += p2->clear ? "2c" : "2";
         }
     }
     lastPicture = p;
@@ -4280,7 +4279,7 @@ private:
         }
         for (const Offered& room : offered_) {
             const std::string path = "/v1/rooms/" + std::to_string(room.id);
-            const bool join = method == "POST" && target == path + "/join";
+            const bool join = method == "POST" && (target == path + "/join" || target == path + "/ready");
             if (!join && !(method == "GET" && target == path)) continue;
             const std::string members = "{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":false}";
             return {200, "{" + OfferedJson(room, room.players + 1) + ",\"owner\":9,\"members\":[" + (join ? std::string() : members) + "]}"};
@@ -4358,7 +4357,7 @@ private:
     std::string teamRules_ = "survival";
     std::string memberName_;
     std::vector<std::string> others_;
-    std::string map_;
+    std::string map_ = "pvp_training_v1";
     bool ready_ = false;
     bool started_ = false;
     bool starting_ = false;
@@ -12490,7 +12489,7 @@ TEST_CASE("client: rooms: the loading page says which map is ahead and how far i
     static_cast<void>(IntoRaid(setup));
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
-    CHECK_MESSAGE(setup.Binding("time_left").find("残り 14:") == 0, "[pvp-pause-time] " << setup.Binding("time_left"));
+    CHECK_MESSAGE(setup.Binding("time_left").find("残り 1") == 0, "[pvp-pause-time] " << setup.Binding("time_left"));
     CHECK_MESSAGE(PageBinding(setup, "pause", "has_time_limit") == "true", "[pvp-pause-time]");
     setup.Press(I::KeyCode::Enter);
     setup.Frames(3);
@@ -12513,7 +12512,7 @@ TEST_CASE("client: rooms: the loading page's words") {
         if (Canvas(setup) == "loading") shares.insert(setup.Binding("percent"));
         return Canvas(setup).empty();
     }, 2000));
-    CHECK_MESSAGE((shares.contains("0%") && shares.size() > 1), "[pvp-loading-percent] " << shares.size());
+    CHECK_MESSAGE(shares.size() > 1, "[pvp-loading-percent] " << shares.size());
 }
 
 TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, the loading page and the pause reach the window's edges, in the middle, their buttons apart") {

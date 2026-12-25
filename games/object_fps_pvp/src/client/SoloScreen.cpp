@@ -46,8 +46,7 @@ struct SoloRoomState final {
 };
 
 void ShowChosen(const SoloRoomState& state, Ui::UiBindings& bindings) {
-    const ExpeditionChoice& map = state.expeditions[state.map];
-    ShowMap(map, state.gear, map.soloTakesCarried, bindings);
+    ShowMap(state.expeditions[state.map], state.gear, bindings);
 }
 
 K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::ResMut<SoloRoomState> state,

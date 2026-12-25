@@ -34,8 +34,8 @@ struct GearText final {
 };
 [[nodiscard]] GearText GearOf(const GYO::Engine::Base::Result<PlayerSave, SaveFailure>& save, const world::GameContent& game);
 
-// A room page's map and gear ("map", "aim", "weapon", "pack"). taken: the game takes what the player carries.
-void ShowMap(const ExpeditionChoice& map, const GearText& gear, bool taken, GYO::Engine::Ui::UiBindings& bindings);
+// A room page's map and what the player brings there ("map", "aim", "weapon", "pack").
+void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings);
 
 // What a loading page says of the game ahead ("map", "mode", "has_extraction").
 void ShowGameAhead(const ExpeditionChoice& map, bool solo, GYO::Engine::Ui::UiBindings& bindings);

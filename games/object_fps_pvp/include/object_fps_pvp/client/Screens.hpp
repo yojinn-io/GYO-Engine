@@ -202,6 +202,8 @@ struct ExpeditionChoice final {
     bool soloTakesCarried = false;
     std::optional<std::uint32_t> timeLimitSeconds{};
     bool hasExtraction = false;
+    // Some leg of it has the player with what the save carries (its entry takes it or wears it).
+    bool bringsCarried = false;
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.

@@ -27,9 +27,12 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
         ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
                                 SoloTakesCarried(game, first.stage)};
         for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
-            const std::optional<double> seconds = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables.timeLimit.seconds;
+            // The time limit and the entry are the stage's, whichever team rule plays it.
+            const world::RuleTables tables = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables;
+            const std::optional<double> seconds = tables.timeLimit.seconds;
             if (seconds && !choice.timeLimitSeconds) choice.timeLimitSeconds = static_cast<std::uint32_t>(*seconds);
             choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);
+            choice.bringsCarried = choice.bringsCarried || tables.entry.Takes() || tables.entry.Wears();
         }
         choices.expeditions.push_back(std::move(choice));
     }
@@ -65,12 +68,12 @@ GearText GearOf(const Base::Result<PlayerSave, SaveFailure>& save, const world::
     return gear;
 }
 
-void ShowMap(const ExpeditionChoice& map, const GearText& gear, const bool taken, GYO::Engine::Ui::UiBindings& bindings) {
+void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings) {
     const std::string notTaken = "持ち込めません";
     bindings.Set("map", map.name);
     bindings.Set("aim", MapAimText(map));
-    bindings.Set("weapon", taken ? gear.weapon : notTaken);
-    bindings.Set("pack", taken ? gear.pack : notTaken);
+    bindings.Set("weapon", map.bringsCarried ? gear.weapon : notTaken);
+    bindings.Set("pack", map.bringsCarried ? gear.pack : notTaken);
 }
 
 void ShowGameAhead(const ExpeditionChoice& map, const bool solo, GYO::Engine::Ui::UiBindings& bindings) {

@@ -8980,8 +8980,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    const ExpeditionChoice& map = state.expeditions[state.map];\n",
-   "replace": "    ExpeditionChoice map = state.expeditions[state.map];\n    map.name = map.id;\n",
+   "find": "    ShowMap(state.expeditions[state.map], state.gear, bindings);\n",
+   "replace": "    ExpeditionChoice map = state.expeditions[state.map];\n    map.name = map.id;\n    ShowMap(map, state.gear, bindings);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-name"
@@ -20920,7 +20920,7 @@
     "pvp-lobby-screens-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
-   "find": "    bindings.Set(\"weapon\", taken ? gear.weapon : notTaken);\n",
+   "find": "    bindings.Set(\"weapon\", map.bringsCarried ? gear.weapon : notTaken);\n",
    "replace": "    bindings.Set(\"weapon\", gear.weapon);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the page says what there is to do*",

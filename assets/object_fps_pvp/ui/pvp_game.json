@@ -3145,8 +3145,8 @@
       ],
       "children": [
         {
-          "type": "container",
-          "id": "round_stage",
+          "type": "panel",
+          "id": "panel",
           "rect": {
             "anchor_min": [
               0.5,
@@ -3157,22 +3157,157 @@
               0.5
             ],
             "pivot": [
-              0.5,
-              0.5
-            ],
-            "position": [
               0,
               0
             ],
+            "position": [
+              -405,
+              -420
+            ],
             "size_delta": [
-              1920,
-              1080
+              810,
+              885
             ]
+          },
+          "color": {
+            "color": "round_panel"
+          }
+        },
+        {
+          "type": "text",
+          "id": "title",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -375,
+              -396
+            ],
+            "size_delta": [
+              750,
+              66
+            ]
+          },
+          "text": {
+            "binding": "title"
+          },
+          "point_size": 36,
+          "text_color": {
+            "color": "round_accent"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "round_items",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -345,
+              -309
+            ],
+            "size_delta": [
+              690,
+              546
+            ]
+          },
+          "binding": "round_items",
+          "max_items": 13,
+          "item_step": [
+            0,
+            42
+          ],
+          "template": [
+            {
+              "type": "text",
+              "id": "round_items_row",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  0,
+                  0
+                ],
+                "size_delta": [
+                  0,
+                  39
+                ]
+              },
+              "text": {
+                "item_field": "line"
+              },
+              "point_size": 25.5,
+              "text_color": {
+                "color": "round_text"
+              },
+              "vertical_align": "center"
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "round_pager",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -180,
+              243
+            ],
+            "size_delta": [
+              360,
+              45
+            ]
+          },
+          "visible": {
+            "binding": "round_paged"
           },
           "children": [
             {
-              "type": "panel",
-              "id": "panel",
+              "type": "button",
+              "id": "round_prev",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3187,21 +3322,33 @@
                   0
                 ],
                 "position": [
-                  555,
-                  120
+                  0,
+                  0
                 ],
                 "size_delta": [
-                  810,
-                  885
+                  90,
+                  45
                 ]
               },
-              "color": {
-                "color": "round_panel"
+              "text": {
+                "literal": "▲"
+              },
+              "point_size": 24,
+              "text_color": {
+                "color": "round_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.round_prev",
+              "background": {
+                "normal": "round_button",
+                "focused": "round_focused",
+                "pressed": "round_pressed"
               }
             },
             {
               "type": "text",
-              "id": "title",
+              "id": "round_page",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3216,278 +3363,27 @@
                   0
                 ],
                 "position": [
-                  585,
-                  144
+                  90,
+                  0
                 ],
                 "size_delta": [
-                  750,
-                  66
-                ]
-              },
-              "text": {
-                "binding": "title"
-              },
-              "point_size": 36,
-              "text_color": {
-                "color": "round_accent"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "fixed_step_list",
-              "id": "round_items",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  615,
-                  231
-                ],
-                "size_delta": [
-                  690,
-                  546
-                ]
-              },
-              "binding": "round_items",
-              "max_items": 13,
-              "item_step": [
-                0,
-                42
-              ],
-              "template": [
-                {
-                  "type": "text",
-                  "id": "round_items_row",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      0,
-                      0
-                    ],
-                    "size_delta": [
-                      0,
-                      39
-                    ]
-                  },
-                  "text": {
-                    "item_field": "line"
-                  },
-                  "point_size": 25.5,
-                  "text_color": {
-                    "color": "round_text"
-                  },
-                  "vertical_align": "center"
-                }
-              ]
-            },
-            {
-              "type": "container",
-              "id": "round_pager",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  780,
-                  783
-                ],
-                "size_delta": [
-                  360,
+                  180,
                   45
                 ]
               },
-              "visible": {
-                "binding": "round_paged"
-              },
-              "children": [
-                {
-                  "type": "button",
-                  "id": "round_prev",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      0,
-                      0
-                    ],
-                    "size_delta": [
-                      90,
-                      45
-                    ]
-                  },
-                  "text": {
-                    "literal": "▲"
-                  },
-                  "point_size": 24,
-                  "text_color": {
-                    "color": "round_text"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center",
-                  "action": "pvp.round_prev",
-                  "background": {
-                    "normal": "round_button",
-                    "focused": "round_focused",
-                    "pressed": "round_pressed"
-                  }
-                },
-                {
-                  "type": "text",
-                  "id": "round_page",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      90,
-                      0
-                    ],
-                    "size_delta": [
-                      180,
-                      45
-                    ]
-                  },
-                  "text": {
-                    "binding": "round_page"
-                  },
-                  "point_size": 24,
-                  "text_color": {
-                    "color": "round_text"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "button",
-                  "id": "round_next",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      270,
-                      0
-                    ],
-                    "size_delta": [
-                      90,
-                      45
-                    ]
-                  },
-                  "text": {
-                    "literal": "▼"
-                  },
-                  "point_size": 24,
-                  "text_color": {
-                    "color": "round_text"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center",
-                  "action": "pvp.round_next",
-                  "background": {
-                    "normal": "round_button",
-                    "focused": "round_focused",
-                    "pressed": "round_pressed"
-                  }
-                }
-              ]
-            },
-            {
-              "type": "text",
-              "id": "result",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  585,
-                  831
-                ],
-                "size_delta": [
-                  750,
-                  60
-                ]
-              },
               "text": {
-                "binding": "result"
+                "binding": "round_page"
               },
               "point_size": 24,
               "text_color": {
-                "color": "round_muted"
+                "color": "round_text"
               },
               "horizontal_align": "center",
               "vertical_align": "center"
             },
             {
               "type": "button",
-              "id": "round_close",
+              "id": "round_next",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3502,24 +3398,24 @@
                   0
                 ],
                 "position": [
-                  825,
-                  906
+                  270,
+                  0
                 ],
                 "size_delta": [
-                  270,
-                  72
+                  90,
+                  45
                 ]
               },
               "text": {
-                "literal": "閉じる"
+                "literal": "▼"
               },
-              "point_size": 33,
+              "point_size": 24,
               "text_color": {
                 "color": "round_text"
               },
               "horizontal_align": "center",
               "vertical_align": "center",
-              "action": "pvp.round_close",
+              "action": "pvp.round_next",
               "background": {
                 "normal": "round_button",
                 "focused": "round_focused",
@@ -3527,6 +3423,82 @@
               }
             }
           ]
+        },
+        {
+          "type": "text",
+          "id": "result",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -375,
+              291
+            ],
+            "size_delta": [
+              750,
+              60
+            ]
+          },
+          "text": {
+            "binding": "result"
+          },
+          "point_size": 24,
+          "text_color": {
+            "color": "round_muted"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        },
+        {
+          "type": "button",
+          "id": "round_close",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -135,
+              366
+            ],
+            "size_delta": [
+              270,
+              72
+            ]
+          },
+          "text": {
+            "literal": "閉じる"
+          },
+          "point_size": 33,
+          "text_color": {
+            "color": "round_text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.round_close",
+          "background": {
+            "normal": "round_button",
+            "focused": "round_focused",
+            "pressed": "round_pressed"
+          }
         }
       ]
     }

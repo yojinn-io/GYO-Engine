@@ -84,7 +84,6 @@ struct RoomState final {
     bool leaving = false;
     std::string gateway;
     RoomChoices choices;  // the installed team rules and expeditions (the room's team rule and map are shown by their names)
-    std::shared_ptr<const world::GameContent> game;
     GearText gear;  // what the save's player carries
     // The status line: the newest word -- on the player's last action (a refusal stays to be read: a read that goes
     // well does not clear it), or on a read that went wrong (it takes the line, and goes with the next good read);
@@ -191,20 +190,11 @@ std::string WaitingText(const RoomState& state, const std::uint64_t self) {
     return AllReady(state) ? "全員の準備ができました" : "ほかの人の準備を待っています";
 }
 
-// Whether the game takes what its players carry: its first leg's rules say (at the Match, as every other rule it plays).
-bool TakesCarried(const RoomState& state) {
-    const world::GameContent& game = *state.game;
-    const auto map = game.FindExpedition(state.room->map);
-    const auto rules = game.FindTeamRules(state.room->teamRules);
-    if (!map || !rules) return true;  // not installed here: nothing is said against it
-    return game.RulesOf(world::WorldEnd::Client, *rules, game.expeditions[*map].legs.front().stage).tables.entry.Takes();
-}
-
 void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
     if (state.room) {
         const Room& room = *state.room;
         bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, room.teamRules));
-        ShowMap(ChoiceOf(state.choices.expeditions, room.map), state.gear, TakesCarried(state), bindings);
+        ShowMap(ChoiceOf(state.choices.expeditions, room.map), state.gear, bindings);
         bindings.Set("ready_count", std::to_string(std::ranges::count_if(room.members, &RoomMember::ready)));
         bindings.Set("member_count", std::to_string(room.members.size()));
         bindings.Set("capacity", std::to_string(room.capacity));
@@ -481,7 +471,6 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         state.id = change.room;
         state.gateway = context.gateway.ToString();
         state.choices = context.choices;
-        state.game = game;
         state.gear = GearOf(ReadSave(SavePath(context.dataDirectory)), *game);
         if (!change.status.empty()) state.said = change.status;
         const auto* gateway = w.Resource<GatewayClient>();
