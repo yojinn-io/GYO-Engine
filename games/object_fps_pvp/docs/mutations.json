@@ -11880,8 +11880,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};\n    page->Request(GamePage::Talk);",
-   "replace": "    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};\n    page->Request(GamePage::Shop);",
+   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Talk);",
+   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Shop);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"

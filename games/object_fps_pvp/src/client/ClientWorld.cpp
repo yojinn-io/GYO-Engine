@@ -2345,7 +2345,7 @@ K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<FocusCard> card
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
     const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);
     if (found == nullptr) return {};
-    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};
+    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};
     page->Request(GamePage::Talk);
     return {};
 }
