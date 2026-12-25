@@ -156,7 +156,7 @@
    "replace": "if (!beside || compact.spans[*beside].reg != 0) continue;",
    "target": "gyo_recast_tests",
    "cases": "surface: a cell of another*",
-   "expect": "CHECK\\( flat\\.exits"
+   "expect": "REQUIRE\\( flat\\.exits\\.size\\(\\) == 16 \\)"
   }
  ]
 }

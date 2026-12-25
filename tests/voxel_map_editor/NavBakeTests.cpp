@@ -572,8 +572,14 @@ TEST_CASE("nav tiles: random worlds in tiles have the same cells, and as many wa
         NavSource source = HumanSource(solids);
         source.voxel = {0.25, 0.125};
         const NavSource parts = Split(source, 1.5, 4);
-        // Recast refuses few of them, whole or in parts.
-        if (!BakeNav(source).has_value() || !BakeNav(parts).has_value()) continue;
+        // Recast cannot cut a few of them, whole or in parts. Any other refusal is a fault of the tool.
+        const auto cut = [](const NavSource& of) {
+            const auto baked = BakeNav(of);
+            if (!baked) CHECK(baked.error().message.starts_with("Recast could not cut the floor"));
+            return baked.has_value();
+        };
+        const bool both = cut(source) && cut(parts);
+        if (!both) continue;
         ++compared;
         const BakedSurface whole = BakeSurface(source);
         const BakedSurface split = BakeSurface(parts);

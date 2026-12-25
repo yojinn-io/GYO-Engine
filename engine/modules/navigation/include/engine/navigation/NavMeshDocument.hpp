@@ -125,7 +125,7 @@ struct NavTileDocument final {
 // Every rule of a tile that needs no index: InvalidNavTile otherwise. T1 JSON with exactly the fields, T2 schema and
 // version, T3 coordinates within +-2^20, T4 polygons and floors of 3 to 16 different vertices, T5 each convex with a positive
 // area, T6 every directed edge in one polygon only (more would give an edge two neighbours), T7 one floor or more under
-// every polygon, T8 seams with later tiles in key order, of pieces that have a length and a polygon of this tile; N7 for its
+// every polygon, T8 seams with later tiles in key order, of pieces that have a length and a polygon of this tile, in order and none over another; N7 for its
 // size. T9, that a seam fits both its tiles, is NavMesh::Build's.
 [[nodiscard]] NavigationResult<NavTileDocument> ParseNavTile(std::string_view text);
 

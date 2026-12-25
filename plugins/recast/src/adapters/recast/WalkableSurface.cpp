@@ -357,7 +357,8 @@ std::optional<CellBox> WhereParted(const rcCompactHeightfield& compact, const Wa
 using Elsewhere = std::vector<bool>;
 
 // Where the surface goes on. A single cell has no polygon, since Recast traces no outline round it; one that goes on is not
-// by itself, only cut off from the cells beside it, and gets a polygon of its own.
+// by itself, only cut off from the cells beside it, and gets a polygon of its own. Were it also connected with a cell of
+// this surface, WhereParted would refuse the two, which have no side in common; no world was found where that happens.
 void AddExits(const rcCompactHeightfield& compact, const Elsewhere& elsewhere, const Math::Vec3i origin, WalkableSurface& surface) {
     if (elsewhere.empty()) return;
     std::set<std::uint32_t> withPolygon(surface.regions.begin(), surface.regions.end());

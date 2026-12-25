@@ -380,6 +380,10 @@ TEST_CASE("Build rule T9: a seam lies on a side of both its polygons, each the r
     TwoTiles apart = TwoTiles(0, 0).Seam({{0, 0, {4, 0}, {4, 2}}});
     for (Math::Vec3i& vertex : apart.east.vertices) ++vertex.x;
     CHECK(apart.Refusal() == refused);
+    // Beside the line, with a floor there on both sides: only the polygons end at it.
+    TwoTiles wide = TwoTiles(0, 0).Seam({{0, 0, {3, 0}, {3, 2}}});
+    for (const std::size_t vertex : {4U, 7U, 8U, 11U}) wide.east.vertices[vertex].x = 3;
+    CHECK(wide.Refusal() == refused);
     TwoTiles unknown = TwoTiles(0, 0).Seam({{0, 0, {4, 0}, {4, 2}}});
     unknown.west.seams[0].tile = {2, 0};
     CHECK(unknown.Refusal() == "T9 west: seams[0].tile");

@@ -44,7 +44,8 @@ Result<CutTile> BakeTile(const NavSource& source, const CellSolids& solids, cons
     if (reached.boxes.empty()) return tile;
     const Math::Vec3i size = reached.volume.maximum - reached.volume.minimum;
     if (size.x > Recast::kMaxSurfaceSide || size.z > Recast::kMaxSurfaceSide || size.y > Recast::kMaxSurfaceHeight) {
-        return Base::Err(BakeRefused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed"));
+        return Base::Err(BakeRefused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed",
+                                     TileName(tile.document.at)));
     }
     const Clearance clearance(reached, source.body, source.voxel, body);
     auto surface = Recast::BuildWalkableSurface({reached.volume, reached.boxes, body, [&](const Math::Vec3i cell) { return clearance.Holds(cell); },

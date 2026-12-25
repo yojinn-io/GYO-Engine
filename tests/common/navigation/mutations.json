@@ -275,7 +275,7 @@
    "replace": "if (0 <= along(from)",
    "target": "gyo_navigation_tests",
    "cases": "Build rule T9: a seam lies*",
-   "expect": "CHECK\\( refusal\\(\\{0, 0, \\{3, 0\\}, \\{3, 2\\}\\}\\) == refused \\)"
+   "expect": "CHECK\\( wide\\.Refusal\\(\\) == refused \\)"
   },
   {
    "id": "nav-seam-other-way-round",

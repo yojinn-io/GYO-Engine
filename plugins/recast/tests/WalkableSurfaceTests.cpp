@@ -560,8 +560,8 @@ TEST_CASE("surface: two connected cells always have a side in common") {
 }
 
 TEST_CASE("surface: a cell of another's column is not in it, only where it goes on") {
-    const auto left = [](const std::vector<CellBox>& solids) {
-        const auto surface = BuildWalkableSurface({Volume(20), solids, kBody, {}, [](const Column2 at) { return at.x < 10; }});
+    const auto left = [](const std::vector<CellBox>& solids, const WalkableBody& body = kBody) {
+        const auto surface = BuildWalkableSurface({Volume(20), solids, body, {}, [](const Column2 at) { return at.x < 10; }});
         REQUIRE(surface.has_value());
         return *surface;
     };
@@ -572,6 +572,12 @@ TEST_CASE("surface: a cell of another's column is not in it, only where it goes 
     CHECK(flat.exits.front().to == Vec3i{10, 0, 2});
     CHECK(left({Floor(20), {{10, 0, 0}, {20, 8, 20}}}).exits.front().to == Vec3i{10, 8, 2});
     CHECK(left({Floor(20), {{10, 0, 0}, {20, 9, 20}}}).exits.empty());
+    // A ceiling on this side, with the body's 20 over the step beside it or one less.
+    const auto under = [&](const std::int32_t ceiling) {
+        return left({Floor(20), {{10, 0, 0}, {20, 8, 20}}, {{0, ceiling, 0}, {10, ceiling + 4, 20}}}, {0, 20, 8}).exits.size();
+    };
+    CHECK(under(28) == 20);
+    CHECK(under(27) == 0);
 }
 
 // By itself a cell has no polygon, but this one is cut off from the cells beside it only by whose they are.
