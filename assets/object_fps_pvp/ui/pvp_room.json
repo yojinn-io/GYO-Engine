@@ -72,7 +72,9 @@
         "ready": "boolean",
         "own": "boolean",
         "other": "boolean",
-        "open": "boolean"
+        "open": "boolean",
+        "tagged": "boolean",
+        "untagged": "boolean"
       },
       "preview": [
         {
@@ -81,7 +83,9 @@
           "ready": true,
           "own": false,
           "other": true,
-          "open": false
+          "open": false,
+          "tagged": false,
+          "untagged": true
         },
         {
           "name": "YOU",
@@ -89,7 +93,9 @@
           "ready": false,
           "own": true,
           "other": false,
-          "open": false
+          "open": false,
+          "tagged": true,
+          "untagged": false
         },
         {
           "name": "KAI",
@@ -97,7 +103,9 @@
           "ready": true,
           "own": false,
           "other": true,
-          "open": false
+          "open": false,
+          "tagged": false,
+          "untagged": true
         },
         {
           "name": "NOA",
@@ -105,7 +113,9 @@
           "ready": false,
           "own": false,
           "other": true,
-          "open": false
+          "open": false,
+          "tagged": false,
+          "untagged": true
         }
       ]
     },
@@ -641,11 +651,11 @@
                   0
                 ],
                 "position": [
-                  566,
+                  550,
                   -363
                 ],
                 "size_delta": [
-                  1360,
+                  1376,
                   167
                 ]
               },
@@ -673,7 +683,7 @@
                       0
                     ],
                     "position": [
-                      -16,
+                      0,
                       0
                     ],
                     "size_delta": [
@@ -767,6 +777,48 @@
                           148,
                           46
                         ]
+                      },
+                      "visible": {
+                        "item_field": "tagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "own_name_whole",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          276,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "untagged"
                       },
                       "text": {
                         "item_field": "name"
@@ -915,7 +967,7 @@
                       0
                     ],
                     "position": [
-                      0,
+                      16,
                       51
                     ],
                     "size_delta": [
@@ -1009,6 +1061,48 @@
                           168,
                           46
                         ]
+                      },
+                      "visible": {
+                        "item_field": "tagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "other_name_whole",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          244,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "untagged"
                       },
                       "text": {
                         "item_field": "name"
@@ -1157,7 +1251,7 @@
                       0
                     ],
                     "position": [
-                      0,
+                      16,
                       51
                     ],
                     "size_delta": [

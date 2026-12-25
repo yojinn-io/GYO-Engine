@@ -2160,6 +2160,7 @@ K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettin
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
     bindings.Set("note", overlay->note);
+    bindings.Set("solo", overlay->solo);
     ShowTimeLeft(*sim, bindings);
     bindings.Set("resume_label", std::string("続ける"));
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings->performanceOverlay));
@@ -3074,7 +3075,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     origin.leg = change.leg;
     origin.extraction = HasExtraction(*options.content->game, played);
     const ExpeditionChoice map = ChoiceOf(RoomChoicesOf(*options.content->game).expeditions, change.expedition);
-    setup.Prepare([options, port, origin, change, user, played, tables, map](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    // The arena played, in the player's words: the expedition's name on its first leg; an arena further on has its id alone.
+    const std::string& arenaId = options.content->game->arenas[played].id;
+    const std::string here = map.arena == arenaId ? map.name : arenaId;
+    setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
         world.SetResource(ReturnedRound{change.round});
@@ -3205,7 +3209,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          solo ? "一時停止" : "メニュー", solo ? "" : "対戦は続いています",
+                                          solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
                                           solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
         return {};
     });

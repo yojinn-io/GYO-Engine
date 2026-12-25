@@ -175,6 +175,9 @@ Ui::UiList PlatesOf(const RoomState& state, const std::uint64_t self) {
         Ui::UiListItem plate;
         plate.fields["name"] = member != nullptr ? PlayerLabel(member->userId, member->name) : std::string();
         plate.fields["tag"] = std::string(owner ? "部屋主" : "") + (owner && own ? "・" : "") + (own ? "自分" : "");
+        // (a name has the whole plate where no tag stands beside it)
+        plate.fields["tagged"] = owner || own;
+        plate.fields["untagged"] = !owner && !own;
         plate.fields["ready"] = member != nullptr && member->ready;
         plate.fields["own"] = own;
         plate.fields["other"] = member != nullptr && !own;

@@ -17,7 +17,7 @@
 namespace object_fps_pvp::client {
 
 // The overlay's document, held for the screen (each page's root finds it loaded), what the pages say of the game: the
-// pause's title, a line under it, the words of its way out (single player: the evacuation; multiplayer: the leave), and
+// pause's title, a line under it (single player: the arena played, by its name; multiplayer: that the match goes on), the words of its way out (single player: the evacuation; multiplayer: the leave), and
 // the map played.
 struct OverlayDocument final {
     static constexpr bool kInSummary = false;

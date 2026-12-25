@@ -21109,6 +21109,32 @@
    "expect": "pvp\\-resume\\-reason"
   },
   {
+   "id": "pvp-pause-map-empty",
+   "what": "the single player's pause leaves the line under its title empty",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "solo ? here : \"対戦は続いています\"",
+   "replace": "solo ? std::string() : \"対戦は続いています\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room",
+   "expect": "pvp\\-pause\\-map"
+  },
+  {
+   "id": "pvp-room-name-short",
+   "what": "a name with no tag beside it is given the short width",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "plate.fields[\"untagged\"] = !owner && !own;",
+   "replace": "plate.fields[\"untagged\"] = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate for each member, the player's own in its place; who leaves goes",
+   "expect": "pvp\\-room\\-name\\-whole"
+  },
+  {
    "id": "pvp-pause-time-not-said",
    "what": "the pause does not say how long is left",
    "guards": [

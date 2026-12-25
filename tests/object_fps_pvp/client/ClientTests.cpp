@@ -12414,6 +12414,7 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
+    CHECK_MESSAGE(setup.Binding("note") == "kiriyu_extraction_250m", "[pvp-pause-map] the arena played now: " << setup.Binding("note"));
     PressWayOut(setup);
     CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
     PressOn(setup, "round");
@@ -12422,6 +12423,7 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "部屋に戻る", "[pvp-extract-home-leave] " << setup.Binding("evacuate_label"));
+    CHECK_MESSAGE(setup.Binding("note") == "セーフハウス", "[pvp-pause-map] by its name: " << setup.Binding("note"));
     PressWayOut(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-home-leave]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-extract-home-leave] " << setup.Screen().status);
@@ -12499,7 +12501,18 @@ TEST_CASE("client: rooms: a figure and a plate for each member, the player's own
     CHECK_MESSAGE(ListLine(setup, 1, "members", "name") == "YOU", "[pvp-room-plates] " << ListLine(setup, 1, "members", "name"));
     CHECK_MESSAGE((ListLine(setup, 2, "members", "name") == "KAI" && PlateFlag(setup, 2, "ready")), "[pvp-room-plates] " << ListLine(setup, 2, "members", "name"));
     CHECK_MESSAGE((ListLine(setup, 0, "members", "name") == "RIN" && !PlateFlag(setup, 0, "ready")), "[pvp-room-plates] " << ListLine(setup, 0, "members", "name"));
+    CHECK_MESSAGE((PlateFlag(setup, 1, "tagged") && !PlateFlag(setup, 1, "untagged")), "[pvp-room-name-whole] a tag stands beside the own name");
+    CHECK_MESSAGE((!PlateFlag(setup, 2, "tagged") && PlateFlag(setup, 2, "untagged")), "[pvp-room-name-whole] no tag: the whole plate is the name's");
     CHECK_FALSE_MESSAGE(PlateFlag(setup, 2, "open"), "[pvp-room-plate-open] taken");
+    // The list cuts what stands out of it: every plate stands whole in it.
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || !node->element->id.ends_with("_plate_edge")) continue;
+        const GYO::Engine::Math::Rect& plate = computed->boundsPixels;
+        const GYO::Engine::Math::Rect& cut = computed->clipPixels;
+        CHECK_MESSAGE((plate.x >= cut.x && plate.x + plate.width <= cut.x + cut.width), "[pvp-room-plate-whole] " << node->element->id << ": " << plate.x << " in " << cut.x);
+    }
     CHECK_MESSAGE(setup.Binding("ready_count") == "1", "[pvp-room-counts] " << setup.Binding("ready_count"));
     CHECK_MESSAGE(FiguresDrawn(setup, 3), "[pvp-figure-members] " << lastPicture.draws3d << " of " << 3 * FigureMeshes());
     // Each stands over its plate.
