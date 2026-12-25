@@ -31,8 +31,9 @@ std::string FallbackNote(const Recast::RecastError& cause, const NavVoxel& voxel
 
 namespace {
 
-// How many cells beyond its radius from a tile a body is still baked with: whether a cell is kept is decided by what is
-// within the radius and the cell beside that, so both tiles at a line decide alike. The rest is room to spare.
+// How many cells beyond its radius from a tile a body is still baked with. Whether a cell is kept is decided by what is within
+// the radius and the cell beside that, and the first cell beyond a line has to be decided as its own tile does: 2. The rest
+// is room to spare.
 constexpr std::int32_t kMarginCells = 4;
 
 Result<CutTile> BakeTile(const NavSource& source, const CellSolids& solids, const Recast::WalkableBody& body, const TileCut& cut,
@@ -46,9 +47,8 @@ Result<CutTile> BakeTile(const NavSource& source, const CellSolids& solids, cons
         return Base::Err(BakeRefused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed"));
     }
     const Clearance clearance(reached, source.body, source.voxel, body);
-    auto surface = Recast::BuildWalkableSurface({reached.volume, reached.boxes, body, [&](const Math::Vec3i cell) {
-                                                     return cut.Owner(cell.x, cell.z) == index && clearance.Holds(cell);
-                                                 }});
+    auto surface = Recast::BuildWalkableSurface({reached.volume, reached.boxes, body, [&](const Math::Vec3i cell) { return clearance.Holds(cell); },
+                                                 [&](const Math::Vec2i column) { return cut.Owner(column.x, column.y) == index; }});
     if (!surface) return Base::Err(SurfaceRefusal(surface.error(), source.voxel, tile.document.at));
     if (surface->polygons.empty()) return tile;
     auto document = TileOf(tile.document.at, *surface);
@@ -56,11 +56,7 @@ Result<CutTile> BakeTile(const NavSource& source, const CellSolids& solids, cons
     tile.document = std::move(*document);
     tile.regions = std::move(surface->regions);
     if (surface->watershedRefused) tile.secondWay = FallbackNote(*surface->watershedRefused, source.voxel, tile.document.at);
-    for (const Recast::WalkableCell& cell : surface->cells) {
-        const bool atOther = cut.Owner(cell.at.x + 1, cell.at.z) != index || cut.Owner(cell.at.x - 1, cell.at.z) != index ||
-                             cut.Owner(cell.at.x, cell.at.z + 1) != index || cut.Owner(cell.at.x, cell.at.z - 1) != index;
-        if (atOther) tile.border.push_back({cell.at, cell.region, clearance.CeilingOver(cell.at)});
-    }
+    tile.exits = std::move(surface->exits);
     return tile;
 }
 
@@ -81,7 +77,7 @@ Result<BakedNav> BakeNav(const NavSource& source) {
         if (!tile) return Base::Err(std::move(tile).error());
         tiles.push_back(std::move(*tile));
     }
-    AddSeams(tiles, *cut, body);
+    if (auto added = AddSeams(tiles, *cut); !added) return Base::Err(std::move(added).error());
     std::erase_if(tiles, [](const CutTile& tile) { return tile.document.polygons.empty(); });
     if (tiles.empty()) return Base::Err(BakeRefused("the body '" + source.body.name + "' can stand nowhere"));
 
@@ -101,8 +97,7 @@ Result<BakedNav> BakeNav(const NavSource& source) {
         if (!tile.secondWay.empty()) baked.notes.push_back(tile.secondWay);
         std::string text = TileText(document);
         document.textSha256 = Base::Sha256(AsBytes(text));
-        const std::string file = std::string(kNavTileDirectory) + "/t_" + std::to_string(document.at.x) + "_" + std::to_string(document.at.z) +
-                                 "_" + document.textSha256.substr(0, 16) + ".json";
+        const std::string file = TileFile(document);
         mesh.tiles.push_back({document.at, file, document.textSha256, std::string(tile.secondWay.empty() ? kNavUsualMethod : kNavFallbackMethod)});
         baked.tiles.push_back({file, std::move(text)});
     }

@@ -66,10 +66,6 @@ struct Portal final {
 
 bool Same(const Math::Vec3d& a, const Math::Vec3d& b) { return a.x == b.x && a.z == b.z; }
 
-// The funnel's end on one side once the next portal narrows it. Portals that share an end can give it two heights where
-// tiles meet: the higher one, so that a turn there is at the same point whichever way the path goes.
-Math::Vec3d Narrowed(const Math::Vec3d& end, const Math::Vec3d& next) { return Same(end, next) && end.y > next.y ? end : next; }
-
 // The funnel: the shortest way from start to goal inside the corridor. Turns are appended to points.
 void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::vector<Portal>& portals,
                 std::vector<Math::Vec3d>& points) {
@@ -93,7 +89,7 @@ void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::ve
             Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < Detail::kOnSide) continue;
         if (Detail::Turn(apex, funnel.right, next.right) >= 0.0) {
             if (Same(apex, funnel.right) || Detail::Turn(apex, funnel.left, next.right) < 0.0) {
-                funnel.right = Narrowed(funnel.right, next.right);
+                funnel.right = next.right;
                 rightAt = i;
             } else {
                 turn(Math::Vec3d(funnel.left), leftAt, i);
@@ -102,7 +98,7 @@ void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::ve
         }
         if (Detail::Turn(apex, funnel.left, next.left) <= 0.0) {
             if (Same(apex, funnel.left) || Detail::Turn(apex, funnel.right, next.left) > 0.0) {
-                funnel.left = Narrowed(funnel.left, next.left);
+                funnel.left = next.left;
                 leftAt = i;
             } else {
                 turn(Math::Vec3d(funnel.right), rightAt, i);

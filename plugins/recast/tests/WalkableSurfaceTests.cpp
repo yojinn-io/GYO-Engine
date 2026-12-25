@@ -19,6 +19,7 @@
 
 using namespace GYO::Plugins::Recast;
 using GYO::Engine::Math::Vec3i;
+using Column2 = GYO::Engine::Math::Vec2i;
 
 namespace {
 
@@ -497,6 +498,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         }
         built.surface = *surface;
         if (surface->watershedRefused) ++secondWay;
+        if (surface->watershedRefused && NoSideInCommon(*surface->watershedRefused)) CHECK(body.radius == 0);
         CheckPolygons(built);
         CheckRegions(built);
         const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
@@ -555,6 +557,116 @@ TEST_CASE("surface: two connected cells always have a side in common") {
     MESSAGE("no side in common in " << parted << " of 300, " << given << " given as a surface");
     CHECK(parted > 10);
     CHECK(given > 100);
+}
+
+TEST_CASE("surface: a cell of another's column is not in it, only where it goes on") {
+    const auto left = [](const std::vector<CellBox>& solids) {
+        const auto surface = BuildWalkableSurface({Volume(20), solids, kBody, {}, [](const Column2 at) { return at.x < 10; }});
+        REQUIRE(surface.has_value());
+        return *surface;
+    };
+    const WalkableSurface flat = left({Floor(20)});
+    CHECK(DoubleArea(flat) == 2 * 8 * 16);
+    REQUIRE(flat.exits.size() == 16);
+    CHECK(flat.exits.front().from == Vec3i{9, 0, 2});
+    CHECK(flat.exits.front().to == Vec3i{10, 0, 2});
+    CHECK(left({Floor(20), {{10, 0, 0}, {20, 8, 20}}}).exits.front().to == Vec3i{10, 8, 2});
+    CHECK(left({Floor(20), {{10, 0, 0}, {20, 9, 20}}}).exits.empty());
+}
+
+// By itself a cell has no polygon, but this one is cut off from the cells beside it only by whose they are.
+TEST_CASE("surface: a single cell that goes on into another's has a polygon") {
+    const auto surface = BuildWalkableSurface({Volume(20), std::vector<CellBox>{Floor(20)}, kBody, {}, [](const Column2 at) { return at == Column2{9, 9}; }});
+    REQUIRE(surface.has_value());
+    CHECK(surface->exits.size() == 4);
+    REQUIRE(surface->polygons.size() == 1);
+    CHECK(Corners(*surface, 0) == std::vector<Vec3i>{{9, 0, 9}, {10, 0, 9}, {10, 0, 10}, {9, 0, 10}});
+    CHECK(surface->regions == std::vector<std::uint32_t>{surface->cells.front().region});
+}
+
+// Each world whole and in two halves: together the halves are the same cells, and where they go on into each other is
+// where two cells are connected, said by both alike. Every such cell has a polygon to go on from.
+TEST_CASE("surface: two halves are the whole, and go on into each other where cells are connected") {
+    using Exit = std::pair<Cell, Cell>;
+    int halved = 0;
+    int refused = 0;
+    std::size_t over = 0;
+    std::size_t single = 0;
+    for (std::uint64_t seed = 0; seed < 300; ++seed) {
+        CAPTURE(seed);
+        Random random{seed * 57 + 3};
+        const std::int32_t side = 10 + random.Next(20);
+        const std::int32_t line = side / 2;
+        std::vector<CellBox> solids{Floor(side)};
+        for (std::int32_t i = 4 + random.Next(20); i > 0; --i) {
+            const std::int32_t x = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t z = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t y = 4 * random.Next(7);
+            const std::int32_t width = 1 + random.Next(8);
+            const std::int32_t height = 4 * (1 + random.Next(4));
+            const std::int32_t depth = 1 + random.Next(8);
+            solids.push_back({{x, y, z}, {std::min(side, x + width), y + height, std::min(side, z + depth)}});
+        }
+        const WalkableBody body{random.Next(3), 20, 8};
+        std::map<Column, std::set<std::int32_t>> all;
+        const auto keeps = [&all](const Vec3i cell) {
+            all[{cell.x, cell.z}].insert(cell.y);
+            return true;
+        };
+        std::map<Column, std::set<std::int32_t>> given;
+        std::array<std::set<Exit>, 2> exits;
+        bool both = true;
+        for (std::size_t half = 0; half < 2; ++half) {
+            const auto surface = BuildWalkableSurface({Volume(side), solids, body, keeps, [&](const Column2 at) { return (at.x < line) == (half == 0); }});
+            if (!surface) {
+                both = false;
+                CHECK(surface.error().where.has_value());
+                continue;
+            }
+            std::map<std::uint32_t, std::int64_t> doubled;
+            for (std::size_t p = 0; p < surface->polygons.size(); ++p) {
+                const auto corners = Corners(*surface, p);
+                for (std::size_t i = 1; i + 1 < corners.size(); ++i) doubled[surface->regions[p]] += Turn(corners[0], corners[i], corners[i + 1]);
+            }
+            std::map<std::uint32_t, std::int64_t> cells;
+            for (const WalkableCell& cell : surface->cells) {
+                given[{cell.at.x, cell.at.z}].insert(cell.at.y);
+                ++cells[cell.region];
+            }
+            for (const WalkableExit& exit : surface->exits) {
+                CHECK(doubled[exit.region] == 2 * cells[exit.region]);
+                if (cells[exit.region] == 1) ++single;
+                const Cell from{{exit.from.x, exit.from.z}, exit.from.y};
+                const Cell to{{exit.to.x, exit.to.z}, exit.to.y};
+                exits[half].insert(half == 0 ? Exit{from, to} : Exit{to, from});
+            }
+        }
+        if (!both) {
+            ++refused;
+            continue;
+        }
+        ++halved;
+        CHECK(given == all);
+        CHECK(exits[0] == exits[1]);
+        std::set<Exit> connected;
+        for (const auto& [column, floors] : all) {
+            if (column.first != line - 1) continue;
+            for (const std::int32_t floor : floors) {
+                const auto beside = all.find({line, column.second});
+                if (beside == all.end()) continue;
+                for (const std::int32_t other : beside->second) {
+                    const Exit exit{{column, floor}, {beside->first, other}};
+                    if (Connected(solids, body, exit.first, exit.second)) connected.insert(exit);
+                }
+            }
+        }
+        CHECK(exits[0] == connected);
+        over += connected.size();
+    }
+    MESSAGE("halved " << halved << ", refused " << refused << ", went on over " << over << " sides, " << single << " of single cells");
+    CHECK(halved > 200);
+    CHECK(over > 1000);
+    CHECK(single > 10);
 }
 
 // Recast takes minutes over a region with thousands of corners. A comb with n teeth is one region of 4 n + 4.

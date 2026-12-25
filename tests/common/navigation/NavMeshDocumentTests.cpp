@@ -256,6 +256,19 @@ TEST_CASE("tile rule T8: seams with later tiles in key order, of pieces with a l
     CHECK(pieces("[[1, 7, 2, 1, 2, 1]]") == "T8 seams[0].pieces[0]");
 }
 
+TEST_CASE("tile rule T8: the pieces of a seam are in order and lie over no other") {
+    const auto pieces = [](const std::string& list) { return Tile(&TileText::seams, "[{\"tile\": [1, -1], \"pieces\": " + list + "}]"); };
+    CHECK(pieces("[[0, 7, 2, 0, 2, 1], [0, 7, 2, 1, 2, 2], [0, 7, 2, 3, 2, 4], [0, 8, 2, 0, 2, 1], [1, 0, 2, 0, 2, 1]]") == "accepted");
+    CHECK(pieces("[[1, 7, 2, 0, 2, 1], [0, 7, 2, 1, 2, 2]]") == "T8 seams[0].pieces[1]");
+    CHECK(pieces("[[0, 8, 2, 0, 2, 1], [0, 7, 2, 1, 2, 2]]") == "T8 seams[0].pieces[1]");
+    CHECK(pieces("[[0, 7, 2, 1, 2, 2], [0, 7, 2, 0, 2, 1]]") == "T8 seams[0].pieces[1]");
+    CHECK(pieces("[[0, 7, 2, 0, 2, 1], [0, 7, 2, 0, 2, 1]]") == "T8 seams[0].pieces[1]");
+    CHECK(pieces("[[0, 7, 2, 0, 2, 2], [0, 7, 2, 1, 2, 3]]") == "T8 seams[0].pieces[1]");
+    // The other way along.
+    CHECK(pieces("[[0, 7, 2, 4, 1, 4], [0, 7, 1, 4, 0, 4]]") == "accepted");
+    CHECK(pieces("[[0, 7, 1, 4, 0, 4], [0, 7, 2, 4, 1, 4]]") == "T8 seams[0].pieces[1]");
+}
+
 TEST_CASE("Build: the tile is the one the index names") {
     const auto build = [](const IndexText& indexText, const TileText& tileText) {
         const auto index = ParseNavMesh(indexText.Text());

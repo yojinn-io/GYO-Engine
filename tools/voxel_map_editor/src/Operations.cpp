@@ -507,7 +507,7 @@ Reply BakeNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
     for (const Bake& bake : bakes) {
         const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), bake.name);
         const auto removed = SaveNav(directory, bake.nav);
-        if (!removed) return Base::Err(removed.error());
+        if (!removed) return Base::Err(Error::Make(removed.error().code, "body '" + bake.name + "': " + removed.error().message, removed.error().detail));
         text += "baked " + directory + ": " + std::to_string(bake.nav.tiles.size()) + " tiles, " + std::to_string(bake.nav.polygons) + " polygons, " +
                 std::to_string(bake.nav.floors) + " floors, " + std::to_string(bake.nav.vertices) + " vertices, " + std::to_string(bake.bytes) +
                 " bytes, " + std::to_string(bake.milliseconds) + " ms\n" + NoteLines(bake.nav.notes);
@@ -552,7 +552,7 @@ Reply VerifyNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
         text += (state->stale.empty() ? "up to date: " : "out of date: ") + directory + "\n";
         for (const std::string& reason : state->stale) text += "  " + reason + "\n";
         text += NoteLines(state->notes);
-        notes.insert(notes.end(), state->notes.begin(), state->notes.end());
+        for (const std::string& note : state->notes) notes.push_back("body '" + source.body.name + "': " + note);
     }
     return Answer(std::move(text), [&](Json::Writer& writer) {
         writer.Key("same");

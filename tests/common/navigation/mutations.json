@@ -341,6 +341,32 @@
    "target": "gyo_navigation_tests",
    "expect": "gyo_navigation links",
    "expect_build_failure": true
+  },
+  {
+   "id": "nav-corner-of-two-heights",
+   "what": "a path turns at another height on its way back, where ways of several tiles meet",
+   "guards": [
+    "navigation 3"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "    for (const auto& [polygon, end] : ends) LevelCorner(exits, polygon, end);\n",
+   "replace": "    (void)&LevelCorner;\n",
+   "target": "gyo_navigation_tests",
+   "cases": "path: turns at one height*",
+   "expect": "CHECK\\( Find\\(mesh, \\{0\\.5F, 0, 0\\.5F\\}, \\{0\\.5F, 1, 2\\.5F\\}\\) == "
+  },
+  {
+   "id": "nav-seam-pieces-any-order",
+   "what": "the pieces of a seam are taken in any order, so one way through is several",
+   "guards": [
+    "navigation 2"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "if (!seam.pieces.empty() && !After(seam.pieces.back(), read))",
+   "replace": "if (false && !After(seam.pieces.back(), read))",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T8: the pieces*",
+   "expect": "== \"T8 seams\\[0\\]\\.pieces\\[1\\]\""
   }
  ]
 }

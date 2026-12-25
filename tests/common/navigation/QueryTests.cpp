@@ -505,6 +505,13 @@ TEST_CASE("path: turns at the end of a seam on the higher of the floors there, b
     CHECK(Find(beside, {3, 1, 0.75F}, {1.5F, 0, 1.5F}) == "Goal 3,1,0.75 2,1,1 1.5,0,1.5");
 }
 
+// The way out sees a side at 0 there before the seams to 1: two tiles gave the corner (2, 2) different heights.
+TEST_CASE("path: turns at one height where ways of several tiles meet, both ways") {
+    const NavMesh mesh = Build(DrawTiles({"1100", "..00", "0000"}, 2));
+    CHECK(Find(mesh, {0.5F, 0, 0.5F}, {0.5F, 1, 2.5F}) == "Goal 0.5,0,0.5 2,0,1 2,1,2 0.5,1,2.5");
+    CHECK(Find(mesh, {0.5F, 1, 2.5F}, {0.5F, 0, 0.5F}) == "Goal 0.5,1,2.5 2,1,2 2,0,1 0.5,0,0.5");
+}
+
 // Random drawings: a path reaches the goal exactly when a flood fill does; every part of it is over floor; and one
 // PathSearch used for all of them answers as a new one does. Every other drawing is in tiles.
 TEST_CASE("path: on random drawings, reaches what is connected and never leaves the floor") {

@@ -332,6 +332,17 @@ Check ReadSeamPiece(const Json::Value& value, const std::string& path, const std
     return std::nullopt;
 }
 
+// By polygon, then the one across, then along their side: in another order, one way through would be read as several. Two
+// convex polygons meet along one line only.
+bool After(const NavSeamPiece& before, const NavSeamPiece& piece) {
+    const std::pair last{before.polygon, before.across};
+    const std::pair next{piece.polygon, piece.across};
+    if (last != next) return last < next;
+    const std::int64_t alongX = std::int64_t{before.to.x} - before.from.x;
+    const std::int64_t alongZ = std::int64_t{before.to.y} - before.from.y;
+    return alongX * (piece.from.x - before.to.x) + alongZ * (piece.from.y - before.to.y) >= 0;
+}
+
 Check ReadSeams(const Json::Value& value, NavTileDocument& tile) {
     std::optional<Json::ArrayView> seams;
     if (Check broken = Array(value, "seams", "T8", seams)) return broken;
@@ -350,7 +361,10 @@ Check ReadSeams(const Json::Value& value, NavTileDocument& tile) {
         if (pieces->Size() == 0) return Broken("T8: none", name);
         for (const Json::Value piece : *pieces) {
             const std::string at = Index(name, seam.pieces.size());
-            if (Check broken = ReadSeamPiece(piece, at, tile.polygons.size(), seam.pieces.emplace_back())) return broken;
+            NavSeamPiece read;
+            if (Check broken = ReadSeamPiece(piece, at, tile.polygons.size(), read)) return broken;
+            if (!seam.pieces.empty() && !After(seam.pieces.back(), read)) return Broken("T8: not after the piece before it", at);
+            seam.pieces.push_back(read);
         }
         tile.seams.push_back(std::move(seam));
     }

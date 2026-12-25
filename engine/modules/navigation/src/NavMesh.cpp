@@ -218,6 +218,26 @@ std::vector<NavSeamPiece> JoinedPieces(const std::vector<NavSeamPiece>& pieces) 
 // The exits of each polygon.
 using ExitLists = std::vector<std::vector<NavMesh::Exit>>;
 
+// Gives a corner of a polygon the highest height of all the ways that meet there, going round it from polygon to polygon.
+// Tiles each give it a height of their own, and a path turns at whichever way it comes to first: the way back would turn at
+// another height.
+void LevelCorner(ExitLists& exits, const std::uint32_t polygon, const Math::Vec3d corner) {
+    std::vector<std::uint32_t> around{polygon};
+    std::vector<double*> heights;
+    double highest = -kInfinity;
+    for (std::size_t i = 0; i < around.size(); ++i) {
+        for (NavMesh::Exit& exit : exits[around[i]]) {
+            for (Math::Vec3d* const end : {&exit.left, &exit.right}) {
+                if (end->x != corner.x || end->z != corner.z) continue;
+                heights.push_back(&end->y);
+                highest = std::max(highest, end->y);
+                if (std::find(around.begin(), around.end(), exit.polygon) == around.end()) around.push_back(exit.polygon);
+            }
+        }
+    }
+    for (double* const height : heights) *height = highest;
+}
+
 // Where two polygons of a tile share a side; corners are the vertices on the floor.
 void AddSideExits(const NavMesh& mesh, const std::vector<Math::Vec3d>& corners, ExitLists& exits) {
     for (const NavMesh::Tile& tile : mesh.Tiles()) {
@@ -243,6 +263,7 @@ void AddSideExits(const NavMesh& mesh, const std::vector<Math::Vec3d>& corners, 
 std::optional<NavigationError> AddSeamExits(const NavMesh& mesh, const NavMeshDocument& document,
                                             const std::span<const NavTileDocument* const> tiles, ExitLists& exits) {
     const double step = (StepUnits(document.body.maxStep, document.verticalUnit) + kSameUnits) * document.verticalUnit;
+    std::vector<std::pair<std::uint32_t, Math::Vec3d>> ends;
     for (std::size_t t = 0; t < tiles.size(); ++t) {
         for (std::size_t s = 0; s < tiles[t]->seams.size(); ++s) {
             const NavSeam& seam = tiles[t]->seams[s];
@@ -264,9 +285,13 @@ std::optional<NavigationError> AddSeamExits(const NavMesh& mesh, const NavMeshDo
                 const Math::Vec3d to = sides.OnHighest(way, way.to);
                 exits[here].push_back({there, to, from});
                 exits[there].push_back({here, from, to});
+                ends.push_back({here, from});
+                ends.push_back({here, to});
             }
         }
     }
+    // Once every way is there. Inside a tile the ways that meet at a corner have one height already.
+    for (const auto& [polygon, end] : ends) LevelCorner(exits, polygon, end);
     return std::nullopt;
 }
 

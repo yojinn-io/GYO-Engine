@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <vector>
 
@@ -31,7 +30,7 @@ struct CellSolids final {
 // (a step, a wall beside it) would be wrong by up to a cell.
 [[nodiscard]] Result<CellSolids> ToCells(std::span<const Math::Aabbd> solids, const NavVoxel& voxel);
 
-// What of the solids is within a volume.
+// What of the solids is within a volume. The volume of what is left ends where they do: there is nothing to stand on beyond.
 [[nodiscard]] CellSolids Within(const CellSolids& solids, const Recast::CellBox& volume);
 
 // ---- the check behind the bake's promise
@@ -76,15 +75,6 @@ public:
             }
         }
         return true;
-    }
-
-    // The lowest underside over a cell's floor, or higher than any.
-    [[nodiscard]] std::int32_t CeilingOver(const Math::Vec3i cell) const {
-        std::int32_t lowest = std::numeric_limits<std::int32_t>::max();
-        for (const Span& solid : columns_[Column(cell.x - volume_.minimum.x, cell.z - volume_.minimum.z)]) {
-            if (solid.low >= cell.y) lowest = std::min(lowest, solid.low);
-        }
-        return lowest;
     }
 
 private:

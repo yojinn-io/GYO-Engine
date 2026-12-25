@@ -1013,7 +1013,7 @@
     "navigation 4.1"
    ],
    "file": "tools/voxel_map_editor/src/NavFiles.cpp",
-   "find": "if (file && std::regex_match(std::string(*file), kTileFile))",
+   "find": "if (file && IsTileFile(std::string(*file)))",
    "replace": "if (file)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav files: a map folder*",
@@ -1134,33 +1134,7 @@
    "replace": "cut.VolumeOf(index, kMarginCells - kMarginCells)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav tiles: a surface in tiles*",
-   "expect": "CHECK\\( places\\(split\\) == places\\(whole\\) \\)"
-  },
-  {
-   "id": "vme-nav-seam-any-step",
-   "what": "a seam joins two cells however high one is over the other",
-   "guards": [
-    "navigation-2-declaration 5"
-   ],
-   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
-   "find": "if (!step || !room) continue;",
-   "replace": "(void)step;\n                    if (!room) continue;",
-   "target": "gyo_voxel_map_editor_tests",
-   "cases": "nav seams:*",
-   "expect": "SeamsOf\\(TwoTiles\\(9, 60\\)\\)\\.empty\\(\\)"
-  },
-  {
-   "id": "vme-nav-seam-no-room",
-   "what": "a seam joins two cells with a ceiling the body does not fit under",
-   "guards": [
-    "navigation-2-declaration 5"
-   ],
-   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
-   "find": "if (!step || !room) continue;",
-   "replace": "(void)room;\n                    if (!step) continue;",
-   "target": "gyo_voxel_map_editor_tests",
-   "cases": "nav seams:*",
-   "expect": "SeamsOf\\(TwoTiles\\(8, 36\\)\\)\\.empty\\(\\)"
+   "expect": "CHECK\\( PlacesOf\\(split\\) == PlacesOf\\(whole\\) \\)"
   },
   {
    "id": "vme-nav-seam-over-two-floors",
@@ -1226,6 +1200,32 @@
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav tiles: a column of cells*",
    "expect": "cut->Owner\\("
+  },
+  {
+   "id": "vme-nav-seam-one-sided",
+   "what": "a seam is written although the other tile says nobody goes over there",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": "if (across == edges[other].end()) return Base::Err(NotMet(tiles[other].document.at, exit.to));",
+   "replace": "if (across == edges[other].end()) continue;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams: tiles that do not say*",
+   "expect": "REQUIRE_FALSE\\( seams\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "vme-nav-empty-space-counts",
+   "what": "the empty space of a tile counts as its size",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.cpp",
+   "find": "    CellSolids out;\n    const Math::Vec3i& low = volume.minimum;",
+   "replace": "    CellSolids out;\n    out.boxes.push_back({volume.minimum, volume.minimum + Math::Vec3i{1, 1, 1}});\n    out.volume = volume;\n    const Math::Vec3i& low = volume.minimum;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a tile is as large*",
+   "expect": "baked\\.has_value\\(\\)"
   }
  ]
 }

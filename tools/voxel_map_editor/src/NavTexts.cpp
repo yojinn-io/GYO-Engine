@@ -3,6 +3,7 @@
 #include "engine/json/Writer.hpp"
 #include "engine/navigation/NavMesh.hpp"
 
+#include <regex>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,15 @@ void WriteLists(Json::Writer& writer, const std::string_view key, const std::vec
 }
 
 } // namespace
+
+std::string TileFile(const Nav::NavTileDocument& tile) {
+    return std::string(kNavTileDirectory) + "/t_" + std::to_string(tile.at.x) + "_" + std::to_string(tile.at.z) + "_" + tile.textSha256.substr(0, 16) + ".json";
+}
+
+bool IsTileFile(const std::string& name) {
+    static const std::regex kTileFile(std::string(kNavTileDirectory) + "/t_-?[0-9]+_-?[0-9]+_[0-9a-f]{16}\\.json");
+    return std::regex_match(name, kTileFile);
+}
 
 std::string TileText(const Nav::NavTileDocument& tile) {
     std::string text;

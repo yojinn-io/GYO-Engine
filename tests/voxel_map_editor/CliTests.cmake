@@ -206,6 +206,11 @@ file(GLOB human_tiles "${WORK}/nav-two/human/tiles/*.json")
 file(COPY ${human_tiles} DESTINATION "${WORK}/nav-two/wide/tiles")
 check(4 verify_nav_one_of_two verify-nav ${nav_inputs} "${WORK}/nav-two")
 expect_output(verify_nav_one_of_two "up to date: [^\n]*nav-two/human.*out of date: [^\n]*nav-two/wide")
+# Where one can stand nowhere, nothing is saved of the other either.
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}, {\"name\": \"wide\", \"radius\": 5, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+check(1 bake_nav_one_nowhere bake-nav ${nav_inputs} "${WORK}/nav-none")
+expect_output(bake_nav_one_nowhere "body 'wide'")
+expect_missing(bake_nav_one_nowhere "${WORK}/nav-none")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
 file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
 

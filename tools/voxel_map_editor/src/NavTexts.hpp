@@ -16,6 +16,10 @@ namespace voxel_map_editor::NavParts {
 [[nodiscard]] std::string TileText(const Nav::NavTileDocument& tile);
 [[nodiscard]] std::string IndexText(const Nav::NavMeshDocument& mesh);
 
+// The name a tile is saved under, from its key and textSha256, and whether a name is one of these: only those are removed.
+[[nodiscard]] std::string TileFile(const Nav::NavTileDocument& tile);
+[[nodiscard]] bool IsTileFile(const std::string& name);
+
 struct ReadNav final {
     Nav::NavMeshDocument index;
     std::vector<Nav::NavTileDocument> tiles;

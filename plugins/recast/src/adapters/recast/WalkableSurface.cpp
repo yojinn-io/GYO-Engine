@@ -353,6 +353,34 @@ std::optional<CellBox> WhereParted(const rcCompactHeightfield& compact, const Wa
     return between;
 }
 
+// The walkable cells beside the surface's that are not part of it, by span; empty when there are none.
+using Elsewhere = std::vector<bool>;
+
+// Where the surface goes on. A single cell has no polygon, since Recast traces no outline round it; one that goes on is not
+// by itself, only cut off from the cells beside it, and gets a polygon of its own.
+void AddExits(const rcCompactHeightfield& compact, const Elsewhere& elsewhere, const Math::Vec3i origin, WalkableSurface& surface) {
+    if (elsewhere.empty()) return;
+    std::set<std::uint32_t> withPolygon(surface.regions.begin(), surface.regions.end());
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        const std::uint32_t region = compact.spans[i].reg;
+        if (region == 0) return;
+        const Math::Vec3i at = Math::Vec3i{x, compact.spans[i].y, z} + origin;
+        for (int direction = 0; direction < 4; ++direction) {
+            const auto beside = Beside(compact, x, z, i, direction);
+            if (!beside || !elsewhere[*beside]) continue;
+            const Math::Vec3i to{x + rcGetDirOffsetX(direction), compact.spans[*beside].y, z + rcGetDirOffsetY(direction)};
+            surface.exits.push_back({at, region, to + origin});
+            if (!withPolygon.insert(region).second) continue;
+            std::vector<std::uint32_t>& square = surface.polygons.emplace_back();
+            surface.regions.push_back(region);
+            for (const Math::Vec3i corner : {Math::Vec3i{0, 0, 0}, Math::Vec3i{1, 0, 0}, Math::Vec3i{1, 0, 1}, Math::Vec3i{0, 0, 1}}) {
+                square.push_back(static_cast<std::uint32_t>(surface.vertices.size()));
+                surface.vertices.push_back(at + corner);
+            }
+        }
+    });
+}
+
 // The corners a watershed region may have. Recast joins an outline's triangles by comparing all of them for every pair it
 // joins (rcBuildPolyMesh), about the cube of their number: 500 corners took 0.5 to 2.5 s, 1000 took 3.5 to 18 s (without
 // holes to round many small ones), 2356 took 92 s. The largest of the maps has 292. Counted, not timed, so that every
@@ -362,7 +390,7 @@ constexpr int kMostOutlineCorners = 1000;
 enum class Regions : std::uint8_t { Watershed, Monotone };
 
 // The walkable cells into polygons, or why not. Changes the regions and areas of compact.
-RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions way, const Math::Vec3i origin) {
+RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Elsewhere& elsewhere, const Regions way, const Math::Vec3i origin) {
     LastError context;
     const auto failed = [&context](const char* step) { return Base::Err(Failed(context, step)); };
     // Small regions stay (a small floor is a floor) and join a neighbour up to this many cells, Recast's own default.
@@ -422,6 +450,7 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
     ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
         if (compact.spans[i].reg != 0) surface.cells.push_back({Math::Vec3i{x, compact.spans[i].y, z} + origin, compact.spans[i].reg});
     });
+    AddExits(compact, elsewhere, origin, surface);
     if (const auto where = WhereParted(compact, surface, origin)) {
         return Base::Err(RecastError(RecastErrorCode::BuildFailed, "connected cells have no side in common", "polygons",
                                      CellBox{where->minimum + origin, where->maximum + origin}));
@@ -479,13 +508,19 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     field.reset();
     if (compact->spanCount == 0) return WalkableSurface{};
     if (!context.Did(rcErodeWalkableArea(&context, body.radius, *compact))) return failed("radius");
-    if (request.keeps) {
+    Elsewhere elsewhere;
+    if (request.owns) elsewhere.resize(static_cast<std::size_t>(compact->spanCount));
+    if (request.keeps || request.owns) {
         for (std::int32_t z = 0; z < size.z; ++z) {
             for (std::int32_t x = 0; x < size.x; ++x) {
                 const rcCompactCell& cell = compact->cells[x + z * size.x];
+                const bool owned = !request.owns || request.owns({x + origin.x, z + origin.z});
                 for (std::uint32_t i = cell.index, stop = i + cell.count; i < stop; ++i) {
                     if (compact->areas[i] == RC_NULL_AREA) continue;
-                    if (!request.keeps(Math::Vec3i{x, compact->spans[i].y, z} + origin)) compact->areas[i] = RC_NULL_AREA;
+                    const bool kept = !request.keeps || request.keeps(Math::Vec3i{x, compact->spans[i].y, z} + origin);
+                    if (kept && owned) continue;
+                    compact->areas[i] = RC_NULL_AREA;
+                    if (kept) elsewhere[i] = true;
                 }
             }
         }
@@ -495,10 +530,10 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     // gives up on many small ones. No monotone region goes round a hole: a hole parts them, and two that touch in two
     // places are not joined (canMergeWithRegion).
     const std::vector<unsigned char> areas(compact->areas, compact->areas + compact->spanCount);
-    auto watershed = Cut(*compact, Regions::Watershed, origin);
+    auto watershed = Cut(*compact, elsewhere, Regions::Watershed, origin);
     if (watershed) return watershed;
     std::copy(areas.begin(), areas.end(), compact->areas);
-    auto monotone = Cut(*compact, Regions::Monotone, origin);
+    auto monotone = Cut(*compact, elsewhere, Regions::Monotone, origin);
     if (monotone) monotone->watershedRefused = std::move(watershed).error();
     return monotone;
 }

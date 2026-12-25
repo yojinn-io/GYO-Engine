@@ -180,17 +180,18 @@ void CheckLines(const BakedSurface& surface) {
     CHECK(wrong == 0);
 }
 
+std::vector<std::tuple<int, int, double>> PlacesOf(const BakedSurface& surface) {
+    std::vector<std::tuple<int, int, double>> places;
+    for (const SurfaceCells::Cell& cell : surface.cells.All()) places.push_back({cell.x, cell.z, cell.floor});
+    return places;
+}
+
 // The surface in tiles against the same in one: no cell more or less, as many ways, and none much longer.
 void CheckSplit(const NavSource& source, const double side, const int across) {
     const BakedSurface whole = BakeSurface(source);
     const BakedSurface split = BakeSurface(Split(source, side, across));
     CHECK(split.tiles.size() > 1);
-    const auto places = [](const BakedSurface& surface) {
-        std::vector<std::tuple<int, int, double>> at;
-        for (const SurfaceCells::Cell& cell : surface.cells.All()) at.push_back({cell.x, cell.z, cell.floor});
-        return at;
-    };
-    CHECK(places(split) == places(whole));
+    CHECK(PlacesOf(split) == PlacesOf(whole));
     CheckSurface(split);
     CheckLines(split);
     CheckPaths(split, 1000);
@@ -529,6 +530,15 @@ TEST_CASE("nav tiles: a surface in tiles is the one in a single tile") {
     SUBCASE("steps, ledges, lintels and a wall") { CheckSplit(HumanSource(Mixed()), 2, 4); }
     // A wall whose side is a line: only the tile beyond it holds the wall.
     SUBCASE("a wall beyond a line") { CheckSplit(HumanSource({Ground(8), {{4, 0, 0}, {4.5, 3, 6}}}), 4, 2); }
+    SUBCASE("ground below 0") {
+        CheckSplit(HumanSource({{{0, -2, 0}, {8, -1, 8}}, {{3, -1, 3}, {5, 1, 5}}}), 4, 2);
+    }
+    // An L one cell wide once the body's radius is off it, its corner on the lines: two of the tiles have one cell each.
+    SUBCASE("a single cell in a tile's corner") {
+        NavSource source = HumanSource({{{4, -1, 4}, {10, 0, 5.5}}, {{4, -1, 5.5}, {5.5, 0, 10}}});
+        source.voxel.size = 0.5;
+        CheckSplit(source, 5, 2);
+    }
     // The ground goes on past every tile, and there is a square without one between them.
     SUBCASE("solids where no tile is") {
         const NavSource source = HumanSource(Mixed());
@@ -536,10 +546,63 @@ TEST_CASE("nav tiles: a surface in tiles is the one in a single tile") {
         sparse.tiling = {{{0, 0}, {0, 1}, {2, 0}}, 1.0, 1.0, 2.0};
         const BakedSurface surface = BakeSurface(sparse);
         CHECK(surface.tiles.size() == 3);
-        CHECK(surface.cells.All().size() == BakeSurface(source).cells.All().size());
+        CHECK(PlacesOf(surface) == PlacesOf(BakeSurface(source)));
         CheckSurface(surface);
         CheckPaths(surface, 1000);
     }
+}
+
+// Small worlds, so that lines cut off cells and corners of every kind.
+TEST_CASE("nav tiles: random worlds in tiles have the same cells, and as many ways") {
+    std::uint64_t state = 41;
+    const auto next = [&state](const std::uint32_t bound) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<std::uint32_t>((state >> 33) % bound);
+    };
+    int compared = 0;
+    int reached = 0;
+    for (int world = 0; world < 100; ++world) {
+        CAPTURE(world);
+        std::vector<Aabbd> solids{Ground(6)};
+        for (std::uint32_t i = 4 + next(10); i > 0; --i) {
+            const Math::Vec3d low{0.25 * next(24), 0.25 * next(6), 0.25 * next(24)};
+            const Math::Vec3d size{0.25 * (1 + next(8)), 0.25 * (1 + next(6)), 0.25 * (1 + next(8))};
+            solids.push_back({low, {std::min(6.0, low.x + size.x), low.y + size.y, std::min(6.0, low.z + size.z)}});
+        }
+        NavSource source = HumanSource(solids);
+        source.voxel = {0.25, 0.125};
+        const NavSource parts = Split(source, 1.5, 4);
+        // Recast refuses few of them, whole or in parts.
+        if (!BakeNav(source).has_value() || !BakeNav(parts).has_value()) continue;
+        ++compared;
+        const BakedSurface whole = BakeSurface(source);
+        const BakedSurface split = BakeSurface(parts);
+        CHECK(PlacesOf(split) == PlacesOf(whole));
+        CheckLines(split);
+        SurfacePoints points(whole, 5);
+        Nav::PathSearch search;
+        for (int i = 0; i < 50; ++i) {
+            const Math::Vec3 start = points.Next();
+            const Math::Vec3 goal = points.Next();
+            const auto one = Nav::FindPath(whole.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+            const auto other = Nav::FindPath(split.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+            REQUIRE(one.has_value());
+            REQUIRE(other.has_value());
+            CHECK(one->end == other->end);
+            if (one->end == Nav::PathEnd::Goal) ++reached;
+        }
+    }
+    CHECK(compared > 90);
+    CHECK(reached > 1000);
+}
+
+// The space between two far squares holds nothing, so it is no part of a tile's size.
+TEST_CASE("nav tiles: a tile is as large as what stands in it") {
+    NavSource source = HumanSource({Ground(8), {{2560, -1, 0}, {2568, 0, 8}}});
+    source.tiling = {{{0, 0}, {20, 0}}, 0.0, 0.0, 128.0};
+    const auto baked = BakeNav(source);
+    REQUIRE_MESSAGE(baked.has_value(), (baked ? std::string() : baked.error().message));
+    CHECK(baked->tiles.size() == 2);
 }
 
 TEST_CASE("nav tiles: a tile nobody can stand in is not written") {
@@ -598,7 +661,7 @@ TEST_CASE("nav tiles: a column of cells is the tile's of its square, or of the n
 namespace {
 
 // Two tiles of 4 x 4 cells, one floor each, that meet at x = 4.
-std::vector<NavParts::CutTile> TwoTiles(const int heightAcross, const int ceiling) {
+std::vector<NavParts::CutTile> TwoTiles(const int heightAcross) {
     std::vector<NavParts::CutTile> tiles(2);
     for (int t = 0; t < 2; ++t) {
         NavParts::CutTile& tile = tiles[static_cast<std::size_t>(t)];
@@ -610,43 +673,54 @@ std::vector<NavParts::CutTile> TwoTiles(const int heightAcross, const int ceilin
         tile.document.floors = {{0, 1, 2, 3}};
         tile.document.polygonFloors = {{0}};
         tile.regions = {1};
-        for (int z = 0; z < 4; ++z) tile.border.push_back({{t == 0 ? 3 : 4, y, z}, 1, ceiling});
+        for (int z = 0; z < 4; ++z) {
+            const Math::Vec3i first{3, 0, z};
+            const Math::Vec3i second{4, heightAcross, z};
+            tile.exits.push_back(t == 0 ? Recast::WalkableExit{first, 1, second} : Recast::WalkableExit{second, 1, first});
+        }
     }
     return tiles;
 }
 
-std::vector<Nav::NavSeam> SeamsOf(std::vector<NavParts::CutTile> tiles) {
+Result<std::vector<Nav::NavSeam>> SeamsOf(std::vector<NavParts::CutTile> tiles) {
     const auto cut = NavParts::TileCut::Of({{{0, 0}, {1, 0}}, 0.0, 0.0, 0.5}, {0.125, 0.0625}, {{0, 0, 0}, {8, 60, 4}});
     REQUIRE(cut.has_value());
-    // 29 high, with steps of 8.
-    NavParts::AddSeams(tiles, *cut, {2, 29, 8});
+    if (const auto added = NavParts::AddSeams(tiles, *cut); !added) return Base::Err(added.error());
     CHECK(tiles[1].document.seams.empty());
     return tiles[0].document.seams;
 }
 
 } // namespace
 
-TEST_CASE("nav seams: cells beside each other are joined within a step and with room over both, a piece a floor") {
+TEST_CASE("nav seams: cells beside each other that go on are one piece a floor") {
     const std::vector<Nav::NavSeam> whole{{{1, 0}, {{0, 0, {4, 0}, {4, 4}}}}};
-    CHECK(SeamsOf(TwoTiles(0, 60)) == whole);
-    CHECK(SeamsOf(TwoTiles(8, 60)) == whole);
-    CHECK(SeamsOf(TwoTiles(9, 60)).empty());
-    CHECK(SeamsOf(TwoTiles(8, 37)) == whole);
-    CHECK(SeamsOf(TwoTiles(8, 36)).empty());
+    CHECK(SeamsOf(TwoTiles(0)).value() == whole);
+    CHECK(SeamsOf(TwoTiles(8)).value() == whole);
 
     // The first tile's floor in two halves, one a cell higher.
-    std::vector<NavParts::CutTile> halves = TwoTiles(0, 60);
+    std::vector<NavParts::CutTile> halves = TwoTiles(0);
     Nav::NavTileDocument& document = halves[0].document;
     document.vertices.insert(document.vertices.end(), {{0, 0, 2}, {4, 0, 2}, {0, 1, 2}, {4, 1, 2}, {4, 1, 4}, {0, 1, 4}});
     document.floors = {{0, 1, 5, 4}, {6, 7, 8, 9}};
     document.polygonFloors = {{0, 1}};
-    halves[0].border[2].at.y = 1;
-    halves[0].border[3].at.y = 1;
-    CHECK(SeamsOf(halves) == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 2}}, {0, 0, {4, 2}, {4, 4}}}}});
-    // A cell in the middle nobody can stand on.
-    std::vector<NavParts::CutTile> gap = TwoTiles(0, 60);
-    gap[1].border.erase(gap[1].border.begin() + 1);
-    CHECK(SeamsOf(gap) == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 1}}, {0, 0, {4, 2}, {4, 4}}}}});
+    for (const std::size_t z : {std::size_t{2}, std::size_t{3}}) halves[0].exits[z].from.y = halves[1].exits[z].to.y = 1;
+    CHECK(SeamsOf(halves).value() == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 2}}, {0, 0, {4, 2}, {4, 4}}}}});
+    // A cell in the middle that does not go on.
+    std::vector<NavParts::CutTile> gap = TwoTiles(0);
+    for (NavParts::CutTile& tile : gap) tile.exits.erase(tile.exits.begin() + 1);
+    CHECK(SeamsOf(gap).value() == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 1}}, {0, 0, {4, 2}, {4, 4}}}}});
+}
+
+// With too little of what is round it, a tile decides otherwise than its neighbour. Then no seam is better than a wrong one.
+TEST_CASE("nav seams: tiles that do not say the same of a cell are refused, with the cell") {
+    for (const std::size_t tile : {std::size_t{0}, std::size_t{1}}) {
+        std::vector<NavParts::CutTile> tiles = TwoTiles(0);
+        tiles[tile].exits.erase(tiles[tile].exits.begin() + 1);
+        const auto seams = SeamsOf(tiles);
+        REQUIRE_FALSE(seams.has_value());
+        CHECK(seams.error().code == ErrorCode::BuildRefused);
+        CHECK(seams.error().detail == (tile == 0 ? "tile (0, 0), cell (3, 0, 1)" : "tile (1, 0), cell (4, 0, 1)"));
+    }
 }
 
 TEST_CASE("nav files: a map folder is baked, read again and known to be out of date after any change") {

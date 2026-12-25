@@ -53,13 +53,46 @@ PolygonsAtSides PolygonsBesideOthers(const CutTile& tile, const std::size_t inde
 }
 
 // The floor of a polygon a cell is in. Those the bake makes are rectangles from their first corner to their third.
-std::uint32_t FloorOf(const Nav::NavTileDocument& document, const std::uint32_t polygon, const Math::Vec3i cell) {
-    const std::vector<std::uint32_t>& floors = document.polygonFloors[polygon];
-    return *std::find_if(floors.begin(), floors.end() - 1, [&](const std::uint32_t floor) {
+std::optional<std::uint32_t> FloorOf(const Nav::NavTileDocument& document, const std::uint32_t polygon, const Math::Vec3i cell) {
+    for (const std::uint32_t floor : document.polygonFloors[polygon]) {
         const Math::Vec3i low = document.vertices[document.floors[floor][0]];
         const Math::Vec3i high = document.vertices[document.floors[floor][2]];
-        return low.y == cell.y && low.x <= cell.x && cell.x < high.x && low.z <= cell.z && cell.z < high.z;
-    });
+        if (low.y == cell.y && low.x <= cell.x && cell.x < high.x && low.z <= cell.z && cell.z < high.z) return floor;
+    }
+    return std::nullopt;
+}
+
+std::size_t SideTo(const Math::Vec3i from, const Math::Vec3i to) {
+    const Math::Vec2i across{to.x - from.x, to.z - from.z};
+    return static_cast<std::size_t>(std::find_if(kSides.begin(), kSides.end(), [&](const Side& side) { return side.across == across; }) - kSides.begin());
+}
+
+// What a tile has where it goes on from a cell to one beside it.
+struct Edge final {
+    std::uint32_t polygon = 0;
+    std::uint32_t floor = 0;
+};
+
+// By the cell and the one it goes on to, each as x, y, z.
+using CellKey = std::tuple<std::int32_t, std::int32_t, std::int32_t>;
+using Edges = std::map<std::pair<CellKey, CellKey>, Edge>;
+CellKey KeyOf(const Math::Vec3i cell) { return {cell.x, cell.y, cell.z}; }
+
+Error NotMet(const Nav::NavTileKey tile, const Math::Vec3i cell) {
+    return BakeRefused("two tiles do not meet as their cells do: a fault of this tool, not of the map",
+                       TileName(tile) + ", cell (" + std::to_string(cell.x) + ", " + std::to_string(cell.y) + ", " + std::to_string(cell.z) + ")");
+}
+
+Result<Edges> EdgesOf(const CutTile& tile, const std::size_t index, const TileCut& cut) {
+    const PolygonsAtSides polygons = PolygonsBesideOthers(tile, index, cut);
+    Edges edges;
+    for (const Recast::WalkableExit& exit : tile.exits) {
+        const auto polygon = polygons.find({exit.from.x, exit.from.z, SideTo(exit.from, exit.to), exit.region});
+        const auto floor = polygon == polygons.end() ? std::nullopt : FloorOf(tile.document, polygon->second, exit.from);
+        if (!floor) return Base::Err(NotMet(tile.document.at, exit.from));
+        edges.emplace(std::pair{KeyOf(exit.from), KeyOf(exit.to)}, Edge{polygon->second, *floor});
+    }
+    return edges;
 }
 
 // One side of a cell a body can go over, seen from the tile the seam is written in.
@@ -96,41 +129,30 @@ std::vector<Nav::NavSeamPiece> PiecesOf(std::vector<Crossing> crossings) {
 
 } // namespace
 
-void AddSeams(std::vector<CutTile>& tiles, const TileCut& cut, const Recast::WalkableBody& body) {
-    std::vector<PolygonsAtSides> polygons;
-    std::map<std::pair<std::int32_t, std::int32_t>, std::vector<const CutTile::Border*>> columns;
+Result<void> AddSeams(std::vector<CutTile>& tiles, const TileCut& cut) {
+    std::vector<Edges> edges;
     for (std::size_t t = 0; t < tiles.size(); ++t) {
-        polygons.push_back(PolygonsBesideOthers(tiles[t], t, cut));
-        for (const CutTile::Border& cell : tiles[t].border) columns[{cell.at.x, cell.at.z}].push_back(&cell);
+        auto of = EdgesOf(tiles[t], t, cut);
+        if (!of) return Base::Err(std::move(of).error());
+        edges.push_back(std::move(*of));
     }
     for (std::size_t t = 0; t < tiles.size(); ++t) {
         // By the other tile. They are in key order, and so are the seams.
         std::map<std::size_t, std::vector<Crossing>> crossings;
-        for (const CutTile::Border& cell : tiles[t].border) {
-            for (std::size_t side = 0; side < kSides.size(); ++side) {
-                const Math::Vec2i column = Math::Vec2i{cell.at.x, cell.at.z} + kSides[side].across;
-                const auto beside = columns.find({column.x, column.y});
-                if (beside == columns.end()) continue;
-                const std::size_t other = cut.Owner(column.x, column.y);
-                if (other <= t) continue;
-                const auto here = polygons[t].find({cell.at.x, cell.at.z, side, cell.region});
-                // A cell by itself has no polygon: nobody can be sent there.
-                if (here == polygons[t].end()) continue;
-                for (const CutTile::Border* const next : beside->second) {
-                    const bool step = std::abs(next->at.y - cell.at.y) <= body.maxStep;
-                    const bool room = std::min(next->ceiling, cell.ceiling) - std::max(next->at.y, cell.at.y) >= body.height;
-                    if (!step || !room) continue;
-                    const auto there = polygons[other].find({column.x, column.y, Opposite(side), next->region});
-                    if (there == polygons[other].end()) continue;
-                    const Math::Vec2i from = Math::Vec2i{cell.at.x, cell.at.z} + kSides[side].begin;
-                    crossings[other].push_back({here->second, there->second, side, from.x * kSides[side].along.x + from.y * kSides[side].along.y,
-                                                FloorOf(tiles[t].document, here->second, cell.at),
-                                                FloorOf(tiles[other].document, there->second, next->at), from});
-                }
-            }
+        for (const Recast::WalkableExit& exit : tiles[t].exits) {
+            const std::size_t other = cut.Owner(exit.to.x, exit.to.z);
+            const auto across = edges[other].find({KeyOf(exit.to), KeyOf(exit.from)});
+            if (across == edges[other].end()) return Base::Err(NotMet(tiles[other].document.at, exit.to));
+            if (other < t) continue;
+            const Edge& here = edges[t].at({KeyOf(exit.from), KeyOf(exit.to)});
+            const std::size_t side = SideTo(exit.from, exit.to);
+            const Math::Vec2i from = Math::Vec2i{exit.from.x, exit.from.z} + kSides[side].begin;
+            crossings[other].push_back({here.polygon, across->second.polygon, side,
+                                        from.x * kSides[side].along.x + from.y * kSides[side].along.y, here.floor, across->second.floor, from});
         }
         for (auto& [other, over] : crossings) tiles[t].document.seams.push_back({tiles[other].document.at, PiecesOf(std::move(over))});
     }
+    return {};
 }
 
 } // namespace voxel_map_editor::NavParts

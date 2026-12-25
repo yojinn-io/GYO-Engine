@@ -3,7 +3,6 @@
 #include "JsonRules.hpp"
 #include "NavTexts.hpp"
 
-#include <regex>
 #include <utility>
 
 // A baked surface on disk: saved over the previous one, and checked against what it would be baked from.
@@ -15,7 +14,6 @@ using namespace NavParts;
 
 // The tiles an index lists under a name BakeNav gives, also an index of an older format this version no longer reads.
 std::vector<std::string> ListedTiles(const std::string_view indexText) {
-    static const std::regex kTileFile(std::string(kNavTileDirectory) + "/t_-?[0-9]+_-?[0-9]+_[0-9a-f]{16}\\.json");
     std::vector<std::string> files;
     const auto document = Json::Parse(indexText);
     if (!document) return files;
@@ -27,7 +25,7 @@ std::vector<std::string> ListedTiles(const std::string_view indexText) {
         const auto entry = tile.AsObject();
         if (!entry) continue;
         const auto file = Get(*entry, "file").AsString();
-        if (file && std::regex_match(std::string(*file), kTileFile)) files.emplace_back(*file);
+        if (file && IsTileFile(std::string(*file))) files.emplace_back(*file);
     }
     return files;
 }
