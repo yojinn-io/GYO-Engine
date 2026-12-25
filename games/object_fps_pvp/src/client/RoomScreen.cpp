@@ -232,6 +232,8 @@ Ui::UiBindings RoomBindings(const RoomState& state, const std::uint64_t self) {
     if (!state.room) {
         // (these come with the first read of the room)
         for (const char* id : {"team_rules", "map", "aim", "weapon", "pack"}) bindings.Set(id, std::string());
+        bindings.Set("has_map", false);
+        bindings.Set("no_map", true);
         for (const char* id : {"ready_count", "member_count", "capacity"}) bindings.Set(id, std::string("—"));
     }
     ShowRoom(state, self, bindings);

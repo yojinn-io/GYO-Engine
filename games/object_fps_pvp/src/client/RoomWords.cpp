@@ -45,6 +45,8 @@ std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& save) {
 void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings) {
     const std::string notTaken = "持ち込めません";
     bindings.Set("map", map.name);
+    bindings.Set("has_map", !map.name.empty());
+    bindings.Set("no_map", map.name.empty());
     bindings.Set("aim", MapAimText(map));
     bindings.Set("weapon", map.bringsCarried ? gear.weapon : notTaken);
     bindings.Set("pack", map.bringsCarried ? gear.pack : notTaken);
@@ -52,6 +54,7 @@ void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui:
 
 void ShowGameAhead(const ExpeditionChoice& map, const bool solo, GYO::Engine::Ui::UiBindings& bindings) {
     bindings.Set("has_map", !map.name.empty());
+    bindings.Set("no_map", map.name.empty() && !map.id.empty());
     bindings.Set("map", map.name);
     bindings.Set("mode", std::string(solo ? "シングルプレイ" : "マルチプレイ") +
                              (map.timeLimitSeconds ? "・制限時間 " + MinutesText(*map.timeLimitSeconds) + " 分" : std::string()));

@@ -48,6 +48,7 @@ struct SoloRoomState final {
 
 void ShowChosen(const SoloRoomState& state, Ui::UiBindings& bindings) {
     ShowMap(state.expeditions[state.map], state.gear, bindings);
+    bindings.Set("map", PickedMapText(state.expeditions, state.map));
 }
 
 K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::ResMut<SoloRoomState> state,

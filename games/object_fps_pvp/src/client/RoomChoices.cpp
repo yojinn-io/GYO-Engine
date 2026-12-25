@@ -22,9 +22,8 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
         const world::ExpeditionContent::Leg& first = expedition.legs.front();
         ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
                                 SoloTakesCarried(game, first.stage)};
-        // An id is not for the player: a map with no name yet is told by its number in the list.
-        choice.named = expedition.name != expedition.id;
-        if (!choice.named) choice.name = "マップ " + std::to_string(choices.expeditions.size() + 1);
+        // An id is not for the player.
+        if (choice.name == choice.id) choice.name.clear();
         for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
             // The time limit and the entry are the stage's, whichever team rule plays it.
             const world::RuleTables tables = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables;
@@ -41,6 +40,10 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
 
 bool SoloTakesCarried(const world::GameContent& game, const std::size_t stage) {
     return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.Takes();
+}
+
+std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, const std::size_t at) {
+    return maps[at].name.empty() ? std::to_string(at + 1) + " / " + std::to_string(maps.size()) : maps[at].name;
 }
 
 std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }

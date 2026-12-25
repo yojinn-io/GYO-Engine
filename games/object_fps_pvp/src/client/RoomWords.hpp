@@ -31,11 +31,12 @@ struct GearText final {
 // The save's record in a line (one that does not read: why).
 [[nodiscard]] std::string RecordText(const GYO::Engine::Base::Result<PlayerSave, SaveFailure>& save);
 
-// A room page's map and what the player brings there ("map", "aim", "weapon", "pack").
+// A room page's map and what the player brings there ("map", "has_map", "no_map", "aim", "weapon", "pack"; no_map: it has no name,
+// and its line is not there).
 void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings);
 
-// What a loading page says of the game ahead ("map", "mode", "has_extraction"; "has_map": whether the map is known -- not
-// after a direct connect, which the Match tells the map).
+// What a loading page says of the game ahead ("map", "mode", "has_extraction"; "has_map": the map has a name; "no_map":
+// it is known and has none; neither after a direct connect, which the Match tells the map).
 void ShowGameAhead(const ExpeditionChoice& map, bool solo, GYO::Engine::Ui::UiBindings& bindings);
 
 } // namespace object_fps_pvp::client

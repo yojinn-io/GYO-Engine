@@ -115,7 +115,7 @@
         },
         {
           "number": "520 177",
-          "map": "kiriyu_town_graybox",
+          "map": "—",
           "rules": "生存",
           "players": "1 / 4",
           "picked": false,
@@ -131,7 +131,7 @@
         },
         {
           "number": "812 256",
-          "map": "pvp_corners_v1",
+          "map": "—",
           "rules": "生存",
           "players": "3 / 4",
           "picked": false,
@@ -223,6 +223,16 @@
       "preview": "セーフハウス"
     },
     {
+      "id": "has_picked_map",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "no_picked_map",
+      "type": "boolean",
+      "preview": false
+    },
+    {
       "id": "picked_owner",
       "type": "string",
       "preview": "KAI"
@@ -256,6 +266,16 @@
       "id": "map",
       "type": "string",
       "preview": "セーフハウス"
+    },
+    {
+      "id": "has_map",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "no_map",
+      "type": "boolean",
+      "preview": false
     },
     {
       "id": "team_rules",
@@ -2113,6 +2133,38 @@
                       }
                     },
                     {
+                      "type": "panel",
+                      "id": "picked_picture_whole",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          32,
+                          130
+                        ],
+                        "size_delta": [
+                          528,
+                          366
+                        ]
+                      },
+                      "visible": {
+                        "binding": "no_picked_map"
+                      },
+                      "color": {
+                        "color": "picture"
+                      }
+                    },
+                    {
                       "type": "text",
                       "id": "picked_map",
                       "rect": {
@@ -2136,6 +2188,9 @@
                           528,
                           56
                         ]
+                      },
+                      "visible": {
+                        "binding": "has_picked_map"
                       },
                       "text": {
                         "binding": "picked_map"
@@ -3610,6 +3665,38 @@
               }
             },
             {
+              "type": "panel",
+              "id": "new_picture_whole",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  148
+                ],
+                "size_delta": [
+                  656,
+                  444
+                ]
+              },
+              "visible": {
+                "binding": "no_map"
+              },
+              "color": {
+                "color": "picture"
+              }
+            },
+            {
               "type": "text",
               "id": "new_map",
               "rect": {
@@ -3633,6 +3720,9 @@
                   656,
                   56
                 ]
+              },
+              "visible": {
+                "binding": "has_map"
               },
               "text": {
                 "binding": "map"

@@ -560,12 +560,18 @@ struct Setup final {
     }
 };
 
-// What the pages call the map of an installed expedition: its name, or without one (its id again) its number in the list.
-std::string MapLabel(const std::string& id) {
+// The name an installed expedition has for the player: empty where its file repeats the id.
+std::string MapName(const std::string& id) {
     const auto& installed = ShippedContent()->expeditions;
     const auto found = std::ranges::find(installed, id, &PW::ExpeditionContent::id);
     REQUIRE(found != installed.end());
-    return found->name != id ? found->name : "マップ " + std::to_string(found - installed.begin() + 1);
+    return found->name != id ? found->name : std::string();
+}
+// What a page that picks a map says of it: its name, or without one its place in the list.
+std::string MapLabel(const std::string& id) {
+    const auto& installed = ShippedContent()->expeditions;
+    const auto at = std::ranges::find(installed, id, &PW::ExpeditionContent::id) - installed.begin();
+    return MapName(id).empty() ? std::to_string(at + 1) + " / " + std::to_string(installed.size()) : MapName(id);
 }
 
 // The pause's way out: its third button, after 続ける (the focus is on it as the pause opens) and the overlay's switch.
@@ -4599,7 +4605,9 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK(setup.Screen().room == 3);
     CHECK(Asked(gateway, "POST", "/v1/rooms"));
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == MapLabel(picked.id); }), "[pvp-room-map] " << setup.Binding("map"));
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Binding("team_rules").empty(); }));
+    CHECK_MESSAGE(setup.Binding("map") == MapName(picked.id), "[pvp-room-map] " << setup.Binding("map"));
+    CHECK_MESSAGE(PageBinding(setup, "room", "has_map") == (MapName(picked.id).empty() ? "false" : "true"), "[pvp-room-map] its line");
     // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
     // Ready (the first button), then start (the second): the game, connected where the started room says.
@@ -5565,7 +5573,7 @@ TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked
     FakeGateway gateway;
     auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
     CHECK_MESSAGE((setup->Binding("rooms_found") == "2" && setup->Binding("rooms_joinable") == "1"), "[pvp-lobby-counts]");
-    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == MapLabel("pvp_corners_v1"), "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
+    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == (MapName("pvp_corners_v1").empty() ? "—" : MapName("pvp_corners_v1")), "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "rules") == "生存", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "rules"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "players") == "4 / 4", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "players"));
     CHECK_MESSAGE(PageBinding(*setup, "lobby", "can_join") == "false", "[pvp-lobby-full]");
@@ -12454,9 +12462,9 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
     // The raid's arena has no name for the player yet: no line for it, the title in the middle of the room it leaves.
-    const auto raidName = MapLabel("kiriyu_extraction_250m");
-    const bool named = raidName == ShippedContent()->expeditions[*ShippedContent()->FindExpedition("kiriyu_extraction_250m")].name;
-    CHECK_MESSAGE(setup.Binding("note") == (named ? raidName : ""), "[pvp-pause-map] " << setup.Binding("note"));
+    const std::string raidName = MapName("kiriyu_extraction_250m");
+    const bool named = !raidName.empty();
+    CHECK_MESSAGE(setup.Binding("note") == raidName, "[pvp-pause-map] " << setup.Binding("note"));
     CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
     CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
     PressWayOut(setup);
@@ -12598,7 +12606,8 @@ TEST_CASE("client: rooms: the owner is told what the room waits for; 開始 ligh
     setup.Press(I::KeyCode::Space);
     setup.Frames(2);
     CHECK_MESSAGE(Canvas(setup) == "starting", "[pvp-room-space-starts] " << Canvas(setup));
-    CHECK_MESSAGE(!setup.Binding("map").empty(), "[pvp-loading-map] " << setup.Binding("map"));
+    // The room's map is known here, whether it has a name (its line) or none.
+    CHECK_MESSAGE((PageBinding(setup, "starting", "has_map") == "true") != (PageBinding(setup, "starting", "no_map") == "true"), "[pvp-loading-map]");
 }
 
 TEST_CASE("client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is") {

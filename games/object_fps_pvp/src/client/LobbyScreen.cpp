@@ -182,7 +182,8 @@ void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
         const Room& room = *found[first + row];
         Ui::UiListItem item;
         item.fields["number"] = RoomNumberText(room.id);
-        item.fields["map"] = ExpeditionName(lobby.choices.expeditions, room.map);
+        const std::string map = ExpeditionName(lobby.choices.expeditions, room.map);
+        item.fields["map"] = map.empty() ? std::string("—") : map;
         item.fields["rules"] = TeamRulesText(lobby.choices.teamRules, room.teamRules);
         item.fields["players"] = PlayersText(room);
         item.fields["picked"] = room.id == lobby.picked;
@@ -205,7 +206,10 @@ void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("has_room", room != nullptr);
     bindings.Set("can_join", room != nullptr && !Full(*room));
     if (room == nullptr) return;
-    bindings.Set("picked_map", ExpeditionName(lobby.choices.expeditions, room->map));
+    const std::string map = ExpeditionName(lobby.choices.expeditions, room->map);
+    bindings.Set("picked_map", map);
+    bindings.Set("has_picked_map", !map.empty());
+    bindings.Set("no_picked_map", map.empty());
     bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : std::string("—"));
     bindings.Set("picked_players", PlayersText(*room));
     bindings.Set("picked_rules", TeamRulesText(lobby.choices.teamRules, room->teamRules));
@@ -213,7 +217,9 @@ void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
 
 void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {
     const ExpeditionChoice& map = lobby.choices.expeditions[lobby.map];
-    bindings.Set("map", map.name);
+    bindings.Set("map", PickedMapText(lobby.choices.expeditions, lobby.map));
+    bindings.Set("has_map", !map.name.empty());
+    bindings.Set("no_map", map.name.empty());
     bindings.Set("team_rules", lobby.choices.teamRules[lobby.teamRules].name);
     bindings.Set("has_time_limit", map.timeLimitSeconds.has_value());
     bindings.Set("time_limit", map.timeLimitSeconds ? MinutesText(*map.timeLimitSeconds) : std::string());

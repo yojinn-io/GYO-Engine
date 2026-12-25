@@ -3084,7 +3084,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     // begins on it; none: no name for the player.
     std::string here;
     for (const ExpeditionChoice& choice : maps) {
-        if (choice.named && choice.arena == options.content->game->arenas[played].id) here = choice.name;
+        if (!choice.name.empty() && choice.arena == options.content->game->arenas[played].id) here = choice.name;
     }
     setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);

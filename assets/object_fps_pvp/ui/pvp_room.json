@@ -160,6 +160,16 @@
       "preview": "セーフハウス"
     },
     {
+      "id": "has_map",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "no_map",
+      "type": "boolean",
+      "preview": false
+    },
+    {
       "id": "aim",
       "type": "string",
       "preview": "物資を集めて、15 分以内に撤離する"
@@ -1446,6 +1456,38 @@
                 },
                 {
                   "type": "panel",
+                  "id": "picture_whole",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      24
+                    ],
+                    "size_delta": [
+                      456,
+                      232
+                    ]
+                  },
+                  "visible": {
+                    "binding": "no_map"
+                  },
+                  "color": {
+                    "color": "picture"
+                  }
+                },
+                {
+                  "type": "panel",
                   "id": "players_tag",
                   "rect": {
                     "anchor_min": [
@@ -1539,6 +1581,9 @@
                       440,
                       56
                     ]
+                  },
+                  "visible": {
+                    "binding": "has_map"
                   },
                   "text": {
                     "binding": "map"

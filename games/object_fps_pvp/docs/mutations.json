@@ -2299,11 +2299,11 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
-   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"aim\"",
-   "replace": "    bindings.Set(\"aim\"",
+   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"has_map\", !map.name.empty());\n    bindings.Set(\"no_map\", map.name.empty());\n",
+   "replace": "    bindings.Set(\"has_map\", !map.name.empty());\n    bindings.Set(\"no_map\", map.name.empty());\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-room-map"
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-name"
   },
   {
    "id": "pvp-settings-physical-ignored",
@@ -8993,7 +8993,7 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "bindings.Set(\"map\", map.name);",
+   "find": "bindings.Set(\"map\", PickedMapText(lobby.choices.expeditions, lobby.map));",
    "replace": "bindings.Set(\"map\", map.id);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: a room's map*",
@@ -21123,13 +21123,13 @@
   },
   {
    "id": "pvp-pause-map-id",
-   "what": "the pause shows an arena's id where it has no name for the player",
+   "what": "the pause shows the arena by its id, not by its name",
    "guards": [
     "pvp-lobby-screens-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "if (choice.named && choice.arena ==",
-   "replace": "if (choice.arena ==",
+   "find": " here = choice.name;",
+   "replace": " here = choice.arena;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room",
    "expect": "pvp\\-pause\\-map"
@@ -21154,11 +21154,24 @@
     "pvp-lobby-screens-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
-   "find": "choice.named = expedition.name != expedition.id;",
-   "replace": "choice.named = true;",
+   "find": "        if (choice.name == choice.id) choice.name.clear();\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is",
    "expect": "pvp\\-map\\-no\\-id"
+  },
+  {
+   "id": "pvp-picked-map-no-place",
+   "what": "a map without a name is picked with nothing that tells it from the others",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "return maps[at].name.empty() ? ",
+   "replace": "return false ? ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is",
+   "expect": "pvp\\-solo\\-arrows"
   },
   {
    "id": "pvp-room-name-short",
