@@ -200,6 +200,8 @@ struct SimControls final {
     std::uint64_t exitTick = 0;                  // ... since this step: the press went to it (or was dropped there)
     std::uint32_t stopsAsked = 0;                // StepInput::stopsAsked as the steps have it
     std::uint64_t stopTick = 0;                  // ... since this step
+    std::uint32_t searchesAsked = 0;             // StepInput::searchesAsked as the steps have it
+    std::uint64_t searchTick = 0;                // ... since this step
 };
 
 // The game's own numbers (not master's): 200 ms is four frames at 20 frames a second (taken here as the lowest rate
@@ -793,6 +795,10 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules,
     if (stops) {
         state.stopsAsked = step.stopsAsked;
         state.stopTick = tick;
+    }
+    if (step.searchesAsked != state.searchesAsked) {
+        state.searchesAsked = step.searchesAsked;
+        state.searchTick = tick;
     }
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
@@ -2587,6 +2593,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     const SimControls& sent = *world.Resource<SimControls>();
     if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view.exitsAnswered = sent.exitsAsked;
     if (view.latestConfirmed.value_or(view.tick) >= sent.stopTick) view.stopsAnswered = sent.stopsAsked;
+    if (view.latestConfirmed.value_or(view.tick) >= sent.searchTick) view.searchesAnswered = sent.searchesAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
     const auto* link = Find<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
@@ -2642,20 +2649,19 @@ WorldSnapshot SnapshotOf(K::World& world) {
     return snapshot;
 }
 
-// A search that goes on with no page to show it is to stop: the inventory was closed, whatever closed it, or did not open
-// (the pause came before the answer to E). Asked again when the Match answered and goes on with it: the press may be lost.
+// A search that goes on and is not of what was opened (Opened) is to stop, for no page shows it: the inventory was closed,
+// whatever closed it, or did not open (the pause came before the answer to E; the Match took another holder than the one E
+// was pressed at). Asked again when the Match answered and goes on with it: the press may be lost. Not while an E is not
+// answered: the stop names no holder, and a step after that E it would end the search just begun.
 // Until it has answered, what is seen here is the search that ends: not shown.
 void StopUnseenSearch(K::World& world, const ClientView& view, InventorySnapshot& inventory) {
     if (inventory.searching.next == 0) return;
-    const auto* page = world.Resource<GamePageState>();
     const ClientControls& controls = *world.Resource<ClientControls>();
     if (controls.stopsAsked == view.stopsAnswered) {
-        if (page == nullptr || page->Current() == GamePage::Inventory || controls.searchAsked != 0) return;
+        if (inventory.searching.holder == world.Resource<Opened>()->target || controls.searchesAsked != view.searchesAnswered) return;
         ++world.ResourceMut<ClientControls>()->stopsAsked;
     }
-    inventory.searching = {};
-    inventory.searched.clear();
-    inventory.corpse = inventory.chest = false;
+    HideSearched(inventory);
 }
 
 // ---- The Frame World's exchange: in applies the picture, out adds the controls.
@@ -2726,8 +2732,11 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
     if (auto* shown = world.ResourceMut<ShownInventory>()) {
-        shown->inventory = snapshot->inventory;
-        StopUnseenSearch(world, snapshot->view, shown->inventory);
+        InventorySnapshot now = snapshot->inventory;
+        StopUnseenSearch(world, snapshot->view, now);
+        const K::EntityId opened = world.Resource<Opened>()->target;
+        shown->gone = Searches(shown->inventory, opened) && !Searches(now, opened);
+        if (!shown->gone) shown->inventory = std::move(now);
     }
     ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
@@ -3123,6 +3132,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(FocusCard{});
         world.SetResource(InterfaceLines{options.content->presentation->lines});
         world.SetResource(ShownInventory{});
+        world.SetResource(Opened{});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
         world.SetResource(ClientCharacters{});
@@ -3246,6 +3256,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.ready = readiness.ready;
         step.exitsAsked = controls.exitsAsked;
         step.stopsAsked = controls.stopsAsked;
+        step.searchesAsked = controls.searchesAsked;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<DeparturePhase>()->setOff;

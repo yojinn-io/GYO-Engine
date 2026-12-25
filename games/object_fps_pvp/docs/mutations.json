@@ -15411,8 +15411,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
-   "replace": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
+   "replace": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it*",
    "expect": "pvp-i4u-no-return"
@@ -15425,8 +15425,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {",
-   "replace": "    } else if (controls->tabPressed || controls->escapePressed) {",
+   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {",
+   "replace": "escapePressed || gone) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the own player's death*",
    "expect": "pvp-i4u-death-closes"
@@ -19985,21 +19985,21 @@
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "inventory.searching.holder == sought &&",
-   "replace": "inventory.searching.holder != 0 &&",
+   "find": "    const bool begun = Searches(shown->inventory, opened.Read().target);\n",
+   "replace": "    const bool begun = opened.Read().target != 0 && Searches(shown->inventory, shown->inventory.searching.holder);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the inventory's first frame is laid out for it*",
    "expect": "pvp\\-open\\-one\\-layout"
   },
   {
    "id": "pvp-open-asked-on",
-   "what": "the answer opens the inventory again after it was closed",
+   "what": "the answer opens the inventory after the pause came and went",
    "guards": [
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    controls->searchAsked = 0;\n",
-   "replace": "    static_cast<void>(controls);\n",
+   "find": "page->Current() != GamePage::Playing || (",
+   "replace": "(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the answer opens none",
    "expect": "pvp\\-open\\-left"
@@ -20128,7 +20128,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    inventory.searching = {};\n    inventory.searched.clear();\n",
+   "find": "    HideSearched(inventory);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the inventory closed on a search not done*",
@@ -20144,8 +20144,8 @@
    "find": "    if (inventory.searching.next == 0) return;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the inventory closed on a search not done*",
-   "expect": "pvp\\-stop\\-done"
+   "cases": "client: opened: a chest all found*",
+   "expect": "pvp\\-opened\\-again"
   },
   {
    "id": "pvp-stop-done-ends-by-added",
@@ -20193,11 +20193,128 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "page->Current() == GamePage::Inventory ||",
-   "replace": "page->Current() != GamePage::Playing ||",
+   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "replace": "        if (world.Resource<GamePageState>()->Current() != GamePage::Playing ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E at a pack\\, and the inventory or the pause*",
    "expect": "pvp\\-stop\\-sent"
+  },
+  {
+   "id": "pvp-opened-show-any",
+   "what": "the own page, open, turns into the holder searched last",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    const bool laid = LayOut(g, OnPage(*shown, *opened),",
+   "replace": "    const bool laid = LayOut(g, shown->inventory,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a pack all found and closed*",
+   "expect": "pvp\\-opened\\-tab"
+  },
+  {
+   "id": "pvp-opened-tab-keeps",
+   "what": "Tab leaves what E was pressed at to be opened",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (controls.Read().tabPressed) opened->target = 0;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack\\, then Tab*",
+   "expect": "pvp\\-opened\\-before\\-answer"
+  },
+  {
+   "id": "pvp-opened-stop-by-page",
+   "what": "a search is stopped by the page alone: under the own page another goes on",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "replace": "        if (world.Resource<GamePageState>()->Current() == GamePage::Inventory ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack\\, then Tab*",
+   "expect": "pvp\\-opened\\-unseen\\-ends"
+  },
+  {
+   "id": "pvp-opened-gone-stays",
+   "what": "what was opened gone, its page stays",
+   "guards": [
+    "pvp-opened-target-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "escapePressed || gone || !Own",
+   "replace": "escapePressed || !Own",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: the pack opened*",
+   "expect": "pvp\\-opened\\-gone"
+  },
+  {
+   "id": "pvp-opened-gone-own",
+   "what": "what was opened gone, the page is one's own before it closes",
+   "guards": [
+    "pvp-opened-target-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!shown->gone) shown->inventory = std::move(now);\n",
+   "replace": "        shown->inventory = std::move(now);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: the pack opened*",
+   "expect": "pvp\\-opened\\-gone"
+  },
+  {
+   "id": "pvp-opened-gone-at-once",
+   "what": "what was opened is taken as gone before the Match has taken the E",
+   "guards": [
+    "pvp-opened-target-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "shown->gone && SearchAnswered(*controls, *view)",
+   "replace": "shown->gone",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a pack all found\\, left*",
+   "expect": "pvp\\-opened\\-waits\\-answer"
+  },
+  {
+   "id": "pvp-opened-refused-kept",
+   "what": "an E the Match did not begin a search for still opens the holder later",
+   "guards": [
+    "pvp-opened-target-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "(SearchAnswered(*controls, *view) && !begun)",
+   "replace": "false",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack taken*",
+   "expect": "pvp\\-opened\\-forgotten"
+  },
+  {
+   "id": "pvp-opened-stop-early",
+   "what": "a stop is asked while an E is not answered",
+   "guards": [
+    "pvp-opened-target-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " || controls.searchesAsked != view.searchesAnswered) return;",
+   "replace": ") return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a chest while*",
+   "expect": "pvp\\-opened\\-not\\-stopped"
+  },
+  {
+   "id": "pvp-opened-left-kept",
+   "what": "the page closed is not forgotten and opens again",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    opened->target = 0;\n",
+   "replace": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    static_cast<void>(opened);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a chest all found*",
+   "expect": "pvp\\-opened\\-closed"
   },
   {
    "id": "hf-offset-unread",

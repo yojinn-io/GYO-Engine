@@ -220,6 +220,9 @@ struct ShownStash final {
 };
 constexpr K::EntityId kStashHolder = CarriedPlacer::kRoot - 1;
 
+struct ForgetOpenedSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ForgetOpened";
+};
 struct CloseInventorySystem final {
     static constexpr std::string_view kName = "object_fps_pvp.CloseInventory";
 };
@@ -522,17 +525,38 @@ void Follow(PageRoots& roots, const Ui::UiBindings& now) {
 // The real time in seconds (the tooltip's: a pause does not hold it).
 double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.elapsed) * 1e-9; }
 
-// Playing: Tab opens the inventory, and so does E at a loot chest, a corpse or a container on the ground (the same press
-// begins its search in the World; at the last the key let go before its hold: ClientControls::interactPressed), while the
-// own player is alive (not once set off: DepartureStaying). E opens it once the Match has begun that search, not at the
-// press: until then what the page shows is not known, and it would change its layout before the player's eyes; a search
-// the Match does not begin opens none.
+// Whether the Match has taken every E pressed at something to search. Until then what it searches may be from before that E.
+bool SearchAnswered(const ClientControls& controls, const ClientView& view) { return controls.searchesAsked == view.searchesAnswered; }
+
+// What E was pressed at is forgotten once no page will show it: the Match took the E and does not search it, or another
+// page came first. The inventory page forgets it as it is left (LeaveOpened).
+K::SystemResult ForgetOpened(K::Res<GamePageState> page, K::Res<ClientControls> controls, K::Res<ClientView> view, K::Res<ShownInventory> shown,
+                             K::ResMut<Opened> opened) {
+    const K::EntityId target = opened.Read().target;
+    if (target == 0 || page->Current() == GamePage::Inventory) return {};
+    const bool begun = Searches(shown->inventory, target) && !shown->gone;
+    if (page->Current() != GamePage::Playing || (SearchAnswered(*controls, *view) && !begun)) opened->target = 0;
+    return {};
+}
+
+// GamePage.Exit.Inventory.
+K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
+    opened->target = 0;
+    return {};
+}
+
+// Playing: Tab opens the inventory at one's own alone, E at a loot chest, a corpse or a container on the ground opens it at
+// that (Opened; the same press begins its search in the World; at the last the key let go before its hold:
+// ClientControls::interactPressed), while the own player is alive (not once set off: DepartureStaying). E opens it once the
+// Match has begun that search, not at the press: until then what the page shows is not known, and it would change its layout
+// before the player's eyes; a search the Match does not begin opens none. Tab over an E, of the same frame or not answered yet.
 // The inventory and going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame,
 // Tab opens none (and is not kept) until the authority has answered; answered and not set off (the others still to
 // come), it opens again.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
                               K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::Query<K::Read<PW::Corpse>> corpses,
-                              K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<GamePageRequest> page) {
+                              K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<Opened> opened,
+                              K::ResMut<GamePageRequest> page) {
     const ShownGroundItem* lying = card->target ? ground.Get<ShownGroundItem>(*card->target) : nullptr;
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
     if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
@@ -540,19 +564,22 @@ K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientV
     const bool searched = controls.Read().interactPressed && card->target &&
                           ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
                            corpses.Contains(*card->target));
-    if (searched) controls->searchAsked = *card->target;
-    const K::EntityId sought = controls.Read().searchAsked;
-    const InventorySnapshot& inventory = shown->inventory;
-    const bool begun = sought != 0 && inventory.searching.holder == sought && !inventory.searched.empty();
+    if (searched) {
+        ++controls->searchesAsked;
+        opened->target = *card->target;
+    }
+    if (controls.Read().tabPressed) opened->target = 0;
+    const bool begun = Searches(shown->inventory, opened.Read().target);
     const bool asked = controls.Read().tabPressed || begun;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};
 }
 
-// GamePage.Exit.Playing: a page came, whichever it is; an answer after it opens none.
-K::SystemResult ForgetSearchAsked(K::ResMut<ClientControls> controls) {
-    controls->searchAsked = 0;
-    return {};
+// What the page shows of the inventory: what is searched only when it is what was opened.
+InventorySnapshot OnPage(const ShownInventory& shown, const Opened& opened) {
+    InventorySnapshot page = shown.inventory;
+    if (!Searches(page, opened.target)) HideSearched(page);
+    return page;
 }
 
 // No gesture under way: where the pointer is stays known, and the ops asked still go, their items still waiting.
@@ -565,12 +592,12 @@ InventoryGesture Afresh(InventoryGesture& was) {
 }
 
 // GamePage.Enter.Inventory: no gesture under way; the page as the last picture has it.
-K::SystemResult EnterInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
-                               K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation,
+K::SystemResult EnterInventory(K::Res<ShownInventory> shown, K::Res<Opened> opened, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
+                               K::Res<PW::GameRules> rules, K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation,
                                K::Res<WT::RealTime> real, OverlayRoots roots) {
     InventoryGesture& g = gesture.Get();
     g = Afresh(g);
-    LayOut(g, shown->inventory, lines->lines, presentation->presentation->inventory.layout);
+    LayOut(g, OnPage(*shown, *opened), lines->lines, presentation->presentation->inventory.layout);
     Ui::UiBindings bindings = WithGestures(InventoryPageBindings(g, *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut,
                                            *presentation->presentation, RealSeconds(*real));
     SetCells(bindings, g.cells);
@@ -699,28 +726,30 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
     return {};
 }
 
-// Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so does the own
-// player's death; Esc with the count box open closes the box only, and during a drag ends the drag only (nothing asked).
+// Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so do the own player's
+// death and what was opened gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc
+// with the count box open closes the box only, and during a drag ends the drag only (nothing asked).
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).
 K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                               K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+                               K::Res<ShownInventory> shown, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+    const bool gone = shown->gone && SearchAnswered(*controls, *view);
     if (controls->escapePressed && gesture.Read().asking) {
         gesture->asking.reset();
     } else if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
-    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {
+    } else if (controls->tabPressed || controls->escapePressed || gone || !OwnAlive(*view, combats)) {
         page->Request(GamePage::Playing);
     }
     return {};
 }
 
 // Inventory: each frame the page follows the picture and the gestures.
-K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<InterfaceLines> lines, K::Res<ClientView> view, K::Res<PW::GameRules> rules,
-                              K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real,
-                              PageRoots roots) {
+K::SystemResult ShowInventory(K::Res<ShownInventory> shown, K::Res<Opened> opened, K::Res<InterfaceLines> lines, K::Res<ClientView> view,
+                              K::Res<PW::GameRules> rules, K::ResMut<InventoryGesture> gesture, LaidOut laidOut,
+                              K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, PageRoots roots) {
     InventoryGesture& g = gesture.Get();
-    const bool laid = LayOut(g, shown->inventory, lines->lines, presentation->presentation->inventory.layout);
+    const bool laid = LayOut(g, OnPage(*shown, *opened), lines->lines, presentation->presentation->inventory.layout);
     Ui::UiBindings bindings = WithGestures(InventoryPageBindings(g, *lines, *view, *rules), *lines, *rules, g, roots.Get<Ui::UiRootState>(kOverlay), laidOut,
                                            *presentation->presentation, RealSeconds(*real));
     if (laid) SetCells(bindings, g.cells);
@@ -900,15 +929,19 @@ bool ShowsWorld(K::Res<GameOrigin> origin) { return !origin->wearsCarried; }
 
 } // namespace
 
-void RegisterInventoryTypes(O::WorldSetup& setup) { setup.Registrar().Resource<ShownInventory>({.name = "object_fps_pvp.ShownInventory"}); }
+void RegisterInventoryTypes(O::WorldSetup& setup) {
+    setup.Registrar().Resource<ShownInventory>({.name = "object_fps_pvp.ShownInventory"});
+    setup.Registrar().Resource<Opened>({.name = "object_fps_pvp.Opened"});
+}
 
 void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const PresentationContent> presentation) {
     K::Registrar& r = setup.Registrar();
     r.Resource<InventoryGesture>({.name = "object_fps_pvp.InventoryGesture"});
     r.Resource<InventoryPresentation>({.name = "object_fps_pvp.InventoryPresentation"});
     r.Resource<ShownStash>({.name = "object_fps_pvp.ShownStash"});
-    r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
-    r.AddSystem<&ForgetSearchAsked>(OnState("object_fps_pvp.ForgetSearchAsked", SM::ExitScheduleName(GamePage::Playing)));
+    r.AddSystem<&ForgetOpened>(InUpdate(std::string(ForgetOpenedSystem::kName)));
+    r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {ForgetOpenedSystem{}}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    r.AddSystem<&LeaveOpened>(OnState("object_fps_pvp.LeaveOpened", SM::ExitScheduleName(GamePage::Inventory)));
     // Where the player wears the save's items the inventory page is one of the save, as the stash's: what the World has is
     // a copy, which only a change of the save changes.
     const auto entering = [](std::string name, const GamePage page, std::vector<K::ConditionRef> conditions) {
