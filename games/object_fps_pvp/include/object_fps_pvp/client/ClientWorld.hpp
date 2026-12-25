@@ -55,8 +55,8 @@
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena or team rule this Client has, or moved on
 //                                   to its next leg: the game again on it, on the same connection); a connection that timed out with the entry in the save: ResumeMatch; an
-//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again); none of it while the
-//                                   leave is being confirmed (GamePage::Leaving)
+//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again); while the leave is
+//                                   being confirmed (GamePage::Leaving) only the Match's next leg is followed
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready

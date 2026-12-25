@@ -905,6 +905,7 @@ TEST_CASE("world: keep seat: a player that extracts in the very frame its connec
     session.Close(1);
     session.Frames(20);
     REQUIRE(!match.Alive(goes));
+    REQUIRE_MESSAGE(Seated(match).settled.at(2).at(186).result == PW::RoundResult::Extracted, "[pvp-extract-line-dropped-own] settled");
     CHECK_MESSAGE(session.Driver(0).outs.empty(), "[pvp-extract-line-dropped-own] nobody else is told of the settlement");
     CHECK_MESSAGE(match.Alive(stays), "[pvp-extract-line-dropped-own]");
     REQUIRE_MESSAGE(Seated(match).byPeer.size() == 1U, "[pvp-extract-line-dropped-own] the other keeps its seat");

@@ -92,10 +92,6 @@ void LeaveGame(ScreenRequest& request, std::string why) { request.next = ScreenC
 // connection is judged by the flow (JudgeAttemptEnd), and the flow's give-up holds.
 bool Attempting(const GameOrigin& origin, const HandInState& state) { return origin.resume.has_value() && !state.answered; }
 
-// Whether the leave is being confirmed, or has begun (the page stays until the game is left): the screen is the player's
-// answer to change, so what would go to another screen by itself waits for it. ResumeMatch's own cancel does the same.
-bool LeaveAsked(const GamePageState& page) { return page.Current() == GamePage::Leaving; }
-
 // Whether this game's entry is in the save (written before its first hand-in, or the entry an attempt joins again).
 bool EntryInSave(const GameOrigin& origin, const HandInState& state) { return state.sent || origin.resume.has_value(); }
 
@@ -354,7 +350,7 @@ K::SystemResult CountOwnDeaths(K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCo
 // World: nothing of the save is handed in before the check (a Match of other content gets nothing). Without this
 // connection's receipt it is asked again every hand_in.resend_seconds, the same request and list; none within
 // hand_in.give_up_seconds of the first: ResumeMatch (the entry stays: a failure of the network, not the player's
-// leaving) -- not while the leave is being confirmed (LeaveAsked). Nothing more is sent once the player leaves.
+// leaving) -- not while the leave is being confirmed (GamePage::Leaving). Nothing more is sent once the player leaves.
 K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::Res<WT::RealTime> real,
                        K::Res<MultiDeaths> deaths, K::Res<LeaveState> leave, K::Res<GamePageState> page, K::ResMut<HandInState> state,
                        K::ResMut<ScreenRequest> request) {
@@ -409,7 +405,7 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
         return {};
     }
     const HandInState& asked = state.Read();
-    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && !LeaveAsked(*page)) {
+    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {
         request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, now, "Match から受け取りの返事がありません");
         return {};
     }
@@ -553,12 +549,14 @@ ScreenChange GameAgainOn(const GameOrigin& from, const std::string& arena, const
 // ResumeMatch (entrance 1; a Match that closed or refused it does not: back to the lobby, the entry kept). An attempt of a
 // ResumeMatch not answered yet: other content is over (EndResume); a connection's end is judged (JudgeAttemptEnd: over, or
 // ResumeMatch again); a map that did not load, ResumeMatch again.
-// Nothing of it while the leave is being confirmed (LeaveAsked): what ended the game is still there once the player goes
-// back, and a leave that began ends the game itself (LeaveByMenu).
+// While the leave is being confirmed (GamePage::Leaving) the screen is the player's to change: what ended the game is still
+// there once the player goes back. Not so the Match's next leg, which is followed all the same: the others there wait for
+// this player. A leave that began ends the game itself (LeaveByMenu), and follows nothing.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
                            K::Res<SoloEntry> solo, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GamePageState> page,
-                           K::ResMut<HandInState> handIn, K::ResMut<FrameNotes> notes, K::ResMut<ScreenRequest> request) {
-    if (request.Read().next || LeaveAsked(*page)) return {};
+                           K::Res<LeaveState> leave, K::ResMut<HandInState> handIn, K::ResMut<FrameNotes> notes, K::ResMut<ScreenRequest> request) {
+    if (request.Read().next || leave->started) return {};
+    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};
     const GameOrigin& from = *origin;
     const bool attempt = Attempting(from, handIn.Read());
     const std::string& mapFailure = !map->failure.empty() ? map->failure : sim->mapLoad.failure;
