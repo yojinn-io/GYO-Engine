@@ -131,7 +131,7 @@ Engine 機制
 - **音效補齊**（`v8-research-asset-inventory-q1-q5`，2026-12-03）：P1 的拔收槍、空扣、玩家死亡、撿起先由卡片程序合成佔位（照 `door_sounds.py`、固定 seed），使用者之後換檔；P2 的商人交流、交易、UI 按鈕、倉庫跟安全屋那一期做。空扣要先有「彈匣空時扣扳機」的遊戲行為。音量分組在遊戲層、背景音樂先 WAV 整段 loop，都不改 Engine。代號開卡時定，還沒開卡。
 - **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
 - **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。**2026-12-08 改**：不另開，由動畫 Profile 線（#460 研究）的 M4 吸收，具名持握＝Profile 狀態維度 equipment 的值（`-animation-profile-q1-q5` Q4）。
-- 新功能、未開卡：任務白板與任務系統、Boss、寶箱（I4 容器）、解謎。
+- 新功能、未開卡：Boss。任務白板與解謎 2026-12-26 研究完成、五題已定（`v8-product-pvp-quest-puzzle-q1-q5`），分批見 `feature-lines.zh-Hant.md`〈遊戲流程線〉；寶箱已做（#606、#615）。
 - 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉，歸屬未判）。
 
 ## 後續小事（卡片交來、還沒排）
@@ -315,6 +315,9 @@ Engine 機制
 | **`gyo.ui` 的滑軌加「不顯示數值」的設定**：Engine 的滑軌一定會畫出自己的值；值是 0～1 的比例又不顯示小數時，畫面上會多一個「0」（使用者 2026-12-26：「這個滑軌上面的數字是什麼。」）。要升格式版本；背包頁先在自己的資料裡藏起來〔會動到：`engine/modules/ui`、`games/object_fps_pvp` 的 `pvp_inventory.json`〕 | #622 核准頁（`v8-product-pvp-inventory-fullscreen`，2026-12-26） | 下一次改 `gyo.ui` 格式的批次 |
 | **離遠的人要不要繼續收到容器裡的變化**：丟下背包的人（或已經全部翻完的人）走遠後，別人從裡面拿東西，他的 Client 仍會收到變化；畫面不開就看不到〔會動到：`games/object_fps_pvp/src/world/`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
 | **撿走背包時就停止翻找，不再用 `TakenOffGround` 通知**：現在同一步裡 A 撿起又丟下、B 按 E 打開時，B 的翻找會馬上停，要再按一次（原本就有）〔會動到：`Search.cpp`、`MoveItems.cpp`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
+| **上繳的收據沒寫成時，倉庫頁還能動存檔的「身上」，同一批東西可能變成兩份**：存檔留著 `received: false` 的 `entry`，回安全屋把東西放進倉庫，重開程式續接那一局再撤離，Match 的清單會寫回來。連線剛好在那一刻斷掉才會發生；讀碼推得、沒有重現，先寫會失敗的測試再修〔會動到：`games/object_fps_pvp/src/client/` 的倉庫頁〕 | 任務與解謎的研究第 0.2 節 (e)（`v8-research-quest-puzzle`，2026-12-26） | `v8-product-pvp-extraction-coop` 處理跨段重連時，或 QB1（`v8-product-pvp-quest-core`）動工時，先到的那個 |
+| **怪物擊殺照種類累計，總數由它加出來**：只記總數的話，「打倒 5 隻某種怪物」的任務做不出來 | 任務與解謎的研究第 0.2 節 (c)（2026-12-26） | 結算頁第 2 個 PR（`v8-product-pvp-extraction-coop` 之後）寫宣告時 |
+| **物件互動第 4 批的宣告要看兩件**：開關帶自己的狀態與 `turned_on` 事件；門要轉過去的位置有人時，那次開門要求會直接消失（`src/world/Doors.cpp:85-97`），由謎題打開的門會永遠打不開 | 任務與解謎的研究第 0.2 節 (a)(d)（2026-12-26） | 物件互動第 4 批寫宣告時（`local_78c60fe3`） |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
