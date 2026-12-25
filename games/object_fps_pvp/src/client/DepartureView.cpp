@@ -123,6 +123,20 @@ void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R
     world.Insert(kCutsceneCamera, C::CameraView{});
     world.Insert(kCutsceneCamera, clear);
     world.Insert(kCutsceneCamera, C::Letterbox{});
+    // Around the letterboxed picture the window has the first camera's clear colour as it is, and the picture has its own
+    // through the brightness (SettingsInForce.hpp). So a camera of the world's kind goes first, over the whole window: it
+    // sees no layer (RevealUnderCover leaves it so) and has only its clear colour, the picture's, through the same.
+    world.Insert(kCutsceneSurround, at);
+    world.Insert(kCutsceneSurround, T::GlobalTransform{T::ToMatrix(at)});
+    world.Insert(kCutsceneSurround, R::RenderLayers{0});
+    camera.order = -1;
+    world.Insert(kCutsceneSurround, camera);
+    world.Insert(kCutsceneSurround, C::Camera3d{});
+    world.Insert(kCutsceneSurround, C::CameraTarget{});
+    world.Insert(kCutsceneSurround, projection);
+    world.Insert(kCutsceneSurround, C::ComputedCamera{});
+    world.Insert(kCutsceneSurround, C::CameraView{});
+    world.Insert(kCutsceneSurround, clear);
 }
 
 // Enter InCutscene: the gate bound and the timeline put on the cutscene's player from its start (revision 3, V2 A: the
@@ -140,6 +154,7 @@ K::SystemResult BeginCutscene(K::Res<ClientView> sim, K::Res<WA::AssetView> view
     player.timeline = run->timeline;
     commands.Insert(kCutscenePlayer, std::move(player));
     if (auto camera = cameras.GetMut<C::Camera>(kCutsceneCamera)) camera->active = true;
+    if (auto surround = cameras.GetMut<C::Camera>(kCutsceneSurround)) surround->active = true;
     eyes.ForEach([&cameras](const K::EntityId eye, const EyeCamera&) {
         if (auto camera = cameras.GetMut<C::Camera>(eye); camera && camera.Read().active) camera->active = false;
     });

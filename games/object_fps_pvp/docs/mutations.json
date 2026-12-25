@@ -21095,6 +21095,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings page: Q and E*",
    "expect": "pvp-settings-tab-rows"
+  },
+  {
+   "id": "pvp-settings-surround-stays-off",
+   "what": "the colour around the cutscene's picture is not the brightness's: its camera stays off",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (auto surround = cameras.GetMut<C::Camera>(kCutsceneSurround)) surround->active = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-surround-on"
+  },
+  {
+   "id": "pvp-settings-surround-always-on",
+   "what": "the camera of that colour is on in the game too",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    camera.order = -1;\n",
+   "replace": "    camera.order = -1;\n    camera.active = true;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-surround-off"
   }
  ]
 }

@@ -6689,7 +6689,7 @@ TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the
         CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-carried]");
         CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.05))), "[pvp-settings-picture-carried]");
     }
-    CHECK(cameras == 3);
+    CHECK(cameras == 4);
 }
 
 TEST_CASE("client: settings: the anti-aliasing and the brightness are on every camera of the game's world, and off it again; at the defaults on none") {
@@ -6703,7 +6703,7 @@ TEST_CASE("client: settings: the anti-aliasing and the brightness are on every c
     for (const K::EntityId id : setup.Client().Entities()) {
         if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) cameras.push_back(id);
     }
-    REQUIRE_MESSAGE(cameras.size() == 3, "the world's, the held weapon's and the cutscene's");
+    REQUIRE_MESSAGE(cameras.size() == 4, "the world's, the held weapon's, the cutscene's and the one of the colour around it");
     for (const K::EntityId id : cameras) {
         CAPTURE(id);
         const auto* msaa = setup.Client().Get<R::Msaa>(id);
@@ -9654,14 +9654,24 @@ K::EntityId Bound(K::World& world, const std::string_view name) {
     const auto* bindings = id != 0 ? world.Get<WTL::TimelineBindings>(id) : nullptr;
     return bindings != nullptr ? bindings->Find(name).value_or(0) : 0;
 }
-// The cameras on that draw the world (3D): before a departure, the own player's eye's (EyeCameras).
+// The cameras on that draw the world (3D, seeing a layer): before a departure, the own player's eye's (EyeCameras).
 std::vector<K::EntityId> WorldCamerasOn(K::World& world) {
     std::vector<K::EntityId> cameras;
     for (const K::EntityId id : world.Entities()) {
         const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
-        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active) cameras.push_back(id);
+        const auto* layers = world.Get<R::RenderLayers>(id);
+        const bool sees = layers == nullptr || layers->mask != 0;
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active && sees) cameras.push_back(id);
     }
     return cameras;
+}
+// The camera of the colour around the cutscene's picture: the 3D one drawn before the others (0: none).
+K::EntityId SurroundCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->order < 0) return id;
+    }
+    return 0;
 }
 // The cameras at the own player's eye, on or not.
 std::vector<K::EntityId> EyeCameras(K::World& world) {
@@ -10141,6 +10151,9 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     const std::vector<K::EntityId> eyes = EyeCameras(setup->Client());
     REQUIRE(!eyes.empty());
     REQUIRE(WorldCamerasOn(setup->Client()) == eyes);
+    const K::EntityId surround = SurroundCamera(setup->Client());
+    REQUIRE(surround != 0);
+    CHECK_MESSAGE(!setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-off] nothing but the game before the cutscene");
     HeldAssetThreads held(*setup);
     TapE(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120), "[pvp-depart-shot-plays] the gate's cutscene plays");
@@ -10153,6 +10166,15 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     REQUIRE(camera != 0);
     CHECK_MESSAGE(WorldCamerasOn(setup->Client()) == std::vector<K::EntityId>{camera},
                   "[pvp-depart-eyes-off] only the cutscene's camera draws the world, the cameras at the eye off");
+    // Around its letterboxed picture: the same colour, by a camera over the whole window which sees nothing.
+    CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-on]");
+    const auto* around = setup->Client().Get<R::ClearColorConfig>(surround);
+    const auto* behind = setup->Client().Get<R::ClearColorConfig>(camera);
+    REQUIRE((around != nullptr && behind != nullptr));
+    CHECK_MESSAGE((around->mode == R::ClearColorConfig::Mode::Custom && around->mode == behind->mode && around->color == behind->color),
+                  "[pvp-depart-surround-colour] the picture's own");
+    CHECK_MESSAGE((setup->Client().Get<R::RenderLayers>(surround)->mask == 0 && setup->Client().Get<GYO::Engine::Camera::Letterbox>(surround) == nullptr),
+                  "[pvp-depart-surround-whole] no layer, no letterbox");
     const K::EntityId shown = PlayerOf(setup->Client(), 1);
     REQUIRE(shown != 0);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return BodiesAt(setup->Client(), setup->Client().Get<PW::PlayerBody>(shown)->feet) > 0; }, 30),
