@@ -30,6 +30,8 @@ constexpr std::string_view kHelp =
     "  gyo_voxel_map_editor import-gox <file.gox> <grid> [--exclude-layer <pattern>]...\n"
     "                       [--block <RRGGBB>=<shape>]... [--cell-size <metres>]\n"
     "  gyo_voxel_map_editor synthesize building|km2-ground|km2-building <map-dir> [--size <cells>] [--grid <grid>]\n"
+    "  gyo_voxel_map_editor bake-nav   <map-dir> <settings> <bodies> <nav-dir>\n"
+    "  gyo_voxel_map_editor verify-nav <map-dir> <settings> <bodies> <nav-dir>\n"
     "  gyo_voxel_map_editor --help\n"
     "\n"
     "edit opens the window (the gui variant; with no command it opens with nothing\n"
@@ -55,8 +57,13 @@ constexpr std::string_view kHelp =
     "(256 x 48 x 256 cells), km2-ground and km2-building (--size x --size cells, 2000\n"
     "by default, a multiple of 16). --grid also writes the grid (source_sha256 is of\n"
     "that text). A km2 map takes gigabytes of memory and tens of seconds.\n"
+    "bake-nav bakes where a body can walk on a map: <settings> is the map's\n"
+    "<map>.nav.json, <bodies> the game's nav_bodies.json, and the data goes to\n"
+    "<nav-dir>/<body>/nav.json and its tile. verify-nav says whether that data is of\n"
+    "this map, these settings and this version of the tool.\n"
     "Exit status: 0 done, 1 an input the formats refuse, 2 usage, 3 a file could\n"
-    "not be read or written, 4 verify-map found a different map.\n";
+    "not be read or written, 4 verify-map found a different map or verify-nav data\n"
+    "that is out of date.\n";
 
 int Fail(const Error& error) {
     std::cerr << "error: " << Base::Describe(error) << '\n';
@@ -74,7 +81,7 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-// Whether voxel.verify_map's data says same false (it found a different map).
+// Whether a verify operation's data says same false (it found something else).
 bool Different(const std::string& data) {
     const auto document = GYO::Engine::Json::Parse(data);
     if (!document) return false;
@@ -85,7 +92,7 @@ bool Different(const std::string& data) {
 }
 
 // A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
-// operation's own error by Fail; its text on stdout, or verify-map's different map on stderr with 4.
+// operation's own error by Fail; its text on stdout, or what a verify command found different on stderr with 4.
 int Command(const std::string_view operation, const std::span<const std::string> words) {
     const OperationTable table = MakeOperationTable();
     const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
@@ -97,7 +104,7 @@ int Command(const std::string_view operation, const std::span<const std::string>
     if (!called) return Usage(Base::Describe(called.error()));
     if (!*called) return Fail(called->error());
     const auto& reply = **called;
-    if (operation == "voxel.verify_map" && Different(reply.data)) {
+    if (Different(reply.data)) {
         std::cerr << reply.text;
         return 4;
     }

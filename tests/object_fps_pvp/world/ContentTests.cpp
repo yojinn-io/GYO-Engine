@@ -12,32 +12,39 @@ namespace sim = object_fps_pvp::sim;
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
     // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.
-    const auto& shipped = *ShippedContent()->character;
+    const auto& shipped = ShippedContent()->characters;
     const std::uint64_t base = PW::CharacterDigest(shipped);
     CHECK(base == ShippedContent()->characterDigest);
     CHECK(PW::CharacterDigest(shipped) == base);
     const auto changed = [&](const auto& change) {
-        object_fps_pvp::character::CharacterRig rig = shipped;
-        change(rig);
-        return PW::CharacterDigest(rig);
+        object_fps_pvp::character::CharacterTable characters = shipped;
+        change(characters.kinds[characters.player]);
+        return PW::CharacterDigest(characters);
     };
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodyAssetId += "_other"; }) != base, "characterDigest: the body model's id");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.height += 0.01F; }) != base, "[pvp-character-digest-body] the body's height");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.radius += 0.01F; }) != base, "[pvp-character-digest-body] the body's radius");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.eyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the eye's height");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.crouchHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched body");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.crouchEyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched eye");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.movementAbility.movementSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the movement speed");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.movementAbility.crouchSpeedScale -= 0.1F; }) != base, "[pvp-character-digest-movement] the crouch speed scale");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.movementAbility.jumpSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the jump speed");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.movementAbility.sprintSpeedScale += 0.5F; }) != base, "[pvp-character-digest-movement] the sprint speed scale");
-    CHECK_MESSAGE(changed([](auto& rig) {
+    const auto modelChanged = [&](const auto& change) {
+        return changed([&](auto& kind) {
+            auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*kind.rig);
+            change(*rig);
+            kind.rig = rig;
+        });
+    };
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.bodyAssetId += "_other"; }) != base, "characterDigest: the body model's id");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.height += 0.01F; }) != base, "[pvp-character-digest-body] the body's height");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.radius += 0.01F; }) != base, "[pvp-character-digest-body] the body's radius");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.eyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the eye's height");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.crouchHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched body");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.bodySize.crouchEyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched eye");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->movementSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the movement speed");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->crouchSpeedScale -= 0.1F; }) != base, "[pvp-character-digest-movement] the crouch speed scale");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->jumpSpeed += 0.5F; }) != base, "[pvp-character-digest-movement] the jump speed");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.movementAbility->sprintSpeedScale += 0.5F; }) != base, "[pvp-character-digest-movement] the sprint speed scale");
+    CHECK_MESSAGE(modelChanged([](auto& rig) {
                       auto body = std::make_shared<GYO::Engine::Model::ModelData>(*rig.body);
                       body->nodes.back().rest.translation.y += 0.01F;
                       rig.body = body;
                   }) != base,
                   "characterDigest: the skeleton");
-    CHECK_MESSAGE(changed([](auto& rig) {
+    CHECK_MESSAGE(modelChanged([](auto& rig) {
                       for (auto& clip : rig.clips) {
                           for (auto& track : clip.tracks) {
                               if (!track.rotation.values.empty()) {
@@ -50,34 +57,34 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "characterDigest: the clips");
     // What picks the clips (the profile with the weapons' rules), where they are in the pool, the masks, and the equipment and
     // the weapon a player's holding means.
-    CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.front().priority += 1; }) != base, "[tp-digest-sets] characterDigest: a rule");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the rules' count");
-    CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.binding.clips[0], rig.binding.clips[1]); }) != base,
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.profile.rules.front().priority += 1; }) != base, "[tp-digest-sets] characterDigest: a rule");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.profile.rules.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the rules' count");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { std::swap(rig.binding.clips[0], rig.binding.clips[1]); }) != base,
                   "[tp-digest-sets] characterDigest: a clip's place in the pool");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.binding.masks[0][0] = 0.5F; }) != base, "[tp-digest-masks] characterDigest: a mask's weight");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.equipment.values[1] = rig.slots.equipment.values[0]; }) != base,
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.binding.masks[0][0] = 0.5F; }) != base, "[tp-digest-masks] characterDigest: a mask's weight");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.slots.equipment.values[1] = rig.slots.equipment.values[0]; }) != base,
                   "[tp-digest-sets] characterDigest: the equipment a holding means");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.weapon.values.pop_back(); }) != base,
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.slots.weapon.values.pop_back(); }) != base,
                   "[tp-digest-sets] characterDigest: the weapon each holding means");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.rules.shotSecondsByHolding[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
     // The default weapon and the fists' table (the set 3: HoldingOf the fists, the weapon table's third).
-    CHECK_MESSAGE(changed([](auto& rig) { rig.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
+    CHECK_MESSAGE(changed([](auto& kind) { kind.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
                   "[pvp-default-weapon-digest] characterDigest: the default weapon");
-    const auto fistsShot = GYO::Engine::Animation::FindRule(shipped.profile, "action.unarmed_shoot");
+    const auto fistsShot = GYO::Engine::Animation::FindRule(shipped.Player().rig->profile, "action.unarmed_shoot");
     REQUIRE(fistsShot.has_value());
-    REQUIRE(shipped.profile.rules[*fistsShot].source.clips.size() == 2U);
-    CHECK_MESSAGE(changed([&](auto& rig) {
+    REQUIRE(shipped.Player().rig->profile.rules[*fistsShot].source.clips.size() == 2U);
+    CHECK_MESSAGE(modelChanged([&](auto& rig) {
                       auto& punches = rig.profile.rules[*fistsShot].source.clips;
                       std::swap(punches[0], punches[1]);
                   }) != base,
                   "[tp-digest-fists] characterDigest: the fists' punches' order (the shot's clip picks by it)");
-    CHECK_MESSAGE(changed([&](auto& rig) { rig.profile.rules[*fistsShot].source.clips.pop_back(); }) != base,
+    CHECK_MESSAGE(modelChanged([&](auto& rig) { rig.profile.rules[*fistsShot].source.clips.pop_back(); }) != base,
                   "[tp-digest-fists] characterDigest: one punch fewer");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.rules.shotSecondsByHolding[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
+    CHECK_MESSAGE(modelChanged([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
     using Shape = object_fps_pvp::character::HitShapeDefinition;
-    const auto shapeChanged = [&](const auto& change) { return changed([&](auto& rig) { change(rig.hitShapes.back()); }) != base; };
+    const auto shapeChanged = [&](const auto& change) { return changed([&](auto& kind) { change(kind.hitShapes.back()); }) != base; };
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.part = PartNamed("head"); }), "[lt-digest-shape] its part");
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.kind = Shape::Kind::Box; }), "[lt-digest-shape] its kind");
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.bones.reset(); }), "[lt-digest-shape] on the entity, not the bones");
@@ -85,17 +92,17 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.offset.x += 0.1F; }), "[lt-digest-shape] its offset");
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.offsetTo.x += 0.1F; }), "[lt-digest-shape] its other end");
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.half.y += 0.1F; }), "[lt-digest-shape] its half extents");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.labelShape.reset(); }) != base, "[lt-digest-shape] what the name hangs from");
+    CHECK_MESSAGE(changed([](auto& kind) { kind.labelShape.reset(); }) != base, "[lt-digest-shape] what the name hangs from");
     // Nothing given is not the first of what can be given.
-    CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().bones.reset(); }) !=
-                      changed([](auto& rig) { rig.hitShapes.back().bones = Shape::Bones{0, 0}; }),
+    CHECK_MESSAGE(changed([](auto& kind) { kind.hitShapes.back().bones.reset(); }) !=
+                      changed([](auto& kind) { kind.hitShapes.back().bones = Shape::Bones{0, 0}; }),
                   "[lt-digest-none] on the entity, or on the first bone");
     for (const std::size_t label : {0U, 1U}) {
         CAPTURE(label);
-        CHECK_MESSAGE(changed([](auto& rig) { rig.labelShape.reset(); }) != changed([&](auto& rig) { rig.labelShape = label; }),
+        CHECK_MESSAGE(changed([](auto& kind) { kind.labelShape.reset(); }) != changed([&](auto& kind) { kind.labelShape = label; }),
                       "[lt-digest-none] no label, or on this shape");
     }
-    CHECK_MESSAGE(changed([](auto& rig) { rig.parts.list[0].maximumHp.reset(); }) != changed([](auto& rig) { rig.parts.list[0].maximumHp = 0; }),
+    CHECK_MESSAGE(changed([](auto& kind) { kind.parts.list[0].maximumHp.reset(); }) != changed([](auto& kind) { kind.parts.list[0].maximumHp = 0; }),
                   "[lt-digest-none] no HP of its own, or none left");
 }
 
@@ -139,22 +146,22 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     std::string error;
     const auto shipped = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK(shipped->character->bodySize == ShippedContent()->character->bodySize);
-    CHECK(shipped->character->scale == ShippedContent()->character->scale);
-    folder.Character("8", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    CHECK(shipped->characters.Player().bodySize == ShippedContent()->characters.Player().bodySize);
+    CHECK(shipped->characters.Player().rig->scale == ShippedContent()->characters.Player().rig->scale);
+    folder.Character("9", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
-    const object_fps_pvp::sim::BodySize& body = tall->character->bodySize;
+    const object_fps_pvp::sim::BodySize& body = tall->characters.Player().bodySize;
     CHECK_MESSAGE(body.height == 2.7F, "[pvp-character-body-read] " << body.height);
     CHECK(body.radius == 0.3F);
     CHECK(body.eyeHeight == 2.4F);
     CHECK(body.crouchHeight == 1.5F);
     CHECK(body.crouchEyeHeight == 1.3F);
     // The model is scaled to the body's height: 1.5 times the shipped scale.
-    CHECK_MESSAGE(tall->character->scale == doctest::Approx(ShippedContent()->character->scale * 1.5F), "[pvp-character-scale] " << tall->character->scale);
+    CHECK_MESSAGE(tall->characters.Player().rig->scale == doctest::Approx(ShippedContent()->characters.Player().rig->scale * 1.5F), "[pvp-character-scale] " << tall->characters.Player().rig->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("8", R"({"eye_height": 2})");
+    folder.Character("9", R"({"height": 1.8, "radius": 0.25, "eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -180,6 +187,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     folder.Character("7", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 7 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 8 did not say how the character moves: not read as version 9.
+    folder.Character("8", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 8 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 
 TEST_CASE("world: the character's movement is read from its file into the rig and the rules; it is the character's digest, not the rules'") {
@@ -187,23 +198,23 @@ TEST_CASE("world: the character's movement is read from its file into the rig an
     std::string error;
     const auto shipped = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK(shipped->character->movementAbility == ShippedContent()->character->movementAbility);
-    folder.CharacterMovement(R"({"movement_speed": 4.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
+    CHECK(shipped->characters.Player().movementAbility == ShippedContent()->characters.Player().movementAbility);
+    folder.CharacterMovement(R"({"mode": "walk", "movement_speed": 4.5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 2})");
     const auto fast = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(fast.has_value(), error);
-    const object_fps_pvp::sim::MovementAbility& ability = fast->character->movementAbility;
+    const object_fps_pvp::sim::MovementAbility& ability = *fast->characters.Player().movementAbility;
     CHECK_MESSAGE(ability.movementSpeed == 4.5F, "[pvp-character-movement-read] " << ability.movementSpeed);
     CHECK(ability.crouchSpeedScale == 0.25F);
     CHECK(ability.jumpSpeed == 6.0F);
     CHECK(ability.sprintSpeedScale == 2.0F);
     // The World plays it: GameRulesOf copies it with the body.
     const PW::PlayedRules played = fast->RulesOf(PW::WorldEnd::Match, 0, 0);
-    CHECK_MESSAGE(PW::GameRulesOf(*fast, played.tables, 0).movementAbility == ability, "[pvp-character-movement-read] the World's copy");
+    CHECK_MESSAGE(PW::GameRulesOf(*fast, played.tables, 0).characters.Player().movementAbility == ability, "[pvp-character-movement-read] the World's copy");
     // [pvp-character-digest-movement]: the character's digest moves, the rules' does not.
     CHECK_MESSAGE(fast->characterDigest != shipped->characterDigest, "[pvp-character-digest-movement] the character's movement");
     CHECK_MESSAGE(played.digest == shipped->RulesOf(PW::WorldEnd::Match, 0, 0).digest, "[pvp-character-digest-movement] the rules digest moved");
     // A movement the reader refuses does not load.
-    folder.CharacterMovement(R"({"jump_height": 0.6})");
+    folder.CharacterMovement(R"({"mode": "walk", "jump_height": 0.6})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("movement takes no 'jump_height'") != std::string::npos, error);
 }
@@ -214,7 +225,7 @@ TEST_CASE("world: content whose arena has a spawn closer to the bounds than the 
         return R"({"version": 5, "id": "edge", "width": 10, "depth": 10, "map": "object_fps_pvp.map.pvp_arena", "kill_height": -10,)"
                R"( "spawns": [{"position": [)" + x + R"(, 0, 5], "yaw": 0}, {"position": [5, 0, 5], "yaw": 0}]})";
     };
-    const float radius = ShippedContent()->character->bodySize.radius;
+    const float radius = ShippedContent()->characters.Player().bodySize.radius;
     std::string error;
     // Exactly the radius from the bound: room enough.
     folder.Arenas({{"edge.json", arena(std::to_string(radius))}});

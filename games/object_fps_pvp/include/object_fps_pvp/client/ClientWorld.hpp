@@ -380,6 +380,8 @@ struct ClientView final {
     std::optional<Departure> departure;
     std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
+    std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
+    std::uint32_t searchesAnswered = 0;             // ... and StepInput::searchesAsked
     std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
@@ -436,12 +438,16 @@ struct InterfaceLines final {
 
 // The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
 // it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words. The
-// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears it whole.
+// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears these. Of the interaction
+// key's hold (present::InteractHold; ReadControls writes them, whatever the focus): how far it has come, 0 to 1 (hold; none:
+// no ring), and what came of the last one, shown in place of the action and the info while it is said (notice).
 struct FocusCard final {
     static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
     std::string action;
     std::vector<std::string> info;
+    std::optional<float> hold;
+    std::string notice;
 };
 
 // What the Client shows, for its program and its tests.

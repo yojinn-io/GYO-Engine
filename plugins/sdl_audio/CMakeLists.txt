@@ -15,7 +15,7 @@ target_include_directories(gyo_sdl_audio
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(gyo_sdl_audio PUBLIC cxx_std_20)
-target_link_libraries(gyo_sdl_audio PUBLIC GYO::Orchestration PRIVATE SDL3::SDL3-static)
+target_link_libraries(gyo_sdl_audio PUBLIC GYO::Orchestration PRIVATE GYO::SDLLog SDL3::SDL3-static)
 gyo_link_registered_dependencies(sdl_audio)
 if(MSVC)
     target_compile_options(gyo_sdl_audio PRIVATE /W4 /permissive-)

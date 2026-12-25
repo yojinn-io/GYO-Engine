@@ -162,3 +162,42 @@ check(2 synthesize_size synthesize km2-ground "${WORK}/ground" --size 100)
 check(2 synthesize_size_text synthesize km2-ground "${WORK}/ground" --size big)
 check(2 synthesize_option synthesize km2-ground "${WORK}/ground" --seed 1)
 expect_missing(synthesize_errors "${WORK}/city")
+
+# bake-nav writes where a body can walk on a built map; verify-nav says what changed since. The map has no floor of its
+# own: the settings add one.
+file(CONFIGURE OUTPUT "${WORK}/nav-boxes.json" CONTENT "{\"boxes\": [{\"min\": [2, 0, 2], \"max\": [4, 2, 4]}]}\n" @ONLY NEWLINE_STYLE LF)
+check(0 nav_import import-boxes "${WORK}/nav-boxes.json" /boxes "${WORK}/nav.voxel_grid.json")
+check(0 nav_map build-map "${WORK}/nav.voxel_grid.json" "${WORK}/nav-map")
+set(nav_settings "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [0, -1, 0], \"max\": [8, 0, 8]}]}\n")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+set(nav_inputs "${WORK}/nav-map" "${WORK}/nav.json" "${WORK}/bodies.json")
+check(2 bake_nav_arguments bake-nav ${nav_inputs})
+check(3 verify_nav_missing verify-nav ${nav_inputs} "${WORK}/nav")
+check(0 bake_nav bake-nav ${nav_inputs} "${WORK}/nav")
+check(0 verify_nav verify-nav ${nav_inputs} "${WORK}/nav")
+# One changed character of the settings.
+string(REPLACE "8, 0, 8" "8, 0, 9" changed "${nav_settings}")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${changed}" @ONLY NEWLINE_STYLE LF)
+check(4 verify_nav_settings verify-nav ${nav_inputs} "${WORK}/nav")
+expect_output(verify_nav_settings "the settings or the body table changed")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+check(0 verify_nav_again verify-nav ${nav_inputs} "${WORK}/nav")
+
+# A tile cut the second way is said by both. The floor is one Recast's usual way fills a cell of.
+set(second_way "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [-6, -1, 0], \"max\": [-3.5, 0, 2.5]}, {\"min\": [-5, 0, 1], \"max\": [-4.5, 0.5, 1.5]}, {\"min\": [-4.375, 2.0625, 1.625], \"max\": [-3.875, 2.5, 2.125]}]}\n")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${second_way}" @ONLY NEWLINE_STYLE LF)
+check(0 bake_nav_second_way bake-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(bake_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer: the usual one")
+check(0 verify_nav_second_way verify-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(verify_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer; bake-nav says why")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+
+# Another map in the same place.
+check(0 nav_other_map build-map "${WORK}/imported.voxel_grid.json" "${WORK}/nav-map")
+check(4 verify_nav_map verify-nav ${nav_inputs} "${WORK}/nav")
+expect_output(verify_nav_map "the map changed")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "{}\n" @ONLY NEWLINE_STYLE LF)
+check(1 bake_nav_settings bake-nav ${nav_inputs} "${WORK}/nothing")
+expect_output(bake_nav_settings "InvalidNavSettings")
+expect_missing(bake_nav_settings "${WORK}/nothing")

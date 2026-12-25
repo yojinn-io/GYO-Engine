@@ -1,5 +1,7 @@
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <utility>
 #include <variant>
@@ -9,7 +11,7 @@ namespace object_fps_pvp::client {
 namespace PW = object_fps_pvp::world;
 
 CarriedPlacer::CarriedPlacer(const PW::GameRules& rules, const std::span<const PW::CarriedItem> carried)
-    : rules_(rules), carried_(carried.begin(), carried.end()), tree_(rules, kRoot, rules.slots, 0, {}) {
+    : rules_(rules), carried_(carried.begin(), carried.end()), tree_(rules, kRoot, rules.characters.Player().equipmentSlots, 0, {}) {
     Index();
 }
 
@@ -41,8 +43,8 @@ void CarriedPlacer::Index() {
             path.pop_back();
         }
     };
-    walk(walk, carried_, rules_.slots, kRoot);
-    tree_ = PW::ItemTree(rules_, kRoot, rules_.slots, 0, std::move(held));
+    walk(walk, carried_, rules_.characters.Player().equipmentSlots, kRoot);
+    tree_ = PW::ItemTree(rules_, kRoot, rules_.characters.Player().equipmentSlots, 0, std::move(held));
 }
 
 std::span<const std::size_t> CarriedPlacer::PathOf(const GYO::Kernel::EntityId id) const noexcept {
@@ -78,38 +80,51 @@ GYO::Kernel::EntityId CarriedPlacer::InSlot(const std::span<const std::size_t> h
     return there != nullptr ? there->id : 0;
 }
 
-std::optional<std::uint32_t> CarriedPlacer::PutOnto(const std::span<const std::size_t> item, const std::span<const std::size_t> holder,
-                                                    const std::string_view slot) {
+std::vector<PW::CarriedItem>& CarriedPlacer::ContentsOf(const GYO::Kernel::EntityId holder) {
+    return holder == kRoot ? carried_ : At(static_cast<std::size_t>(holder)).contents;
+}
+
+void CarriedPlacer::Erase(const GYO::Kernel::EntityId id) {
+    const std::span<const std::size_t> path = paths_[id - 1];
+    std::vector<PW::CarriedItem>& list = ContentsOf(IdOf(path.first(path.size() - 1)));
+    list.erase(list.begin() + static_cast<std::ptrdiff_t>(path.back()));
+}
+
+MovedItem CarriedPlacer::Move(const std::span<const std::size_t> item, const std::span<const std::size_t> holder, const std::string_view slot) {
     const GYO::Kernel::EntityId id = item.empty() ? 0 : IdOf(item);
-    const GYO::Kernel::EntityId there = InSlot(holder, slot);
-    // PlanMove reads items the rules know.
-    const auto known = [&](const GYO::Kernel::EntityId each) { return each != 0 && tree_.DefinitionOf(tree_.Find(each)->item) != nullptr; };
-    if (!known(id) || !known(there)) return std::nullopt;
+    if (id == 0) return MovedItem{PW::ItemRefusal::Gone, 0};
     const GYO::Kernel::EntityId into = IdOf(holder);
+    if (into == 0) return MovedItem{PW::ItemRefusal::NoSuchSlot, 0};
     const PW::MoveDecision decision =
         PW::PlanMove(PW::MoveReach{tree_, std::nullopt}, PW::ItemOp{PW::ItemOpKind::Move, id, into, SlotOf(into, slot), 0});
-    const PW::MovePlan* plan = std::get_if<PW::MovePlan>(&decision);
-    if (plan == nullptr) return std::nullopt;
-    PW::CarriedItem& moved = At(static_cast<std::size_t>(id));
-    PW::CarriedItem& onto = At(static_cast<std::size_t>(there));
-    if (const PW::MoveCount* added = std::get_if<PW::MoveCount>(&plan->effect)) {
-        onto.count += added->count;
-        moved.count -= added->count;
-        if (moved.count == 0) {
-            const std::vector<std::size_t> path(item.begin(), item.end());
-            const std::span<const std::size_t> in(path.data(), path.size() - 1);
-            std::vector<PW::CarriedItem>& list = in.empty() ? carried_ : At(static_cast<std::size_t>(IdOf(in))).contents;
-            list.erase(list.begin() + static_cast<std::ptrdiff_t>(path.back()));
-        }
-    } else if (std::holds_alternative<PW::SwapItems>(plan->effect)) {
-        // Neither is inside the other: each keeps its place in its list, and the slots stay with the places.
-        std::swap(moved, onto);
-        std::swap(moved.slot, onto.slot);
-    } else {
-        return std::nullopt;
-    }
+    if (const PW::ItemRefusal* refused = std::get_if<PW::ItemRefusal>(&decision)) return MovedItem{*refused, 0};
+    const PW::MovePlan& plan = std::get<PW::MovePlan>(decision);  // the item is in the tree
+    std::visit(PW::EachEffect{[&](const PW::PlaceItem&) {
+                                  // Added first: the paths are still the list's as it was.
+                                  PW::CarriedItem moved = At(static_cast<std::size_t>(id));
+                                  moved.slot = slot;
+                                  ContentsOf(into).push_back(std::move(moved));
+                                  Erase(id);
+                              },
+                              [&](const PW::MoveCount& added) {
+                                  PW::CarriedItem& moved = At(static_cast<std::size_t>(id));
+                                  At(static_cast<std::size_t>(added.onto)).count += added.count;
+                                  moved.count -= added.count;
+                                  if (moved.count == 0) Erase(id);
+                              },
+                              [&](const PW::SwapItems& swap) {
+                                  // Neither is inside the other: each keeps its place in its list, and the slots stay with the places.
+                                  PW::CarriedItem& moved = At(static_cast<std::size_t>(id));
+                                  PW::CarriedItem& with = At(static_cast<std::size_t>(swap.with));
+                                  std::swap(moved, with);
+                                  std::swap(moved.slot, with.slot);
+                              },
+                              [](const std::monostate&) {},  // in the slot already
+                              // A move neither splits nor drops.
+                              [](const PW::SplitNew&) { GYO_UNREACHABLE(); }, [](const PW::DetachItem&) { GYO_UNREACHABLE(); }},
+               plan.effect);
     Index();
-    return plan->left;
+    return MovedItem{std::nullopt, plan.left};
 }
 
 PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents) {
@@ -134,11 +149,9 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<c
                                       merged += added.count;
                                   },
                                   [&](const PW::PlaceItem& whole) {
-                                      const bool inContainer = whole.holder != kRoot;
-                                      std::vector<PW::CarriedItem>& list = inContainer ? At(static_cast<std::size_t>(whole.holder)).contents : carried_;
                                       const std::string slot = tree_.SlotsOf(whole.holder)[whole.slot - 1].name;
-                                      list.push_back(PW::CarriedItem{rules_.items[item.definition].id, slot, item.rounds, stacks ? item.count - merged : 0,
-                                                                     std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
+                                      ContentsOf(whole.holder).push_back(PW::CarriedItem{rules_.items[item.definition].id, slot, item.rounds, stacks ? item.count - merged : 0,
+                                                                                            std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
                                       placed.slots.push_back(slot);
                                   },
                                   // A pickup makes no other effect.
@@ -159,9 +172,8 @@ std::optional<PW::PlaceProblem> CarriedPlacer::PlaceIn(const PW::PickupContent& 
     const PW::Placing placing{PW::Item{item.definition}, std::nullopt, static_cast<std::uint32_t>(1 + PW::CarriedHeight(contents))};
     if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(tree_, placing, into, number)) return problem;
     const bool stacks = rules_.items[item.definition].stack.has_value();
-    std::vector<PW::CarriedItem>& list = into != kRoot ? At(static_cast<std::size_t>(into)).contents : carried_;
-    list.push_back(PW::CarriedItem{rules_.items[item.definition].id, std::string(slot), item.rounds, stacks ? item.count : 0,
-                                   std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
+    ContentsOf(into).push_back(PW::CarriedItem{rules_.items[item.definition].id, std::string(slot), item.rounds, stacks ? item.count : 0,
+                                               std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
     Index();
     return std::nullopt;
 }
