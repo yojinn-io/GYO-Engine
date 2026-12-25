@@ -12844,6 +12844,141 @@ TEST_CASE("client: resume: an attempt that meets another game counts the deaths 
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
 }
 
+// The leave from an attempt of ResumeMatch (disconnect-keep-seat declaration 4.11): before the Match has said which leg it
+// plays, the attempt's World plays the first installed stage, which takes nothing from the save; the entry is there all
+// the same.
+namespace {
+
+// The loading screen's 中止 pressed once it is shown, and the leave's confirmation it opens.
+void AskLeaveWhileLoading(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && CanvasShown(setup, "loading"); }, 2000),
+                    setup.Screen().status);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 120));
+}
+
+// The Client started with an entry of a game at an address where nobody answers: each attempt's connection ends after two
+// seconds, and the entry's rules give the game up at no time. The leave never waits for an answer in a test's time.
+std::unique_ptr<Setup> UnansweredAttempt(const TempDirectory& directory) {
+    WriteStart(directory, EntrySave(PC::SaveEntry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, std::nullopt, true}));
+    return StartSetup(directory, std::nullopt, [](PC::ClientStart& start) {
+        start.config.net.handshakeTimeout = std::chrono::seconds(2);
+        start.config.reconnect.leaveWait = 60.0;
+    });
+}
+
+} // namespace
+
+TEST_CASE("client: resume: an attempt left before it connects gives the game up in the save, its deaths counted once") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The entry's hold runs out while the leave still waits for the Match's answer.
+    const auto content = HoldContent(8.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(60);
+        start.config.reconnect.leaveWait = 9.0;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(setup->Screen().deaths == 1);
+    AskLeaveWhileLoading(*setup);
+    CHECK(ReadBack(directory).entry.has_value());
+    setup->Press(I::KeyCode::Enter);
+    setup->Frames(2);
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written] the entry cleared: the next start joins nothing");
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-written] the death and the leaving: " << ReadBack(directory).record.deaths);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 12));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-once] " << ReadBack(directory).record.deaths);
+}
+
+TEST_CASE("client: resume: the leave's confirmation stays when the attempt's connection ends; what is answered then is done") {
+    TempDirectory directory;
+    auto setup = UnansweredAttempt(directory);
+    AskLeaveWhileLoading(*setup);
+    const bool closed = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); }, 64 * 4);
+    REQUIRE_FALSE_MESSAGE(closed, "[ks-leave-asked-stays] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Client().Resource<PC::ClientView>()->ended, "the connection ended meanwhile");
+    CHECK(ReadBack(directory).entry.has_value());
+    SUBCASE("離れる: the game is left at once, there is nobody to answer") {
+        setup->Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 60), "[ks-leave-ended-goes]");
+        CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written]");
+    }
+    SUBCASE("back: the game is tried again") {
+        setup->Press(I::KeyCode::Tab);
+        setup->Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
+        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-cancel-resumes] the entry kept");
+    }
+}
+
+TEST_CASE("client: resume: a leave confirmed before the attempt's connection ends is not joined again") {
+    TempDirectory directory;
+    auto setup = UnansweredAttempt(directory);
+    AskLeaveWhileLoading(*setup);
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 4), "[ks-leave-ended-goes]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << static_cast<int>(setup->Screen().screen));
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: the leave's confirmation stays when the attempt connects and the Match plays another leg") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(std::nullopt);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(60);
+        start.config.reconnect.leaveWait = 60.0;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    AskLeaveWhileLoading(*setup);
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->movedTo.has_value(); }, 2000), "the Match said its leg");
+    setup->Frames(10);
+    REQUIRE_MESSAGE(CanvasShown(*setup, "leave"), "[ks-leave-asked-stays] the game is not built again under the question");
+    SUBCASE("離れる: the Match answers") {
+        setup->Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400), "[ks-attempt-leave-answered]");
+        CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-attempt-leave-answered] " << setup->Screen().status);
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written]");
+    }
+    SUBCASE("back: the game is joined, the same player") {
+        setup->Press(I::KeyCode::Tab);
+        setup->Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, player) != 0; }, 2000), "[ks-leave-cancel-resumes]");
+        CHECK(ReadBack(directory).entry.has_value());
+    }
+}
+
+TEST_CASE("client: multiplayer: the leave's confirmation stays when the hand-in is given up; back, the game is joined again") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    AskLeaveWhileLoading(*setup);
+    const bool closed = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); }, 64 * 4);
+    REQUIRE_FALSE_MESSAGE(closed, "[ks-leave-asked-stays] " << setup->Screen().status);
+    setup->Press(I::KeyCode::Tab);
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
+}
+
 // Before a Client leaves a Match of other content it may be told a kind of character its own content does not have: that
 // one is not drawn and has no name, and the Client runs on.
 TEST_CASE("client: kinds: a player of a kind the content does not have is not shown, and stops nothing") {
