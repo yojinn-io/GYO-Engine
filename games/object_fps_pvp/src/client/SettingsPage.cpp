@@ -4,6 +4,8 @@
 #include "client/SystemMounts.hpp"
 #include "gyo/GameConfig.hpp"
 
+#include "object_fps_pvp/client/NamedKey.hpp"
+
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/input/Input.hpp"
@@ -116,11 +118,15 @@ constexpr TabRows kControls{
 };
 
 struct TabEntry final {
-    std::string_view word;  // the document's enum "tab"
+    std::string_view word;    // the document's enum "tab"
+    std::string_view action;  // its button's
     const TabRows* rows;
 };
 // By SettingsTab, in the order they stand in.
-constexpr std::array<TabEntry, 2> kTabs{TabEntry{"display", &kDisplay}, TabEntry{"controls", &kControls}};
+constexpr std::array<TabEntry, 2> kTabs{TabEntry{"display", "pvp.settings_display", &kDisplay},
+                                        TabEntry{"controls", "pvp.settings_controls", &kControls}};
+constexpr NamedKey kPreviousTabKey{I::KeyCode::Q, "Q"};
+constexpr NamedKey kNextTabKey{I::KeyCode::E, "E"};
 
 const TabRows& RowsOf(const SettingsTab tab) { return *kTabs[static_cast<std::size_t>(tab)].rows; }
 
@@ -138,11 +144,11 @@ std::optional<std::size_t> RowOf(const std::string_view element) {
     return static_cast<std::size_t>(digit - '0');
 }
 
-// The row with the focus, whichever of its elements has it; the first while the page is not laid out yet (its default).
-std::optional<std::size_t> FocusedRow(const Ui::UiRootState* state) {
-    if (state == nullptr || !state->focused) return 0;
-    for (const auto& [id, node] : state->nodes) {
-        if (node == *state->focused) return RowOf(id);
+// The row with the focus, whichever of its elements has it.
+std::optional<std::size_t> FocusedRow(const Ui::UiRootState& state) {
+    if (!state.focused) return std::nullopt;
+    for (const auto& [id, node] : state.nodes) {
+        if (node == *state.focused) return RowOf(id);
     }
     return std::nullopt;
 }
@@ -151,6 +157,7 @@ Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> 
     Ui::UiBindings bindings;
     bindings.Set("over_game", page.overGame);
     bindings.Set("tab", std::string(kTabs[static_cast<std::size_t>(page.tab)].word));
+    bindings.Set("tab_keys", std::string(kPreviousTabKey.name) + " / " + std::string(kNextTabKey.name));
     bindings.Set("settings_status", page.status);
     for (std::size_t at = 0; at < kRows; ++at) {
         const SettingsRow& row = RowsOf(page.tab)[at];
@@ -168,6 +175,7 @@ Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> 
     return bindings;
 }
 
+// Put anew, the page has the focus on its first row (its document's default).
 void PutPage(PageRoots& roots, const SettingsPage& page) {
     PutPageRoot(roots, page.root, page.document, "settings", Shown(page, 0), page.camera);
 }
@@ -178,7 +186,9 @@ void Turn(SettingsPage& page, const std::size_t at, const int direction) {
     const SettingsRow& row = RowsOf(page.tab)[at];
     if (row.kind == RowKind::Slider) {
         double& value = page.edited.*row.range.value;
-        value = OnStep(row.range, value + direction * row.range.step);
+        // One past the range (a file written by hand) does not come back by a step further out.
+        const bool atEnd = direction > 0 ? value >= row.range.maximum : value <= row.range.minimum;
+        if (!atEnd) value = OnStep(row.range, value + direction * row.range.step);
     } else {
         row.turn(page.edited, direction);
     }
@@ -237,49 +247,55 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 // 適用 puts the choice in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
 // VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay; the
 // sensitivity: ReadControls; the developer mode: the game screen's console, DeveloperConsole.hpp) and saves it.
-//
+void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
+           K::MessageWriter<W::SetWindowMode>& mode) {
+    // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical
+    // pixels at the window's scale factor.
+    resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});
+    mode.Send(W::SetWindowMode{page.edited.window});
+    settings = page.edited;
+    page.status = "適用しました";
+    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {
+        page.status += "。保存できません: " + Base::Describe(saved.error());
+    } else {
+        page.status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
+    }
+}
+
 // The left and right keys are the page's on every row, also on a slider the pointer gave the focus: world_ui moves that
-// one too, by the document's step, which is not the setting's; its action of that frame is left out.
+// one too, by the document's step, far less than half of any setting's, so it stays where it is until Turn.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::Res<Ui::UiInput> input, K::Res<I::ButtonInput<I::KeyCode>> keys,
                                 K::Query<K::Read<Ui::UiRootState>> states, K::Query<K::Write<Ui::UiBindings>> shown, K::Res<SettingsFile> file,
                                 K::Res<WindowFit> fit, K::ResMut<SettingsPage> state, K::ResMut<ClientSettings> settings,
                                 K::MessageWriter<W::ResizeWindow> resize, K::MessageWriter<W::SetWindowMode> mode, PageRoots roots) {
+    const Ui::UiRootState* root = states.Get<Ui::UiRootState>(state.Read().root);
+    // Nothing the player could see to change.
+    if (root == nullptr || !root->shown) return {};
     SettingsPage& page = state.Get();
     const SettingsTab before = page.tab;
-    const std::optional<std::size_t> focused = FocusedRow(states.Get<Ui::UiRootState>(page.root));
-    const int turned = static_cast<int>(input->adjustNextPressed) - static_cast<int>(input->adjustPreviousPressed);
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
         const std::optional<std::size_t> row = RowOf(action->element);
-        if (id == "pvp.settings_back") page.closing = true;
-        if (id == "pvp.settings_display") page.tab = SettingsTab::Display;
-        if (id == "pvp.settings_controls") page.tab = SettingsTab::Controls;
-        if (id == "pvp.settings_defaults") RestoreTab(page);
+        for (std::size_t tab = 0; tab < kTabs.size(); ++tab) {
+            if (id == kTabs[tab].action) page.tab = static_cast<SettingsTab>(tab);
+        }
         // A slider's row takes the focus by a press, and nothing else.
         if (id == "pvp.settings_row" && row && RowsOf(page.tab)[*row].kind != RowKind::Slider) Turn(page, *row, 1);
         if (id == "pvp.settings_next" && row) Turn(page, *row, 1);
         if (id == "pvp.settings_prev" && row) Turn(page, *row, -1);
-        if (id == "pvp.settings_slider" && row && turned == 0) Slide(page, *row, std::get<double>(action->payload));
-        if (id == "pvp.apply") {
-            // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in
-            // logical pixels at the window's scale factor.
-            resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit->scale)});
-            mode.Send(W::SetWindowMode{page.edited.window});
-            *settings = page.edited;
-            page.status = "適用しました";
-            if (auto saved = SaveSettingsFile(*file, page.edited); !saved) {
-                page.status += "。保存できません: " + Base::Describe(saved.error());
-            } else {
-                page.status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
-            }
-        }
+        if (id == "pvp.settings_slider" && row) Slide(page, *row, std::get<double>(action->payload));
+        if (id == "pvp.settings_defaults") RestoreTab(page);
+        if (id == "pvp.apply") Apply(page, settings.Get(), *file, *fit, resize, mode);
+        if (id == "pvp.settings_back") page.closing = true;
     }
+    const std::optional<std::size_t> focused = FocusedRow(*root);
+    const int turned = static_cast<int>(input->adjustNextPressed) - static_cast<int>(input->adjustPreviousPressed);
     if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);
-    if (keys->JustPressed(I::KeyCode::Q)) page.tab = Beside(page.tab, -1);
-    if (keys->JustPressed(I::KeyCode::E)) page.tab = Beside(page.tab, 1);
+    if (keys->JustPressed(kPreviousTabKey.key)) page.tab = Beside(page.tab, -1);
+    if (keys->JustPressed(kNextTabKey.key)) page.tab = Beside(page.tab, 1);
     if (page.closing) return {};
     if (page.tab != before) {
-        // The page put again: the focus is world_ui's to give, and a canvas put anew has it on its first row.
+        // The page put again: the focus is world_ui's to give.
         PutPage(roots, page);
         return {};
     }

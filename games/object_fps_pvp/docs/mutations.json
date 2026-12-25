@@ -2104,7 +2104,7 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "            resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit->scale)});\n",
+   "find": "    resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings*",
@@ -2117,8 +2117,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "            if (auto saved = SaveSettingsFile(*file, page.edited); !saved) {",
-   "replace": "            if (auto saved = Base::Result<bool, GYO::Engine::IO::IOError>{true}; !saved) {",
+   "find": "    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {",
+   "replace": "    if (auto saved = Base::Result<bool, GYO::Engine::IO::IOError>{true}; !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings*",
    "expect": "pvp-settings-saved"
@@ -2156,7 +2156,7 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "            mode.Send(W::SetWindowMode{page.edited.window});\n",
+   "find": "    mode.Send(W::SetWindowMode{page.edited.window});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the sizes*",
@@ -2325,8 +2325,8 @@
     "game-flow-declaration 3.6 (revision 6: physical pixels)"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "            resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit->scale)});\n",
-   "replace": "            resize.Send(W::ResizeWindow{page.edited.resolution});\n",
+   "find": "    resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});\n",
+   "replace": "    resize.Send(W::ResizeWindow{page.edited.resolution});\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the resolution is physical*",
    "expect": "pvp-settings-apply-physical"
@@ -15913,8 +15913,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "        if (id == \"pvp.settings_slider\" && row && turned == 0) Slide(page, *row, std::get<double>(action->payload));\n",
-   "replace": "",
+   "find": "        if (id == \"pvp.settings_slider\" && row) Slide(page, *row, std::get<double>(action->payload));\n",
+   "replace": "        if (false && row) Slide(page, *row, std::get<double>(action->payload));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-slider"
@@ -20493,23 +20493,36 @@
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
    "find": "        PutPage(roots, page);\n        return {};\n",
-   "replace": "        page.edited = *settings;\n        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.edited = settings.Read();\n        PutPage(roots, page);\n        return {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings page: Q and E*",
    "expect": "pvp-settings-tab-keeps"
   },
   {
-   "id": "pvp-settings-slider-twice",
-   "what": "an arrow key on the slider also takes world_ui's move of it",
+   "id": "pvp-settings-text-takes-press",
+   "what": "a row's value, over its button, takes the press",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "         \"text\": {\"binding\": \"value_2\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_2\"}},\n",
+   "replace": "         \"text\": {\"binding\": \"value_2\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_2\"}},\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-click"
+  },
+  {
+   "id": "pvp-settings-past-range-back",
+   "what": "an arrow key outwards brings a sensitivity past the range back to its end",
    "guards": [
     "pvp-settings-page-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "row && turned == 0) Slide",
-   "replace": "row) Slide",
+   "find": "        if (!atEnd) value =",
+   "replace": "        value =",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the mouse sensitivity is saved*",
-   "expect": "pvp-settings-slider-one-step"
+   "cases": "client: settings page: a sensitivity*",
+   "expect": "pvp-settings-past-range"
   },
   {
    "id": "pvp-settings-developer-by-arrows",

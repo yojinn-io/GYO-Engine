@@ -6538,7 +6538,7 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     CHECK_MESSAGE(setup.Binding("value_0") == "1.55", "[pvp-settings-sensitivity-slider] " << setup.Binding("value_0"));
     CHECK(FocusedElement(setup) == "slider_0");
     setup.Press(I::KeyCode::ArrowRight);
-    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-one-step] " << setup.Binding("value_0"));
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-key] " << setup.Binding("value_0"));
     TabTo(setup, "row_0");
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-enter] Enter changes nothing on a slider: " << setup.Binding("value_0"));
@@ -6800,6 +6800,11 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     CHECK_MESSAGE(setup.Binding("value_2") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_2"));
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("value_2") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_2"));
+    // By the pointer on its words: they lie over the row's button and leave the press to it.
+    ClickAt(setup, ElementCentre(setup, "value_2"));
+    CHECK_MESSAGE(setup.Binding("value_2") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_2"));
+    ClickAt(setup, ElementCentre(setup, "name_2"));
+    CHECK_MESSAGE(setup.Binding("value_2") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_2"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);
@@ -6852,6 +6857,18 @@ TEST_CASE("client: settings page: the arrows change a row's value both ways, rou
     CHECK_MESSAGE((setup.Binding("value_0") == mode && setup.Binding("value_1") == "1600 × 900"), "[pvp-settings-arrows-button]");
 }
 
+TEST_CASE("client: settings page: a sensitivity past the page's range stays by a step further out, and comes to the range by one inwards") {
+    PC::ClientSettings written;
+    written.mouseSensitivity = 7.5;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&written](PC::ClientStart& start) { start.settings = written; });
+    OpenMenuSettings(setup);
+    TapE(setup);  // 操作
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "7.50", "[pvp-settings-past-range] " << setup.Binding("value_0"));
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_0") == "3.00", "[pvp-settings-past-range-in] " << setup.Binding("value_0"));
+}
+
 TEST_CASE("client: settings page: 初期値に戻す sets back the tab shown, in force once applied; the name and the other tab stay") {
     PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::Windowed, false};
     chosen.name = "kuro";
@@ -6879,10 +6896,17 @@ TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and
     setup.Frames(3);
     OpenPause(setup);
     OpenPauseSettings(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const GYO::Engine::Math::Vec3 feet = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
     const std::uint64_t before = TickOf(GameWorld(*setup.match));
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
     TapE(setup);
-    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-settings-game-keys] the page has the keys");
-    setup.Frames(10);
+    setup.Frames(20);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frames(1);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - feet) < 0.01F,
+                  "[pvp-settings-game-keys] the page has the keys");
     CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-settings-game-keys] no other page by them");
     CHECK_MESSAGE(TickOf(GameWorld(*setup.match)) > before, "[pvp-settings-match-goes-on]");
     Tap(setup, I::KeyCode::Escape);

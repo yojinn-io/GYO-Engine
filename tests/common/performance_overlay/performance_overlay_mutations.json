@@ -243,8 +243,8 @@
     "performance-overlay 4"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "            if (auto saved = SaveSettingsFile(*file, page.edited); !saved) {",
-   "replace": "            if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
+   "find": "    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {",
+   "replace": "    if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause's settings*",
    "expect": "\\[pvp-pause-overlay-saved\\]"
