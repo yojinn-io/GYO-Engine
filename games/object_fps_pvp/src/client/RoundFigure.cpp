@@ -1,6 +1,6 @@
 #include "client/RoundFigure.hpp"
 
-#include "client/BodyPicture.hpp"
+#include "client/ModelDraw.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
@@ -55,7 +55,7 @@ K::SystemResult EnterRoundFigure(K::Res<world::GameRules> rules, K::Res<WA::Asse
     for (const K::EntityId eye : eyes.Entities()) {
         if (auto camera = cameras.GetMut<C::Camera>(eye)) camera->active = false;
     }
-    if (auto camera = cameras.GetMut<C::Camera>(kFigureCamera)) camera->active = true;
+    if (auto camera = cameras.GetMut<C::Camera>(kRoundFigureCamera)) camera->active = true;
     const std::shared_ptr<const character::CharacterRig>& rig = rules->characters.Player().rig;
     if (!rig) return {};
     // The game has it loaded (its readiness waited for it); one that failed: the page without a figure.
@@ -71,7 +71,7 @@ K::SystemResult EnterRoundFigure(K::Res<world::GameRules> rules, K::Res<WA::Asse
     const T::Transform at = FromSimilarity(character::BodyToWorld(*rig, {}, 0.0F));
     for (std::uint32_t m = 0; m < body->meshes.size(); ++m) {
         auto spawned = spawn.New(MeshOf(handle, *body, m, *requests), T::Transform{at}, T::GlobalTransform{T::ToMatrix(at)}, R::SkinPose{pose},
-                                 R::RenderLayers{1U << kFigureLayer}, FigurePart{});
+                                 R::RenderLayers{1U << kRoundFigureLayer}, FigurePart{});
         if (!spawned) return Base::Err(std::move(spawned).error());
     }
     return {};
@@ -79,7 +79,7 @@ K::SystemResult EnterRoundFigure(K::Res<world::GameRules> rules, K::Res<WA::Asse
 
 K::SystemResult ExitRoundFigure(K::Query<K::Read<EyeCamera>> eyes, K::Query<K::Write<C::Camera>> cameras, K::Query<K::Read<FigurePart>> parts,
                                 K::Despawn despawn) {
-    if (auto camera = cameras.GetMut<C::Camera>(kFigureCamera)) camera->active = false;
+    if (auto camera = cameras.GetMut<C::Camera>(kRoundFigureCamera)) camera->active = false;
     for (const K::EntityId eye : eyes.Entities()) {
         if (auto camera = cameras.GetMut<C::Camera>(eye)) camera->active = true;
     }
@@ -101,20 +101,20 @@ void PrepareRoundFigure(K::World& world) {
     T::Transform at;
     at.translation = {0.0F, kFigureHeight, kFigureDistance};
     at.rotation = Math::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, Math::Pi);
-    world.Insert(kFigureCamera, at);
-    world.Insert(kFigureCamera, T::GlobalTransform{T::ToMatrix(at)});
+    world.Insert(kRoundFigureCamera, at);
+    world.Insert(kRoundFigureCamera, T::GlobalTransform{T::ToMatrix(at)});
     C::Camera camera;
     camera.active = false;
-    world.Insert(kFigureCamera, camera);
-    world.Insert(kFigureCamera, C::Camera3d{});
-    world.Insert(kFigureCamera, C::CameraTarget{});
+    world.Insert(kRoundFigureCamera, camera);
+    world.Insert(kRoundFigureCamera, C::Camera3d{});
+    world.Insert(kRoundFigureCamera, C::CameraTarget{});
     C::PerspectiveProjection view;
     view.verticalFov = kFigureFov;
-    world.Insert(kFigureCamera, C::Projection{view});
-    world.Insert(kFigureCamera, C::ComputedCamera{});
-    world.Insert(kFigureCamera, C::CameraView{});
-    world.Insert(kFigureCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, kGround});
-    world.Insert(kFigureCamera, R::RenderLayers{1U << kFigureLayer});
+    world.Insert(kRoundFigureCamera, C::Projection{view});
+    world.Insert(kRoundFigureCamera, C::ComputedCamera{});
+    world.Insert(kRoundFigureCamera, C::CameraView{});
+    world.Insert(kRoundFigureCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, kGround});
+    world.Insert(kRoundFigureCamera, R::RenderLayers{1U << kRoundFigureLayer});
 }
 
 } // namespace object_fps_pvp::client

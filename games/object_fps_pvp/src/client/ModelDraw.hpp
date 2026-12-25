@@ -1,6 +1,7 @@
 #pragma once
 
-// A model's meshes as drawables of the Frame World: what every picture of a character or a weapon is made with.
+// A loaded model as the Client draws it, the same in the game and on the menu's screens: a placement matrix as a
+// Transform, and a model's mesh with its own material.
 
 #include "engine/asset/Handle.hpp"
 #include "engine/math/linear/Matrix4.hpp"
@@ -20,7 +21,7 @@ namespace object_fps_pvp::client {
 // model's file names), else its base colour. With a texture the colour stays white: Blender writes its Base Color
 // socket's own value beside a texture linked to that socket, a value it does not draw with.
 [[nodiscard]] GYO::Engine::Render::Mesh3d MeshOf(const GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>& handle,
-                                                  const GYO::Engine::Model::ModelData& model, std::uint32_t m,
-                                                  const GYO::Engine::WorldAsset::AssetRequests& requests);
+                                                 const GYO::Engine::Model::ModelData& model, std::uint32_t mesh,
+                                                 const GYO::Engine::WorldAsset::AssetRequests& requests);
 
 } // namespace object_fps_pvp::client

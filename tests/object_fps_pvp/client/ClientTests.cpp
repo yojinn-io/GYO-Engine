@@ -11906,7 +11906,12 @@ void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t 
     CHECK_MESSAGE(BoxItems(setup) == lost, "[pvp-result-lost-solo] only what the save does not carry: " << BoxItems(setup).size());
     CHECK_MESSAGE(setup.Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-extract-box] " << setup.Binding("round_record"));
     CHECK_MESSAGE(SaysKept(setup), "[pvp-result-kept]");
-    CHECK_MESSAGE(setup.Screen().status == title + "（死亡 " + std::to_string(deaths) + " 回）。記録しました", "[pvp-extract-box] " << setup.Screen().status);
+    // Not on the page: what the round was called and its deaths come home with it.
+    const auto& round = setup.Screen().round;
+    REQUIRE_MESSAGE(round.has_value(), "[pvp-extract-box]");
+    CHECK_MESSAGE(round->title == title, "[pvp-extract-box] " << round->title);
+    CHECK_MESSAGE(round->deaths == deaths, "[pvp-extract-box] " << round->deaths);
+    CHECK_MESSAGE(round->record == "記録しました", "[pvp-extract-box] " << round->record);
 }
 
 } // namespace
@@ -12373,7 +12378,9 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
     CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
-    CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした（死亡 1 回）。記録しました", "[pvp-extract-survival-failed] " << setup->Screen().status);
+    REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(setup->Screen().round->title == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Screen().round->title);
+    CHECK_MESSAGE(setup->Screen().round->deaths == 1, "[pvp-extract-survival-failed] " << setup->Screen().round->deaths);
     CHECK_MESSAGE(setup->Binding("round_cause") == "died", "[pvp-extract-survival-failed] " << setup->Binding("round_cause"));
     CHECK_MESSAGE(setup->Binding("round_time") == played, "[pvp-result-time] " << setup->Binding("round_time") << ", not " << played);
     CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-result-lost-multi] all it had as it died is gone");

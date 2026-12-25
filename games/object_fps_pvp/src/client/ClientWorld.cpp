@@ -1,6 +1,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
-#include "client/BodyPicture.hpp"
+#include "client/ModelDraw.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"

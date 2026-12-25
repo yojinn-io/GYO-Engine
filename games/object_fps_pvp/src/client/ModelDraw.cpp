@@ -1,6 +1,7 @@
-#include "client/BodyPicture.hpp"
+#include "client/ModelDraw.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
 
 #include <algorithm>
@@ -13,6 +14,17 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 namespace WA = GYO::Engine::WorldAsset;
+
+namespace {
+
+R::Color8 MaterialColor(const GYO::Engine::Model::ModelData& model, const std::uint32_t material) {
+    if (material >= model.materials.size()) return R::Color8{255, 255, 255, 255};
+    const auto& c = model.materials[material].baseColor;
+    const auto byte = [](const float linear) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(linear) * 255.0F)); };
+    return R::Color8{byte(c[0]), byte(c[1]), byte(c[2]), static_cast<std::uint8_t>(std::lround(std::clamp(c[3], 0.0F, 1.0F) * 255.0F))};
+}
+
+} // namespace
 
 T::Transform FromSimilarity(const Math::Matrix4& m) {
     T::Transform t;
@@ -42,17 +54,6 @@ T::Transform FromSimilarity(const Math::Matrix4& m) {
     t.rotation = Math::NormalizeOrIdentity(q);
     return t;
 }
-
-namespace {
-
-R::Color8 MaterialColor(const GYO::Engine::Model::ModelData& model, const std::uint32_t material) {
-    if (material >= model.materials.size()) return R::Color8{255, 255, 255, 255};
-    const auto& c = model.materials[material].baseColor;
-    const auto byte = [](const float linear) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(linear) * 255.0F)); };
-    return R::Color8{byte(c[0]), byte(c[1]), byte(c[2]), static_cast<std::uint8_t>(std::lround(std::clamp(c[3], 0.0F, 1.0F) * 255.0F))};
-}
-
-} // namespace
 
 R::Mesh3d MeshOf(const A::Handle<GYO::Engine::Model::ModelData>& handle, const GYO::Engine::Model::ModelData& model,
                  const std::uint32_t m, const WA::AssetRequests& requests) {

@@ -31,7 +31,7 @@ inline constexpr GYO::Kernel::EntityId kCardInfo1 = 3'000'026;        // the foc
 inline constexpr GYO::Kernel::EntityId kCardInfo2 = 3'000'027;
 inline constexpr GYO::Kernel::EntityId kRoundTimeText = 3'000'028;    // the time left before the leg's limit
 inline constexpr GYO::Kernel::EntityId kHoldRing = 3'000'029;         // the interaction key's hold, around the crosshair
-inline constexpr GYO::Kernel::EntityId kFigureCamera = 3'000'030;     // the round's page's camera, before the figure (off but on that page)
+inline constexpr GYO::Kernel::EntityId kRoundFigureCamera = 3'000'030; // the round's page's camera, before the figure (off but on that page)
 // The focus card's lines from the top: its action, then its info lines.
 inline constexpr std::array<GYO::Kernel::EntityId, 3> kCardLines{kCardAction, kCardInfo1, kCardInfo2};
 
@@ -40,6 +40,6 @@ inline constexpr std::uint32_t kWorldLayer = 0;        // the world: the world c
 inline constexpr std::uint32_t kViewLayer = 1;         // the first-person weapon: the viewmodel camera's only (render page 8.1)
 inline constexpr std::uint32_t kHudLayer = 2;          // the game's HUD: the HUD camera's
 inline constexpr std::uint32_t kCutsceneHudLayer = 3;  // what the HUD camera draws instead while the cutscene shows (its skip)
-inline constexpr std::uint32_t kFigureLayer = 4;       // the figure of the round's page: that page's camera's only
+inline constexpr std::uint32_t kRoundFigureLayer = 4;  // the figure of the round's page: that page's camera's only
 
 } // namespace object_fps_pvp::client

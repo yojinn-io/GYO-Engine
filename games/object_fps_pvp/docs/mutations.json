@@ -5024,7 +5024,7 @@
    "guards": [
     "weapon-model-apply-declaration 3.5 (E2)"
    ],
-   "file": "games/object_fps_pvp/src/client/BodyPicture.cpp",
+   "file": "games/object_fps_pvp/src/client/ModelDraw.cpp",
    "find": "    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
