@@ -37,7 +37,7 @@ void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const BodySize& v);
 void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v);
 // An arena's own values (MatchInfo::arenaDigest): its map, bounds, floor, kill height and spawns. Not its id (compared
-// on its own) nor its scene (the scene's content is compared on its own).
+// on its own) nor its scene (the scene's content is compared on its own) nor its sky (the picture, not the play).
 void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
 // A weapon's rules (the rules digest): what every weapon has, then whether it has a magazine and, if so, the
 // magazine's. Not its files (the picture, not the play).

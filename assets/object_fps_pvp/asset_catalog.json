@@ -115,6 +115,7 @@
     {"id": "object_fps_pvp.ui.lines", "type": "text", "path": "ui/lines.json"},
     {"id": "object_fps_pvp.ui.focus_card", "type": "text", "path": "ui/focus_card.json"},
     {"id": "object_fps_pvp.ui.inventory", "type": "text", "path": "ui/inventory.json"},
+    {"id": "object_fps_pvp.skies", "type": "text", "path": "skies/skies.json"},
     {"id": "object_fps_pvp.font.ui", "type": "font", "path": "fonts/BIZUDPGothic-Regular.ttf"},
     {"id": "object_fps_pvp.ui.lobby", "type": "ui", "path": "ui/pvp_lobby.json"},
     {"id": "object_fps_pvp.ui.menu", "type": "ui", "path": "ui/pvp_menu.json"},

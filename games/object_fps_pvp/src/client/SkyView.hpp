@@ -1,0 +1,37 @@
+#pragma once
+
+// The sky of the arena a game screen plays (pvp-map-sky declaration 3.3): its cube is asked for with the game's other
+// assets, and the cameras that draw the world get a Skybox. Every leg builds the Frame World anew, so the sky is the
+// new arena's without a switch of its own.
+//
+// Only a camera that clears the colour may have a Skybox: the viewmodel camera draws after the world and clears its
+// depth only, so a sky there would cover the whole world. And a Skybox does not look at RenderLayers, so the world
+// camera's has no picture until the loading screen covers the game (RevealUnderCover).
+
+#include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/sim/Arena.hpp"
+
+#include "engine/asset/Handle.hpp"
+#include "engine/image/ImageData.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+#include "engine/render/Drawables.hpp"
+
+#include <optional>
+
+namespace object_fps_pvp::client {
+
+// The arena's sky's cube (a Resource): empty when it has none. What waits for the game's assets waits for it.
+struct ClientSky final {
+    static constexpr bool kInSummary = false;
+    GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> image;
+};
+
+void RegisterSkyTypes(GYO::Engine::Orchestration::WorldSetup& setup);
+
+// In the game screen's prepare: puts ClientSky, the cube asked for, and gives the arena's Skybox whole (none: the arena
+// has no sky, and the clear colour shows). A cube that does not load is not drawn: the clear colour, too.
+[[nodiscard]] std::optional<GYO::Engine::Render::Skybox> PrepareSky(GYO::Kernel::World& world, const sim::ArenaContent& arena,
+                                                                    const present::SkySettings& skies);
+
+} // namespace object_fps_pvp::client

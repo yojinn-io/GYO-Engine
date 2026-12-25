@@ -23,6 +23,7 @@
 #include "client/Pages.hpp"
 #include "client/RoundPage.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
 #include "client/WornSave.hpp"
@@ -48,6 +49,7 @@
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
+#include "engine/image/Ktx2Loader.hpp"
 #include "engine/image/PngLoader.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
@@ -2034,7 +2036,7 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots,
+                               K::Res<PW::MapLoad> map, K::Res<ClientSky> sky, K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots,
                                K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
@@ -2055,6 +2057,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
             for (const auto& model : models) add(model);
         }
         add(a.font);
+        add(sky->image);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
@@ -2124,9 +2127,10 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
 std::uint32_t HudLayers(const DeparturePhase& departure) { return 1U << (departure.cutsceneShows ? kCutsceneHudLayer : kHudLayer); }
 
 // Nothing of the game is drawn before the overlay covers it (its document loads first): the cameras see no layer and
-// the world camera clears to black; then they see theirs.
+// the world camera clears to black, its sky without a picture; then they see theirs.
 K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<DeparturePhase> departure,
-                                 K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras, K::ResMut<CoverState> cover) {
+                                 K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras,
+                                 K::Query<K::Write<R::Skybox>> skies, K::Res<ClientSky> sky, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
     cover->revealed = true;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
@@ -2134,6 +2138,7 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*departure);
     if (auto clear = cameras.GetMut<R::ClearColorConfig>(kCamera)) *clear = kSky;
+    if (auto box = skies.GetMut<R::Skybox>(kCamera)) box->image = sky->image;
     return {};
 }
 
@@ -2951,6 +2956,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
+    RegisterSkyTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
@@ -3156,6 +3162,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Black, seeing no layer, until the overlay covers the game (RevealUnderCover).
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
+        const std::optional<R::Skybox> sky = PrepareSky(world, arena, options.content->presentation->skies);
+        if (sky) world.Insert(kCamera, R::Skybox{{}, sky->brightness, sky->rotation});
         world.Insert(kCamera, EyeCamera{});
         Place(world, kCamera, T::Transform{});
         // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only; its
@@ -3184,6 +3192,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const bool solo = origin.screen == Screen::SoloGame;
         PrepareDepartureView(world, DepartureViewSetup{.projection = C::Projection{perspective},
                                                        .clear = kSky,
+                                                       .sky = sky,
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
@@ -3694,6 +3703,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
         load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
+        load("skies/skies.json", "the skies", present::ParseSkySettings, [](const auto&) { return std::vector<std::string>{}; }, content.skies);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";
@@ -3752,6 +3762,7 @@ void ConfigureClient(O::ProductSetup& setup) {
     PW::ConfigureGame(setup);
     if (refused("fbx", registry->template Register<GYO::Engine::Model::FbxLoader>())) return;
     if (refused("png", registry->template Register<IM::PngLoader>())) return;
+    if (refused("ktx2", registry->template Register<IM::Ktx2Loader>())) return;
     if (refused("font", registry->template Register<TX::FontLoader>())) return;
     if (refused("ui", registry->template Register<GYO::Engine::Ui::UiDocumentLoader>())) return;
     if (refused("wav", registry->template Register<AU::WavLoader>())) return;

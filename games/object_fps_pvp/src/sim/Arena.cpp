@@ -47,6 +47,10 @@ std::optional<ArenaContent> ParseArena(const std::string_view text, std::string&
         arena.map = data::String(data::Member(json, "map"), "map");
         if (arena.map.empty()) throw std::runtime_error("map is empty");
         if (data::HasMember(json, "scene")) arena.scene = data::ContentPath(data::Member(json, "scene"), "scene");
+        if (data::HasMember(json, "sky")) {
+            arena.sky = data::String(data::Member(json, "sky"), "sky");
+            if (arena.sky->empty()) throw std::runtime_error("sky is empty");
+        }
         if (data::HasMember(json, "floor")) arena.floor = Finite(data::Member(json, "floor"), "floor");
         arena.killHeight = Finite(data::Member(json, "kill_height"), "kill_height");
         if (arena.floor && !(arena.killHeight < *arena.floor)) throw std::runtime_error("the kill height is not below the floor");

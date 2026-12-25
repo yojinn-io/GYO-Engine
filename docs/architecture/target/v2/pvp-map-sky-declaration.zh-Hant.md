@@ -3,7 +3,7 @@
 
 2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。基底 master `913374e14`，行號都以它為準。
 
-**狀態：主會話 2026-12-26 審過、同意設計與第 9 節的自判項。等使用者回答 Q1 並核准第 1 個 PR 動工；Q2 等使用者在遊戲裡選定天空後再問，動工不等它。核准前不寫產品程式。**
+**狀態：第 1 個 PR（`-sky`）已核准動工，範圍照宣告 `59eed13c1`。** 使用者 2026-12-26 在主會話回答，原話「照建議，天空先做、光之後再做，怪物走門延後」，即 Q1＝A（決定代號 `v8-product-pvp-map-sky-q1-a`）。第 2 個 PR（`-light`）等第 1 個合併、使用者看過天空後，補細節再請核准。Q2 等使用者在遊戲裡選定天空後再問。設計與第 9 節的自判項，主會話 2026-12-26 審過、同意。
 
 路徑省略 `games/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`；`render/`＝`engine/modules/render/include/engine/render/`。
 
@@ -152,7 +152,7 @@ asset_catalog.json → skies/kiriyu_mist_sky.ibl → skies/kiriyu_mist.hdr
 
 ### 3.3 程式
 
-新檔 `src/client/SkyView.{hpp,cpp}` 放型別、讀取與「arena → `Skybox`」。`ClientWorld.cpp` 只加接線，約 20 行。
+新檔 `present/Skies.{hpp,cpp}` 放型別、讀取與查找，`src/client/SkyView.{hpp,cpp}` 放「arena → `Skybox`」。`ClientWorld.cpp` 只加接線，約 20 行。
 
 1. `BuildGame` 的準備階段：arena 有天空就請求那張圖，存成資源 `ClientSky`。
 2. `TrackReadiness`（`ClientWorld.cpp:2036`）把這個 handle 算進載入，進度條會等它。讀取失敗算完成、不擋遊戲（同檔現有的規則），畫面用清除色。
@@ -242,7 +242,9 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 | S10 | 出貨內容：三張 `kiriyu_*` 指到的 id 都存在，訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
 
 - 天空畫得對不對（方向、位置、透明物在前）由引擎的 `sdl_gpu.environment` 守，遊戲不重複。
-- **動工後的第 1 步**（在寫其他程式之前）：client 測試直接讀原始的 `assets/`（`tests/object_fps_pvp/CMakeLists.txt:120`），`.ibl` 在那裡沒有烘過，也沒有 loader。要確認它會是「失敗」而不是「一直等 loader」（後者會讓載入卡住）。測試因此要用自己做的小 cube 驗 S4。結果寫回這一條；是「一直等」就照第 7 節停止條件 5 處理。
+- **動工後的第 1 步的結果**（2026-12-26，讀程式得出；測試 S8 會實際跑到）：沒有烘過的 `.ibl` 是**失敗**，不是一直等，所以不碰第 7 節停止條件 5。沒有 loader 的資產，只有它的（type, format）先用 `Preregister` 登記過才會等（`engine/modules/asset/src/AssetStore.cpp:700-713` 的 `Judge`），而遊戲、`world_asset` 與遊戲的測試都沒有人登記。失敗算載入完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:68-79`）。S4 仍用測試自己做的小 cube（KTX2，一面 1 個 texel），S8 直接用沒有烘過的 `.ibl`。
+- **分支上先放一份空的 `skies/skies.json`**（`"skies": []`）並登記 catalog：這個檔不在時會說一次 `leftOut`，而出貨內容不可以有 `leftOut`（既有測試 `[sound-abandoned-none]`）。裡面沒有天空，也沒有原檔。
+- **讀取放在 `present/Skies.{hpp,cpp}`**（第 3.3 節寫的是全放 `SkyView`）：同其他畫面設定檔（`DoorPicture` 等）的分法，讀取與查找不需要 render，`SkyView` 只剩請求圖與做出 `Skybox`。
 - 新的 client 測試會讓 `client.6` 變長；分段由 #603 重切，跟上後再看要不要動。
 - 既有判定的改動：預期沒有。
 
@@ -290,7 +292,7 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 
 ## 9. 要使用者決定的
 
-### Q1 天空的「光」，現在做到哪裡？
+### Q1 天空的「光」，現在做到哪裡？（2026-12-26 已定：A，`v8-product-pvp-map-sky-q1-a`）
 
 - **(a) 什麼事**：天空的任務卡（`v8-product-pvp-map-sky`），動工前。天空可以只是「看得到的背景」，也可以同時「照亮地圖」。
 - **(b) 現在**：遊戲裡沒有任何光。每一面牆不論朝哪邊，都是地圖檔裡的原色。

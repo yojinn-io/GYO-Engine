@@ -128,6 +128,8 @@ TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds
     // Its id is compared on its own; its scene's content is (the scene's own comparison).
     CHECK(changed([](auto& a) { a.id += "_other"; }) == base);
     CHECK(changed([](auto& a) { a.scene = "scenes/other.json"; }) == base);
+    // Its sky is the picture's: another one is still the same arena to play on.
+    CHECK_MESSAGE(changed([](auto& a) { a.sky = "other"; }) == base, "[pvp-sky-digest]");
 }
 
 TEST_CASE("world: a Client whose arena has another spawn than the Match's, with the same id and walls, is a content mismatch (arena data)") {
