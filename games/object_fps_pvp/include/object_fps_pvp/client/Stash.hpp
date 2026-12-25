@@ -26,8 +26,8 @@ namespace object_fps_pvp::client {
 // item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
 // stack of its kind with room. Into a chosen slot: no such slot (or no such holder); the slot's kind is none the item
 // goes in; the item's tree would go too deep there; another item is in the slot. NotEmpty: a container the character
-// can wear goes into the stash only with nothing in it.
-enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken, NotEmpty };
+// can wear goes into the stash only with nothing in it. Unsettled: the carried list is in a Match (client::Unsettled).
+enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken, NotEmpty, Unsettled };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {
     StashRefusalCode code = StashRefusalCode::NoEntry;
@@ -68,7 +68,8 @@ struct StashMove final {
 
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
 // that does not read is not written (its failure); a write that fails, its failure. shown: the item (its id in the item
-// table) the player was shown at that place; another there now (the file written since) is refused: NoEntry.
+// table) the player was shown at that place; another there now (the file written since) is refused: NoEntry. A save whose
+// carried list is not settled is not moved in at all: Unsettled.
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const world::GameRules& rules, std::size_t index);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, const world::GameRules& rules,
                                                                               std::span<const std::size_t> item, std::string_view shown);

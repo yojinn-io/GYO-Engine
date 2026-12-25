@@ -99,8 +99,8 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
         CHECK_MESSAGE(PC::SaveText(read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(read.error()));
     };
-    refused(std::string(R"({"version": 3, "carried": [], "stash": [], )") + kRecord + "}", "version is 3 (save-version-too-new; taken: 1 to 2)");
-    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 2)");
+    refused(std::string(R"({"version": 4, "carried": [], "stash": [], )") + kRecord + "}", "version is 4 (save-version-too-new; taken: 1 to 3)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 3)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -383,6 +383,65 @@ TEST_CASE("client: save: a version 1 save reads as version 2 without contents; o
     const auto deepest = PC::ReadSave(directory.Save());
     REQUIRE_MESSAGE(deepest.has_value(), "[pvp-i4d-save-depth] 8 deep reads: " << (deepest ? std::string() : deepest.error().detail));
     CHECK(object_fps_pvp::test::Depth(deepest->carried) == 8U);
+}
+
+// Every build of the game on a computer shares the save: one that knows no quests must go on reading a save without any,
+// and must not read (and write again without them) one that has some.
+TEST_CASE("client: save: quests are kept, and the version is 3 only with them; a save without any is version 2, as before") {
+    SaveDirectory directory;
+    PC::PlayerSave save = Sample();
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":2") != std::string::npos, "[qc-save-version] none: " << directory.Text());
+    CHECK_MESSAGE(directory.Text().find("quests") == std::string::npos, "[qc-save-version] none: not written");
+    // An id no quest has is the save's all the same.
+    save.quests = {{"lost_papers", true}, {"gone_from_the_game", false}};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("\"version\":3") != std::string::npos, "[qc-save-version] some: " << directory.Text());
+    const auto read = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(read.has_value(), "[qc-save-round-trip] " << (read ? std::string() : read.error().detail));
+    CHECK_MESSAGE(*read == save, "[qc-save-round-trip]");
+    // Version 3 may have none written.
+    directory.Write(std::string(R"({"version": 3, "carried": [], "stash": [], )") + kRecord + "}");
+    const auto none = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(none.has_value(), "[qc-save-none] " << (none ? std::string() : none.error().detail));
+    CHECK_MESSAGE(*none == PC::PlayerSave{}, "[qc-save-none]");
+
+    const auto refused = [&](const std::string& version, const std::string& quests, const std::string& why) {
+        const std::string text = R"({"version": )" + version + R"(, "carried": [], "stash": [], )" + kRecord + R"(, "quests": )" + quests + "}";
+        CAPTURE(text);
+        directory.Write(text);
+        const auto bad = PC::ReadSave(directory.Save());
+        REQUIRE_FALSE_MESSAGE(bad.has_value(), "[qc-save-refused] " << why);
+        CHECK(bad.error().code == PC::SaveFailureCode::BadSave);
+        CHECK_MESSAGE(bad.error().detail.find(why) != std::string::npos, "[qc-save-refused] " << bad.error().detail);
+        CHECK_FALSE(PC::RewriteSave(directory.Save(), [](PC::PlayerSave&) {}).has_value());
+        CHECK_MESSAGE(directory.Text() == text, "[qc-save-refused] not written over");
+    };
+    refused("2", "[]", "quests in a version 2 save");
+    refused("1", R"([{"id": "a", "done": true}])", "quests in a version 1 save");
+    refused("3", "{}", "quests is not an array");
+    refused("3", R"([{"id": "a"}])", "done");
+    refused("3", R"([{"done": true}])", "id");
+    refused("3", R"([{"id": "a", "done": 1}])", "done");
+    refused("3", R"([{"id": "a", "done": true}, {"id": "b", "done": true}, {"id": "a", "done": false}])", "'a' twice");
+}
+
+TEST_CASE("client: save: what games, their receipts and settlements, and giving up do to a save leaves its quests as they were") {
+    const std::vector<PC::SaveQuest> quests{{"lost_papers", true}, {"another", false}};
+    const std::vector<PW::CarriedItem> out{{"nailer_v2", "primary", 3, 0}};
+    const std::vector<PW::RefusedEntry> refused{{2, "no"}};
+    const auto kept = [&](const std::string& what, const auto& change) {
+        PC::PlayerSave save = EnteredSave();
+        save.quests = quests;
+        change(save);
+        CHECK_MESSAGE(save.quests == quests, "[qc-save-quests-kept] " << what);
+    };
+    kept("a receipt", [&](PC::PlayerSave& save) { PC::TakeReceipt(save, 7, Entered(), refused); });
+    kept("a settlement", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), refused, out, 1); });
+    kept("a settlement without its receipt", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, false, Entered(), refused, out, 1); });
+    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 1); });
+    kept("a single player's game", [&](PC::PlayerSave& save) { PC::SettleSoloGame(save, out, 1); });
+    kept("a failed one", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
 }
 
 TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order number; a refused content leaves its container in carried") {

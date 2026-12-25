@@ -804,6 +804,7 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     case StashRefusalCode::TooDeep: return said(PW::ItemRefusal::TooDeep);
     case StashRefusalCode::SlotTaken: return said(PW::ItemRefusal::SlotTaken);
     case StashRefusalCode::NotEmpty: return said(PW::ItemRefusal::NotEmpty);
+    case StashRefusalCode::Unsettled: return say(UiLine::StashUnsettled, {});
     }
     return {};
 }

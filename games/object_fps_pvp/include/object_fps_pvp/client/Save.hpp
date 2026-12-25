@@ -5,13 +5,14 @@
 // keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
 //
 //   {
-//     "version": 2,
+//     "version": 3,
 //     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 },
 //                  { "item": "pack_basic", "slot": "backpack", "contents": [ { "item": "nail_ammo", "slot": "pack_1", "count": 60 } ] } ],
 //     "stash":   [ { "item": "nail_ammo", "count": 30 }, { "item": "pack_basic", "contents": [ ... ] } ],
 //     "record":  { "games": 3, "deaths": 5 },
 //     "entry":   { "request": "<hex>", "match": "<hex>", "user": "<hex>", "where": { "room": 7, "gateway": "<address>" },
-//                  "hold_seconds": 3, "received": false }
+//                  "hold_seconds": 3, "received": false },
+//     "quests":  [ { "id": "lost_papers", "done": false } ]
 //   }
 //
 // carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each), a tree:
@@ -23,6 +24,8 @@
 // when the seat rules had it (absent: the seat is kept until the game ends). Whether an item's id
 // or a slot is known is not the save's question: the entry's plan asks it (world::PlanCarried), and the save keeps what
 // it was given.
+// quests: the quests accepted, in that order, and whether each is done; written, and the version then 3, only when there
+// are any (an earlier version with quests is not one). An id the game has no quest of is kept as it is.
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
@@ -41,15 +44,17 @@
 
 namespace object_fps_pvp::client {
 
-// The version written (2), and the oldest read (1).
-inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};
+// The newest version (3) and the oldest read (1). A save with quests is written as 3, one without as 2: every build of
+// the game on a computer shares the player's directory, and one from before quests goes on reading a save without any.
+inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 1};
 
-// Why the save could not be read or written.
+// Why the save could not be read or written, or was read and is not to be used for what was asked.
 enum class SaveFailureCode : std::uint8_t {
     NoDirectory = 1,  // the player has no directory (ClientStart::dataDirectory)
     ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
     BadSave,          // the file is not a save of this version (what was wrong in the detail)
     WriteFailed,      // the file could not be written
+    Unsettled,        // the carried list was asked for and is not settled (Unsettled below)
 };
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
 using SaveFailure = GYO::Engine::Base::Error<SaveFailureCode>;
@@ -95,11 +100,19 @@ struct SaveEntry final {
     friend bool operator==(const SaveEntry&, const SaveEntry&) = default;
 };
 
+// A quest the player accepted (its id in the quests' data; client/Quests.hpp), and whether it is delivered.
+struct SaveQuest final {
+    std::string id;
+    bool done = false;
+    friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
+};
+
 struct PlayerSave final {
     std::vector<world::CarriedItem> carried;
     std::vector<StashedItem> stash;
     PlayerRecord record;
     std::optional<SaveEntry> entry;
+    std::vector<SaveQuest> quests;
     friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
 };
 
@@ -115,6 +128,11 @@ struct PlayerSave final {
 // RewriteSave with a change that always writes.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
+
+// Whether the carried list was handed in to a Match whose receipt is not in the save yet: the Match has the items and the
+// save still has them too. Until the game is joined again and settled, or given up, nothing may change that list or use
+// it: the receipt will empty it, and the settlement gives back what was handed in, whatever became of it here.
+[[nodiscard]] bool Unsettled(const PlayerSave& save) noexcept;
 
 // The entries of the list a player entered with that the entry refused (CarriedRefusal::index, a place in entered in
 // pre-order; one outside entered is no entry), moved from the carried list to the stash's top with their state and what

@@ -77,6 +77,7 @@ Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const b
     if (!takesCarried) return game;
     auto save = ReadSave(savePath);
     if (!save) return Base::Err(std::move(save).error());
+    if (Unsettled(*save)) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, savePath));
     game.carried = std::move(save->carried);
     return game;
 }

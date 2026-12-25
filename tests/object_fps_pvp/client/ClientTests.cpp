@@ -4032,6 +4032,48 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
 }
 
+// What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
+// would then empty it (quest-core declaration 2.6).
+TEST_CASE("client: single player: while a multiplayer game's hand-in has no receipt in the save, no game takes the carried list") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave save = EnteringSave();
+    save.entry = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
+    bool takes = true;
+    bool enters = false;
+    std::string map = "pvp_training_v1";
+    SUBCASE("handed in, no receipt") {}
+    SUBCASE("handed in, no receipt: a stage that takes nothing") {
+        takes = false;
+        enters = true;
+    }
+    SUBCASE("handed in, no receipt: the safehouse") {
+        takes = false;
+        enters = true;
+        map = "セーフハウス";
+    }
+    SUBCASE("the receipt written") {
+        save.entry->received = true;
+        enters = true;
+    }
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, takes ? AllOnField() : ShippedContent());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, map);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    setup.Frames(2);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
+    if (!enters) {
+        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
+        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
+    }
+}
+
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -8297,25 +8339,80 @@ TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: Resum
     CHECK(save.record.games == 0);
 }
 
+namespace {
+
+// The receipt comes while the save can be neither read nor written (the player's directory is a file meanwhile).
+struct UnwrittenReceipt final {
+    bool left = false;  // the game was left for the lobby
+    std::string before;  // the save's bytes, before the receipt and after
+    std::string after;
+};
+UnwrittenReceipt LoseReceipt(Setup& setup, const TempDirectory& directory) {
+    REQUIRE(FramesUntil(setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup.holdMatch = true;
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    UnwrittenReceipt lost;
+    lost.before = FileText((moved / "save.json").string());
+    setup.holdMatch = false;
+    lost.left = FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400);
+    lost.after = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    return lost;
+}
+
+// How many of each item a save has, carried and stashed (a stack's count; none of these tests' items holds others).
+std::map<std::string, std::uint64_t> PiecesOf(const PC::PlayerSave& save) {
+    std::map<std::string, std::uint64_t> pieces;
+    for (const PW::CarriedItem& item : save.carried) pieces[item.item] += item.count != 0 ? item.count : 1;
+    for (const PC::StashedItem& item : save.stash) pieces[item.item] += item.count != 0 ? item.count : 1;
+    return pieces;
+}
+
+} // namespace
+
 TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game; the save as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
-    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
-    setup->holdMatch = true;
-    // The player's directory becomes a file: the save at its path can be neither read nor written.
-    const std::filesystem::path moved = directory.path.string() + ".moved";
-    std::filesystem::rename(directory.path, moved);
-    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    const std::string before = FileText((moved / "save.json").string());
-    setup->holdMatch = false;
-    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400);
-    const std::string after = FileText((moved / "save.json").string());
-    std::filesystem::remove(directory.path);
-    std::filesystem::rename(moved, directory.path);
-    CHECK_MESSAGE(left, "[sv-receipt-write-fails-leaves]");
-    CHECK_MESSAGE(after == before, "[sv-receipt-write-fails-leaves] the save as it was");
+    const UnwrittenReceipt lost = LoseReceipt(*setup, directory);
+    CHECK_MESSAGE(lost.left, "[sv-receipt-write-fails-leaves]");
+    CHECK_MESSAGE(lost.after == lost.before, "[sv-receipt-write-fails-leaves] the save as it was");
     CHECK(!ReadBack(directory).entry->received);
+}
+
+// The Match has the carried list and the save still has it too (quest-core declaration 2.6): what the player does with
+// the stash meanwhile must neither make an item twice nor lose one once the game is joined again and over.
+TEST_CASE("client: multiplayer: a receipt that could not be written, then a move of the stash: the game joined again and over, each item is there once") {
+    TempDirectory directory;
+    PC::PlayerSave start;
+    start.carried = PlayerLoadout();
+    start.stash = {{"nail_ammo", 0, 5}};
+    WriteStart(directory, start);
+    auto setup = MultiSetup(directory);
+    REQUIRE(LoseReceipt(*setup, directory).left);
+    const std::string path = PC::SavePath(directory.Utf8());
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    PC::StashMove moved;
+    SUBCASE("a carried weapon put away") { moved = PC::PutAwayInSave(path, rules, 0).value(); }
+    SUBCASE("a stashed stack taken out") { moved = PC::TakeOutOfSave(path, rules, 0).value(); }
+    CHECK_MESSAGE((moved.refused && moved.refused->code == PC::StashRefusalCode::Unsettled), "[qc-unsettled-stash] refused");
+    // The Client started again: the game of the save's entry is joined first ([ks-start-resumes]), read from the save as
+    // it is now. The memory link has no address to keep in the entry: the connection is given.
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.atStart = true, .connect = GameScreen().connect}};
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[qc-unsettled-conserved] the receipt written this time: " << setup->Screen().status);
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400), "[qc-unsettled-conserved] the game is over");
+    const PC::PlayerSave over = ReadBack(directory);
+    CHECK(!over.entry);
+    auto before = PiecesOf(start);
+    auto after = PiecesOf(over);
+    CHECK_MESSAGE(after["nailer_v2"] == before["nailer_v2"], "[qc-unsettled-conserved] nailers: " << after["nailer_v2"] << ", were " << before["nailer_v2"]);
+    CHECK_MESSAGE(after["nail_ammo"] == before["nail_ammo"], "[qc-unsettled-conserved] nails: " << after["nail_ammo"] << ", were " << before["nail_ammo"]);
 }
 
 TEST_CASE("client: multiplayer: two deaths, then the game left: the record's deaths +2, the rest as it was") {
