@@ -264,6 +264,8 @@ TEST_CASE("tile rule T8: the pieces of a seam are in order and lie over no other
     CHECK(pieces("[[0, 7, 2, 1, 2, 2], [0, 7, 2, 0, 2, 1]]") == "T8 seams[0].pieces[1]");
     CHECK(pieces("[[0, 7, 2, 0, 2, 1], [0, 7, 2, 0, 2, 1]]") == "T8 seams[0].pieces[1]");
     CHECK(pieces("[[0, 7, 2, 0, 2, 2], [0, 7, 2, 1, 2, 3]]") == "T8 seams[0].pieces[1]");
+    CHECK(pieces("[[0, 7, 2, -4, 2, -3], [0, 7, 2, -3, 2, -2]]") == "accepted");
+    CHECK(pieces("[[0, 7, 2, -3, 2, -2], [0, 7, 2, -4, 2, -3]]") == "T8 seams[0].pieces[1]");
     // The other way along.
     CHECK(pieces("[[0, 7, 2, 4, 1, 4], [0, 7, 1, 4, 0, 4]]") == "accepted");
     CHECK(pieces("[[0, 7, 1, 4, 0, 4], [0, 7, 2, 4, 1, 4]]") == "T8 seams[0].pieces[1]");

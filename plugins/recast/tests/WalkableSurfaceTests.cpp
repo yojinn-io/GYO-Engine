@@ -445,6 +445,31 @@ void Count(Shapes& shapes, const Built& built, const std::vector<CellBox>& solid
     }
 }
 
+// Cells without a polygon, which is no way on, beside connected cells of two regions or more.
+std::size_t LoneBetween(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
+    const std::set<std::uint32_t> withPolygon(built.surface.regions.begin(), built.surface.regions.end());
+    std::size_t between = 0;
+    for (const WalkableCell& cell : built.surface.cells) {
+        if (withPolygon.contains(cell.region)) continue;
+        std::set<std::uint32_t> beside;
+        for (const WalkableCell& other : built.surface.cells) {
+            if (std::abs(other.at.x - cell.at.x) + std::abs(other.at.z - cell.at.z) != 1) continue;
+            if (Connected(solids, body, {{cell.at.x, cell.at.z}, cell.at.y}, {{other.at.x, other.at.z}, other.at.y})) beside.insert(other.region);
+        }
+        if (beside.size() > 1) ++between;
+    }
+    return between;
+}
+
+// The place of a refusal: a box with a cell of the volume in it. Around a corner it reaches a cell past the volume's edge.
+void CheckPlace(const RecastError& error, const CellBox& volume) {
+    REQUIRE(error.where.has_value());
+    const auto& [low, high] = *error.where;
+    CHECK((low.x < high.x && low.x < volume.maximum.x && volume.minimum.x < high.x));
+    CHECK((low.y < high.y && low.y < volume.maximum.y && volume.minimum.y < high.y));
+    CHECK((low.z < high.z && low.z < volume.maximum.z && volume.minimum.z < high.z));
+}
+
 bool NoSideInCommon(const RecastError& error) { return error.message == "connected cells have no side in common"; }
 
 // Boxes of any size and cells refused one by one: far finer than a map. Recast cannot cut every one of these
@@ -493,7 +518,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
                 CHECK(body.radius == 0);
             }
             CHECK(surface.error().code == RecastErrorCode::BuildFailed);
-            CHECK(surface.error().where.has_value());
+            CheckPlace(surface.error(), Volume(side));
             continue;
         }
         built.surface = *surface;
@@ -505,6 +530,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         CHECK(missing >= 0);
         if (missing == 0) CHECK(PolygonParts(built.surface) == CellParts(built, solids, body));
         CHECK(PartedCells(built, solids, body) == 0);
+        CHECK(LoneBetween(built, solids, body) == 0);
         cells += ConnectedCells(built, body.maxStep);
         lost += missing / 2;
         Count(shapes, built, solids, body, side);
@@ -546,13 +572,14 @@ TEST_CASE("surface: two connected cells always have a side in common") {
         const WalkableBody body{0, 4, 3};
         const auto surface = BuildWalkableSurface({{{0, 0, 0}, {side, 20, side}}, solids, body, {}});
         if (!surface) {
-            CHECK(surface.error().where.has_value());
+            CheckPlace(surface.error(), {{0, 0, 0}, {side, 20, side}});
             if (NoSideInCommon(surface.error())) ++parted;
             continue;
         }
         ++given;
         if (surface->watershedRefused && NoSideInCommon(*surface->watershedRefused)) ++parted;
         CHECK(PartedCells({*surface, {}}, solids, body) == 0);
+        CHECK(LoneBetween({*surface, {}}, solids, body) == 0);
     }
     MESSAGE("no side in common in " << parted << " of 300, " << given << " given as a surface");
     CHECK(parted > 10);
@@ -578,6 +605,16 @@ TEST_CASE("surface: a cell of another's column is not in it, only where it goes 
     };
     CHECK(under(28) == 20);
     CHECK(under(27) == 0);
+}
+
+// Whose a column is, is asked in the caller's coordinates, wherever the volume lies.
+TEST_CASE("surface: the columns are the volume's own") {
+    const Vec3i by{-30, 0, 50};
+    const auto surface = BuildWalkableSurface({{by, Vec3i{20, 100, 20} + by}, std::vector<CellBox>{{by, by + Vec3i{20, 1, 20}}}, kBody, {},
+                                               [](const Column2 at) { return at.x < -20 && at.y < 60; }});
+    REQUIRE(surface.has_value());
+    CHECK(DoubleArea(*surface) == 2 * 8 * 8);
+    CHECK(surface->exits.size() == 16);
 }
 
 // By itself a cell has no polygon, but this one is cut off from the cells beside it only by whose they are.
