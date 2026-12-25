@@ -10334,7 +10334,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
     CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
     // 戻る: the talk; Esc at the shop: the game.
-    PressOn(setup, "shop", 1);
+    ClickAt(setup, ElementCentre(setup, "shop_back"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-solo] 戻る: the talk " << Canvas(setup));
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
@@ -10355,23 +10355,19 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
 
 namespace {
 
-// The rows of a page's list binding as shown, the picked one marked.
-std::vector<std::string> ListLines(Setup& setup, const std::string& name) {
-    std::vector<std::string> lines;
+// The names of the offers the shop shows, in order, the picked one in brackets.
+std::string OffersShown(Setup& setup) {
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    const auto* offers = bindings != nullptr ? bindings->Find(name) : nullptr;
+    const auto* offers = bindings != nullptr ? bindings->Find("offers") : nullptr;
     const auto* list = offers != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(offers) : nullptr;
-    if (list == nullptr) return lines;
+    if (list == nullptr) return "no list";
+    std::string out;
     for (const auto& item : list->items) {
-        const auto found = item.fields.find("line");
-        const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
-        lines.push_back(text != nullptr ? *text : std::string());
+        const std::string& name = std::get<std::string>(item.fields.at("name"));
+        out += (out.empty() ? "" : ", ") + (std::get<bool>(item.fields.at("picked")) ? "[" + name + "]" : name);
     }
-    return lines;
+    return out;
 }
-
-// The offers listed with the picked one marked (the shop's binding).
-std::vector<std::string> OfferLines(Setup& setup) { return ListLines(setup, "offers"); }
 
 // The single player at the merchant, its shop open (a save that carries nothing, a stash and a record).
 struct MerchantShopStage {
@@ -10424,40 +10420,77 @@ TEST_CASE("client: merchant: one the data does not have says so in its talk; its
     CHECK_MESSAGE(setup.Binding("words").find("outfitter") != std::string::npos, "[mc-shop-unknown-merchant] " << setup.Binding("words"));
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
-    CHECK_MESSAGE(OfferLines(setup).empty(), "[mc-shop-unknown-merchant] nothing listed");
+    CHECK_MESSAGE(OffersShown(setup).empty(), "[mc-shop-unknown-merchant] nothing listed: " << OffersShown(setup));
     PressOn(setup, "shop");
     CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
 }
 
-TEST_CASE("client: merchant: ▲ and ▼ pick the offer 受け取る gives, the picked one marked") {
+namespace {
+
+// The merchant selling the offers "1" to "count", each of one more nail than the one before (from 1).
+std::shared_ptr<const PC::MerchantContent> MerchantOf(const PW::GameContent& game, const int count) {
+    std::string offers;
+    for (int i = 1; i <= count; ++i) {
+        const std::string n = std::to_string(i);
+        offers += (i == 1 ? "" : ",") + (R"({"id": "o)" + n + R"(", "name": ")" + n + R"(", "items": [{"item": "nail_ammo", "count": )" + n + "}]}");
+    }
     std::string error;
+    auto merchant = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+                                      R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
+                                      R"( "offers": [)" + offers + "]}",
+                                      PW::ItemTables{game.weapons, game.items}, error);
+    REQUIRE_MESSAGE(merchant.has_value(), error);
+    return std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*merchant)}});
+}
+
+// The nails the save carries, in its order ("": none).
+std::string NailsCarried(const std::string& path) {
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    std::string out;
+    for (const PW::CarriedItem& item : save->carried) out += (out.empty() ? "" : ", ") + std::to_string(item.count);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("client: merchant: a click on an offer picks it, and so do the arrows; 受け取る, or Enter on it, gives the picked one") {
     const auto game = ShippedContent();
-    auto two = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
-                                 R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
-                                 R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]},)"
-                                 R"( {"id": "box", "name": "Box", "items": [{"item": "nail_ammo", "count": 60}]}]})",
-                                 PW::ItemTables{game->weapons, game->items}, error);
-    REQUIRE_MESSAGE(two.has_value(), error);
-    MerchantShopStage stage(game, std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*two)}}));
+    MerchantShopStage stage(game, MerchantOf(*game, 3));
     Setup& setup = *stage.setup;
-    const std::vector<std::string> first = OfferLines(setup);
-    REQUIRE_MESSAGE(first.size() == 2, "[mc-shop-offers]");
-    CHECK_MESSAGE((first[0].starts_with("▶") && !first[1].starts_with("▶")), "[mc-shop-offers] the first picked: " << first[0]);
-    PressOn(setup, "shop", 3);  // ▼ (the focus: 受け取る, 戻る, ▲, ▼)
-    const std::vector<std::string> second = OfferLines(setup);
-    REQUIRE(second.size() == 2);
-    CHECK_MESSAGE((!second[0].starts_with("▶") && second[1].starts_with("▶")), "[mc-shop-offers] ▼ picks the second: " << second[1]);
-    setup.Press(I::KeyCode::Tab);  // round to 受け取る
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-offers] the first picked: " << OffersShown(setup));
+    CHECK_MESSAGE(PageBinding<bool>(setup, "many_offer_pages") == false, "[mc-shop-one-page] no other page to turn to");
+    ClickAt(setup, ElementCentre(setup, "offer_row_2"));
+    CHECK_MESSAGE(OffersShown(setup) == "1, 2, [3]", "[mc-shop-click] " << OffersShown(setup));
+    CHECK_MESSAGE(NailsCarried(stage.path).empty(), "[mc-shop-click-only-picks] gave " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    CHECK_MESSAGE(NailsCarried(stage.path) == "3", "[mc-shop-offers] 受け取る gives the picked one: " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer_row_0"));
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-click] " << OffersShown(setup));
+    setup.Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(OffersShown(setup) == "1, [2], 3", "[mc-shop-arrow] " << OffersShown(setup));
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    auto given = PC::ReadSave(stage.path);
-    REQUIRE(given.has_value());
-    const std::vector<PW::CarriedItem> box{{"nail_ammo", "pocket_1", 0, 60}};
-    CHECK_MESSAGE(given->carried == box, "[mc-shop-offers] the second offer given");
-    PressOn(setup, "shop", 2);  // ▲
-    const std::vector<std::string> back = OfferLines(setup);
-    REQUIRE(back.size() == 2);
-    CHECK_MESSAGE(back[0].starts_with("▶"), "[mc-shop-offers] ▲ picks the first again: " << back[0]);
+    CHECK_MESSAGE(NailsCarried(stage.path) != "3", "[mc-shop-enter] Enter on an offer gives it");
+    setup.Press(I::KeyCode::ArrowUp);
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-arrow] " << OffersShown(setup));
+}
+
+TEST_CASE("client: merchant: more offers than a page's three are on the next page, whose offers are picked and given") {
+    const auto game = ShippedContent();
+    MerchantShopStage stage(game, MerchantOf(*game, 5));
+    Setup& setup = *stage.setup;
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page] " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "1 / 2", "[mc-shop-page] " << setup.Binding("offer_pages"));
+    ClickAt(setup, ElementCentre(setup, "offer_next"));
+    CHECK_MESSAGE(OffersShown(setup) == "[4], 5", "[mc-shop-page-next] " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "2 / 2", "[mc-shop-page-next] " << setup.Binding("offer_pages"));
+    ClickAt(setup, ElementCentre(setup, "offer_row_1"));
+    CHECK_MESSAGE(OffersShown(setup) == "4, [5]", "[mc-shop-page-click] " << OffersShown(setup));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    CHECK_MESSAGE(NailsCarried(stage.path) == "5", "[mc-shop-page-click] " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer_prev"));
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page-prev] " << OffersShown(setup));
 }
 
 TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {

@@ -13,6 +13,7 @@
 #include "client/InteractionView.hpp"
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
+#include "client/ListRows.hpp"
 #include "client/ModelDraw.hpp"
 #include "client/Overlay.hpp"
 #include "client/TargetView.hpp"
@@ -2283,24 +2284,36 @@ struct MerchantVisit final {
     static constexpr bool kInSummary = false;
     std::string merchant;
     std::size_t picked = 0;
+    std::optional<std::size_t> focusedRow;  // the row that had the focus last
     std::string result;
 };
+
+// The offers of a page of the shop, by the ids of the buttons over them (pvp_game.json: offers' max_items is their number).
+constexpr std::array<std::string_view, 3> kOfferRows{"offer_row_0", "offer_row_1", "offer_row_2"};
 
 // The merchant met (nullptr: its id is no installed merchant's, or no merchants were given).
 const Merchant* VisitedMerchant(const MerchantShop& shop, const MerchantVisit& visit) {
     return shop.merchants ? shop.merchants->Find(visit.merchant) : nullptr;
 }
 
-// The shop's rows: each offer's words, the picked one marked.
-Ui::UiList OfferRows(const Merchant* merchant, const std::size_t picked) {
+// The shop's rows: the page of offers the picked one is on, the picked one marked (nullptr: none).
+void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindings& bindings) {
+    const std::size_t count = merchant != nullptr ? merchant->offers.size() : 0;
+    const std::size_t page = picked / kOfferRows.size();
+    const std::size_t pages = PageCount(count, kOfferRows.size());
     Ui::UiList list;
-    if (merchant == nullptr) return list;
-    for (std::size_t i = 0; i < merchant->offers.size(); ++i) {
+    for (std::size_t row = 0; row < kOfferRows.size(); ++row) {
+        const std::size_t at = page * kOfferRows.size() + row;
+        bindings.Set(std::string(kOfferRows[row]), at < count);
+        if (at >= count) continue;
         Ui::UiListItem item;
-        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + merchant->offers[i].name;
+        item.fields["name"] = merchant->offers[at].name;
+        item.fields["picked"] = at == picked;
         list.items.push_back(std::move(item));
     }
-    return list;
+    bindings.Set("offers", std::move(list));
+    bindings.Set("offer_pages", std::to_string(page + 1) + " / " + std::to_string(pages));
+    bindings.Set("many_offer_pages", pages > 1);
 }
 
 // Where what was given went: each item, its count (a stack's) and the slots it went to.
@@ -2332,7 +2345,7 @@ K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<FocusCard> card
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
     const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);
     if (found == nullptr) return {};
-    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};
+    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};
     page->Request(GamePage::Talk);
     return {};
 }
@@ -2363,11 +2376,12 @@ K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clien
 // GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
 K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, OverlayRoots roots) {
     visit->picked = 0;
+    visit->focusedRow.reset();
     visit->result.clear();
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
-    bindings.Set("offers", OfferRows(merchant, 0));
+    ShowOffers(merchant, 0, bindings);
     bindings.Set("result", std::string(merchant != nullptr ? "" : "取引できるものはありません"));
     PutOverlay(roots, *overlay, "shop", std::move(bindings));
     return {};
@@ -2382,17 +2396,29 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
     return GivenText(rules, lines, offer, *given);
 }
 
-// Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
-// to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
+// Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
+// and Enter on a row, gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back to the talk;
+// Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
-                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn, K::Query<K::Write<Ui::UiBindings>> roots) {
+                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
+                            K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
         return {};
     }
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    const Ui::UiRootState* shown = roots.Get<Ui::UiRootState>(kOverlay);
+    if (shown == nullptr) return {};
+    bool changed = false;
+    const std::optional<std::size_t> focusedRow = RowOf(*shown, kOfferRows, shown->focused);
+    if (focusedRow != visit.Read().focusedRow) {
+        MerchantVisit& v = visit.Get();
+        v.focusedRow = focusedRow;
+        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;
+        changed = true;
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
         MerchantVisit& v = visit.Get();
@@ -2401,14 +2427,14 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             continue;
         }
         if (merchant == nullptr) continue;
-        const std::size_t count = merchant->offers.size();
-        if (id == "pvp.offer_prev") {
-            v.picked = (v.picked + count - 1) % count;
-        } else if (id == "pvp.offer_next") {
-            v.picked = (v.picked + 1) % count;
-        } else if (id == "pvp.offer" && origin->takesCarried) {
+        // A row clicked has taken the focus, which picked its offer above.
+        const bool take = id == "pvp.offer" || (id == "pvp.offer_row" && shown->activated && shown->activated == action->node);
+        if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
+            const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
+            v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
+        } else if (take && origin->takesCarried) {
             v.result = "ここでは受け取れません";
-        } else if (id == "pvp.offer") {
+        } else if (take) {
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
@@ -2417,10 +2443,12 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         } else {
             continue;
         }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
-            bindings->Set("offers", OfferRows(merchant, v.picked));
-            bindings->Set("result", v.result);
-        }
+        changed = true;
+    }
+    if (!changed) return {};
+    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
+        ShowOffers(merchant, visit.Read().picked, *bindings);
+        bindings->Set("result", visit.Read().result);
     }
     return {};
 }

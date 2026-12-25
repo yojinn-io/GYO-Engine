@@ -11880,8 +11880,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Talk);",
-   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Shop);",
+   "find": "    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};\n    page->Request(GamePage::Talk);",
+   "replace": "    visit.Get() = MerchantVisit{.merchant = found->fixture.merchant};\n    page->Request(GamePage::Shop);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11961,8 +11961,73 @@
    "find": "            const MerchantOffer& offer = merchant->offers[v.picked];",
    "replace": "            const MerchantOffer& offer = merchant->offers[0];",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: ▲ and ▼ pick*",
+   "cases": "client: merchant: a click on an offer picks it*",
    "expect": "mc-shop-offers"
+  },
+  {
+   "id": "mc-shop-row-not-picked",
+   "what": "the offer clicked, or reached by the arrows, is not picked",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-click"
+  },
+  {
+   "id": "mc-shop-click-gives",
+   "what": "a click on an offer gives it at once",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool take = id == \"pvp.offer\" || (id == \"pvp.offer_row\" && shown->activated && shown->activated == action->node);\n",
+   "replace": "        const bool take = id == \"pvp.offer\" || id == \"pvp.offer_row\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-click-only-picks"
+  },
+  {
+   "id": "mc-shop-enter-ignored",
+   "what": "Enter on an offer gives nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool take = id == \"pvp.offer\" || (id == \"pvp.offer_row\" && shown->activated && shown->activated == action->node);\n",
+   "replace": "        const bool take = id == \"pvp.offer\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-enter"
+  },
+  {
+   "id": "mc-shop-row-of-first-page",
+   "what": "a row of the second page picks the first page's offer",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;\n",
+   "replace": "        if (focusedRow) v.picked = *focusedRow;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "mc-shop-page-click"
+  },
+  {
+   "id": "mc-shop-pages-not-told",
+   "what": "the shop does not say it has another page",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    bindings.Set(\"many_offer_pages\", pages > 1);\n",
+   "replace": "    bindings.Set(\"many_offer_pages\", false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "no element offer_next"
   },
   {
    "id": "mc-talk-any-fixture",
@@ -11984,7 +12049,7 @@
     "merchant declaration 4.3 (B3), 10.2 (design review 4, pure Code Review 1)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        } else if (id == \"pvp.offer\" && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
+   "find": "        } else if (take && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: where the stage takes*",
@@ -20635,7 +20700,7 @@
     "pvp-lobby-screens-declaration 2.1"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "            else if (const auto row = RowOf(*page, action->node)) PickRow(lobby, *row);\n",
+   "find": "            else if (const auto row = RowOf(*page, kRows, action->node)) PickRow(lobby, *row);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: lobby: the arrows and a click pick*",

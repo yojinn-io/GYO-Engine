@@ -15,6 +15,7 @@
   "colors": {
     "clear": "#00000000",
     "shade": "#1A2B4299",
+    "row_over": "#1A2B420F",
     "panel": "#FFFFFFFF",
     "edge": "#B9C9D8FF",
     "slot": "#F2F6F9FF",
@@ -103,6 +104,10 @@
     {
       "id": "pvp.round_next",
       "payload": "none"
+    },
+    {
+      "id": "pvp.offer_row",
+      "payload": "none"
     }
   ],
   "bindings": [
@@ -155,11 +160,17 @@
       "id": "offers",
       "type": "list<object>",
       "item_fields": {
-        "line": "string"
+        "name": "string",
+        "picked": "boolean"
       },
       "preview": [
         {
-          "line": "▶ ネイラー一式（無料）"
+          "name": "ネイラー一式（無料）",
+          "picked": true
+        },
+        {
+          "name": "バックパック（無料）",
+          "picked": false
         }
       ]
     },
@@ -258,6 +269,31 @@
     },
     {
       "id": "no_map",
+      "type": "boolean",
+      "preview": false
+    },
+    {
+      "id": "offer_row_0",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "offer_row_1",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "offer_row_2",
+      "type": "boolean",
+      "preview": false
+    },
+    {
+      "id": "offer_pages",
+      "type": "string",
+      "preview": "1 / 1"
+    },
+    {
+      "id": "many_offer_pages",
       "type": "boolean",
       "preview": false
     }
@@ -3109,8 +3145,11 @@
     {
       "id": "shop",
       "backdrop_color": "shade",
-      "default_focus": "offer",
+      "default_focus": "offer_row_0",
       "focus_order": [
+        "offer_row_0",
+        "offer_row_1",
+        "offer_row_2",
         "offer",
         "shop_back",
         "offer_prev",
@@ -3352,7 +3391,7 @@
                     ]
                   },
                   "text": {
-                    "item_field": "line"
+                    "item_field": "name"
                   },
                   "point_size": 28,
                   "text_color": {
@@ -3361,8 +3400,268 @@
                   "horizontal_align": "left",
                   "vertical_align": "center",
                   "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "container",
+                  "id": "picked_offer",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      960,
+                      68
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "picked"
+                  },
+                  "children": [
+                    {
+                      "type": "panel",
+                      "id": "picked_offer_edge",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          960,
+                          68
+                        ]
+                      },
+                      "color": {
+                        "color": "accent"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "picked_offer_panel",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          2,
+                          2
+                        ],
+                        "size_delta": [
+                          956,
+                          64
+                        ]
+                      },
+                      "color": {
+                        "color": "pick"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "picked_offer_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          20,
+                          0
+                        ],
+                        "size_delta": [
+                          920,
+                          68
+                        ]
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 28,
+                      "text_color": {
+                        "color": "accent"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    }
+                  ]
                 }
               ]
+            },
+            {
+              "type": "button",
+              "id": "offer_row_0",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  136
+                ],
+                "size_delta": [
+                  960,
+                  68
+                ]
+              },
+              "visible": {
+                "binding": "offer_row_0"
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.offer_row",
+              "background": {
+                "normal": "clear",
+                "focused": "clear",
+                "pressed": "clear",
+                "hovered": "row_over"
+              }
+            },
+            {
+              "type": "button",
+              "id": "offer_row_1",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  216
+                ],
+                "size_delta": [
+                  960,
+                  68
+                ]
+              },
+              "visible": {
+                "binding": "offer_row_1"
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.offer_row",
+              "background": {
+                "normal": "clear",
+                "focused": "clear",
+                "pressed": "clear",
+                "hovered": "row_over"
+              }
+            },
+            {
+              "type": "button",
+              "id": "offer_row_2",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  296
+                ],
+                "size_delta": [
+                  960,
+                  68
+                ]
+              },
+              "visible": {
+                "binding": "offer_row_2"
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.offer_row",
+              "background": {
+                "normal": "clear",
+                "focused": "clear",
+                "pressed": "clear",
+                "hovered": "row_over"
+              }
             },
             {
               "type": "text",
@@ -3400,8 +3699,8 @@
               "vertical_align": "center"
             },
             {
-              "type": "button",
-              "id": "offer_prev",
+              "type": "container",
+              "id": "offer_page_buttons",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3417,71 +3716,137 @@
                 ],
                 "position": [
                   48,
-                  512
+                  534
                 ],
                 "size_delta": [
-                  96,
-                  88
+                  184,
+                  44
                 ]
               },
-              "text": {
-                "literal": "▲"
+              "visible": {
+                "binding": "many_offer_pages"
               },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center",
-              "action": "pvp.offer_prev",
-              "background": {
-                "normal": "slot",
-                "focused": "pick",
-                "pressed": "edge",
-                "hovered": "slot_filled"
-              }
-            },
-            {
-              "type": "button",
-              "id": "offer_next",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  160,
-                  512
-                ],
-                "size_delta": [
-                  96,
-                  88
-                ]
-              },
-              "text": {
-                "literal": "▼"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center",
-              "action": "pvp.offer_next",
-              "background": {
-                "normal": "slot",
-                "focused": "pick",
-                "pressed": "edge",
-                "hovered": "slot_filled"
-              }
+              "children": [
+                {
+                  "type": "button",
+                  "id": "offer_prev",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      44,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "literal": "◀"
+                  },
+                  "point_size": 20,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.offer_prev",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "offer_pages",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      48,
+                      0
+                    ],
+                    "size_delta": [
+                      88,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "binding": "offer_pages"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "button",
+                  "id": "offer_next",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      140,
+                      0
+                    ],
+                    "size_delta": [
+                      44,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "literal": "▶"
+                  },
+                  "point_size": 20,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.offer_next",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                }
+              ]
             },
             {
               "type": "button",

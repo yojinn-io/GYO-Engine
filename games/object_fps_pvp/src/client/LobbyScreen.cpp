@@ -9,6 +9,7 @@
 //                LobbyGateway  the calls: the list, the room picked, the join or the creation (-> the room's screen)
 //                ShowLobby     what the pages read (UiBindings), when it changed
 
+#include "client/ListRows.hpp"
 #include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"
@@ -85,7 +86,6 @@ std::vector<const Room*> Found(const LobbyState& lobby) {
     }
     return found;
 }
-std::size_t PageCount(const std::size_t rooms) { return std::max<std::size_t>(1, (rooms + kRows.size() - 1) / kRows.size()); }
 const Room* PickedRoom(const LobbyState& lobby) {
     const auto at = std::ranges::find(lobby.rooms, lobby.picked, &Room::id);
     return at != lobby.rooms.end() ? &*at : nullptr;
@@ -121,7 +121,7 @@ bool FollowPick(LobbyState& lobby) {
     const auto at = std::ranges::find(found, lobby.picked, &Room::id);
     lobby.changed = true;
     if (at == found.end()) {
-        lobby.page = std::min(lobby.page, PageCount(found.size()) - 1);
+        lobby.page = std::min(lobby.page, PageCount(found.size(), kRows.size()) - 1);
         return false;
     }
     lobby.page = static_cast<std::size_t>(at - found.begin()) / kRows.size();
@@ -133,7 +133,7 @@ void SearchFor(LobbyState& lobby, const std::string& digits) {
     if (!FollowPick(lobby)) Pick(lobby, FirstShown(lobby));
 }
 void TurnPage(LobbyState& lobby, const bool next) {
-    lobby.page = Turned(lobby.page, PageCount(Found(lobby).size()), next);
+    lobby.page = Turned(lobby.page, PageCount(Found(lobby).size(), kRows.size()), next);
     PickRow(lobby, 0);
     lobby.changed = true;
 }
@@ -192,7 +192,7 @@ void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
     }
     bindings.Set("rooms", std::move(list));
     const auto joinable = std::ranges::count_if(found, [](const Room* room) { return !Full(*room); });
-    const std::size_t pages = PageCount(found.size());
+    const std::size_t pages = PageCount(found.size(), kRows.size());
     bindings.Set("rooms_found", std::to_string(found.size()));
     bindings.Set("rooms_joinable", std::to_string(joinable));
     bindings.Set("pages", std::to_string(lobby.page + 1) + " / " + std::to_string(pages));
@@ -272,13 +272,6 @@ void Create(LobbyState& lobby, GatewayClient& gateway) {
     Enter(lobby, gateway, CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
 }
 
-std::optional<std::size_t> RowOf(const Ui::UiRootState& page, const std::optional<K::EntityId> node) {
-    for (std::size_t row = 0; node && row < kRows.size(); ++row) {
-        if (page.Node(kRows[row]) == node) return row;
-    }
-    return std::nullopt;
-}
-
 K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys, K::ResMut<LobbyState> state,
                              K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::Query<K::Read<Ui::UiEditing>> edits,
                              K::Query<K::Write<Ui::UiRoot>, K::Read<Ui::UiRootState>> pages, PageRoots roots) {
@@ -297,7 +290,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
     lobby.editing = editing;
 
     // The room picked follows the focus as it moves; a list that changes under a focus that stays does not change it.
-    const std::optional<std::size_t> focusedRow = RowOf(*page, page->focused);
+    const std::optional<std::size_t> focusedRow = RowOf(*page, kRows, page->focused);
     if (focusedRow && focusedRow != lobby.focusedRow) PickRow(lobby, *focusedRow);
     lobby.focusedRow = focusedRow;
 
@@ -310,7 +303,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
             // Enter joins the room picked; a click picks the row's, and so does Enter while none is picked (it is gone).
             const bool entered = page->activated && page->activated == action->node;
             if (entered && PickedRoom(lobby) != nullptr) Join(lobby, *gateway);
-            else if (const auto row = RowOf(*page, action->node)) PickRow(lobby, *row);
+            else if (const auto row = RowOf(*page, kRows, action->node)) PickRow(lobby, *row);
         } else if (id == "pvp.search") {
             SearchFor(lobby, std::get<std::string>(action->payload));
         } else if (id == "pvp.refresh") {
