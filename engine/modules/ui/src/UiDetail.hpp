@@ -54,12 +54,9 @@ struct PlacedText final {
 // [left, right) and [top, bottom)), so a box and a plain quad at the same place cover the same pixels.
 [[nodiscard]] Math::Rect SnapToPixels(Math::Rect pixels) noexcept;
 
-// The border and the corners of an element (version 9) as drawn in rect, whose edges are whole pixels; the document's
-// lengths times scale. Both zero when not written.
-struct UiBoxShape final {
-    std::array<float, 4> border{};
-    std::array<float, 4> radius{};
-};
-[[nodiscard]] UiBoxShape BoxShapeOf(const UiElement& element, Math::Rect rect, float scale) noexcept;
+// The border's widths and the corners' radii of an element (version 9) as drawn in rect, whose edges are whole pixels;
+// the document's lengths times scale. Zero when not written.
+[[nodiscard]] std::array<float, 4> BorderIn(const UiElement& element, Math::Rect rect, float scale) noexcept;
+[[nodiscard]] std::array<float, 4> RadiusIn(const UiElement& element, Math::Rect rect, float scale) noexcept;
 
 } // namespace GYO::Engine::Ui::Detail

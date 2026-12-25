@@ -179,7 +179,7 @@ void AppendBox(const UiLaidOutElement& laid, const std::optional<UiColor> fill, 
     box.rect = rect;
     box.fill = fill;
     if (borderColor) {
-        box.border = BoxShapeOf(element, rect, context.fit.scale).border;
+        box.border = BorderIn(element, rect, context.fit.scale);
         box.borderColor = *borderColor;
     }
     box.radius = laid.radiusPixels;

@@ -656,7 +656,7 @@ void FitBorder(float& first, float& second, const float extent, const float scal
         IsInteractive(element.type),
         position.index,
         node,
-        BoxShapeOf(element, SnapToPixels(pixels), fit.scale).radius,
+        RadiusIn(element, SnapToPixels(pixels), fit.scale),
     };
 }
 
@@ -798,15 +798,17 @@ namespace Detail {
     return {left, top, first(pixels.x + pixels.width) - left, first(pixels.y + pixels.height) - top};
 }
 
-[[nodiscard]] UiBoxShape BoxShapeOf(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
-    UiBoxShape shape;
-    if (element.border) {
-        shape.border = element.border->width;
-        FitBorder(shape.border[0], shape.border[2], rect.width, scale);
-        FitBorder(shape.border[1], shape.border[3], rect.height, scale);
-    }
-    if (element.radius) shape.radius = FitRadius(*element.radius, shape.border, rect.width, rect.height, scale);
-    return shape;
+[[nodiscard]] std::array<float, 4> BorderIn(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
+    if (!element.border) return {};
+    std::array<float, 4> border = element.border->width;
+    FitBorder(border[0], border[2], rect.width, scale);
+    FitBorder(border[1], border[3], rect.height, scale);
+    return border;
+}
+
+[[nodiscard]] std::array<float, 4> RadiusIn(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
+    if (!element.radius) return {};
+    return FitRadius(*element.radius, BorderIn(element, rect, scale), rect.width, rect.height, scale);
 }
 
 } // namespace Detail
