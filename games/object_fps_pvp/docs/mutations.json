@@ -15992,8 +15992,8 @@
     "inventory-i4-corpse-search-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {",
-   "replace": "    if (const auto slots = PW::StandingSlots(*rules, world, K::EntityId{0})) {",
+   "find": "FindComponent<PW::Container>(world, searching->holder)) {",
+   "replace": "FindComponent<PW::Container>(world, K::EntityId{0})) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse searched*",
    "expect": "pvp-i4u-search-corpse"
