@@ -6909,6 +6909,39 @@ TEST_CASE("client: the developer console: what an input method composes is shown
     CHECK_MESSAGE(setup.Binding("output").find("developer = 1") != std::string::npos, "[pvp-console-order] " << setup.Binding("output"));
 }
 
+TEST_CASE("client: the developer console: on a window of another shape than 16:9 it is at the window's top, from edge to edge") {
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1600, 1000}, GYO::Engine::Math::Vec2i{2100, 900}}) {
+        CAPTURE(window.x);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+        setup.Shown();
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(2);
+        OpenConsole(setup);
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        REQUIRE_MESSAGE(state->viewport.width == static_cast<float>(window.x), "the premise: laid out in the new window");
+        const auto bounds = [&](const std::string_view id) {
+            const std::optional<K::EntityId> node = state->Node(id);
+            REQUIRE(node.has_value());
+            return setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(*node)->boundsPixels;
+        };
+        // Both windows are 1.25 pixels a design unit (the tighter axis).
+        const auto width = static_cast<double>(window.x);
+        for (const std::string_view id : {"console_panel", "console_rule"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(0.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width), "[pvp-console-edges] " << bounds(id).width);
+        }
+        CHECK_MESSAGE(bounds("console_panel").y == doctest::Approx(0.0), "[pvp-console-edges] the top " << bounds("console_panel").y);
+        CHECK_MESSAGE(bounds("console_panel").height == doctest::Approx(348.0 * 1.25), "[pvp-console-edges] as high as on 16:9");
+        for (const std::string_view id : {"output", "line"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(25.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width - 50.0), "[pvp-console-edges] " << bounds(id).width);
+        }
+    }
+}
+
 TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
         start.settings.developerMode = true;
@@ -10923,6 +10956,78 @@ TEST_CASE("client: opened: the own player's death with a pack open closes it; re
         CHECK_MESSAGE(pages.empty(), "[pvp-opened-death] nothing by itself");
         CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 40) == std::vector<std::string>{"worn"}, "[pvp-opened-death] Tab");
     }
+}
+
+// The console and the inventory exclude each other: each page has the keys while it is open (settings-page declaration 11.3, 11.6).
+TEST_CASE("client: the developer console: with the inventory open its key does nothing; with the console open Tab and E are its own") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    const auto playing = [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; };
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    TapConsoleKey(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-console-inventory] it stays: " << PageOf(setup));
+    CHECK_FALSE_MESSAGE(setup.Client().Resource<I::TextInputRequest>()->enabled, "[pvp-console-inventory] nothing typed");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, playing));
+
+    // Tab completes a name, E is a letter: neither tapped nor held does it reach the pack under the crosshair.
+    OpenConsole(setup);
+    TypeText(setup, "dev");
+    TapTab(setup);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-own-keys] " << setup.Binding("line"));
+    TapE(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-own-keys] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-console-own-keys] nothing searched");
+    // Held as the console closes, and let go in the game: still not a press in the game.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.8));
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(FramesOf(0.8));
+    ELet(setup, false);
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-own-keys] not picked up");
+    CHECK_MESSAGE(PageOf(setup).empty(), "[pvp-console-own-keys] " << PageOf(setup));
+
+    // A hold begun in the game ends as the console opens: neither picked up nor opened.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.2));
+    REQUIRE_MESSAGE(RingDone(setup) > 0.0F, "the premise: a hold under way");
+    OpenConsole(setup);
+    setup.Frames(FramesOf(0.6));
+    ELet(setup, false);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-ends-hold] not picked up");
+    CHECK_MESSAGE((PageOf(setup).empty() && match.Get<PW::Searching>(at.own)->holder == 0U), "[pvp-console-ends-hold] not opened");
+
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "in the game E opens it as ever");
+}
+
+TEST_CASE("client: the developer console: E at a pack, and the console opened before the Match's answer: it stays, and no page opens after it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    CHECK(PagesAfterE(setup, 1).empty());
+    const auto searching = [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder; };
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE((PageOf(setup) == "console" && searching() == 0U), "the premise: open, not answered");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return searching() == at.pack; }), "the premise: answered");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return searching() == 0U; }, 40), "[pvp-stop-sent] no page shows it: it ends");
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-before-answer] " << PageOf(setup));
+    TapConsoleKey(setup);
+    std::vector<std::string> pages;
+    PagesOver(setup, 100, pages);
+    CHECK_MESSAGE((pages.empty() && PageOf(setup).empty()), "[pvp-console-before-answer] the game again");
 }
 
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate

@@ -20718,6 +20718,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: what an input method*",
    "expect": "pvp-console-order"
+  },
+  {
+   "id": "pvp-console-fitted",
+   "what": "the console is fitted into 16:9 again, bars around it",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_console.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: on a window of another shape*",
+   "expect": "pvp-console-edges"
+  },
+  {
+   "id": "pvp-console-over-inventory",
+   "what": "the console's key opens it from any page",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "\"object_fps_pvp.OpenConsole\", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}",
+   "replace": "\"object_fps_pvp.OpenConsole\", {}, {DepartureStaying()}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: with the inventory open*",
+   "expect": "pvp-console-inventory"
   }
  ]
 }

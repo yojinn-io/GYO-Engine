@@ -1,12 +1,12 @@
 {
   "schema": "gyo.ui",
-  "version": 5,
+  "version": 7,
   "design_canvas": {
     "size": [
       1280,
       720
     ],
-    "scale_mode": "fit"
+    "scale_mode": "expand"
   },
   "fonts": {
     "ui": "object_fps_pvp.font.ui"
@@ -47,7 +47,7 @@
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -59,7 +59,7 @@
               0
             ],
             "size_delta": [
-              1280,
+              0,
               348
             ]
           },
@@ -76,7 +76,7 @@
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -88,7 +88,7 @@
               348
             ],
             "size_delta": [
-              1280,
+              0,
               2
             ]
           },
@@ -105,7 +105,7 @@
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -117,7 +117,7 @@
               8
             ],
             "size_delta": [
-              1240,
+              -40,
               296
             ]
           },
@@ -140,7 +140,7 @@
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -152,7 +152,7 @@
               308
             ],
             "size_delta": [
-              1240,
+              -40,
               34
             ]
           },
