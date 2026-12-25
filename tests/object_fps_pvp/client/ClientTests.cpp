@@ -12278,18 +12278,26 @@ TEST_CASE("client: inventory: a split's count box shows the count alone: no numb
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 4), true);
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
     setup.Frames(3);
-    // The glyphs to be seen with their middle in an element.
+    // The glyphs to be seen with their middle in an element: not those under the box (a panel drawn over them).
     const auto glyphsIn = [&](const std::string_view id) {
         const GYO::Engine::Math::Rect in = PixelsOf(setup, id);
         const auto* state = setup.Client().Get<Ui::UiRootState>(setup.Root());
         REQUIRE(state != nullptr);
-        return std::ranges::count_if(state->drawList.commands, [&](const Ui::UiDrawCommand& command) {
+        int seen = 0;
+        for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+            if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&command)) {
+                const GYO::Engine::Math::Rect& over = quad->rect;
+                const bool covers = quad->color.alpha >= 1.0F && over.x <= in.x && over.y <= in.y && over.x + over.width >= in.x + in.width &&
+                                    over.y + over.height >= in.y + in.height;
+                if (covers) seen = 0;
+            }
             const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
-            if (glyph == nullptr || glyph->color.alpha <= 0.0F) return false;
+            if (glyph == nullptr || glyph->color.alpha <= 0.0F) continue;
             const float x = glyph->rect.x + glyph->rect.width * 0.5F;
             const float y = glyph->rect.y + glyph->rect.height * 0.5F;
-            return x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height;
-        });
+            seen += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+        }
+        return seen;
     };
     const GYO::Engine::Math::Rect slider = PixelsOf(setup, "inv_split_slider");
     std::vector<std::int64_t> counts;
