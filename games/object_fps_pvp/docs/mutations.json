@@ -20668,6 +20668,19 @@
    "expect": "pvp\\-lobby\\-row\\-buttons"
   },
   {
+   "id": "pvp-lobby-data-hints-take-clicks",
+   "what": "the hints of the page create, drawn over the whole window, take the pointer's clicks: its buttons do nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"pickable\": false",
+   "replace": "\"pickable\": true",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-shown"
+  },
+  {
    "id": "pvp-gw-room-id-short",
    "what": "a room's number can have fewer than six digits",
    "guards": [

@@ -4591,6 +4591,7 @@
               0
             ]
           },
+          "pickable": false,
           "children": [
             {
               "type": "panel",
