@@ -6171,8 +6171,22 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
 // Tab at each of the frames around the one that shows the death: the page is asked for while the player is alive and
 // comes up once it is dead.
 TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not stay") {
+    const auto alive = [](Setup& setup) { return setup.Client().Get<PW::PlayerCombat>(PW::OwnPlayer(setup.Sim()))->life == sim::LifeState::Alive; };
+    // The frames from the Match's death to the one that shows it.
+    int shows = 0;
+    {
+        Setup setup;
+        setup.Shown();
+        KillAt(GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), 100'000);
+        while (alive(setup) && shows < 200) {
+            setup.Frame();
+            ++shows;
+        }
+    }
+    CAPTURE(shows);
+    REQUIRE((shows >= 3 && shows < 200));
     bool together = false;
-    for (int before = 0; before <= 5; ++before) {
+    for (int before = shows - 3; before <= shows; ++before) {
         CAPTURE(before);
         Setup setup;
         setup.Shown();
@@ -6186,10 +6200,9 @@ TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not
         for (int i = 0; i < 20; ++i) {
             setup.Frame();
             if (i == 0) setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
-            const bool alive = setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive;
             const bool open = PageOf(setup) == "inventory";
-            together = together || (wasAlive && !alive && !wasOpen && open);
-            wasAlive = alive;
+            together = together || (wasAlive && !alive(setup) && !wasOpen && open);
+            wasAlive = alive(setup);
             wasOpen = open;
         }
         CHECK_FALSE_MESSAGE(wasAlive, "the premise: the Client shows the death");
