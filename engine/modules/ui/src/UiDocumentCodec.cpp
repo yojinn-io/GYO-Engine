@@ -1,4 +1,4 @@
-// Reading gyo.ui v1 to v8 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v9 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
@@ -6,6 +6,7 @@
 // Master threw on the first failure; here a Reader keeps the first failure and every later read returns a default,
 // so the failure reported is the one master reported and the half-read document is thrown away.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -211,6 +212,27 @@ private:
     ++element;
     const auto y = ToFloat(reader.Number(*element, path + "/1"));
     return {x, y};
+}
+
+// One number for all four, or an array of four (the sides from the left clockwise, the corners from the top left).
+[[nodiscard]] std::array<float, 4> ParseFour(Reader& reader, const OptionalValue& value, const std::string& path) {
+    std::array<float, 4> result{};
+    if (value && value->AsDouble()) {
+        result.fill(ToFloat(reader.Number(value, path)));
+        return result;
+    }
+    const OptionalArray array = reader.Array(value, "expected a number or a four-number array", path);
+    if (!array) return result;
+    if (array->Size() != result.size()) {
+        reader.Invalid("expected a number or a four-number array", path);
+        return result;
+    }
+    std::size_t index = 0;
+    for (const Json::Value element : *array) {
+        result[index] = ToFloat(reader.Number(element, path + "/" + std::to_string(index)));
+        ++index;
+    }
+    return result;
 }
 
 [[nodiscard]] UiValueReference ParseValueReference(Reader& reader, const OptionalValue& value, const std::string& path);
@@ -487,6 +509,42 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
     return background ? ParseButtonColors(reader, background, path + "/background") : UiButtonColors{};
 }
 
+// Version 9's radius and border. A panel's border has one colour, the others' one for each state.
+void ParseBox(Reader& reader, const OptionalObject& object, UiElement& result, const std::string& path) {
+    if (const OptionalValue radius = Reader::Find(object, "radius")) result.radius = ParseFour(reader, radius, path + "/radius");
+    const OptionalValue written = Reader::Find(object, "border");
+    if (!written) return;
+    const std::string borderPath = path + "/border";
+    const std::string_view colorKey = result.type == UiElementType::Panel ? "color" : "colors";
+    const OptionalObject border = reader.ObjectWithKeys(written, {"width", colorKey}, borderPath);
+    UiBorder& read = result.border.emplace();
+    read.width = ParseFour(reader, reader.Required(border, "width", borderPath), borderPath + "/width");
+    const OptionalValue color = reader.Required(border, colorKey, borderPath);
+    if (result.type == UiElementType::Panel) {
+        read.color = ParseColorSource(reader, color, borderPath + "/color");
+        return;
+    }
+    const std::string colorsPath = borderPath + "/colors";
+    const OptionalObject colors = reader.ObjectWithKeys(color, {"normal", "focused", "pressed", "hovered"}, colorsPath);
+    static_cast<void>(reader.Required(colors, "normal", colorsPath));
+    for (const auto& [key, member] : {std::pair{"normal", &read.colors.normal}, std::pair{"focused", &read.colors.focused},
+                                      std::pair{"pressed", &read.colors.pressed}, std::pair{"hovered", &read.colors.hovered}}) {
+        if (const OptionalValue found = Reader::Find(colors, key)) {
+            *member = ParseNamedColorSource(reader, found, colorsPath + "/" + key);
+        }
+    }
+}
+
+[[nodiscard]] UiSlice ParseSlice(Reader& reader, const OptionalValue& value, const std::string& path) {
+    const OptionalObject object = reader.ObjectWithKeys(value, {"insets", "scale"}, path);
+    UiSlice result;
+    result.insets = ParseFour(reader, reader.Required(object, "insets", path), path + "/insets");
+    if (const OptionalValue scale = Reader::Find(object, "scale")) {
+        result.scale = ToFloat(reader.Number(scale, path + "/scale"));
+    }
+    return result;
+}
+
 // The text style keys shared by the text elements (everything but "text").
 void ParseTextStyle(Reader& reader, const OptionalObject& object, UiElement& result, const std::string& path,
                     const bool centeredByDefault) {
@@ -555,25 +613,26 @@ void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& re
 
 // The keys each element type allows (master's per-type RejectUnknownKeys lists).
 constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "pickable", "children"};
-constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "pickable", "color", "children"};
-constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "pickable", "texture_asset", "source_uv", "tint",
+constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "pickable", "color", "radius", "border",
                                            "children"};
+constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "pickable", "texture_asset", "source_uv", "tint",
+                                           "slice", "children"};
 constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                           "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                           "line_break"};
 constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
-                                            "line_break", "action", "background", "activate_on"};
+                                            "line_break", "action", "background", "radius", "border", "activate_on"};
 constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
-                                            "action", "background", "binding", "minimum", "maximum", "step",
-                                            "value_format", "track_color", "fill_color", "thumb_color"};
+                                            "action", "background", "radius", "border", "binding", "minimum",
+                                            "maximum", "step", "value_format", "show_value", "track_color", "fill_color", "thumb_color"};
 constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "binding", "max_items",
                                           "item_step", "template"};
 constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "font", "point_size",
                                                "text_color", "horizontal_align", "vertical_align", "action",
-                                               "background", "binding", "max_length", "placeholder",
-                                               "placeholder_color"};
+                                               "background", "radius", "border", "binding", "max_length",
+                                               "placeholder", "placeholder_color"};
 
 [[nodiscard]] std::span<const std::string_view> ElementKeys(const UiElementType type) noexcept {
     switch (type) {
@@ -616,6 +675,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         if (const OptionalValue color = Reader::Find(object, "color")) {
             result.color = ParseColorSource(reader, color, path + "/color");
         }
+        ParseBox(reader, object, result, path);
         break;
     case UiElementType::Image:
         result.textureAsset = reader.String(reader.Required(object, "texture_asset", path), path + "/texture_asset");
@@ -623,6 +683,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
             result.sourceUv = ParseRect4(reader, sourceUv, path + "/source_uv");
         }
         if (const OptionalValue tint = Reader::Find(object, "tint")) result.color = ParseColorSource(reader, tint, path + "/tint");
+        if (const OptionalValue slice = Reader::Find(object, "slice")) result.slice = ParseSlice(reader, slice, path + "/slice");
         break;
     case UiElementType::Text:
         ParseTextVisual(reader, object, result, path, false);
@@ -631,6 +692,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         ParseTextVisual(reader, object, result, path, true);
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
         result.background = ParseBackground(reader, object, path);
+        ParseBox(reader, object, result, path);
         if (const OptionalValue activate = Reader::Find(object, "activate_on")) {
             const std::string name = reader.String(activate, path + "/activate_on");
             result.activateOn = UiActivateOnFromName(name);
@@ -641,12 +703,14 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         ParseTextVisual(reader, object, result, path, false);
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
         result.background = ParseBackground(reader, object, path);
+        ParseBox(reader, object, result, path);
         result.binding = reader.String(reader.Required(object, "binding", path), path + "/binding");
         result.minimum = reader.Number(reader.Required(object, "minimum", path), path + "/minimum");
         result.maximum = reader.Number(reader.Required(object, "maximum", path), path + "/maximum");
         result.step = reader.Number(reader.Required(object, "step", path), path + "/step");
         result.valueFormat =
             ParseNumberFormat(reader, reader.Required(object, "value_format", path), path + "/value_format");
+        if (const OptionalValue show = Reader::Find(object, "show_value")) result.showValue = reader.Bool(show, path + "/show_value");
         for (const auto& [key, member] : {std::pair{"track_color", &result.trackColor},
                                           std::pair{"fill_color", &result.fillColor},
                                           std::pair{"thumb_color", &result.thumbColor}}) {
@@ -671,6 +735,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         if (!Reader::Find(object, "vertical_align")) result.textStyle.verticalAlign = UiVerticalAlign::Center;
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
         result.background = ParseBackground(reader, object, path);
+        ParseBox(reader, object, result, path);
         result.binding = reader.String(reader.Required(object, "binding", path), path + "/binding");
         const std::int64_t maximumLength =
             reader.Integer(reader.Required(object, "max_length", path), path + "/max_length");

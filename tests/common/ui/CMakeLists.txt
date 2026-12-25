@@ -3,7 +3,7 @@
 
 # ui.contract: the gyo.ui Data Contract (Design Invariant UI-2). The documents under contract/ are master's (see
 # UiContractSupport.hpp for where each one comes from) and the canonical forms the JSON Module's Writer gives them.
-add_executable(gyo_ui_contract_tests TestMain.cpp UiContractTests.cpp UiValidationRuleTests.cpp ColorContractTests.cpp)
+add_executable(gyo_ui_contract_tests TestMain.cpp UiContractTests.cpp UiValidationRuleTests.cpp ColorContractTests.cpp FrameContractTests.cpp)
 target_link_libraries(gyo_ui_contract_tests PRIVATE GYO::Ui GYO::Json gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_ui_contract_tests PRIVATE GYO_UI_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)
