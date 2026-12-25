@@ -11617,8 +11617,8 @@
    "id": "pvp-i4d-save-v1-refused",
    "what": "a version 1 save is not read",
    "file": "games/object_fps_pvp/include/object_fps_pvp/client/Save.hpp",
-   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};",
-   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 2};",
+   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 1};",
+   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{3, 2};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a version 1 save reads*",
    "expect": "pvp\\-i4d\\-save\\-v1",
@@ -20588,6 +20588,240 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "qc-load-duplicate-id",
+   "what": "two quests of one id are read",
+   "guards": [
+    "quest-core declaration 5.1 C1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (content.Find(quest->id) != nullptr) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-load-same-item-twice",
+   "what": "two objectives asking for one item are read",
+   "guards": [
+    "quest-core declaration 5.1 C1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (other.item == read.item) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-load-after-cycle",
+   "what": "quests each after the other are read",
+   "guards": [
+    "quest-core declaration 5.1 C1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (before[i] == quest.id) return",
+   "replace": "if (false) return",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a file that may not be read is not*",
+   "expect": "qc\\-load\\-errors"
+  },
+  {
+   "id": "qc-take-locked",
+   "what": "a locked quest is accepted",
+   "guards": [
+    "quest-core declaration 5.1 C3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (IsLocked(save, quest)) return QuestRefusal::Locked;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a quest is locked until*",
+   "expect": "qc\\-accept\\-refused"
+  },
+  {
+   "id": "qc-count-skips-contents",
+   "what": "what is inside a container does not count",
+   "guards": [
+    "quest-core declaration 5.1 C4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "pieces += PiecesOf(tables, item, id) + PiecesIn(tables, item.contents, id);",
+   "replace": "pieces += PiecesOf(tables, item, id);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*,client: quests: over a thousand deliveries*",
+   "expect": "qc\\-(deliver|conserved)"
+  },
+  {
+   "id": "qc-take-stash-first",
+   "what": "the stash's items are taken before the carried",
+   "guards": [
+    "quest-core declaration 5.1 C4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "        TakePieces(tables, save.carried, objective.item, left);\n        TakePieces(tables, save.stash, objective.item, left);\n",
+   "replace": "        TakePieces(tables, save.stash, objective.item, left);\n        TakePieces(tables, save.carried, objective.item, left);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*",
+   "expect": "qc\\-take\\-order"
+  },
+  {
+   "id": "qc-stack-taken-whole",
+   "what": "a stack of more than is asked for goes whole",
+   "guards": [
+    "quest-core declaration 5.1 C4, C7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "            item->count -= static_cast<std::uint32_t>(left);\n            left = 0;\n",
+   "replace": "            item = items.erase(item);\n            left = 0;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a delivery takes the carried items first*,client: quests: over a thousand deliveries*",
+   "expect": "qc\\-(take\\-order|conserved)"
+  },
+  {
+   "id": "qc-full-container-given",
+   "what": "a container with something in it counts and is taken",
+   "guards": [
+    "quest-core declaration 5.1 C5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "if (item.item != id || !item.contents.empty()) return 0;",
+   "replace": "if (item.item != id) return 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a container with something in it does not count*",
+   "expect": "qc\\-full\\-container"
+  },
+  {
+   "id": "qc-short-still-given",
+   "what": "a delivery of less than is asked for is done",
+   "guards": [
+    "quest-core declaration 5.1 C6"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (!AllThere(quest, HaveOf(quest, save, tables))) return QuestRefusal::Short;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a quest is locked until*",
+   "expect": "qc\\-deliver\\-refused"
+  },
+  {
+   "id": "qc-deliver-not-done",
+   "what": "a delivered quest is not done",
+   "guards": [
+    "quest-core declaration 5.1 C6"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    kept->done = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: a quest is locked until*,client: quests: a delivery takes the carried items first*",
+   "expect": "qc\\-(deliver|state)"
+  },
+  {
+   "id": "qc-save-version-always-3",
+   "what": "a save without quests is version 3",
+   "guards": [
+    "quest-core declaration 5.1 C8"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
+   "replace": "writer.Uint(kQuestsSince);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-version"
+  },
+  {
+   "id": "qc-save-quests-written-as-2",
+   "what": "a save with quests is version 2: an older build reads it and writes it without them",
+   "guards": [
+    "quest-core declaration 5.1 C8"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "writer.Uint(save.quests.empty() ? kContainersSince : kQuestsSince);",
+   "replace": "writer.Uint(kContainersSince);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-(version|round\\-trip)"
+  },
+  {
+   "id": "qc-save-quests-in-v2",
+   "what": "quests in a version 2 save are read",
+   "guards": [
+    "quest-core declaration 5.1 C9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "if (version < kQuestsSince) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-refused"
+  },
+  {
+   "id": "qc-save-same-quest-twice",
+   "what": "a quest twice in the save is read",
+   "guards": [
+    "quest-core declaration 5.1 C9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (twice) throw std::runtime_error(\"quests has '\" + quest.id + \"' twice\");\n",
+   "replace": "        (void)twice;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: quests are kept*",
+   "expect": "qc\\-save\\-refused"
+  },
+  {
+   "id": "qc-save-unknown-quest-dropped",
+   "what": "accepting a quest drops the others not done",
+   "guards": [
+    "quest-core declaration 5.1 C10"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    save.quests.push_back(SaveQuest{quest.id, false});\n",
+   "replace": "    std::erase_if(save.quests, [](const SaveQuest& other) { return !other.done; });\n    save.quests.push_back(SaveQuest{quest.id, false});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: done to the save*",
+   "expect": "qc\\-in\\-save"
+  },
+  {
+   "id": "qc-stash-unsettled",
+   "what": "the stash page moves a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C11, C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "moved = Unsettled(save) ? Refused(save, StashRefusalCode::Unsettled) : move(save);",
+   "replace": "moved = move(save);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: while the carried list is handed in without a receipt*,client: multiplayer: a receipt that could not be written*",
+   "expect": "qc\\-unsettled\\-(stash|conserved)"
+  },
+  {
+   "id": "qc-solo-unsettled",
+   "what": "a single player's game takes a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C11, C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "    if (Unsettled(*save)) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, savePath));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: while a multiplayer game's hand-in has no receipt*",
+   "expect": "qc\\-unsettled\\-solo"
+  },
+  {
+   "id": "qc-deliver-unsettled",
+   "what": "a delivery takes from a carried list that is in a Match",
+   "guards": [
+    "quest-core declaration 5.1 C12"
+   ],
+   "file": "games/object_fps_pvp/src/client/Quests.cpp",
+   "find": "    if (Unsettled(save)) return QuestRefusal::Unsettled;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: quests: done to the save*",
+   "expect": "qc\\-unsettled\\-deliver"
   }
  ]
 }
