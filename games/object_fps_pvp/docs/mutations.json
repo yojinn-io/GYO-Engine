@@ -15874,7 +15874,7 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "        settings.mouseSensitivity = PositiveOrOne(root, \"mouseSensitivity\");\n",
+   "find": "        settings.mouseSensitivity = PositiveOr(root, \"mouseSensitivity\", settings.mouseSensitivity);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
@@ -20993,17 +20993,17 @@
    "expect": "pvp\\-full\\-panels"
   },
   {
-   "id": "pvp-settings-volume-once",
-   "what": "the volume is given at the start only",
+   "id": "pvp-settings-volume-not-given",
+   "what": "the volume in force is not given to the mixer",
    "guards": [
     "pvp-settings-page-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
-   "find": "    if (volume.Read().given == settings->masterVolume) return {};",
-   "replace": "    if (volume.Read().given) return {};",
+   "find": "    volume->mixer->SetMasterGain(static_cast<float>(settings->masterVolume));\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the volume is in force*",
-   "expect": "pvp-settings-volume-silent"
+   "expect": "pvp-settings-volume-start"
   },
   {
    "id": "pvp-settings-volume-past-one",
@@ -21064,7 +21064,7 @@
     "pvp-settings-page-declaration 7"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), settings.antiAliasing) == kAntiAliasing.end()) {",
+   "find": "if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), samples) == kAntiAliasing.end()) {",
    "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the picture, the volume*",

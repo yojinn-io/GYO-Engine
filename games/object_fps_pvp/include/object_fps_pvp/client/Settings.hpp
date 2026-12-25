@@ -35,8 +35,9 @@ inline constexpr std::array<GYO::Engine::Math::Vec2i, 4> kResolutions = {
     GYO::Engine::Math::Vec2i{1280, 720}, GYO::Engine::Math::Vec2i{1600, 900}, GYO::Engine::Math::Vec2i{1920, 1080},
     GYO::Engine::Math::Vec2i{2560, 1440}};
 
-// The samples of a pixel the settings offer (render's Msaa; 1: off).
-inline constexpr std::array<std::int32_t, 3> kAntiAliasing = {1, 2, 4};
+// The samples of a pixel the settings offer (render's Msaa, whose values are the counts).
+inline constexpr std::int32_t kAntiAliasingOff = 1;
+inline constexpr std::array<std::int32_t, 3> kAntiAliasing = {kAntiAliasingOff, 2, 4};
 
 // The window's mode is window's own (Windowed, BorderlessFullscreen); the file names them "windowed", "borderless".
 // resolution is the window's size in physical pixels (what the screen shows; window's ResizeWindow and
@@ -62,7 +63,7 @@ struct ClientSettings final {
     bool mouseInvertY = false;
     // Of the game's 3D picture (client/SettingsInForce.hpp): the samples of a pixel (one of kAntiAliasing), and its light
     // as a multiple of what the game draws (any positive number; 1: drawn as it is, without the passes that change it).
-    std::int32_t antiAliasing = kAntiAliasing[0];
+    std::int32_t antiAliasing = kAntiAliasingOff;
     double brightness = 1.0;
     // The gain of all the game's sounds, 0 to 1.
     double masterVolume = 1.0;

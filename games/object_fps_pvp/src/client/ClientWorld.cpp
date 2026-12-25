@@ -748,7 +748,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
-    frame.mouseVertical = static_cast<float>(settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale);
+    frame.mouseVerticalScale = static_cast<float>(settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale);
     const bool before = c.controls.Captured();
     // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
     present::InteractHold::Frame hold;

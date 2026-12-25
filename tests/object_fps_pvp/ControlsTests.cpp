@@ -199,7 +199,7 @@ TEST_CASE("PvP controls: the vertical scale is the turn up and down's alone, on 
     ControlsFrame turn = Focused();
     turn.motion = {100.0F, 40.0F};
     turn.mouseSensitivity = 2.0F;
-    turn.mouseVertical = -0.5F;
+    turn.mouseVerticalScale = -0.5F;
     controls.Apply(turn);
     const StepInput input = controls.Take();
     CHECK_MESSAGE(input.yaw == doctest::Approx(200.0F * MouseRadiansPerCount), "[controls-vertical-yaw]");

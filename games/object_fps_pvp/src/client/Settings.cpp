@@ -27,10 +27,10 @@ bool SwitchOf(const J::ObjectView& root, const std::string& name) {
     return *on;
 }
 
-// A number a file of an earlier Client does not have: 1, what it played with. Judged as what takes it does (a float, as
+// A number a file of an earlier Client does not have: absent, what it played with. Judged as what takes it does (a float, as
 // data::Positive does): 1e39 or 1e-50 is none.
-double PositiveOrOne(const J::ObjectView& root, const std::string& name) {
-    if (!data::HasMember(root, name)) return 1.0;
+double PositiveOr(const J::ObjectView& root, const std::string& name, const double absent) {
+    if (!data::HasMember(root, name)) return absent;
     const double value = data::Number(data::Member(root, name), name);
     const auto taken = static_cast<float>(value);
     if (!std::isfinite(taken) || taken <= 0) throw std::runtime_error(name + " is not a positive number");
@@ -119,15 +119,16 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         settings.developerMode = SwitchOf(root, "developerMode");
         settings.showHitShapes = SwitchOf(root, "showHitShapes");
         settings.showInteractables = SwitchOf(root, "showInteractables");
-        settings.mouseSensitivity = PositiveOrOne(root, "mouseSensitivity");
-        settings.mouseVerticalScale = PositiveOrOne(root, "mouseVerticalScale");
+        settings.mouseSensitivity = PositiveOr(root, "mouseSensitivity", settings.mouseSensitivity);
+        settings.mouseVerticalScale = PositiveOr(root, "mouseVerticalScale", settings.mouseVerticalScale);
         settings.mouseInvertY = SwitchOf(root, "mouseInvertY");
-        settings.brightness = PositiveOrOne(root, "brightness");
+        settings.brightness = PositiveOr(root, "brightness", settings.brightness);
         if (data::HasMember(root, "antiAliasing")) {
-            settings.antiAliasing = static_cast<std::int32_t>(data::Integer(data::Member(root, "antiAliasing"), "antiAliasing"));
-            if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), settings.antiAliasing) == kAntiAliasing.end()) {
+            const std::int64_t samples = data::Integer(data::Member(root, "antiAliasing"), "antiAliasing");
+            if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), samples) == kAntiAliasing.end()) {
                 throw std::runtime_error("antiAliasing is not one of the samples offered");
             }
+            settings.antiAliasing = static_cast<std::int32_t>(samples);
         }
         if (data::HasMember(root, "masterVolume")) {
             settings.masterVolume = data::Number(data::Member(root, "masterVolume"), "masterVolume");

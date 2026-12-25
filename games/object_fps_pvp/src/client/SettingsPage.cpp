@@ -88,15 +88,30 @@ std::string OnOrOff(const ClientSettings& settings) {
 
 bool Borderless(const ClientSettings& settings) { return settings.window == W::WindowMode::BorderlessFullscreen; }
 
+// By a size snprintf bounds: a file written by hand may have a number of any length.
+std::string Printed(const char* const format, const double value) {
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), format, value);
+    return std::string(text.data());
+}
 template <auto Member>
 std::string Percent(const ClientSettings& settings) {
-    return std::to_string(std::lround(settings.*Member * 100.0)) + "%";
+    return Printed("%.0f%%", settings.*Member * 100.0);
 }
 template <auto Member>
 std::string Hundredths(const ClientSettings& settings) {
-    std::array<char, 32> text{};
-    std::snprintf(text.data(), text.size(), "%.2f", settings.*Member);
-    return std::string(text.data());
+    return Printed("%.2f", settings.*Member);
+}
+
+// A row of a number, and one of a switch with the arrows: each of one setting.
+template <auto Member>
+constexpr SettingsRow SliderRow(const std::string_view name, std::string (*const words)(const ClientSettings&), const double minimum,
+                                const double maximum, const double step) {
+    return {name, RowKind::Slider, words, nullptr, &Restore<Member>, Range{Member, minimum, maximum, step}};
+}
+template <auto Member>
+constexpr SettingsRow OnOffRow(const std::string_view name) {
+    return {name, RowKind::Choice, &OnOrOff<Member>, &Flip<Member>, &Restore<Member>};
 }
 
 constexpr std::array kDisplay{
@@ -108,28 +123,22 @@ constexpr std::array kDisplay{
                 [](ClientSettings& s, const int direction) { s.resolution = NextResolution(s.resolution, direction); },
                 &Restore<&ClientSettings::resolution>},
     SettingsRow{"アンチエイリアス", RowKind::Choice,
-                [](const ClientSettings& s) { return s.antiAliasing == 1 ? std::string("オフ") : std::to_string(s.antiAliasing) + "x"; },
+                [](const ClientSettings& s) { return s.antiAliasing == kAntiAliasingOff ? std::string("オフ") : std::to_string(s.antiAliasing) + "x"; },
                 [](ClientSettings& s, const int direction) { s.antiAliasing = NextAntiAliasing(s.antiAliasing, direction); },
                 &Restore<&ClientSettings::antiAliasing>},
-    SettingsRow{"垂直同期（VSync）", RowKind::Choice, &OnOrOff<&ClientSettings::vsync>, &Flip<&ClientSettings::vsync>, &Restore<&ClientSettings::vsync>},
-    SettingsRow{"明るさ", RowKind::Slider, &Percent<&ClientSettings::brightness>, nullptr, &Restore<&ClientSettings::brightness>,
-                Range{&ClientSettings::brightness, 0.5, 1.5, 0.05}},
+    OnOffRow<&ClientSettings::vsync>("垂直同期（VSync）"),
+    SliderRow<&ClientSettings::brightness>("明るさ", &Percent<&ClientSettings::brightness>, 0.5, 1.5, 0.05),
 };
 
 constexpr std::array kSound{
-    SettingsRow{"全体の音量", RowKind::Slider, &Percent<&ClientSettings::masterVolume>, nullptr, &Restore<&ClientSettings::masterVolume>,
-                Range{&ClientSettings::masterVolume, 0.0, 1.0, 0.05}},
+    SliderRow<&ClientSettings::masterVolume>("全体の音量", &Percent<&ClientSettings::masterVolume>, 0.0, 1.0, 0.05),
 };
 
 constexpr std::array kControls{
-    SettingsRow{"マウス感度", RowKind::Slider, &Hundredths<&ClientSettings::mouseSensitivity>, nullptr, &Restore<&ClientSettings::mouseSensitivity>,
-                Range{&ClientSettings::mouseSensitivity, 0.1, 3.0, 0.05}},
-    SettingsRow{"上下の感度の倍率", RowKind::Slider, &Hundredths<&ClientSettings::mouseVerticalScale>, nullptr,
-                &Restore<&ClientSettings::mouseVerticalScale>, Range{&ClientSettings::mouseVerticalScale, 0.5, 2.0, 0.05}},
-    SettingsRow{"上下反転", RowKind::Choice, &OnOrOff<&ClientSettings::mouseInvertY>, &Flip<&ClientSettings::mouseInvertY>,
-                &Restore<&ClientSettings::mouseInvertY>},
-    SettingsRow{"パフォーマンス表示", RowKind::Choice, &OnOrOff<&ClientSettings::performanceOverlay>, &Flip<&ClientSettings::performanceOverlay>,
-                &Restore<&ClientSettings::performanceOverlay>},
+    SliderRow<&ClientSettings::mouseSensitivity>("マウス感度", &Hundredths<&ClientSettings::mouseSensitivity>, 0.1, 3.0, 0.05),
+    SliderRow<&ClientSettings::mouseVerticalScale>("上下の感度の倍率", &Hundredths<&ClientSettings::mouseVerticalScale>, 0.5, 2.0, 0.05),
+    OnOffRow<&ClientSettings::mouseInvertY>("上下反転"),
+    OnOffRow<&ClientSettings::performanceOverlay>("パフォーマンス表示"),
     SettingsRow{"開発者モード", RowKind::Switch,
                 [](const ClientSettings& s) { return std::string(s.developerMode ? "オン（押すとオフ）" : "オフ（押すとオン）"); },
                 &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},
@@ -138,6 +147,7 @@ constexpr std::array kControls{
 // The rows the document has: a tab with fewer leaves the rest out.
 constexpr std::size_t kRows = 5;
 static_assert(kDisplay.size() <= kRows && kSound.size() <= kRows && kControls.size() <= kRows);
+static_assert(kRows <= 10, "RowOf reads one digit");
 
 struct TabEntry final {
     std::string_view word;    // the document's enum "tab"

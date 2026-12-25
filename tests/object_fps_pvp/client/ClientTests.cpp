@@ -6609,7 +6609,7 @@ TEST_CASE("client: settings: the picture, the volume and the turn up and down ar
                    without->masterVolume == 1.0),
                   "[pvp-settings-items-old] as an earlier Client played");
     for (const std::string_view bad :
-         {"\"mouseVerticalScale\":0", "\"mouseVerticalScale\":-1", "\"mouseInvertY\":1", "\"antiAliasing\":3", "\"antiAliasing\":8", "\"brightness\":0",
+         {"\"mouseVerticalScale\":0", "\"mouseVerticalScale\":-1", "\"mouseInvertY\":1", "\"antiAliasing\":3", "\"antiAliasing\":8", "\"antiAliasing\":4294967298", "\"brightness\":0",
           "\"brightness\":1e39", "\"masterVolume\":-0.1", "\"masterVolume\":1.5", "\"masterVolume\":true"}) {
         CAPTURE(bad);
         CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + "," + std::string(bad) + "}", error).has_value(), "[pvp-settings-items-bad]");
@@ -6618,18 +6618,16 @@ TEST_CASE("client: settings: the picture, the volume and the turn up and down ar
 
 namespace {
 
-// The loudest sample the Client's mixer renders of a sound of 10'000, played now.
-int Loudness(Setup& setup) {
+// The loudest sample the mixer renders of a sound of 10'000, played now by a submitter of the test's (one for the whole
+// test: a mixer does not take a submitter's place back).
+int Loudness(GYO::Engine::Audio::Mixer& mixer, GYO::Engine::Audio::Submitter& submitter) {
     namespace AU = GYO::Engine::Audio;
-    AU::Mixer* mixer = setup.client->Buffer().Find<AU::Mixer>();
-    REQUIRE(mixer != nullptr);
-    auto submitter = mixer->CreateSubmitter();
     auto clip = AU::Clip::Make(std::vector<std::int16_t>(4800U, 10'000), 1, AU::kSampleRate);
-    REQUIRE((static_cast<bool>(submitter) && static_cast<bool>(clip)));
+    REQUIRE(static_cast<bool>(clip));
     // Left at its default time: it starts with the block (Mixer.hpp, PlayRequest::at).
-    REQUIRE(static_cast<bool>(submitter->Play(AU::PlayRequest{.clip = *clip})));
+    REQUIRE(static_cast<bool>(submitter.Play(AU::PlayRequest{.clip = *clip})));
     std::vector<std::int16_t> heard(2U * 4800U);
-    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(heard.data(), heard.size()), GYO::Engine::Time::MonotonicClock::now());
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(heard.data(), heard.size()), GYO::Engine::Time::MonotonicClock::now());
     return *std::max_element(heard.begin(), heard.end());
 }
 
@@ -6639,19 +6637,59 @@ TEST_CASE("client: settings: the volume is in force from the start, by the page 
     PC::ClientSettings settings;
     settings.masterVolume = 0.5;
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
     setup.Frames(2);
-    CHECK_MESSAGE(Loudness(setup) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-start]");
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-start]");
     OpenMenuSettings(setup);
     TapE(setup);  // サウンド
     CHECK((setup.Binding("name_0") == "全体の音量" && setup.Binding("value_0") == "50%"));
     for (int i = 0; i < 11; ++i) setup.Press(I::KeyCode::ArrowLeft);
     CHECK_MESSAGE(setup.Binding("value_0") == "0%", "[pvp-settings-volume-end] " << setup.Binding("value_0"));
-    CHECK_MESSAGE(Loudness(setup) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-not-applied]");
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-not-applied]");
     ApplySettings(setup);
-    CHECK_MESSAGE(Loudness(setup) == 0, "[pvp-settings-volume-silent]");
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-silent]");
+    // The mixer is the Product's: set to something else here, so that what is heard is what the next screen gives it.
+    mixer->SetMasterGain(1.0F);
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frames(2);
-    CHECK_MESSAGE(Loudness(setup) == 0, "[pvp-settings-volume-carried]");
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-carried]");
+}
+
+TEST_CASE("client: settings: the volume at its default leaves a sound as it is") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 10'000, "[pvp-settings-volume-full]");
+}
+
+TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the menu are on the cameras of the game entered next") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "next_2"));
+    TabTo(setup, "row_4");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "105%"));
+    ApplySettings(setup);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    setup.Frames(3);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    int cameras = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        ++cameras;
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-carried]");
+        CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.05))), "[pvp-settings-picture-carried]");
+    }
+    CHECK(cameras == 3);
 }
 
 TEST_CASE("client: settings: the anti-aliasing and the brightness are on every camera of the game's world, and off it again; at the defaults on none") {
@@ -6971,6 +7009,7 @@ TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; th
     Tap(setup, I::KeyCode::Q);
     CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
     Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
     CHECK_MESSAGE(setup.Binding("value_3") == "オフ", "[pvp-settings-tab-keeps] " << setup.Binding("value_3"));
     // Round, and by the pointer.
     Tap(setup, I::KeyCode::Q);

@@ -10,7 +10,6 @@
 #include "engine/render/Drawables.hpp"
 
 #include <cmath>
-#include <optional>
 
 namespace object_fps_pvp::client {
 
@@ -22,20 +21,19 @@ namespace R = GYO::Engine::Render;
 
 namespace {
 
-// The Product's mixer, which outlives its Worlds, and the gain this World gave it (none yet: a World starts by giving it).
+// The Product's mixer, which outlives its Worlds.
 struct MasterVolume final {
     static constexpr bool kInSummary = false;
     AU::Mixer* mixer = nullptr;
-    std::optional<double> given;
 };
 
-K::SystemResult FollowMasterVolume(K::Res<ClientSettings> settings, K::ResMut<MasterVolume> volume) {
-    if (volume.Read().given == settings->masterVolume) return {};
+// Every frame: the mixer only stores it.
+K::SystemResult FollowMasterVolume(K::Res<ClientSettings> settings, K::Res<MasterVolume> volume) {
     volume->mixer->SetMasterGain(static_cast<float>(settings->masterVolume));
-    volume->given = settings->masterVolume;
     return {};
 }
 
+// The four components are this System's on the game's cameras: the game puts none there itself.
 // The brightness is a gain on linear light, which only a Hdr camera's tonemapping pass applies; Linear is no curve, so
 // that at a gain of 1 the picture would be the plain camera's.
 K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<C::Camera3d>> cameras, K::Query<K::Read<R::Msaa>> samples,
@@ -78,7 +76,7 @@ void BuildMasterVolume(O::WorldSetup& setup) {
     setup.Registrar().Resource<MasterVolume>({.name = "object_fps_pvp.MasterVolume"});
     setup.Registrar().AddSystem<&FollowMasterVolume>(InFrame("object_fps_pvp.FollowMasterVolume", O::DefaultSchedules::preUpdate));
     setup.Prepare([mixer](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
-        world.SetResource(MasterVolume{mixer, std::nullopt});
+        world.SetResource(MasterVolume{mixer});
         return {};
     });
 }
