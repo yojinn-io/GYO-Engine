@@ -61,6 +61,71 @@ NavMesh Build(const Surface& surface) {
     return std::move(*mesh);
 }
 
+// The same squares in tiles of side x side, with seams where two squares of different tiles are beside each other and no
+// more than 1 apart in height.
+struct TiledSurface final {
+    NavMeshDocument index;
+    std::vector<NavTileDocument> tiles;
+};
+
+TiledSurface DrawTiles(const Drawing& rows, const std::int32_t side) {
+    TiledSurface surface;
+    surface.index.horizontalUnit = 1.0F;
+    surface.index.verticalUnit = 1.0F;
+    surface.index.body.maxStep = 1.0F;
+    // By square (x, z): the tile it is in, by number, its polygon there, and its height.
+    struct Square final {
+        std::size_t tile = 0;
+        std::uint32_t polygon = 0;
+        std::int32_t height = 0;
+    };
+    std::map<std::pair<std::int32_t, std::int32_t>, Square> squares;
+    const auto columns = static_cast<std::int32_t>(rows.front().size());
+    const auto depth = static_cast<std::int32_t>(rows.size());
+    for (std::int32_t tileX = 0; tileX * side < columns; ++tileX) {
+        for (std::int32_t tileZ = 0; tileZ * side < depth; ++tileZ) {
+            Drawing part = rows;
+            for (std::int32_t z = 0; z < depth; ++z) {
+                for (std::int32_t x = 0; x < columns; ++x) {
+                    if (x / side != tileX || z / side != tileZ) part[static_cast<std::size_t>(depth - 1 - z)][static_cast<std::size_t>(x)] = '.';
+                }
+            }
+            NavTileDocument tile = Draw(part).tile;
+            if (tile.polygons.empty()) continue;
+            tile.at = {tileX, tileZ};
+            for (std::uint32_t polygon = 0; polygon < tile.polygons.size(); ++polygon) {
+                const Math::Vec3i corner = tile.vertices[tile.polygons[polygon][0]];
+                squares[{corner.x, corner.z}] = {surface.tiles.size(), polygon, corner.y};
+            }
+            surface.index.tiles.push_back({tile.at, {}, {}, {}});
+            surface.tiles.push_back(std::move(tile));
+        }
+    }
+    std::map<std::pair<std::size_t, NavTileKey>, std::vector<NavSeamPiece>> seams;
+    for (const auto& entry : squares) {
+        const Square& square = entry.second;
+        const auto [x, z] = entry.first;
+        const auto join = [&squares, &square, &surface, &seams](const std::pair<std::int32_t, std::int32_t>& beside, const Math::Vec2i from,
+                                                                const Math::Vec2i to) {
+            const auto other = squares.find(beside);
+            if (other == squares.end() || other->second.tile == square.tile || std::abs(other->second.height - square.height) > 1) return;
+            seams[{square.tile, surface.tiles[other->second.tile].at}].push_back({square.polygon, other->second.polygon, from, to});
+        };
+        join({x + 1, z}, {x + 1, z}, {x + 1, z + 1});
+        join({x, z + 1}, {x + 1, z + 1}, {x, z + 1});
+    }
+    for (auto& [between, pieces] : seams) surface.tiles[between.first].seams.push_back({between.second, std::move(pieces)});
+    return surface;
+}
+
+NavMesh Build(const TiledSurface& surface) {
+    std::vector<const NavTileDocument*> tiles;
+    for (const NavTileDocument& tile : surface.tiles) tiles.push_back(&tile);
+    auto mesh = NavMesh::Build(surface.index, tiles);
+    REQUIRE_MESSAGE(mesh.has_value(), (mesh ? std::string() : mesh.error().message + " " + mesh.error().detail));
+    return std::move(*mesh);
+}
+
 std::string Text(const Math::Vec3& point) {
     const auto number = [](const float value) {
         std::string text = std::to_string(value);
@@ -113,6 +178,16 @@ TEST_CASE("nearest point: the shortest distance wins, whichever polygon comes fi
     const NavMesh mesh = Build(Draw({"0..3"}));
     CHECK(Nearest(mesh, {1.5F, 0, 0.5F}, {9, 9}) == "1,0,0.5");
     CHECK(Nearest(mesh, {1.5F, 3, 0.5F}, {9, 9}) == "3,3,0.5");
+}
+
+TEST_CASE("nearest point: in whichever tile it is, as far as the reach goes and no farther") {
+    const NavMesh mesh = Build(DrawTiles({"0000", "0000"}, 2));
+    CHECK(Nearest(mesh, {3.5F, 0, 0.5F}, {}) == "3.5,0,0.5");
+    CHECK(Nearest(mesh, {5, 0, 0.5F}, {1, 0}) == "4,0,0.5");
+    CHECK(Nearest(mesh, {5, 0, 0.5F}, {0.9F, 0}) == "nothing");
+    CHECK(Nearest(mesh, {-1, 0, 0.5F}, {1, 0}) == "0,0,0.5");
+    CHECK(Nearest(mesh, {0.5F, 0, 3}, {1, 0}) == "0.5,0,2");
+    CHECK(Nearest(mesh, {0.5F, 0, -1}, {1, 0}) == "0.5,0,0");
 }
 
 TEST_CASE("nearest point: a sloping polygon answers with its height there") {
@@ -395,6 +470,8 @@ TEST_CASE("path: starts and ends on the surface within reach, and a start or goa
     CHECK(Find(mesh, {-0.5F, 1, 0.5F}, {2.5F, -1, 0.5F}, reach) == "Goal 0,0,0.5 2,0,0.5");
     CHECK(Find(mesh, {-0.6F, 0, 0.5F}, {1, 0, 0.5F}, reach) == "StartNotWalkable");
     CHECK(Find(mesh, {1, 1.1F, 0.5F}, {1, 0, 0.5F}, reach) == "StartNotWalkable");
+    // Among the polygons and too far from each.
+    CHECK(Find(Build(Draw({"0...0"})), {2.5F, 0, 0.5F}, {0.5F, 0, 0.5F}, reach) == "StartNotWalkable");
     CHECK(Find(mesh, {1, 0, 0.5F}, {2.6F, 0, 0.5F}, reach) == "GoalNotWalkable");
     CHECK(Find(mesh, {1, 0, 0.5F}, {1, -0.1F, 0.5F}) == "GoalNotWalkable");
     CHECK(Find(mesh, {kNan, 0, 0}, {1, 0, 0.5F}) == "InvalidQuery");
@@ -402,8 +479,32 @@ TEST_CASE("path: starts and ends on the surface within reach, and a start or goa
     CHECK(Find(mesh, {1, 0, 0.5F}, {1, 0, 0.5F}, {{-1, 0}, 0}) == "InvalidQuery");
 }
 
+TEST_CASE("path: goes on from tile to tile, both ways") {
+    const NavMesh mesh = Build(DrawTiles({"0000", "0000", "0000", "0000"}, 2));
+    CHECK(Find(mesh, {0.5F, 0, 0.5F}, {3.5F, 0, 1.25F}) == "Goal 0.5,0,0.5 3.5,0,1.25");
+    CHECK(Find(mesh, {3.5F, 0, 1.25F}, {0.5F, 0, 0.5F}) == "Goal 3.5,0,1.25 0.5,0,0.5");
+    CHECK(Find(mesh, {0.5F, 0, 0.5F}, {1.25F, 0, 3.5F}) == "Goal 0.5,0,0.5 1.25,0,3.5");
+    CHECK(Find(mesh, {1.25F, 0, 3.5F}, {0.5F, 0, 0.5F}) == "Goal 1.25,0,3.5 0.5,0,0.5");
+    CHECK(Find(mesh, {0.5F, 0, 0.5F}, {3.5F, 0, 3.25F}) == "Goal 0.5,0,0.5 3.5,0,3.25");
+    // Tiles beside each other without a seam are apart.
+    TiledSurface apart = DrawTiles({"0000"}, 2);
+    apart.tiles[0].seams.clear();
+    CHECK(Find(Build(apart), {0.5F, 0, 0.5F}, {3.5F, 0, 0.5F}) == "NearestReachable 0.5,0,0.5 2,0,0.5");
+}
+
+// The corner (1, 1) is where the seam ends, between a floor at 0 and one at 1.
+TEST_CASE("path: turns at the end of a seam on the higher of the floors there, both ways") {
+    const NavMesh mesh = Build(DrawTiles({"0.", "01"}, 1));
+    CHECK(Find(mesh, {0.5F, 0, 1.5F}, {2, 1, 0.75F}) == "Goal 0.5,0,1.5 1,1,1 2,1,0.75");
+    CHECK(Find(mesh, {2, 1, 0.75F}, {0.5F, 0, 1.5F}) == "Goal 2,1,0.75 1,1,1 0.5,0,1.5");
+    // The first two squares in one tile, where the side they share gives the corner a height of its own.
+    const NavMesh beside = Build(DrawTiles({"00..", "001."}, 2));
+    CHECK(Find(beside, {1.5F, 0, 1.5F}, {3, 1, 0.75F}) == "Goal 1.5,0,1.5 2,1,1 3,1,0.75");
+    CHECK(Find(beside, {3, 1, 0.75F}, {1.5F, 0, 1.5F}) == "Goal 3,1,0.75 2,1,1 1.5,0,1.5");
+}
+
 // Random drawings: a path reaches the goal exactly when a flood fill does; every part of it is over floor; and one
-// PathSearch used for all of them answers as a new one does.
+// PathSearch used for all of them answers as a new one does. Every other drawing is in tiles.
 TEST_CASE("path: on random drawings, reaches what is connected and never leaves the floor") {
     std::uint64_t state = 7;
     const auto next = [&state](const std::uint32_t bound) {
@@ -420,7 +521,7 @@ TEST_CASE("path: on random drawings, reaches what is connected and never leaves 
             for (char& square : row) square = next(100) < 68 ? '0' : '.';
         }
         const auto floor = [&](const std::size_t x, const std::size_t z) { return rows[kSide - 1 - z][x] == '0'; };
-        const NavMesh mesh = Build(Draw(rows));
+        const NavMesh mesh = round % 2 == 0 ? Build(Draw(rows)) : Build(DrawTiles(rows, 5));
         for (int pair = 0; pair < 20; ++pair) {
             std::size_t cells[4]{};
             do {
