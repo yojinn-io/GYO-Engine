@@ -78,7 +78,9 @@
 - `[pvp-full-split]`：分數量的小框在三種視窗的正中（動工後補：原本漏了這一條的測試）。
 - `[pvp-full-drop]`：1280×800 時，拖到最上面放開不丟；拖到底欄丟掉。
 
-改到的判定：`InventoryScreenTests.cpp` 的「the shipped page: every slot …」（含 #617 加的進度條 `[pvp-open-bar]`）與「the pockets and the pack are one part …」，改成從 `inv_stage` 裡找元素，面板的框照 `inv_stage` 在 1920×1080 的大小算出來。五點：守的性質不變（每格在自己的清單與面板裡、互不重疊）；放寬無；收緊無；由同一條測試繼續守；證據是它們的執行結果，與 `pvp-invui-place-left-out`、`pvp-stash-sides` 等現有突變照樣被抓到。
+改到的判定：`InventoryScreenTests.cpp` 的「the shipped page: every slot …」（含 #617 加的進度條 `[pvp-open-bar]`）與「the pockets and the pack are one part …」，改成從 `inv_stage` 裡找元素，面板的框照 `inv_stage` 在 1920×1080 的大小算出來。五點：守的性質不變（每格在自己的清單與面板裡、互不重疊）；放寬無；收緊：清單與面板必須在 `inv_stage` 裡，也會讀面板的上下 anchors；由同一條測試繼續守；證據是它們的執行結果，與現有突變照樣被抓到：`pvp-pack-weapons-right`、`pvp-invui-data-backdrop-clear`（2026-12-25 在 Mac 跑過），`pvp-carried-left-alone`、`pvp-invui-weapons-one-place`、`pvp-wear-cell-at-stash`、`pvp-wear-cell-alone`、`pvp-carried-right-opened`、`pvp-carried-stash-right`（合併前的突變才跑）。
+
+檢證（2026-12-25，Opus／high，用 python 重算兩種判定，沒有執行遊戲）：四種狀態共 188 格的框，新舊逐一相等。它找到兩個缺口，都已補上判定：放在 `inv_stage` 外面的格子清單沒有被數到（放寬）；`inv_stage` 太窄時會裁到右面板，沒有判定守。
 
 突變 8 條：改回 `fit`；`inv_bar` 錨回上面；`inv_stage` 不置中；面板的下緣固定不拉長；`inv_bar_line` 變成點得到；說明框用設計大小翻面；分數量的小框不在正中；`inv_stage` 太短，面板下緣高過最下面的格子（code review 後補）。
 另外，`pvp-pack-weapons-right` 的 `find` 含縮排，內容往內縮一層後要跟著改（合併後的清單裡，只有這一條的 `find` 會對不上）；它帶 `guards`，會進主會話的核對清單。沒有刪除帶 `guards` 的突變，預計不是規則類，以 `merge_step.py rule-class` 為準。

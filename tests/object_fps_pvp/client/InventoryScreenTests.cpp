@@ -254,6 +254,8 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         }
     }
     lists.insert(lists.end(), carried.begin(), carried.end());
+    CHECK_MESSAGE(std::ranges::none_of(parsed->canvases[0].children, [](const Ui::UiElement& e) { return PC::InventoryListOf(e.binding).has_value(); }),
+                  "[pvp-invui-canvas] no list of cells off the stage");
     REQUIRE((panels.size() == 2U && lists.size() == PC::kInventoryLists));
     REQUIRE((still.size() == 4U && titles.size() == 6U));
     PC::InventorySnapshot inventory;

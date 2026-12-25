@@ -11845,6 +11845,9 @@ void CheckInEachWindow(Setup& setup) {
         CHECK_MESSAGE(Near(left.x, width - (right.x + right.width)), "[pvp-full-panels] as far from either side: " << left.x);
         CHECK_MESSAGE((Near(left.y, 32.0F * kUnit) && Near(bar.y - (left.y + left.height), 24.0F * kUnit)),
                       "[pvp-full-panels] from the top and to the bar: " << left.y << ", " << bar.y - (left.y + left.height));
+        // What they stand in clips them: as wide as the design.
+        const Rect stage = PixelsOf(setup, "inv_stage");
+        CHECK_MESSAGE((Near(stage.width, 1920.0F * kUnit) && Near(stage.x, (width - stage.width) * 0.5F)), "[pvp-full-panels] the stage: " << stage.x << ", " << stage.width);
         // Each distance that is the same in every window.
         std::vector<Vec2> distances;
         for (const char* id : {"inv_left_edge", "inv_left", "inv_right_edge", "inv_right"}) {
