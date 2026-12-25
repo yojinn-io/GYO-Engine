@@ -88,6 +88,10 @@ struct WalkableRequest final {
     // Asked for every cell the body's radius left, with the floor as y; a cell it refuses is not walkable. Empty:
     // every one is kept.
     std::function<bool(Math::Vec3i cell)> keeps;
+    // Whether a column of cells (x, z) is part of this surface. The cells kept in the others are only where it goes on
+    // (WalkableSurface::exits): a floor too large for one surface is cut into several, each asked for with enough of the
+    // solids round it that both sides of a line keep the same cells. Empty: every one is.
+    std::function<bool(Math::Vec2i column)> owns = {};
 };
 
 // A cell that was kept, with its floor as y.
@@ -96,20 +100,29 @@ struct WalkableCell final {
     std::uint32_t region = 0;
 };
 
+// From a cell of a surface to a connected one beside it in a column that is not part of it.
+struct WalkableExit final {
+    Math::Vec3i from{};
+    std::uint32_t region = 0;
+    Math::Vec3i to{};
+};
+
 struct WalkableSurface final {
     // Cell corners; y is a floor's height near by.
     std::vector<Math::Vec3i> vertices;
-    // Together the cells that were kept, and never one that was not. Left out are a cell with none connected beside it
-    // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its
-    // signed area in (x, z) positive. Two are neighbours by a whole side: one's (a, b) is the other's (b, a). Where cells
-    // are connected the polygons are too, but not always across that side: with a radius of 0, or a height less than 3 times
-    // maxStep, the way may go round (spec section 4.3). Empty when the body can stand nowhere.
+    // Together the cells that were kept, and never one that was not. Left out are a cell with none connected beside it, of
+    // this surface or another's, and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its
+    // signed area in (x, z) positive. Two are neighbours by a whole side: one's (a, b) is the other's (b, a). Wherever two
+    // cells are connected, the polygons over them are the same one or neighbours by the side between the cells. Empty when the
+    // body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
     // The region each polygon is a part of. Together a region's polygons are its cells.
     std::vector<std::uint32_t> regions;
     // Every cell that was kept, also the single ones the polygons leave out, which are a region without a polygon. A region
     // has one cell at most in a column, so a polygon's floors are the cells of its region under it.
     std::vector<WalkableCell> cells;
+    // Every one there is. Their cells have a polygon each, a single one too.
+    std::vector<WalkableExit> exits;
     // Why Recast's usual (watershed) regions did not give the cells, when they did not: the surface is then of monotone
     // regions, whose polygons are long and thin, so paths over them can be longer and heights between corners further off.
     std::optional<RecastError> watershedRefused;

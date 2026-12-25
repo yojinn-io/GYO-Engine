@@ -31,7 +31,7 @@ enum class NavigationErrorCode : std::uint8_t {
     return "Unknown";
 }
 
-// For a text, message names the rule (N1 to N7, T1 to T7) and what broke it, and detail is the path of the offending
+// For a text, message names the rule (N1 to N7, T1 to T9) and what broke it, and detail is the path of the offending
 // value (for example "polygons[3][1]"), empty for the whole text.
 using NavigationError = Base::Error<NavigationErrorCode>;
 static_assert(Base::CodedError<NavigationError>);

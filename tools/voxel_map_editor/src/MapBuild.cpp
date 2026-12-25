@@ -519,7 +519,7 @@ Result<MapFiles> ReadMapFiles(const std::string& directory,
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto index = VM::ParseVoxelMap(AsText(*bytes));
     if (!index) return Base::Err(Refused("the index", index.error()));
-    MapFiles map{std::move(index).value(), Base::Sha256(*bytes), bytes->size()};
+    MapFiles map{std::move(index).value(), bytes->size()};
     for (const auto& entry : map.index.regions) {
         auto regionBytes = ReadFile(directory + "/" + entry.file, VM::kMaxRegionTextBytes + 1);
         if (!regionBytes) return Base::Err(std::move(regionBytes).error());

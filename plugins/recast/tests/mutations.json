@@ -108,16 +108,16 @@
   },
   {
    "id": "recast-parted-unchecked",
-   "what": "connected cells no way over the polygons joins are given as a surface",
+   "what": "connected cells whose polygons share no side are given as a surface",
    "guards": [
     "navigation NV-2"
    ],
    "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
-   "find": "if (const auto where = WhereParted(compact, *mesh, surface)) {",
+   "find": "if (const auto where = WhereParted(compact, surface, origin)) {",
    "replace": "if (const std::optional<CellBox> where = (void(&WhereParted), std::nullopt)) {",
    "target": "gyo_recast_tests",
-   "cases": "surface: on worlds as fine*",
-   "expect": "PolygonParts"
+   "cases": "surface: two connected cells always*",
+   "expect": "PartedCells"
   },
   {
    "id": "recast-polygons-unchecked",
@@ -131,6 +131,32 @@
    "target": "gyo_recast_tests",
    "cases": "surface: a single refused cell*",
    "expect": "where\\.has_value\\(\\)"
+  },
+  {
+   "id": "recast-single-cell-goes-nowhere",
+   "what": "a single cell that goes on into another surface has no polygon",
+   "guards": [
+    "navigation 4.5"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!withPolygon.insert(region).second) continue;",
+   "replace": "if (withPolygon.insert(region).second || true) continue;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a single cell that goes on*",
+   "expect": "REQUIRE\\( surface->polygons\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "recast-exit-to-refused",
+   "what": "a surface goes on into a cell the caller refused",
+   "guards": [
+    "navigation 4.5"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!beside || !elsewhere[*beside]) continue;",
+   "replace": "if (!beside || compact.spans[*beside].reg != 0) continue;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a cell of another*",
+   "expect": "REQUIRE\\( flat\\.exits\\.size\\(\\) == 16 \\)"
   }
  ]
 }

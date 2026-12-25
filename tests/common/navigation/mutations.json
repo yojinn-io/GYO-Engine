@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the navigation Module (docs/architecture/target/v2/navigation.zh-Hant.md): the clauses of navigation-declaration section 8, batch 1, and of navigation-2-declaration section 5, PR 1, that are the Module's. The clause \"neighbours name each other\" became rule T6 (nav-side-twice): neighbours are not written in the data. The other rules are left to the mutants generated from the changed lines.",
+ "description": "Declared mutants of the navigation Module (docs/architecture/target/v2/navigation.zh-Hant.md): the clauses of navigation-declaration section 8, batch 1, and of navigation-2-declaration section 5, PR 1 and PR 2, that are the Module's. The clause \"neighbours name each other\" became rule T6 (nav-side-twice): neighbours are not written in the data. The other rules are left to the mutants generated from the changed lines.",
  "mutants": [
   {
    "id": "nav-version",
@@ -87,11 +87,11 @@
     "navigation-declaration 5.1"
    ],
    "file": "engine/modules/navigation/src/NavMesh.cpp",
-   "find": "        if (SidewaysSquared(on, point) > sideways) continue;\n",
-   "replace": "        (void)sideways;\n",
+   "find": "            if (SidewaysSquared(on, point) > sideways) continue;\n",
+   "replace": "",
    "target": "gyo_navigation_tests",
-   "cases": "path: starts and ends*",
-   "expect": "== \"StartNotWalkable\""
+   "cases": "nearest point: beside every side*",
+   "expect": "\\{0\\.5F, 0\\}\\) == \"nothing\""
   },
   {
    "id": "nav-funnel-turn",
@@ -239,6 +239,97 @@
    "expect": "CHECK\\( Text\\(\\*path\\) == "
   },
   {
+   "id": "nav-seam-any-step",
+   "what": "T9: a seam between floors more than a step apart is taken, so a path goes where the body cannot",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "if (std::abs(from - otherFrom) <= step && std::abs(to - otherTo) <= step) return nullptr;",
+   "replace": "(void)from, (void)to, (void)otherFrom, (void)otherTo;\n                return nullptr;",
+   "target": "gyo_navigation_tests",
+   "cases": "Build rule T9: the floors*",
+   "expect": "CHECK\\( refusal\\(6\\) == "
+  },
+  {
+   "id": "nav-step-without-tolerance",
+   "what": "a step of exactly 0.5 is four units of 0.1, not five: seams of a whole step are refused",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "std::floor(units + std::max(1.0e-6, units * 0x1p-22))",
+   "replace": "std::floor(units)",
+   "target": "gyo_navigation_tests",
+   "cases": "Build rule T9: the floors*",
+   "expect": "CHECK\\( refusal\\(5\\) == \"accepted\" \\)"
+  },
+  {
+   "id": "nav-seam-off-the-side",
+   "what": "T9: a seam beside the side of its polygon is taken",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "if (off(from) == 0 && off(to) == 0 && 0 <= along(from)",
+   "replace": "if (0 <= along(from)",
+   "target": "gyo_navigation_tests",
+   "cases": "Build rule T9: a seam lies*",
+   "expect": "CHECK\\( wide\\.Refusal\\(\\) == refused \\)"
+  },
+  {
+   "id": "nav-seam-other-way-round",
+   "what": "T9: a seam written from its other end is taken, and the funnel has left and right the wrong way round",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "along(from) < along(to) &&",
+   "replace": "along(from) != along(to) &&",
+   "target": "gyo_navigation_tests",
+   "cases": "Build rule T9: a seam lies*",
+   "expect": "CHECK\\( refusal\\(\\{0, 0, \\{4, 2\\}, \\{4, 0\\}\\}\\) == refused \\)"
+  },
+  {
+   "id": "nav-seam-one-way",
+   "what": "a seam is a way out of its own tile only",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "                exits[there].push_back({here, from, to});\n",
+   "replace": "",
+   "target": "gyo_navigation_tests",
+   "cases": "path: goes on from tile to tile*",
+   "expect": "CHECK\\( Find\\(mesh, \\{3\\.5F, 0, 1\\.25F\\}, \\{0\\.5F, 0, 0\\.5F\\}\\) == "
+  },
+  {
+   "id": "nav-seam-in-pieces",
+   "what": "the pieces of a seam that go straight on are ways of their own, whose ends hold the path",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "last.to == piece.from && straight",
+   "replace": "last.to == piece.from && straight && false",
+   "target": "gyo_navigation_tests",
+   "cases": "Build: a seam is a way through*",
+   "expect": "REQUIRE\\( whole->Exits\\(0\\)\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "nav-seam-end-on-its-own-floor",
+   "what": "a turn at the end of a seam is on the floor of the tile the seam is written in, not on the higher one",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "highest = std::max(highest, y);",
+   "replace": "highest = std::isfinite(highest) ? highest : y;",
+   "target": "gyo_navigation_tests",
+   "cases": "path: turns at the end of a seam*",
+   "expect": "CHECK\\( Find\\(mesh, \\{0\\.5F, 0, 1\\.5F\\}, \\{2, 1, 0\\.75F\\}\\) == "
+  },
+  {
    "id": "nav-link-physics",
    "what": "NV-1: the Module links physics_3d",
    "guards": [
@@ -250,6 +341,32 @@
    "target": "gyo_navigation_tests",
    "expect": "gyo_navigation links",
    "expect_build_failure": true
+  },
+  {
+   "id": "nav-corner-of-two-heights",
+   "what": "a path turns at another height on its way back, where ways of several tiles meet",
+   "guards": [
+    "navigation 3"
+   ],
+   "file": "engine/modules/navigation/src/NavMesh.cpp",
+   "find": "    for (const auto& [polygon, end] : ends) LevelCorner(exits, polygon, end);\n",
+   "replace": "    (void)&LevelCorner;\n",
+   "target": "gyo_navigation_tests",
+   "cases": "path: turns at one height*",
+   "expect": "CHECK\\( Find\\(mesh, \\{0\\.5F, 0, 0\\.5F\\}, \\{0\\.5F, 1, 2\\.5F\\}\\) == "
+  },
+  {
+   "id": "nav-seam-pieces-any-order",
+   "what": "the pieces of a seam are taken in any order, so one way through is several",
+   "guards": [
+    "navigation 2"
+   ],
+   "file": "engine/modules/navigation/src/NavMeshDocument.cpp",
+   "find": "if (!seam.pieces.empty() && !After(seam.pieces.back(), read))",
+   "replace": "if (false && !After(seam.pieces.back(), read))",
+   "target": "gyo_navigation_tests",
+   "cases": "tile rule T8: the pieces*",
+   "expect": "== \"T8 seams\\[0\\]\\.pieces\\[1\\]\""
   }
  ]
 }

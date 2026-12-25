@@ -479,48 +479,85 @@ void WriteNotes(Json::Writer& writer, const std::vector<std::string>& notes) {
     writer.EndArray();
 }
 
+// Which of several bodies it is about.
+Error ForBody(const NavSource& source, const Error& error) {
+    return Error::Make(error.code, "body '" + source.body.name + "': " + error.message, error.detail);
+}
+
 Reply BakeNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
-    const auto start = std::chrono::steady_clock::now();
-    const auto source = ReadNavSource(NavInputsOf(arguments));
-    if (!source) return Base::Err(source.error());
-    const auto baked = BakeNav(*source);
-    if (!baked) return Base::Err(baked.error());
-    const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
-    const auto removed = SaveNav(directory, *baked);
-    if (!removed) return Base::Err(removed.error());
-    const std::size_t bytes = baked->index.size() + baked->tile.size();
-    std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
-                       std::to_string(baked->floors) + " floors, " +
-                       std::to_string(baked->vertices) + " vertices, " + std::to_string(bytes) + " bytes, " +
-                       std::to_string(static_cast<long long>(MillisecondsSince(start))) + " ms\n" + NoteLines(baked->notes);
-    for (const std::string& tile : *removed) text += "removed " + directory + "/" + tile + "\n";
+    const auto sources = ReadNavSources(NavInputsOf(arguments));
+    if (!sources) return Base::Err(sources.error());
+    // All are baked before one is saved: where one is refused, the previous data of all stays.
+    struct Bake final {
+        std::string name;
+        BakedNav nav;
+        std::size_t bytes = 0;
+        long long milliseconds = 0;
+    };
+    std::vector<Bake> bakes;
+    for (const NavSource& source : *sources) {
+        const auto start = std::chrono::steady_clock::now();
+        auto baked = BakeNav(source);
+        if (!baked) return Base::Err(ForBody(source, baked.error()));
+        std::size_t bytes = baked->index.size();
+        for (const BakedTile& tile : baked->tiles) bytes += tile.text.size();
+        bakes.push_back({source.body.name, std::move(*baked), bytes, static_cast<long long>(MillisecondsSince(start))});
+    }
+    std::string text;
+    for (const Bake& bake : bakes) {
+        const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), bake.name);
+        const auto removed = SaveNav(directory, bake.nav);
+        if (!removed) return Base::Err(Error::Make(removed.error().code, "body '" + bake.name + "': " + removed.error().message, removed.error().detail));
+        text += "baked " + directory + ": " + std::to_string(bake.nav.tiles.size()) + " tiles, " + std::to_string(bake.nav.polygons) + " polygons, " +
+                std::to_string(bake.nav.floors) + " floors, " + std::to_string(bake.nav.vertices) + " vertices, " + std::to_string(bake.bytes) +
+                " bytes, " + std::to_string(bake.milliseconds) + " ms\n" + NoteLines(bake.nav.notes);
+        for (const std::string& tile : *removed) text += "removed " + directory + "/" + tile + "\n";
+    }
     return Answer(text, [&](Json::Writer& writer) {
-        writer.Key("polygons");
-        writer.Uint(baked->polygons);
-        writer.Key("floors");
-        writer.Uint(baked->floors);
-        writer.Key("vertices");
-        writer.Uint(baked->vertices);
-        writer.Key("bytes");
-        writer.Uint(bytes);
-        WriteNotes(writer, baked->notes);
+        writer.Key("bodies");
+        writer.BeginArray();
+        for (const Bake& bake : bakes) {
+            writer.BeginObject();
+            writer.Key("name");
+            writer.String(bake.name);
+            writer.Key("tiles");
+            writer.Uint(bake.nav.tiles.size());
+            writer.Key("polygons");
+            writer.Uint(bake.nav.polygons);
+            writer.Key("floors");
+            writer.Uint(bake.nav.floors);
+            writer.Key("vertices");
+            writer.Uint(bake.nav.vertices);
+            writer.Key("bytes");
+            writer.Uint(bake.bytes);
+            WriteNotes(writer, bake.nav.notes);
+            writer.EndObject();
+        }
+        writer.EndArray();
     });
 }
 
 // Out of date is an answer, not an error: data says same false, as verify_map's.
 Reply VerifyNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
-    const auto source = ReadNavSource(NavInputsOf(arguments));
-    if (!source) return Base::Err(source.error());
-    const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
-    const auto state = CheckNav(directory, *source);
-    if (!state) return Base::Err(state.error());
-    std::string text = state->stale.empty() ? "up to date: " + directory + "\n" : "out of date: " + directory + "\n";
-    for (const std::string& reason : state->stale) text += "  " + reason + "\n";
-    text += NoteLines(state->notes);
+    const auto sources = ReadNavSources(NavInputsOf(arguments));
+    if (!sources) return Base::Err(sources.error());
+    std::string text;
+    std::vector<std::string> notes;
+    bool same = true;
+    for (const NavSource& source : *sources) {
+        const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source.body.name);
+        const auto state = CheckNav(directory, source);
+        if (!state) return Base::Err(ForBody(source, state.error()));
+        same = same && state->stale.empty();
+        text += (state->stale.empty() ? "up to date: " : "out of date: ") + directory + "\n";
+        for (const std::string& reason : state->stale) text += "  " + reason + "\n";
+        text += NoteLines(state->notes);
+        for (const std::string& note : state->notes) notes.push_back("body '" + source.body.name + "': " + note);
+    }
     return Answer(std::move(text), [&](Json::Writer& writer) {
         writer.Key("same");
-        writer.Bool(state->stale.empty());
-        WriteNotes(writer, state->notes);
+        writer.Bool(same);
+        WriteNotes(writer, notes);
     });
 }
 

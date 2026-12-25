@@ -2,7 +2,9 @@
 // the author's files rule by rule, the surface against the boxes it was baked from, a body moved along its paths, and
 // data that is out of date.
 #include "NavFloors.hpp"
+#include "NavSeams.hpp"
 #include "NavSurvey.hpp"
+#include "NavTiles.hpp"
 #include "SurfaceRefusal.hpp"
 #include "TestSupport.hpp"
 
@@ -13,6 +15,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace voxel_map_editor;
@@ -134,6 +138,85 @@ void CheckPaths(const BakedSurface& surface, const int pairs) {
     CHECK(walked.followed.offFeet < surface.source.body.maxStep + kSameHeight);
 }
 
+// The same solids in tiles of this side in metres, from the origin on, so many each way.
+NavSource Split(NavSource source, const double side, const int across) {
+    source.tiling.tiles.clear();
+    for (int x = 0; x < across; ++x) {
+        for (int z = 0; z < across; ++z) source.tiling.tiles.push_back({x, z});
+    }
+    source.tiling.side = side;
+    return source;
+}
+
+// Every two cells beside each other at a line between tiles, both ways: a path goes straight over from middle to middle
+// exactly where the boxes let a body.
+void CheckLines(const BakedSurface& surface) {
+    const NavTiling& tiling = surface.source.tiling;
+    const double size = surface.cells.Size();
+    const auto atLine = [&](const int cell, const double origin) { return std::abs(std::remainder(cell * size - origin, tiling.side)) < 1e-6; };
+    Nav::PathSearch search;
+    int over = 0;
+    int wrong = 0;
+    for (const SurfaceCells::Cell& cell : surface.cells.All()) {
+        for (const std::size_t way : {std::size_t{0}, std::size_t{1}}) {
+            const int x = cell.x + (way == 0 ? 1 : 0);
+            const int z = cell.z + (way == 0 ? 0 : 1);
+            if (!(way == 0 ? atLine(x, tiling.originX) : atLine(z, tiling.originZ))) continue;
+            for (const int other : surface.cells.At(x, z)) {
+                const bool joined = cell.beside[way] == other;
+                const Math::Vec3 here = surface.cells.PointOf(cell);
+                const Math::Vec3 there = surface.cells.PointOf(surface.cells.All()[static_cast<std::size_t>(other)]);
+                for (const auto& [from, to] : {std::pair{here, there}, std::pair{there, here}}) {
+                    const auto path = Nav::FindPath(surface.mesh, search, from, to, {{0.0F, kSameHeight}, 0});
+                    REQUIRE(path.has_value());
+                    const bool straight = path->end == Nav::PathEnd::Goal && LengthOf(*path) < 1.01 * size;
+                    if (straight != joined) ++wrong;
+                }
+                if (joined) ++over;
+            }
+        }
+    }
+    CHECK(over > 0);
+    CHECK(wrong == 0);
+}
+
+std::vector<std::tuple<int, int, double>> PlacesOf(const BakedSurface& surface) {
+    std::vector<std::tuple<int, int, double>> places;
+    for (const SurfaceCells::Cell& cell : surface.cells.All()) places.push_back({cell.x, cell.z, cell.floor});
+    return places;
+}
+
+// The surface in tiles against the same in one: no cell more or less, as many ways, and none much longer.
+void CheckSplit(const NavSource& source, const double side, const int across) {
+    const BakedSurface whole = BakeSurface(source);
+    const BakedSurface split = BakeSurface(Split(source, side, across));
+    CHECK(split.tiles.size() > 1);
+    CHECK(PlacesOf(split) == PlacesOf(whole));
+    CheckSurface(split);
+    CheckLines(split);
+    CheckPaths(split, 1000);
+
+    SurfacePoints points(whole, 23);
+    Nav::PathSearch search;
+    int compared = 0;
+    int longer = 0;
+    for (int i = 0; i < 400; ++i) {
+        const Math::Vec3 start = points.Next();
+        const Math::Vec3 goal = points.Next();
+        const auto one = Nav::FindPath(whole.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+        const auto other = Nav::FindPath(split.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+        REQUIRE(one.has_value());
+        REQUIRE(other.has_value());
+        CHECK(one->end == other->end);
+        if (one->end != Nav::PathEnd::Goal) continue;
+        ++compared;
+        if (LengthOf(*other) > 1.1 * LengthOf(*one) + 1e-6) ++longer;
+    }
+    REQUIRE(compared > 0);
+    // The declaration's limit (navigation-2-declaration.zh-Hant.md, section 6).
+    CHECK(longer <= 0.05 * compared);
+}
+
 } // namespace
 
 TEST_CASE("nav settings: a valid text reads as what it says, and each rule refuses with the path") {
@@ -150,7 +233,9 @@ TEST_CASE("nav settings: a valid text reads as what it says, and each rule refus
     CHECK(SettingsRefusal(Replaced(kSettings, "\"solids\"", "\"walls\"")) == "");
     CHECK(SettingsRefusal(Replaced(kSettings, "\"version\": 1", "\"version\": 2")) == "version");
     CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[]")) == "bodies");
-    CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[\"a\", \"b\"]")) == "bodies");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "\"human\"")) == "bodies");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[\"a\", \"b\", \"a\"]")) == "bodies[2]");
+    CHECK(ParseNavSettings(Replaced(kSettings, "[\"human\"]", "[\"b\", \"a\"]"))->bodies == std::vector<std::string>{"b", "a"});
     CHECK(SettingsRefusal(Replaced(kSettings, "\"human\"", "\"A B\"")) == "bodies[0]");
     CHECK(SettingsRefusal(Replaced(kSettings, "0.125", "0")) == "voxel.size");
     CHECK(SettingsRefusal(Replaced(kSettings, "0.0625", "-1")) == "voxel.height");
@@ -360,15 +445,14 @@ TEST_CASE("nav bake: a floor Recast cannot cut is refused with its place in metr
     using GYO::Plugins::Recast::CellBox;
     using GYO::Plugins::Recast::RecastError;
     using GYO::Plugins::Recast::RecastErrorCode;
-    NavSource source = HumanSource({Ground(6)});
-    source.tile = {2, -1};
+    const NavVoxel voxel{0.125, 0.0625};
     const Error placed =
-        SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "why", "polygons", CellBox{{12, 0, -17}, {24, 9, 32}}), source);
+        SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "why", "polygons", CellBox{{12, 0, -17}, {24, 9, 32}}), voxel, {2, -1});
     CHECK(placed.code == ErrorCode::BuildRefused);
     CHECK(placed.message == "Recast could not cut the floor from (1.5, 0, -2.125) to (3, 0.5625, 4) into polygons: move a solid there by a "
                             "voxel, or choose another voxel size");
     CHECK(placed.detail == "tile (2, -1); why");
-    const Error unplaced = SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "out of memory", "outlines"), source);
+    const Error unplaced = SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "out of memory", "outlines"), voxel, {2, -1});
     CHECK(unplaced.code == ErrorCode::BuildRefused);
     CHECK(unplaced.message == "Recast: out of memory");
 }
@@ -438,6 +522,213 @@ TEST_CASE("nav bake: voxels no binary fraction holds are whole ones too, far fro
     }
 }
 
+TEST_CASE("nav tiles: a surface in tiles is the one in a single tile") {
+    SUBCASE("a post on the lines") { CheckSplit(HumanSource(Post()), 3, 2); }
+    SUBCASE("two steps that meet where four tiles do") { CheckSplit(HumanSource(DiagonalSteps()), 3, 2); }
+    SUBCASE("a ledge across the corner of four tiles") { CheckSplit(HumanSource(DiagonalLedge()), 3, 2); }
+    SUBCASE("a ceiling across the corner of four tiles") { CheckSplit(HumanSource(DiagonalCeiling()), 3, 2); }
+    SUBCASE("steps, ledges, lintels and a wall") { CheckSplit(HumanSource(Mixed()), 2, 4); }
+    // A wall whose side is a line: only the tile beyond it holds the wall.
+    SUBCASE("a wall beyond a line") { CheckSplit(HumanSource({Ground(8), {{4, 0, 0}, {4.5, 3, 6}}}), 4, 2); }
+    SUBCASE("ground below 0") {
+        CheckSplit(HumanSource({{{0, -2, 0}, {8, -1, 8}}, {{3, -1, 3}, {5, 1, 5}}}), 4, 2);
+    }
+    // An L one cell wide once the body's radius is off it, its corner on the lines: two of the tiles have one cell each.
+    SUBCASE("a single cell in a tile's corner") {
+        NavSource source = HumanSource({{{4, -1, 4}, {10, 0, 5.5}}, {{4, -1, 5.5}, {5.5, 0, 10}}});
+        source.voxel.size = 0.5;
+        CheckSplit(source, 5, 2);
+    }
+    // The ground goes on past every tile, and there is a square without one between them.
+    SUBCASE("solids where no tile is") {
+        const NavSource source = HumanSource(Mixed());
+        NavSource sparse = source;
+        sparse.tiling = {{{0, 0}, {0, 1}, {2, 0}}, 1.0, 1.0, 2.0};
+        const BakedSurface surface = BakeSurface(sparse);
+        CHECK(surface.tiles.size() == 3);
+        CHECK(PlacesOf(surface) == PlacesOf(BakeSurface(source)));
+        CheckSurface(surface);
+        CheckPaths(surface, 1000);
+    }
+}
+
+// Small worlds, so that lines cut off cells and corners of every kind.
+TEST_CASE("nav tiles: random worlds in tiles have the same cells, and as many ways") {
+    std::uint64_t state = 41;
+    const auto next = [&state](const std::uint32_t bound) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<std::uint32_t>((state >> 33) % bound);
+    };
+    int compared = 0;
+    int reached = 0;
+    for (int world = 0; world < 100; ++world) {
+        CAPTURE(world);
+        std::vector<Aabbd> solids{Ground(6)};
+        for (std::uint32_t i = 4 + next(10); i > 0; --i) {
+            const Math::Vec3d low{0.25 * next(24), 0.25 * next(6), 0.25 * next(24)};
+            const Math::Vec3d size{0.25 * (1 + next(8)), 0.25 * (1 + next(6)), 0.25 * (1 + next(8))};
+            solids.push_back({low, {std::min(6.0, low.x + size.x), low.y + size.y, std::min(6.0, low.z + size.z)}});
+        }
+        NavSource source = HumanSource(solids);
+        source.voxel = {0.25, 0.125};
+        const NavSource parts = Split(source, 1.5, 4);
+        // Recast cannot cut a few of them, whole or in parts. Any other refusal is a fault of the tool.
+        const auto cut = [](const NavSource& of) {
+            const auto baked = BakeNav(of);
+            if (!baked) CHECK(baked.error().message.starts_with("Recast could not cut the floor"));
+            return baked.has_value();
+        };
+        const bool both = cut(source) && cut(parts);
+        if (!both) continue;
+        ++compared;
+        const BakedSurface whole = BakeSurface(source);
+        const BakedSurface split = BakeSurface(parts);
+        CHECK(PlacesOf(split) == PlacesOf(whole));
+        CheckLines(split);
+        SurfacePoints points(whole, 5);
+        Nav::PathSearch search;
+        for (int i = 0; i < 50; ++i) {
+            const Math::Vec3 start = points.Next();
+            const Math::Vec3 goal = points.Next();
+            const auto one = Nav::FindPath(whole.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+            const auto other = Nav::FindPath(split.mesh, search, start, goal, {{0.0F, kSameHeight}, 0});
+            REQUIRE(one.has_value());
+            REQUIRE(other.has_value());
+            CHECK(one->end == other->end);
+            if (one->end == Nav::PathEnd::Goal) ++reached;
+        }
+    }
+    CHECK(compared > 90);
+    CHECK(reached > 1000);
+}
+
+// The space between two far squares holds nothing, so it is no part of a tile's size.
+TEST_CASE("nav tiles: a tile is as large as what stands in it") {
+    NavSource source = HumanSource({Ground(8), {{2560, -1, 0}, {2568, 0, 8}}});
+    source.tiling = {{{0, 0}, {20, 0}}, 0.0, 0.0, 128.0};
+    const auto baked = BakeNav(source);
+    REQUIRE_MESSAGE(baked.has_value(), (baked ? std::string() : baked.error().message));
+    CHECK(baked->tiles.size() == 2);
+}
+
+TEST_CASE("nav tiles: a tile nobody can stand in is not written") {
+    // The second tile has a pole only.
+    const BakedSurface surface = BakeSurface(Split(HumanSource({Ground(4), {{6, 0, 1}, {6.25, 4, 1.25}}}), 4, 2));
+    REQUIRE(surface.tiles.size() == 1);
+    CHECK(surface.tiles.front().at == Nav::NavTileKey{0, 0});
+    CHECK(surface.tiles.front().seams.empty());
+}
+
+TEST_CASE("nav tiles: a line between voxels is refused") {
+    const auto baked = BakeNav(Split(HumanSource({Ground(8)}), 3.0625, 2));
+    REQUIRE_FALSE(baked.has_value());
+    CHECK(baked.error().code == ErrorCode::BuildRefused);
+    CHECK(baked.error().message == "the map's regions do not meet between voxels: choose a voxel size that divides a region's side");
+    CHECK(baked.error().detail == "at 3.062500");
+}
+
+// 0.5 is not five of a float's 0.1 exactly. The tool writes the seam and the Module takes it.
+TEST_CASE("nav tiles: a step of exactly max_step over a line, in voxels no binary fraction holds") {
+    const auto steps = [](const double height) {
+        NavSource source = HumanSource({{{0, -0.1F, 0}, {4, 0, 4}}, {{2, 0, 0}, {4, height, 4}}});
+        source.voxel = {0.1, 0.1};
+        return Split(source, 2, 2);
+    };
+    const BakedSurface surface = BakeSurface(steps(0.5));
+    CHECK(surface.tiles.size() == 4);
+    CheckLines(surface);
+    const auto reaches = [](const BakedSurface& in, const float height) {
+        Nav::PathSearch search;
+        return Nav::FindPath(in.mesh, search, {1, 0, 1}, {3, height, 1}, {{0.0F, 0.05F}, 0})->end == Nav::PathEnd::Goal;
+    };
+    CHECK(reaches(surface, 0.5F));
+    CHECK_FALSE(reaches(BakeSurface(steps(0.6F)), 0.6F));
+}
+
+TEST_CASE("nav tiles: a column of cells is the tile's of its square, or of the nearest that has one") {
+    const NavTiling tiling{{{0, 0}, {1, 1}, {3, 0}}, 1.0, 0.0, 1.0};
+    const auto cut = NavParts::TileCut::Of(tiling, {0.125, 0.0625}, {{0, 0, -8}, {48, 4, 24}});
+    REQUIRE(cut.has_value());
+    // The lines in x are at 16, 24 and 32, that in z at 8.
+    CHECK(cut->Owner(0, -8) == 0);
+    CHECK(cut->Owner(15, 7) == 0);
+    CHECK(cut->Owner(15, 8) == 0);
+    CHECK(cut->Owner(16, 7) == 0);
+    CHECK(cut->Owner(16, 8) == 1);
+    CHECK(cut->Owner(24, 7) == 2);
+    CHECK(cut->Owner(24, 8) == 1);
+    CHECK(cut->Owner(32, 7) == 2);
+    CHECK(cut->Owner(47, 23) == 2);
+    const auto volume = cut->VolumeOf(1, 3);
+    CHECK(volume.minimum == Math::Vec3i{13, 0, 5});
+    CHECK(volume.maximum == Math::Vec3i{35, 4, 24});
+}
+
+namespace {
+
+// Two tiles of 4 x 4 cells, one floor each, that meet at x = 4.
+std::vector<NavParts::CutTile> TwoTiles(const int heightAcross) {
+    std::vector<NavParts::CutTile> tiles(2);
+    for (int t = 0; t < 2; ++t) {
+        NavParts::CutTile& tile = tiles[static_cast<std::size_t>(t)];
+        const int x = 4 * t;
+        const int y = t == 0 ? 0 : heightAcross;
+        tile.document.at = {t, 0};
+        tile.document.vertices = {{x, y, 0}, {x + 4, y, 0}, {x + 4, y, 4}, {x, y, 4}};
+        tile.document.polygons = {{0, 1, 2, 3}};
+        tile.document.floors = {{0, 1, 2, 3}};
+        tile.document.polygonFloors = {{0}};
+        tile.regions = {1};
+        for (int z = 0; z < 4; ++z) {
+            const Math::Vec3i first{3, 0, z};
+            const Math::Vec3i second{4, heightAcross, z};
+            tile.exits.push_back(t == 0 ? Recast::WalkableExit{first, 1, second} : Recast::WalkableExit{second, 1, first});
+        }
+    }
+    return tiles;
+}
+
+Result<std::vector<Nav::NavSeam>> SeamsOf(std::vector<NavParts::CutTile> tiles) {
+    const auto cut = NavParts::TileCut::Of({{{0, 0}, {1, 0}}, 0.0, 0.0, 0.5}, {0.125, 0.0625}, {{0, 0, 0}, {8, 60, 4}});
+    REQUIRE(cut.has_value());
+    if (const auto added = NavParts::AddSeams(tiles, *cut); !added) return GYO::Engine::Base::Err(added.error());
+    CHECK(tiles[1].document.seams.empty());
+    return tiles[0].document.seams;
+}
+
+} // namespace
+
+TEST_CASE("nav seams: cells beside each other that go on are one piece a floor") {
+    const std::vector<Nav::NavSeam> whole{{{1, 0}, {{0, 0, {4, 0}, {4, 4}}}}};
+    CHECK(SeamsOf(TwoTiles(0)).value() == whole);
+    CHECK(SeamsOf(TwoTiles(8)).value() == whole);
+
+    // The first tile's floor in two halves, one a cell higher.
+    std::vector<NavParts::CutTile> halves = TwoTiles(0);
+    Nav::NavTileDocument& document = halves[0].document;
+    document.vertices.insert(document.vertices.end(), {{0, 0, 2}, {4, 0, 2}, {0, 1, 2}, {4, 1, 2}, {4, 1, 4}, {0, 1, 4}});
+    document.floors = {{0, 1, 5, 4}, {6, 7, 8, 9}};
+    document.polygonFloors = {{0, 1}};
+    for (const std::size_t z : {std::size_t{2}, std::size_t{3}}) halves[0].exits[z].from.y = halves[1].exits[z].to.y = 1;
+    CHECK(SeamsOf(halves).value() == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 2}}, {0, 0, {4, 2}, {4, 4}}}}});
+    // A cell in the middle that does not go on.
+    std::vector<NavParts::CutTile> gap = TwoTiles(0);
+    for (NavParts::CutTile& tile : gap) tile.exits.erase(tile.exits.begin() + 1);
+    CHECK(SeamsOf(gap).value() == std::vector<Nav::NavSeam>{{{1, 0}, {{0, 0, {4, 0}, {4, 1}}, {0, 0, {4, 2}, {4, 4}}}}});
+}
+
+// With too little of what is round it, a tile decides otherwise than its neighbour. Then no seam is better than a wrong one.
+TEST_CASE("nav seams: tiles that do not say the same of a cell are refused, with the cell") {
+    for (const std::size_t tile : {std::size_t{0}, std::size_t{1}}) {
+        std::vector<NavParts::CutTile> tiles = TwoTiles(0);
+        tiles[tile].exits.erase(tiles[tile].exits.begin() + 1);
+        const auto seams = SeamsOf(tiles);
+        REQUIRE_FALSE(seams.has_value());
+        CHECK(seams.error().code == ErrorCode::BuildRefused);
+        CHECK(seams.error().detail == (tile == 0 ? "tile (0, 0), cell (3, 0, 1)" : "tile (1, 0), cell (4, 0, 1)"));
+    }
+}
+
 TEST_CASE("nav files: a map folder is baked, read again and known to be out of date after any change") {
     const auto work = Work("nav");
     GridDocument grid = TestGrid();
@@ -453,8 +744,10 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     const NavInputs inputs{(work / "map").string(), (work / "map.nav.json").string(), (work / "bodies.json").string()};
     const std::string directory = NavBodyDirectory((work / "nav").string(), "human");
 
-    const auto source = ReadNavSource(inputs);
-    REQUIRE(source.has_value());
+    const auto sources = ReadNavSources(inputs);
+    REQUIRE(sources.has_value());
+    REQUIRE(sources->size() == 1);
+    const NavSource* const source = &sources->front();
     // The settings' ground, then the map's one column.
     REQUIRE(source->solids.size() == 2);
     CHECK(source->solids[1].minimum.x == 4.0);
@@ -463,14 +756,15 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     REQUIRE(baked.has_value());
     REQUIRE(SaveNav(directory, *baked).has_value());
     CHECK(ReadText(directory + "/nav.json") == baked->index);
-    CHECK(ReadText(directory + "/" + baked->tileFile) == baked->tile);
+    REQUIRE(baked->tiles.size() == 1);
+    CHECK(ReadText(directory + "/" + baked->tiles[0].file) == baked->tiles[0].text);
     // The same inputs give the same bytes.
     CHECK(BakeNav(*source)->index == baked->index);
 
     const auto stale = [&]() -> std::vector<std::string> {
-        const auto now = ReadNavSource(inputs);
+        const auto now = ReadNavSources(inputs);
         REQUIRE(now.has_value());
-        const auto state = CheckNav(directory, *now);
+        const auto state = CheckNav(directory, now->front());
         REQUIRE(state.has_value());
         CHECK(state->notes.empty());
         return state->stale;
@@ -484,17 +778,17 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     Write(work / "bodies.json", kBodies);
     CHECK(stale().empty());
     Write(directory + "/nav.json", Replaced(baked->index, std::string(kNavBuildVersion), "voxel_map_editor nav 0"));
-    CHECK(stale() == std::vector<std::string>{"it was baked by 'voxel_map_editor nav 0', this is 'voxel_map_editor nav 2'"});
+    CHECK(stale() == std::vector<std::string>{"it was baked by 'voxel_map_editor nav 0', this is 'voxel_map_editor nav 3'"});
     Write(directory + "/nav.json", baked->index);
     grid.Set({6, 0, 6}, {1, 0});
     saveMap();
     CHECK(stale() == std::vector<std::string>{"the map changed"});
 
     // A bake over the old data removes the tile the new index does not name; a tile changed by hand is refused.
-    const auto again = BakeNav(*ReadNavSource(inputs));
+    const auto again = BakeNav(ReadNavSources(inputs)->front());
     REQUIRE(again.has_value());
     REQUIRE(SaveNav(directory, *again).has_value());
-    CHECK_FALSE(std::filesystem::exists(directory + "/" + baked->tileFile));
+    CHECK_FALSE(std::filesystem::exists(directory + "/" + baked->tiles[0].file));
     CHECK(stale().empty());
 
     // Also over an index of a format no longer read. Of what it lists only this tool's names go, and what it does not
@@ -516,8 +810,8 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     CHECK_FALSE(std::filesystem::exists(directory + "/" + old));
     CHECK(ReadText(directory + "/" + unlisted) == "kept");
     for (const std::string& file : others) CHECK_MESSAGE(ReadText(directory + "/" + file) == "kept", file);
-    Write(directory + "/" + again->tileFile, again->tile + " ");
-    const auto changed = CheckNav(directory, *ReadNavSource(inputs));
+    Write(directory + "/" + again->tiles[0].file, again->tiles[0].text + " ");
+    const auto changed = CheckNav(directory, ReadNavSources(inputs)->front());
     REQUIRE_FALSE(changed.has_value());
     CHECK(changed.error().code == ErrorCode::BuildRefused);
 }
@@ -526,31 +820,88 @@ TEST_CASE("nav files: inputs that do not fit together are refused") {
     const auto work = Work("nav_refused");
     GridDocument grid = TestGrid();
     grid.Set({0, 0, 0}, {1, 0});
-    grid.Set({200, 0, 0}, {1, 0});
     const auto map = BakeMap(grid);
     REQUIRE(map.has_value());
     REQUIRE(SaveMap((work / "map").string(), Texts(*map)).has_value());
     Write(work / "map.nav.json", kSettings);
     Write(work / "bodies.json", kBodies);
     NavInputs inputs{(work / "map").string(), (work / "map.nav.json").string(), (work / "bodies.json").string()};
-    const auto regions = ReadNavSource(inputs);
-    REQUIRE_FALSE(regions.has_value());
-    CHECK(regions.error().code == ErrorCode::BuildRefused);
-    CHECK(regions.error().message == "the map has 2 regions; this version bakes a map of one");
-    Write(work / "map.nav.json", Replaced(kSettings, "\"human\"", "\"giant\""));
-    const auto body = ReadNavSource(inputs);
+    Write(work / "map.nav.json", Replaced(kSettings, "\"human\"", "\"human\", \"giant\""));
+    const auto body = ReadNavSources(inputs);
     REQUIRE_FALSE(body.has_value());
     CHECK(body.error().code == ErrorCode::InvalidNavSettings);
+    CHECK(body.error().detail == "bodies[1]");
     inputs.settings += ".none";
-    CHECK(ReadNavSource(inputs).error().code == ErrorCode::ReadFailed);
+    CHECK(ReadNavSources(inputs).error().code == ErrorCode::ReadFailed);
+}
+
+// Two regions, 128 cells each, with a platform over the line between them.
+TEST_CASE("nav files: a tile for each region of the map, and a surface for each body of the settings") {
+    const auto work = Work("nav_regions");
+    GridDocument grid = TestGrid();
+    for (int x = 124; x < 132; ++x) {
+        for (int z = 0; z < 8; ++z) grid.Set({x, 0, z}, {1, 0});
+    }
+    const auto saveMap = [&] {
+        const auto map = BakeMap(grid);
+        REQUIRE(map.has_value());
+        REQUIRE(SaveMap((work / "map").string(), Texts(*map)).has_value());
+    };
+    saveMap();
+    Write(work / "map.nav.json", Replaced(kSettings, "\"human\"", "\"human\", \"wide\""));
+    Write(work / "bodies.json", Replaced(kBodies, "0.5}", "0.5}, {\"name\": \"wide\", \"radius\": 0.5, \"height\": 1.8, \"max_step\": 0.5}"));
+    const NavInputs inputs{(work / "map").string(), (work / "map.nav.json").string(), (work / "bodies.json").string()};
+    const auto sources = ReadNavSources(inputs);
+    REQUIRE(sources.has_value());
+    REQUIRE(sources->size() == 2);
+    CHECK((*sources)[0].tiling.tiles == std::vector<Nav::NavTileKey>{{0, 0}, {1, 0}});
+    CHECK((*sources)[0].tiling.side == 128.0 * grid.cellSize);
+
+    std::vector<std::size_t> cells;
+    for (const NavSource& source : *sources) {
+        CAPTURE(source.body.name);
+        const BakedSurface surface = BakeSurface(source);
+        REQUIRE(surface.tiles.size() == 2);
+        CHECK(surface.tiles[0].seams.size() == 1);
+        CHECK(surface.mesh.Body() == source.body);
+        CheckSurface(surface);
+        CheckLines(surface);
+        cells.push_back(surface.cells.All().size());
+    }
+    CHECK((*sources)[1].body.radius == 0.5F);
+    CHECK(cells[1] < cells[0]);
+
+    // A region that is gone takes its tile with it.
+    const std::string directory = NavBodyDirectory((work / "nav").string(), "human");
+    const auto two = BakeNav(sources->front());
+    REQUIRE(two.has_value());
+    REQUIRE(SaveNav(directory, *two).has_value());
+    CHECK(CheckNav(directory, sources->front())->stale.empty());
+    for (int x = 128; x < 132; ++x) {
+        for (int z = 0; z < 8; ++z) grid.Set({x, 0, z}, {});
+    }
+    saveMap();
+    const auto fewer = ReadNavSources(inputs);
+    REQUIRE(fewer.has_value());
+    CHECK(CheckNav(directory, fewer->front())->stale == std::vector<std::string>{"the map changed"});
+    const auto one = BakeNav(fewer->front());
+    REQUIRE(one.has_value());
+    CHECK(one->tiles.size() == 1);
+    const auto removed = SaveNav(directory, *one);
+    REQUIRE(removed.has_value());
+    CHECK(*removed == std::vector<std::string>{two->tiles[0].file, two->tiles[1].file});
 }
 
 #if defined(GYO_SHIPPED_MAPS)
+NavSource Shipped(const std::string& map) {
+    auto sources = ReadNavSources({GYO_SHIPPED_MAPS "/" + map, GYO_SHIPPED_MAP_SETTINGS "/" + map + ".nav.json", GYO_SHIPPED_MAP_BODIES});
+    REQUIRE_MESSAGE(sources.has_value(), (sources ? std::string() : GYO::Engine::Base::Describe(sources.error())));
+    return std::move(sources->front());
+}
+
 // Maps as they ship, with their own settings: what the bake promises, and how long the paths are.
 void CheckShipped(const std::string& map, const int baselinePairs) {
-    const auto source = ReadNavSource({GYO_SHIPPED_MAPS "/" + map, GYO_SHIPPED_MAP_SETTINGS "/" + map + ".nav.json", GYO_SHIPPED_MAP_BODIES});
-    REQUIRE_MESSAGE(source.has_value(), (source ? std::string() : GYO::Engine::Base::Describe(source.error())));
-    const BakedSurface surface = BakeSurface(*source);
+    const BakedSurface surface = BakeSurface(Shipped(map));
     CheckSurface(surface);
     CheckPaths(surface, 1000);
 
@@ -580,4 +931,6 @@ TEST_CASE("nav bake: the training arena: the surface, the paths, and their lengt
 
 // Stairs, slopes of steps and trees: 1,250 polygons over floors of many heights.
 TEST_CASE("nav bake: the biome: the surface, the paths, and their length against the shortest") { CheckShipped("biome", 400); }
+
+TEST_CASE("nav tiles: the biome in four tiles is the biome in one") { CheckSplit(Shipped("biome"), 32, 2); }
 #endif

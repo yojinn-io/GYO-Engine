@@ -1,6 +1,6 @@
 {
  "schema": "gyo.nav_tile",
- "version": 2,
+ "version": 3,
  "at": [
   0,
   0
@@ -165,5 +165,6 @@
   [6],
   [7],
   [6, 7]
- ]
+ ],
+ "seams": []
 }

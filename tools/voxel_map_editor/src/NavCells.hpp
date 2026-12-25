@@ -15,10 +15,9 @@ namespace voxel_map_editor::NavParts {
 // ---- metres into cells
 
 // How far from a whole number still is that one, so that 0.3 / 0.1 is 3: a millionth of a cell, and what a float is off
-// by where that is more, since a map's boxes and the body are floats. The body is rounded to be no smaller and to take no
-// higher a step.
+// by where that is more, since a map's boxes and the body are floats. The body is rounded to be no smaller; how many cells
+// its step is, Navigation::StepUnits says, which the Module checks seams by.
 inline double Slack(const double cells) { return std::max(1.0e-6, std::abs(cells) * 0x1p-22); }
-inline double Down(const double cells) { return std::floor(cells + Slack(cells)); }
 inline double Up(const double cells) { return std::ceil(cells - Slack(cells)); }
 
 struct CellSolids final {
@@ -30,6 +29,9 @@ struct CellSolids final {
 // does not stand on, higher than the real one or over a cell the solid covers in part, and what is measured from there
 // (a step, a wall beside it) would be wrong by up to a cell.
 [[nodiscard]] Result<CellSolids> ToCells(std::span<const Math::Aabbd> solids, const NavVoxel& voxel);
+
+// What of the solids is within a volume. The volume of what is left ends where they do: there is nothing to stand on beyond.
+[[nodiscard]] CellSolids Within(const CellSolids& solids, const Recast::CellBox& volume);
 
 // ---- the check behind the bake's promise
 
