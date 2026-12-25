@@ -14858,7 +14858,7 @@
   },
   {
    "id": "pvp-i4s-keep-root",
-   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "what": "what was revealed is kept after the item leaves its holder",
    "guards": [
     "inventory-i4-search-declaration 4.2"
    ],
@@ -14866,7 +14866,7 @@
    "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a search stops*",
+   "cases": "world: search: what a player puts into the pack it searches*",
    "expect": "pvp-i4s-keep-root"
   },
   {
@@ -14997,17 +14997,17 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a pack picked up and dropped*",
-   "expect": "pvp-i4s-keep-root"
+   "expect": "pvp-i4s-no-gone-stop"
   },
   {
    "id": "pvp-i4s-taken-not-forgotten",
-   "what": "SearchItems does not forget what was revealed under a holder taken off the ground this step (only where the item's outermost holder changed)",
+   "what": "what was revealed under a holder taken off the ground is not forgotten as it is taken (only where the item's outermost holder changed)",
    "guards": [
     "item-executor-refactor-declaration 4.6"
    ],
-   "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;\n",
-   "replace": "        return ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a pack picked up and dropped*",
    "expect": "pvp-i4s-keep-root"
@@ -20024,7 +20024,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });\n",
+   "find": "    Forget(revealed, searching.holder);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
@@ -20037,7 +20037,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "{ return entry.holder == searching.holder; }",
+   "find": "{ return entry.holder == holder; }",
    "replace": "{ return entry.holder != 0; }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
@@ -20167,11 +20167,89 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "{ return takenOff.contains(holder) || !Searchable(*rules, holders, holder); };",
-   "replace": "{ return !Searchable(*rules, holders, holder); };",
+   "find": "    std::erase(revealed.done, holder);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
    "expect": "pvp\\-stop\\-done\\-anew"
+  },
+  {
+   "id": "pvp-own-drop-direct-only",
+   "what": "a pack dropped, what is inside a container in it is not known to its dropper",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "Entries()) revealed->Add(detach->item, entry.id);",
+   "replace": "Entries()) {\n                if (entry.in == detach->item) revealed->Add(detach->item, entry.id);\n            }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-known"
+  },
+  {
+   "id": "pvp-own-drop-not-done",
+   "what": "a pack dropped counts as not searched to the end: an item put there since, the page left, all is searched anew",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            revealed->AddDone(detach->item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-done"
+  },
+  {
+   "id": "pvp-own-drop-to-all",
+   "what": "a pack dropped is known to every player",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            auto revealed = step.players.GetMut<Revealed>(actor);\n            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n            revealed->AddDone(detach->item);\n",
+   "replace": "            for (const K::EntityId player : step.players.Entities()) {\n                auto revealed = step.players.GetMut<Revealed>(player);\n                for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n                revealed->AddDone(detach->item);\n            }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-own"
+  },
+  {
+   "id": "pvp-own-drop-taker-forgets",
+   "what": "a pack taken is forgotten by its taker alone: who dropped it before still knows it",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);\n",
+   "replace": "        Forget(step.players.GetMut<Revealed>(actor).Get(), target);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: picked up by another*",
+   "expect": "pvp\\-own\\-drop\\-taken"
+  },
+  {
+   "id": "pvp-own-drop-forgotten-late",
+   "what": "what was taken off the ground is forgotten at the step's end: dropped in that step, its dropper does not know it",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "    const auto stale = [&](const RevealedItem& entry) { return ItemTree::RootOf",
+   "replace": "    const auto stale = [&](const RevealedItem& entry) { return takenOff.contains(entry.holder) || ItemTree::RootOf",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: picked up by another*",
+   "expect": "pvp\\-own\\-drop\\-one\\-step"
+  },
+  {
+   "id": "pvp-own-drop-searched",
+   "what": "a container dropped out of the holder searched is known, what was not revealed in it too",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "detach != nullptr && plan.from == Reached::Own) {",
+   "replace": "detach != nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pouch*",
+   "expect": "pvp\\-own\\-drop\\-carried"
   },
   {
    "id": "pvp-stop-once",
@@ -20848,6 +20926,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-split-slider-number",
+   "what": "the count box's slider shows its own value, 0 to 1, beside the count",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"text_color\": {\n                \"color\": \"clear\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "replace": "\"text_color\": {\n                \"color\": \"ink\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a split's count box shows*",
+   "expect": "pvp\\-split\\-slider\\-number"
   }
  ]
 }

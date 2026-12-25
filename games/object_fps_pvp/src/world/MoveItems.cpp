@@ -187,6 +187,15 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     for (const K::EntityId id : joined) {
         if (searched != nullptr && searched->Find(id) != nullptr) step.players.GetMut<Revealed>(actor)->Add(searched->Root(), id);
     }
+    // So it knows a container it carried and drops, with all in it (own-drop-known declaration 1): nothing to search for.
+    // Not one dropped out of the holder it searches: what is inside that may not be revealed to it.
+    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect); detach != nullptr && plan.from == Reached::Own) {
+        if (const ItemTree* inside = step.itemStep.SearchedTree(detach->item)) {
+            auto revealed = step.players.GetMut<Revealed>(actor);
+            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);
+            revealed->AddDone(detach->item);
+        }
+    }
     return MoveOutcome{std::nullopt, plan.left};
 }
 
@@ -203,6 +212,9 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
         if (auto record = step.players.GetMut<PickupRecord>(actor); record && record.Read().tick != tick) record->tick = tick;
     }
     if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {
+        // Whoever searched it knows nothing of it any more, the actor too: here and not at the step's end, which would
+        // forget as well what the actor knows of it dropping it again in this step.
+        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);
         if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
         // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
         // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).

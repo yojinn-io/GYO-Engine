@@ -1972,6 +1972,8 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
     CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info]");
+    match.GetMut<PW::Stack>(box)->count = 40;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return info() == std::vector<std::string>{"釘 ×40"}; }), "[pvp-focus-card-pickup-info] its count alone changed");
     // E: the Match picks it up; nothing on the ground before the player: no prompt.
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
@@ -2113,7 +2115,10 @@ float RingDone(Setup& setup) {
 // A pack on the ground (the user's 2026-12-24): tapped, E opens and searches it; held, it is picked up whole. The card says
 // both, whether it is searched or not.
 TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches it and opens the inventory, however often; held, it is picked up") {
+    // The ring in a colour whose components differ (shipped: white).
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.focusCard.layout->hold.color = {0.2F, 0.4F, 0.6F}; };
     Setup setup;
+    setupPresentation = nullptr;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
     const PackBefore at = LookAtPack(setup);
@@ -2172,6 +2177,14 @@ TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches 
     setup.Frames(FramesOf(0.2));
     const float half = RingDone(setup);
     CHECK_MESSAGE((half > 0.4F && half < 0.75F), "[pvp-open-ring] about half of it: " << half);
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* ring = setup.Client().Get<GYO::Engine::Render::Shape2d>(id);
+        if (ring == nullptr || ring->vertices.size() < 48U * 4U) continue;
+        const auto colour = ring->vertices.front().color;
+        CHECK_MESSAGE((colour.r == 51 && colour.g == 102 && colour.b == 153), "[pvp-open-ring] in its colour");
+        const auto centre = setup.Client().Get<T::Transform>(id)->translation;
+        CHECK_MESSAGE((centre.x == 0.0F && centre.y == 0.0F), "[pvp-open-ring] around the crosshair");
+    }
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(at.pack) != nullptr; }), "[pvp-pack-full-pocket] picked up");
     CHECK_MESSAGE((match.Get<PW::ItemIn>(at.pack)->holder == at.own && match.Get<PW::ItemIn>(at.pack)->slot != on.slot && *match.Get<PW::ItemIn>(at.nails) == PW::ItemIn{at.pack, 1}),
                   "[pvp-pack-full-pocket] into a pocket, the nails in it");
@@ -10791,6 +10804,32 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
     }
 }
 
+// The page closed (its stop asked): answered in the very step the Match stopped the search in, not one later, which would
+// hide a search begun since.
+TEST_CASE("client: a search's stop is answered as of the step the Match took it in") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    PutMore(match, at.pack);
+    REQUIRE(PagesAfterE(setup, 60) == std::vector<std::string>{"ground"});
+    REQUIRE(match.Get<PW::Searching>(at.own)->holder == at.pack);
+    const auto view = [&] { return *setup.Client().Resource<PC::ClientView>(); };
+    const std::uint32_t before = view().stopsAnswered;
+    ClosePage(setup);
+    std::optional<std::uint64_t> stopped;
+    bool told = false;
+    for (int i = 0; i < 60; ++i) {
+        if (!stopped && match.Get<PW::Searching>(at.own)->holder == 0U) stopped = TickOf(match);
+        const bool taken = stopped && view().latestConfirmed.value_or(0) >= *stopped;
+        CHECK_MESSAGE((view().stopsAnswered != before) == taken, "[pvp-stop-answer-step] " << i);
+        told = told || taken;
+        setup.Frame();
+    }
+    CHECK_MESSAGE(told, "the premise: answered");
+}
+
 // Something put into it since is searched for, no page asked: the own page stays as it is.
 TEST_CASE("client: opened: a pack all found and closed, an item put into it since: Tab opens the own page, and it stays") {
     for (const std::uint32_t delay : {0U, 6U}) {
@@ -12572,4 +12611,51 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("枠の上で離してください"), "[pvp-full-drop] at the top");
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
+}
+
+// The slider's own value is where it stands from 0 to 1: a number beside the count that says nothing (the user's
+// 2026-12-26 "這個滑軌上面的數字是什麼。"). gyo.ui draws it always; the page gives it a colour that does not show.
+TEST_CASE("client: inventory: a split's count box shows the count alone: no number on its slider, wherever it stands") {
+    namespace Ui = GYO::Engine::Ui;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 4), true);
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+    setup.Frames(3);
+    // The glyphs to be seen with their middle in an element: not those under the box (a panel drawn over them).
+    const auto glyphsIn = [&](const std::string_view id) {
+        const GYO::Engine::Math::Rect in = PixelsOf(setup, id);
+        const auto* state = setup.Client().Get<Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        int seen = 0;
+        for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+            if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&command)) {
+                const GYO::Engine::Math::Rect& over = quad->rect;
+                const bool covers = quad->color.alpha >= 1.0F && over.x <= in.x && over.y <= in.y && over.x + over.width >= in.x + in.width &&
+                                    over.y + over.height >= in.y + in.height;
+                if (covers) seen = 0;
+            }
+            const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
+            if (glyph == nullptr || glyph->color.alpha <= 0.0F) continue;
+            const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+            const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+            seen += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+        }
+        return seen;
+    };
+    const GYO::Engine::Math::Rect slider = PixelsOf(setup, "inv_split_slider");
+    std::vector<std::int64_t> counts;
+    for (const float at : {0.05F, 0.5F, 0.95F}) {
+        CAPTURE(at);
+        ClickAt(setup, {slider.x + slider.width * at, slider.y + slider.height * 0.5F});
+        setup.Frames(3);
+        CHECK_MESSAGE(glyphsIn("inv_split_slider") == 0, "[pvp-split-slider-number] " << glyphsIn("inv_split_slider"));
+        CHECK_MESSAGE(glyphsIn("inv_split_title") > 0, "the premise: the count beside it is drawn");
+        counts.push_back(PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
+    }
+    CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
+                      << counts[0] << ", " << counts[1] << ", " << counts[2]);
 }
