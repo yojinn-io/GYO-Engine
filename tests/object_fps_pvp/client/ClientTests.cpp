@@ -11902,6 +11902,45 @@ void CheckFigure(Setup& setup, const bool shown) {
     CHECK_MESSAGE((client.Get<R::RenderLayers>(3'000'011)->mask == 0U) == shown, "[pvp-result-hud-hidden]");
 }
 
+// The figure's rectangle in the window, in logical pixels: every vertex as it is posed, where its camera shows it.
+GYO::Engine::Math::Rect FigureInWindow(Setup& setup) {
+    namespace Math = GYO::Engine::Math;
+    K::World& client = setup.Client();
+    const auto& computed = *client.Get<GYO::Engine::Camera::ComputedCamera>(3'000'030);
+    const auto& view = *client.Get<T::GlobalTransform>(3'000'030);
+    REQUIRE(computed.valid);
+    Math::Vec2 low{1.0e9F, 1.0e9F};
+    Math::Vec2 high{-1.0e9F, -1.0e9F};
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        const auto* drawn = client.Get<R::Mesh3d>(id);
+        if (drawn == nullptr || layers == nullptr || layers->mask != 1U << 4U) continue;
+        const auto* model = client.Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(drawn->model));
+        REQUIRE(model != nullptr);
+        const auto& mesh = model->meshes.at(drawn->mesh);
+        REQUIRE_MESSAGE(mesh.skin != GYO::Engine::Model::kNoSkin, "the premise: the body is skinned");
+        const auto& skin = model->skins.at(mesh.skin);
+        const auto& nodes = client.Get<R::SkinPose>(id)->nodes;
+        const Math::Matrix4& world = client.Get<T::GlobalTransform>(id)->matrix;
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            Math::Vec3 at{};
+            for (std::size_t j = 0; j < 4; ++j) {
+                const std::uint16_t joint = mesh.vertexJoints[v][j];
+                const float weight = mesh.vertexWeights[v][j];
+                if (weight == 0.0F) continue;
+                const Math::Vec3 moved = Math::TransformPoint(Math::Multiply(nodes.at(skin.joints[joint]), skin.inverseBindMatrices[joint]), mesh.positions[v]);
+                at = {at.x + moved.x * weight, at.y + moved.y * weight, at.z + moved.z * weight};
+            }
+            const auto shown = GYO::Engine::Camera::WorldToViewport(computed, view, Math::TransformPoint(world, at));
+            REQUIRE(shown.has_value());
+            low = {std::min(low.x, shown->x), std::min(low.y, shown->y)};
+            high = {std::max(high.x, shown->x), std::max(high.y, shown->y)};
+        }
+    }
+    REQUIRE_MESSAGE(high.x > low.x, "the premise: there is a figure");
+    return {low.x, low.y, high.x - low.x, high.y - low.y};
+}
+
 // Whether the box shows its pager.
 bool Paged(Setup& setup) { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_paged")); }
 
@@ -12061,6 +12100,30 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
 }
 
 // However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
+TEST_CASE("client: extraction: the figure stands clear of what the page writes, whatever the window's shape") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
+    HomeWithBox(setup);
+    // 16:9, 16:10, 21:9, 4:3.
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1920, 1080}, {1920, 1200}, {2520, 1080}, {1440, 1080}}) {
+        CAPTURE(window.x);
+        CAPTURE(window.y);
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(3);
+        const GYO::Engine::Math::Rect figure = FigureInWindow(setup);
+        const GYO::Engine::Math::Vec2 name = ElementCentre(setup, "round_player");
+        // In the page's units (a window wider than 16:9 has its height's, another its width's).
+        const float unit = std::min(static_cast<float>(window.x) / 1920.0F, static_cast<float>(window.y) / 1080.0F);
+        CHECK_MESSAGE(figure.y + figure.height <= name.y - 26.0F * unit, "[pvp-result-figure-clear] its feet at " << figure.y + figure.height << ", the name's box at " << name.y - 26.0F * unit);
+        CHECK_MESSAGE(name.y + 26.0F * unit <= ElementCentre(setup, "round_bar").y - 40.0F * unit, "[pvp-result-figure-clear] the name above the bar");
+        CHECK_MESSAGE(figure.y >= ElementCentre(setup, "round_head_line").y, "[pvp-result-figure-clear] its head under the heading");
+        CHECK_MESSAGE(figure.x >= ElementCentre(setup, "round_end_line").x + 204.0F * unit, "[pvp-result-figure-clear] right of the results");
+        CHECK_MESSAGE(figure.x + figure.width <= ElementCentre(setup, "round_items_line").x - 204.0F * unit, "[pvp-result-figure-clear] left of the items");
+    }
+}
+
 TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
     TempDirectory directory;
     PC::RoundSummary round{.title = "撤離しました", .record = "記録しました", .recorded = true};

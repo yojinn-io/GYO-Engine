@@ -20887,6 +20887,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who dies*",
    "expect": "pvp\\-result\\-headline"
+  },
+  {
+   "id": "pvp-result-figure-on-name",
+   "what": "the figure stands so low that its feet are on its name",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "constexpr float kFigureHeight = 0.8F;",
+   "replace": "constexpr float kFigureHeight = 0.9F;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the figure stands clear*",
+   "expect": "pvp\\-result\\-figure\\-clear"
   }
  ]
 }

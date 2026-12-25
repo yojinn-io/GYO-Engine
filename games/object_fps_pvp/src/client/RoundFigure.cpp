@@ -39,7 +39,8 @@ namespace {
 // The page's ground (pvp_result.json has none of its own: this camera's clear colour shows through it).
 constexpr R::Color8 kGround{21, 36, 48, 255};
 // Where the camera stands before the figure's feet: a person's 1.8 m takes the middle 60 % of the picture's height, its
-// feet above the name the page writes under it. A narrow view, so that a figure this near is not drawn out of shape.
+// feet above the name the page writes under it: the figure is drawn by the picture's height whatever its shape, so the
+// page puts the name at a share of that height too (round_player's anchor), below the nearer boot. A narrow view, so that a figure this near is not drawn out of shape.
 constexpr float kFigureFov = Math::Pi * 25.0F / 180.0F;
 constexpr float kFigureDistance = 6.7F;
 constexpr float kFigureHeight = 0.8F;
