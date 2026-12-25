@@ -30,7 +30,7 @@ C++ 決定 36 px、右下角 (616, -340)、白色          reloading = false
 
 ## 2. 現況〔讀〕〔算〕
 
-- **230 個**含日文的字串字面值，分在 16 個 C++ 檔（master 是 195 個、12 檔；設定頁、控制台、`RoomWords` 還在分支）。算法：用 C++ 的詞法掃 `games/object_fps_pvp` 的 `.cpp` 與 `.hpp`，跳過註解與字元常數，每個字面值算 1，拼接的片段（「（」「 回）。」）也各算 1。主會話的「208 個、17 檔」沒有附算法，沒能重現；差異〔推定〕來自版本與片段算不算。
+- **230 個**含日文的字串字面值，分在 16 個 C++ 檔（master 是 195 個、12 檔；設定頁、控制台、`RoomWords` 還在分支）。算法：用 C++ 的詞法掃 `games/object_fps_pvp` 的 `.cpp` 與 `.hpp`，跳過註解與字元常數，每個字面值算 1，拼接的片段（「（」「 回）。」）也各算 1。主會話先前的「208 個、17 檔」是約數：用逐行的正規表示式掃，跳過整行註解，但不處理行尾註解與跨行的字串。以這裡的 230 為準。
 
 | 類別 | 個數 | 例 | 去處 |
 |---|---|---|---|
@@ -161,6 +161,7 @@ Engine 不加任何遊戲的字或概念，也不加「擋下 C++ 裡寫日文�
 - 現在有兩處把它們和格子混在一個清單：屍體頁（三塊混在 `inv_opened`），和打開容器時的背包格（混在 `inv_pocket`，`InventoryView.cpp:145-150`）。都拆成各自的清單。
 - 每頁幾格改從文件的 `max_items` 讀，照結算頁的 `PageRows`。`inv_pocket_list` 現在寫 12，實際是 6，拆開後改成 6。
 - 啟動時查「有沒有槽放不下」的 `SlotPlaceProblems`（`InventoryView.cpp:48`）用的是 `inventory.json` 的格數。文件載入比它晚，所以改成開背包頁時查，照樣寫 Warning。
+- **背包小視窗**（`v8-product-pvp-pack-window`，先合併）的 18 格也改用 `columns`：它是單純的 6 欄 3 列，沒有有名字的位置混在裡面。視窗本身的位置照舊寫在 `inventory.json`（按 Tab 一個、打開東西一個，會換邊），由 C++ 給容器的座標；只有格子的排列交給頁面。它把 `inventory.json` 升到 version 5，所以這批拿掉 `grids` 時升到 6。
 
 ### 5.5 和 UI 編輯器的轉換器
 
@@ -182,7 +183,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 
 ## 7. 分批
 
-每批一個 PR。合計約 5,100 行，超過 2,000，所以拆：每批能單獨驗證「外觀不變」，壞了只退一批。行數是照要動的程式行數估的，沒有更硬的根據。
+每批一個 PR。合計約 5,250 行，超過 2,000，所以拆：每批能單獨驗證「外觀不變」，壞了只退一批。行數是照要動的程式行數估的，沒有更硬的根據。
 
 | 批 | 內容 | 估行數 | 段位 | 實作／審查 | 先後 |
 |---|---|---|---|---|---|
@@ -190,7 +191,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 | 2 `-pages` | 讀畫出來的字的測試工具；34 個字串進頁面；商人記號；人物站位；結算頁的底色 | 1,100 | 上段 | Opus high／Opus high | 1 之後 |
 | 3 `-hud` | `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 1,200 | 上段 | Opus high／Opus high | 2 之後（同改 `ClientWorld.cpp`） |
 | E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版；只在 Q2-A 做 | 500 | 上段 | Opus high／Opus high | `ui-frame` 之後；可和 1～3 同時 |
-| 4 `-grid` | 背包用 `columns`，`inventory.json` 拿掉 `grids` 與 `corpse` | 800 | 上段 | Opus high／Opus high | E 與 3 之後 |
+| 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | E、3、背包小視窗的兩個 PR 之後 |
 
 - **純淨 Code Review**：遊戲的四批用 Opus／high（遊戲層 UI）；E 是 Engine 機制，用 Fable／high。突變結果的說明由檢證者 Opus／medium 核對。
 - **突變**：只跑改動行加條款。條款：該說的句子對錯行；缺句時顯示代號；HUD 的每個布林一條；焦點卡在死亡時不出現；`columns` 的欄與列對調；每頁格數讀錯。`mutations.json` 現有 1,705 條，其中 `find` 寫著日文的有 17 條（16 條在 C++），這些行搬走後要改寫；指到 HUD 的 5 條、指到格子的 5 條同樣要改。
@@ -216,6 +217,8 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 
 ## 8. 動工前要合併的卡
 
+**第 1 批動工前**（全部）：
+
 | 卡 | 為什麼要等 |
 |---|---|
 | 大廳與房間（`claude/pvp-lobby-screens-0cb546`） | `RoomWords`、人物站位、三頁文件都在裡面 |
@@ -224,6 +227,26 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 | 天空（`claude/pvp-map-sky-aa6cd6`） | 改 `ClientWorld.cpp` 同一段的相機設定 |
 | `gyo.ui` 的框（`v8-arch-gyo2-ui-frame`） | 升到 version 9；批次 E 接在它後面 |
 | 物品的框與名字 `yojinn-io/GYO-Engine#628` | 同一張 `kKinds` 表，也改 `InventoryView.cpp` |
+| 物件互動第 3 批 `v8-product-pvp-action-face`（#628 合併後動工，約 1,210 行） | 它先，見下 |
+
+**第 4 批動工前，再加**：
+
+| 卡 | 為什麼要等 |
+|---|---|
+| 背包小視窗的兩個 PR：`v8-product-pvp-pack-window`、`v8-product-pvp-pack-window-stash`（宣告 `1d5dd6647`） | 改同一頁的 `pvp_inventory.json`、`inventory.json`、`InventoryView`；小視窗的格子也要改用 `columns`。它的宣告寫明兩個 PR 中間不插別的背包工作，所以第 4 批等兩個都合併 |
+
+**`-action-face` 先、第 1 批後**：
+
+- 它已核准，等的 #628 也在這份名單上；第 1 批本來就還要等別的卡，讓它先不會多等多少。
+- 它拿掉 8 個提示的 System，換成一個，這些 System 都在讀句子表。第 1 批先做的話，會去改馬上要刪的程式。
+- 它給 `present::Say` 加一個收 `span` 的版本，第 1 批可以直接用。它說提示的字不變，所以不會讓第 1 批的句子清單變多。
+- 第 6 節「搬之前」的紀錄要在它合併之後才錄，不然它的改動會混進比對。
+
+**第 1～3 批不等背包小視窗**：
+
+- 背包頁的 C++ 沒有日文字串（清單第 4 節沒有 `InventoryView.cpp`、`InventoryScreen.cpp`），第 1～3 批不改這兩個檔，也不改 `pvp_inventory.json`、`inventory.json`。
+- 會一起改的只有各加各的：`lines.json` 與 `kKinds` 多幾句、`ClientTests.cpp`、`mutations.json`、`Save.cpp`（第 1 批只換說出來的句子；小視窗的第二個 PR 改倉庫的搬動）。後合併的一方跟上。第 1 批先合併時，小視窗新加的句子要照新寫法在 `kKinds` 那列寫上自己的 `UiLine`，漏了編譯不過。
+- 若小視窗在某一批進行中合併，那一批跟上 master 後重錄一次「搬之前」的紀錄，再比對。
 
 最好先合併、不強制：受傷關背包 `yojinn-io/GYO-Engine#629`（第 4 批才碰到）、怪物本體的 Client 端（改 `ClientWorld.cpp` 約 165 行）、任務中核 `yojinn-io/GYO-Engine#630`（多 1 個日文字串）。滑軌的數值 `yojinn-io/GYO-Engine#626` 已合併。
 
@@ -268,8 +291,8 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 - **(b) 現在**：`gyo.ui` 的清單只能朝一個方向排，不會換行。所以背包由 C++ 算每一格的位置；間距在 `inventory.json`、格子大小在 `pvp_inventory.json`，要改大小得兩邊一起改，UI 編輯器裡也看不到排好的格子。
 - **(c) 為什麼要決定**：這是 Engine 對外的檔案格式，加了就要一直支援；也是你問的「動態資料和靜態版面」最典型的一處，等於 CSS 的 grid。
 - **(d) 選項**：
-  - **A**：清單加一個欄位 `columns`（排滿幾格就換行），不寫就和現在一樣。另開一批 Engine 卡，約 500 行；背包跟著改，約 800 行。Godot 與 Bevy 都有這個功能。
-  - **B**：不加，維持 C++ 算。省下約 1,300 行；數字本來就在資料檔裡，但兩個檔要一致的問題留著。
+  - **A**：清單加一個欄位 `columns`（排滿幾格就換行），不寫就和現在一樣。另開一批 Engine 卡，約 500 行；背包（含小視窗）跟著改，約 950 行。Godot 與 Bevy 都有這個功能。
+  - **B**：不加，維持 C++ 算。省下約 1,450 行；數字本來就在資料檔裡，但兩個檔要一致的問題留著。
 - **(e) 建議 A**：任務、商店、倉庫這些頁之後也會有格子，每頁各算一次比較貴。排在最後，不擋前三批。
 - **(f)** 本文第 5.4 節、第 7 節批次 E。
 
