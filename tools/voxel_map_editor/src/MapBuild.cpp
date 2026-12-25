@@ -513,24 +513,36 @@ Result<void> SaveMap(const std::string& directory, const MapText& text) {
     return RemoveStaleRegionFiles(directory, text, previous);
 }
 
-Result<MapSummary> ReadMapSummary(const std::string& directory) {
+Result<MapFiles> ReadMapFiles(const std::string& directory,
+                              const std::function<void(const VM::VoxelRegionDocument&)>& eachRegion) {
     auto bytes = ReadFile(directory + "/" + std::string(kMapIndexFile), VM::kMaxMapTextBytes + 1);
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto index = VM::ParseVoxelMap(AsText(*bytes));
     if (!index) return Base::Err(Refused("the index", index.error()));
-    MapSummary summary{std::move(index).value(), 0, 0, 0, bytes->size()};
-    for (const auto& entry : summary.index.regions) {
+    MapFiles map{std::move(index).value(), Base::Sha256(*bytes), bytes->size()};
+    for (const auto& entry : map.index.regions) {
         auto regionBytes = ReadFile(directory + "/" + entry.file, VM::kMaxRegionTextBytes + 1);
         if (!regionBytes) return Base::Err(std::move(regionBytes).error());
-        auto region = VM::ParseVoxelRegion(AsText(*regionBytes), summary.index, entry.at);
+        auto region = VM::ParseVoxelRegion(AsText(*regionBytes), map.index, entry.at);
         if (!region) return Base::Err(Refused(entry.file, region.error()));
-        summary.bytes += regionBytes->size();
-        for (const auto& chunk : region->chunks) {
+        map.bytes += regionBytes->size();
+        eachRegion(*region);
+    }
+    return map;
+}
+
+Result<MapSummary> ReadMapSummary(const std::string& directory) {
+    MapSummary summary;
+    auto map = ReadMapFiles(directory, [&summary](const VM::VoxelRegionDocument& region) {
+        for (const auto& chunk : region.chunks) {
             ++summary.chunks;
             summary.quads += chunk.quads.size();
             summary.colliders += chunk.colliders.size();
         }
-    }
+    });
+    if (!map) return Base::Err(std::move(map).error());
+    summary.index = std::move(map->index);
+    summary.bytes = map->bytes;
     return summary;
 }
 

@@ -113,7 +113,7 @@ bool Meets(const Math::Ray& ray, const object_fps_pvp::character::HitShape& shap
 }
 
 // The input of a player in world that looks along a ray through the head of the first shapes (shrunk by margin) and
-// clear of every one of the second (grown by margin) and of the first's other shapes: searched over the head's face on a
+// clear of every one of the second (grown by margin) and of the first's shapes of other parts: searched over the head's face on a
 // grid of 2 * steps + 1 points a side.
 std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId shooter,
                                           const std::vector<std::vector<object_fps_pvp::character::HitShape>>& hit,
@@ -121,7 +121,7 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
                                           const float margin = 0.01F, const int steps = 8) {
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
     PW::PlayerBody body = *world.Get<PW::PlayerBody>(shooter);
-    const Math::Vec3 eye = PW::ViewRay(rules, body).origin;
+    const Math::Vec3 eye = PW::ViewRay(rules.characters.Player().bodySize, body).origin;
     const object_fps_pvp::character::HitShape& head = hit.front().front();
     const Math::Vec3 forward = Math::Normalize(head.a - eye);
     const Math::Vec3 side = Math::Normalize(Math::Cross(forward, Math::Vec3{0, 1, 0}));
@@ -134,11 +134,11 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
             input.pitch = -std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
             body.yaw = input.yaw;
             body.pitch = input.pitch;
-            const Math::Ray ray = PW::ViewRay(rules, body);
+            const Math::Ray ray = PW::ViewRay(rules.characters.Player().bodySize, body);
             bool good = true;
             for (const auto& shapes : hit) {
                 good = good && shapes.front().part == PartNamed("head") && Meets(ray, shapes.front(), shapes.front().radius - margin);
-                for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + margin);
+                for (const auto& shape : shapes) good = good && (shape.part == PartNamed("head") || !Meets(ray, shape, shape.radius + margin));
             }
             for (const auto& shapes : clear) {
                 for (const auto& shape : shapes) good = good && !Meets(ray, shape, shape.radius + margin);
@@ -152,10 +152,9 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
 // The shipped content with every layer and rule switching at once: a pose follows the input of its own step alone.
 std::shared_ptr<const PW::GameContent> Unfaded() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    for (GYO::Engine::Animation::CompiledLayer& layer : rig->profile.layers) layer.fadeSeconds = 0.0F;
-    for (GYO::Engine::Animation::CompiledRule& rule : rig->profile.rules) rule.fadeSeconds = 0.0F;
-    content->character = rig;
+    auto& rig = OwnRigOf(*content);
+    for (GYO::Engine::Animation::CompiledLayer& layer : rig.profile.layers) layer.fadeSeconds = 0.0F;
+    for (GYO::Engine::Animation::CompiledRule& rule : rig.profile.rules) rule.fadeSeconds = 0.0F;
     return content;
 }
 
@@ -594,10 +593,9 @@ TEST_CASE("world: an automatic weapon fires on its cooldown while Fire is held; 
 
 TEST_CASE("world: three weapons: each slot that holds one can be changed to; the rules know no count of weapons") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-    const std::size_t shipped = rig->equipmentSlots.size();
-    rig->equipmentSlots.push_back({"sidearm", "sidearm", true});
-    content->character = rig;
+    auto& slots = PlayerKindOf(*content).equipmentSlots;
+    const std::size_t shipped = slots.size();
+    slots.push_back({"sidearm", "sidearm", true});
     sim::ItemDefinition pistol = content->items.front();
     pistol.id = "pistol";
     pistol.slots = {"sidearm"};
@@ -606,7 +604,7 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
     List list = Both();
     list.push_back({"pistol", "sidearm", 12, 0});
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, list);
-    const std::uint32_t sidearm = static_cast<std::uint32_t>(rig->equipmentSlots.size());
+    const std::uint32_t sidearm = static_cast<std::uint32_t>(slots.size());
     REQUIRE(sidearm == shipped + 1);  // after the shipped slots
     REQUIRE(match.InSlot(a, sidearm) != 0);
     for (const std::uint32_t slot : {sidearm, 2U, 1U}) {

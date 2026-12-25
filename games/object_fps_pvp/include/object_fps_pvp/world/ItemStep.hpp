@@ -1,7 +1,7 @@
 #pragma once
 
 // One step of item moves as one unit of work (the authority's MoveItems): every tree the step reaches -- the players'
-// and the corpses', and the items on the ground with what is inside them -- read once and changed by the plans' effects
+// and the standing holders' (StandingSlots), and the items on the ground with what is inside them -- read once and changed by the plans' effects
 // (world/ItemPlans.hpp); at the end, each item the step read compared with how the step found it. The trees are the one
 // source of where an item is and how many it counts until then.
 
@@ -56,12 +56,12 @@ struct WorldSays final {
 };
 
 // The sources are read as ItemTree::Of reads them (each a Get<T>(id): a System's Queries, or a World): held gives
-// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround, corpses Corpse.
-template <class Held, class Items, class Stacks, class Ground, class Corpses>
+// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround, standing the holders StandingSlots knows.
+template <class Held, class Items, class Stacks, class Ground, class Standing>
 class ItemStep final {
 public:
-    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground, const Corpses& corpses)
-        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground), corpses_(&corpses) {}
+    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground, const Standing& standing)
+        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground), standing_(&standing) {}
 
     // A player's tree, read the first time it is asked for.
     ItemTree& PlayerTree(const K::EntityId player) {
@@ -83,12 +83,12 @@ public:
         Found(lying.inside);
         return &lying;
     }
-    // The tree of a holder a player searches, as the step has left it: a corpse's, or a container's on the ground (none:
+    // The tree of a holder a player searches, as the step has left it: a standing one's, or a container's on the ground (none:
     // no holder, or neither).
     ItemTree* SearchedTree(const K::EntityId holder) {
         if (holder == 0) return nullptr;
-        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {
-            return &Rooted(holder, [&] { return ItemTree::OfCorpse(*rules_, *held_, *items_, *stacks_, holder, *corpse); });
+        if (const auto slots = StandingSlots(*rules_, *standing_, holder)) {
+            return &Rooted(holder, [&] { return ItemTree::OfStanding(*rules_, *held_, *items_, *stacks_, holder, *slots); });
         }
         LyingItem* lying = OnGroundNow(holder);
         if (lying == nullptr || lying->inside.SlotsOf(holder).empty()) return nullptr;
@@ -164,7 +164,8 @@ public:
                               },
                               [&](const DetachItem& detach) {
                                   ItemTree& from = Holding(detach.item);
-                                  const std::span<const sim::EquipmentSlot> slots = from.SlotsOf(detach.item);
+                                  // Its own list: on the ground it holds items, in the slot it left it may not have.
+                                  const std::span<const sim::EquipmentSlot> slots = from.DefinitionOf(from.Find(detach.item)->item)->container;
                                   std::vector<HeldEntry> taken = from.Take(detach.item);
                                   const HeldEntry top = taken.front();
                                   taken.erase(taken.begin());
@@ -248,8 +249,8 @@ private:
     const Items* items_;
     const Stacks* stacks_;
     const Ground* ground_;
-    const Corpses* corpses_;
-    // The players' trees and the corpses' (a root's id is a player's or a corpse's, never both).
+    const Standing* standing_;
+    // The players' trees and the standing holders' (a root's id is one or the other, never both).
     std::map<K::EntityId, ItemTree> rooted_;
     std::map<K::EntityId, LyingItem> lying_;
     std::map<K::EntityId, ItemState> before_;

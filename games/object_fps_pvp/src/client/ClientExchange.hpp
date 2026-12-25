@@ -64,6 +64,7 @@ struct HeldView final {
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
+    std::optional<PW::CharacterKindId> kind;
     // None: it holds no weapon.
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
@@ -99,12 +100,13 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
-    bool search = false;
+    // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
+    bool searchable = false;
 };
-// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate or an extraction point;
-// safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
-enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
+// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
+// it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
 struct FixtureSnapshot final {
     K::EntityId id = 0;
     FixtureKind kind = FixtureKind::Stash;
@@ -113,11 +115,9 @@ struct FixtureSnapshot final {
     std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
-// searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).
 struct CorpseSnapshot final {
     K::EntityId id = 0;
     PW::Corpse corpse;
-    bool searching = false;
 };
 // A thing the interaction key can use, as the Sim World's view meets it (world::FindInteraction): its collider and where
 // it stands. Only for the developer console's outlines.
@@ -132,7 +132,7 @@ struct WorldSnapshot final {
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
-    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate and extraction point, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate, extraction point and loot chest, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
@@ -204,6 +204,20 @@ public:
         return std::pair{handIn_, handInSends_};
     }
 
+    // The carried list of the save the Frame World asks the Sim (or Solo) World to say the player wears (WornSave), and
+    // how many sends were asked so far, as the hand-in's.
+    void AskWear(const std::vector<world::CarriedItem>& list, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (sends == wearSends_) return;
+        wear_ = list;
+        wearSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<std::vector<world::CarriedItem>, std::uint64_t>> TakeWear(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(wearLock_);
+        if (wearSends_ == taken) return std::nullopt;
+        return std::pair{wear_, wearSends_};
+    }
+
     // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
     // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
     void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
@@ -265,6 +279,11 @@ public:
             const std::lock_guard<std::mutex> lock(itemOpsLock_);
             itemOps_.clear();
         }
+        {
+            const std::lock_guard<std::mutex> lock(wearLock_);
+            wear_.clear();
+            wearSends_ = 0;
+        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -284,6 +303,9 @@ private:
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
     std::atomic<std::uint64_t> leaveSends_{0};
+    std::mutex wearLock_;
+    std::vector<world::CarriedItem> wear_;
+    std::uint64_t wearSends_ = 0;
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
     std::mutex itemOpsLock_;

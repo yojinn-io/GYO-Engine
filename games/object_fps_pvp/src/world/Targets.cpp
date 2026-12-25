@@ -120,7 +120,7 @@ TargetBar Bar(const Json::Value& value) {
 }
 
 // A target's data: at, yaw, size, health, reset_seconds, overhead, optional name, color.
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     TargetShape shape;
     try {
         data::OnlyMembers(data, {"at", "yaw", "size", "health", "reset_seconds", "overhead", "name", "color"}, "a target");
@@ -137,10 +137,7 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTabl
             shape.name = data::String(data::Member(data, "name"), "name");
             if (shape.name.size() > kMaxTargetNameBytes) throw std::runtime_error("name is longer than " + std::to_string(kMaxTargetNameBytes) + " bytes");
         }
-        shape.color = data::Vector3(data::Member(data, "color"), "color");
-        for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
-            if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-        }
+        shape.color = data::Color(data::Member(data, "color"), "color");
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;

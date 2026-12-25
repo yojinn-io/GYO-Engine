@@ -238,15 +238,6 @@ std::vector<std::byte> BackpackHandIn(const std::uint16_t inside) {
     return bytes;
 }
 
-template <class Message>
-bool RoundTrip(const GYO::Engine::Net::Codec<Message>& codec, const Message& message, Message& back) {
-    std::vector<std::byte> bytes;
-    N::NetWriter writer(bytes);
-    codec.encode(writer, message);
-    N::NetReader reader(bytes);
-    return codec.decode(reader, back) && reader.Remaining() == 0;
-}
-
 } // namespace
 
 TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at most 8 deep and 65535 items in all") {
@@ -1147,8 +1138,11 @@ std::vector<PW::CarriedItem> PackedLoadout() {
 
 TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a respawn, a leave and a settlement leave every item in one place") {
     HandInSession session(2);
-    const K::EntityId one = SeatUser(session, 0, 1, 211, PackedLoadout());
-    const K::EntityId two = SeatUser(session, 1, 2, 212, PackedLoadout());
+    // A second pack in a pocket, nails in it.
+    std::vector<PW::CarriedItem> loadout = PackedLoadout();
+    loadout.push_back(Entry("pack_basic", "pocket_3", 0, 0, {Entry("nail_ammo", "pack_5", 0, 9)}));
+    const K::EntityId one = SeatUser(session, 0, 1, 211, loadout);
+    const K::EntityId two = SeatUser(session, 1, 2, 212, loadout);
     K::World& match = session.Match();
     REQUIRE(session.Driver(0).receipts.size() == 1);
     const PW::CarriedReceived& receipt = session.Driver(0).receipts.front();
@@ -1156,20 +1150,20 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
     REQUIRE_MESSAGE(receipt.refused.size() == 2, "[pvp-i4d-receipt-index]");
     CHECK_MESSAGE(receipt.refused[0].index == 3U, "[pvp-i4d-receipt-index] the ghost inside the backpack: fourth in pre-order");
     CHECK_MESSAGE(receipt.refused[1].index == 6U, "[pvp-i4d-receipt-index] the ghost after the backpack: past all it holds");
-    CHECK_MESSAGE(Items(match) == 2 * 5U, "each player's five: the Nailer, the backpack and its two, the stack");
+    CHECK_MESSAGE(Items(match) == 2 * 7U, "each player's seven: the Nailer, each pack and what is in it, the stack");
     CheckPlaces(match, "entered");
     // User 1 dies and respawns.
     const std::uint64_t diedAt = TickOf(match);
     match.GetMut<PW::PlayerCombat>(one)->life = object_fps_pvp::sim::LifeState::Dead;
     match.GetMut<PW::PlayerCombat>(one)->respawnTick = diedAt + 8;
     REQUIRE(session.FramesUntil([&] { return match.Get<PW::PlayerCombat>(one)->life == object_fps_pvp::sim::LifeState::Alive; }, 60));
-    CHECK(Items(match) == 2 * 5U);
+    CHECK(Items(match) == 2 * 7U);
     CheckPlaces(match, "respawned");
     // User 2 leaves: its player departs with all it holds, what is inside its backpack too.
     Leave(match, 2);
     session.Frames(2);
     CHECK(!match.Alive(two));
-    CHECK_MESSAGE(Items(match) == 5U, "[pvp-i4d-depart-tree] user 2's five went");
+    CHECK_MESSAGE(Items(match) == 7U, "[pvp-i4d-depart-tree] user 2's seven went");
     CheckPlaces(match, "left");
     // User 1's game ends: what it carries out is the tree, each level in its slots' order, the refused ghost not in it.
     match.ResourceMut<EndRounds>()->users.push_back(1);
@@ -1183,9 +1177,9 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
     CHECK(out.refused[0].index == 3U);
     CHECK(out.refused[1].index == 6U);
     const std::vector<PW::CarriedItem> expected = {
-        Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
+        Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60), Entry("pack_basic", "pocket_3", 0, 0, {Entry("nail_ammo", "pack_5", 0, 9)}),
         Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_3", 4, 0)})};
-    CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree]");
+    CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree] [pvp-pack-full-carried]");
 }
 
 namespace {
@@ -1317,7 +1311,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
     PW::ItemRequest back;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
-    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed}) {
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed, PW::ItemRefusal::WornFromSave}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
@@ -1330,7 +1324,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the three, a refusal past the twelve (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the three, a refusal past the fourteen (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -1342,9 +1336,10 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     };
     CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
     CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "the byte after the number is the refusal");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{13}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{14}), "the byte after the number is the refusal");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{15}), "[pvp-i4m-wire-unknown] an unknown refusal");
     CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
+    CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotEmpty) == 13U, "[pvp-pack-not-empty] added last: the others' numbers stay");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;
     N::NetWriter writer(bytes);

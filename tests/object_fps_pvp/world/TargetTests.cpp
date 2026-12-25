@@ -138,7 +138,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Player);
         CHECK(match.Shot(shooter).target == rival);
-        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->character->stats.maximumHp);
+        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->characters.Player().stats.maximumHp);
         CHECK_MESSAGE(match.State().hp == match.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-target-damage] the target behind is not hit");
     }
     SUBCASE("target in front") {
@@ -148,7 +148,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Run(2);
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).target == kTarget);
-        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp, "the target stops the shot");
+        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->characters.Player().stats.maximumHp, "the target stops the shot");
     }
 }
 
@@ -203,7 +203,7 @@ TEST_CASE("world: targets: a broken target stops a shot but is not named until i
     CHECK(broken.kind == sim::ShotHitKind::World);
     CHECK_MESSAGE(broken.target == 0, "[pvp-target-broken-not-named] a shot at a broken target names nothing");
     CHECK_MESSAGE(broken.distance == doctest::Approx(kToNearFace).epsilon(1e-3), "[pvp-target-broken-stops] it still stops the shot");
-    CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp, "the rival behind is not hit");
+    CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->characters.Player().stats.maximumHp, "the rival behind is not hit");
     // Whole again after its reset time (3 s in the World's steps): Shootable from the frame it is whole, named and hit.
     const auto step = static_cast<std::uint64_t>(match.World().Resource<GYO::Engine::WorldTime::FixedTime>()->accumulator.Step());
     const std::uint64_t reset = match.State().brokenTick + sim::TicksFor(3.0, step);
@@ -246,10 +246,10 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
                R"(, "color": [0.5, 0.5, 0.5]}}]})";
     };
     const std::string plain = R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged")";
-    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), error);
-    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::SceneTables{}, error).has_value(), error);
+    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-target-read] expected '" << what << "', read: " << error);
         CHECK_MESSAGE(error.find("id 101") != std::string::npos, error);
     };
@@ -265,7 +265,7 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
     // The picture (name, when the bar shows, color) is the picture's: two ends whose targets differ only in it are
     // furnished alike; the box, the health and the reset time are not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene);
     };
@@ -317,7 +317,7 @@ TEST_CASE("world: targets: a punch is judged as a shot: a target within reach is
         match.Tap(puncher, PW::kPressFire);
         REQUIRE(match.World().Get<PW::PlayerCombat>(puncher)->shots == 1U);
         CHECK_MESSAGE(match.Shot(puncher).target == kTarget, "[pvp-punch-blocked] the target between is met");
-        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp,
+        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->characters.Player().stats.maximumHp,
                       "[pvp-punch-blocked] the player behind it is not struck");
     }
     SUBCASE("the same player within reach with nothing between") {
@@ -327,6 +327,6 @@ TEST_CASE("world: targets: a punch is judged as a shot: a target within reach is
         match.Run(2);
         match.Tap(puncher, PW::kPressFire);
         CHECK_MESSAGE(match.Shot(puncher).target == rival, "[pvp-punch-blocked] struck when nothing is between");
-        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->character->stats.maximumHp);
+        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->characters.Player().stats.maximumHp);
     }
 }

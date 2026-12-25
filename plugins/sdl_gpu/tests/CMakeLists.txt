@@ -229,7 +229,7 @@ if(APPLE)
 else()
     set(gyo_metal_layer_test adapters/sdl/MetalLayerNoneTests.cpp)
 endif()
-add_executable(gyo_sdl_gpu_adapter_tests adapters/sdl/TestMain.cpp adapters/sdl/FenceReuseTests.cpp ${gyo_metal_layer_test})
+add_executable(gyo_sdl_gpu_adapter_tests adapters/sdl/TestMain.cpp adapters/sdl/FenceReuseTests.cpp adapters/sdl/LogTests.cpp ${gyo_metal_layer_test})
 target_include_directories(gyo_sdl_gpu_adapter_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(gyo_sdl_gpu_adapter_tests PRIVATE gyo_sdl_unattended_assertions GYO::SDLGPU SDL3::SDL3-static doctest::doctest)
 if(APPLE)
@@ -248,3 +248,6 @@ set_tests_properties(sdl_gpu.metal_layer PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL
 # backend never took such a frame back). A GPU device, no window (label gpu).
 add_test(NAME sdl_gpu.fence_reuse COMMAND gyo_sdl_gpu_adapter_tests "--test-case=sdl_gpu fence reuse:*")
 set_tests_properties(sdl_gpu.fence_reuse PROPERTIES LABELS "gpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# SDL's log in the Engine's, and the validation's lines in it (adapters/sdl/LogTests.cpp).
+add_test(NAME sdl_gpu.log COMMAND gyo_sdl_gpu_adapter_tests "--test-case=sdl_gpu log:*")
+set_tests_properties(sdl_gpu.log PROPERTIES LABELS "gpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")

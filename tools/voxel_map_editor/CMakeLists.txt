@@ -1,10 +1,11 @@
 # The voxel map editor: a window (the gui variant, the default) and a command line in one executable; the cli variant
 # has the command line only. The core is headless: the tool's own grid format gyo.voxel_grid, the editing model
 # (EditSession, picking, the tools), the bake of a grid into the chunked map (gyo.voxel_map and gyo.voxel_region) and
-# its rebake of the chunks an edit touched, the box and Goxel imports and the synthetic maps. The map's only validator
-# is the voxel_map Module (GYO::VoxelMap): the tool writes, the Module reads back. Files go through engine/io, JSON
-# through the json Module, PNG through the image Module; no window, no ImGui, no game. The operations (the shell
-# Module's table) are the core's: the command line, the window and tests call them.
+# its rebake of the chunks an edit touched, the box and Goxel imports, the synthetic maps, and the bake of where a body
+# can walk on a map (gyo.nav_mesh, through the Recast Plugin). The map's only validator is the voxel_map Module
+# (GYO::VoxelMap), the navigation data's the navigation Module: the tool writes, the Module reads back. Files go
+# through engine/io, JSON through the json Module, PNG through the image Module; no window, no ImGui, no game. The
+# operations (the shell Module's table) are the core's: the command line, the window and tests call them.
 add_library(gyo_voxel_map_editor_core STATIC
     src/BoxImport.cpp
     src/Document.cpp
@@ -14,6 +15,12 @@ add_library(gyo_voxel_map_editor_core STATIC
     src/GridDocument.cpp
     src/MapBuild.cpp
     src/MergeBoxes.cpp
+    src/NavBake.cpp
+    src/NavCells.cpp
+    src/NavFiles.cpp
+    src/NavFloors.cpp
+    src/NavSource.cpp
+    src/NavTexts.cpp
     src/Operations.cpp
     src/Orientation.cpp
     src/Synthetic.cpp
@@ -23,9 +30,11 @@ add_library(gyo_voxel_map_editor_core STATIC
 target_include_directories(gyo_voxel_map_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_voxel_map_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_voxel_map_editor_core
-    PUBLIC GYO::Base GYO::Math GYO::VoxelMap GYO::Shell GYO::Json
-    PRIVATE GYO::IO GYO::Image GYO::Asset
+    PUBLIC GYO::Base GYO::Math GYO::VoxelMap GYO::Navigation GYO::Shell GYO::Json
+    PRIVATE GYO::IO GYO::Image GYO::Asset GYO::Recast
 )
+# The Recast Plugin has no unit a product carries: the bake links it, so the build has to add it.
+gyo_request_plugins(recast)
 
 add_executable(gyo_voxel_map_editor src/Main.cpp)
 target_compile_features(gyo_voxel_map_editor PRIVATE cxx_std_20)

@@ -48,10 +48,10 @@
   },
   {
    "id": "hh-gate-trusts-failed-record",
-   "what": "the push gate takes any record of the tree, failed or not",
+   "what": "the push gate takes any record of the tree, passed or not (but one whose Linux segment failed)",
    "file": "build/ci/local/local_check.py",
-   "find": "                if entry.get(\"passed\") and entry.get(\"schema\") == SETTINGS[\"schema\"]]",
-   "replace": "                if entry.get(\"schema\") == SETTINGS[\"schema\"]]",
+   "find": "            elif entry.get(\"passed\"):\n",
+   "replace": "            else:\n",
    "command": [
     "{python}",
     "-B",
@@ -94,8 +94,8 @@
    "id": "hh-documents-fail",
    "what": "document findings fail the check while they are to be reported only",
    "file": "build/ci/local/local_check.py",
-   "find": "    documents_block = SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
-   "replace": "    documents_block = bool(entry[\"documents\"])",
+   "find": "    return SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
+   "replace": "    return bool(entry[\"documents\"])",
    "command": [
     "{python}",
     "-B",
@@ -226,8 +226,8 @@
    "id": "hh-docs-change-builds",
    "what": "a change only under docs/ is built",
    "file": "build/ci/local/local_check.py",
-   "find": "    if not changed or ci_scope.docs_only(changed):\n        entry[\"build\"] = \"exempt\"",
-   "replace": "    if not changed:\n        entry[\"build\"] = \"exempt\"",
+   "find": "    if builds_nothing(repository.changed(base, \"HEAD\")):\n",
+   "replace": "    if not repository.changed(base, \"HEAD\"):\n",
    "command": [
     "{python}",
     "-B",
@@ -688,8 +688,8 @@
    "id": "documents-fix-rebuilds",
    "what": "a build whose documents failed is not reused after they are fixed",
    "file": "build/ci/local/local_check.py",
-   "find": "    candidates = [entry for entry in records.built() if entry.get(\"branch\") == branch]",
-   "replace": "    candidates = [entry for entry in records.passed() if entry.get(\"branch\") == branch]",
+   "find": "for entry in records.built(builds) if entry.get(\"branch\") == branch or linux_failed(entry)]",
+   "replace": "for entry in records.passed() if entry.get(\"branch\") == branch or linux_failed(entry)]",
    "command": [
     "{python}",
     "-B",
@@ -704,6 +704,50 @@
    "expect": "(FAIL|ERROR): test_a_build_whose_documents_failed_is_reused_once_they_are_fixed ",
    "guards": [
     "harness-process-doc-declaration P7"
+   ]
+  },
+  {
+   "id": "lc-linux-only-passes",
+   "what": "a check without the Mac segment is recorded as a passed one, so it opens the push gate",
+   "file": "build/ci/local/local_check.py",
+   "find": "entry[\"build\"] in (*BUILT, \"exempt\")",
+   "replace": "entry[\"build\"] in (*BUILT, \"exempt\", LINUX_ONLY)",
+   "expect": "(FAIL|ERROR): test_a_check_without_the_mac_is_no_passed_one ",
+   "guards": [
+    "harness-mutation-tool-2-declaration 1(4)"
+   ],
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ]
+  },
+  {
+   "id": "lc-data-file-not-reused",
+   "what": "the reuse of a build does not know the data files, so a snapshot committed after a passed build builds everything again",
+   "file": "build/ci/local/local_check.py",
+   "find": "or builds_nothing(repository.changed(entry[\"tree\"], tree)):",
+   "replace": "or ci_scope.docs_only(repository.changed(entry[\"tree\"], tree)):",
+   "expect": "(FAIL|ERROR): test_a_tree_differing_only_in_a_data_file_reuses_the_build ",
+   "guards": [
+    "harness-mutation-tool-2-declaration 1(3)"
+   ],
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
    ]
   }
  ]

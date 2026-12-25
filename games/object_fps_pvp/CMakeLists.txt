@@ -41,6 +41,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Controls.cpp
     src/present/DoorPicture.cpp
     src/present/FocusCard.cpp
+    src/present/InteractHold.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
@@ -49,8 +50,10 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
@@ -76,6 +79,7 @@ gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
     PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
+    src/character/CharacterDefinition.cpp
     src/character/CharacterRig.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -99,9 +103,13 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemContentJson.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
+    src/world/Loot.cpp
+    src/world/LootChests.cpp
     src/world/MoveItems.cpp
+    src/world/WearItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
@@ -155,8 +163,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Save.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp
+    src/client/SoloScreen.cpp
     src/client/WireShapes.cpp
-    src/client/SoloScreen.cpp)
+    src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
 if(MSVC)

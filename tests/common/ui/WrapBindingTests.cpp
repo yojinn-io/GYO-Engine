@@ -605,7 +605,7 @@ TEST_CASE("ui_layout: the size a layout gives is this frame's, from the bindings
     REQUIRE(after);
     const Ui::UiEvaluatedElement* second = Find(after.value(), "wrapped");
     REQUIRE(second != nullptr);
-    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas({100.0F, 50.0F}, kViewport);
+    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas({.size = {100.0F, 50.0F}}, kViewport);
     CHECK_MESSAGE(second->boundsPixels.width / fit.scale == 27.0F, "[ui-fit-same-frame]");
     CHECK(second->boundsPixels.height / fit.scale == LinePixels() * 2.0F / kScale);
 }

@@ -7,7 +7,7 @@
 //                                   at the same end that holds the colliders), into InteractionFocus
 // Frame:
 //   Main/Update   ShowDoors         each door's picture swings toward its state (ui/doors.json's pace)
-//                 PromptDoors       the focus card when the focus is a door (before ShowHud, which shows it)
+//                 PromptDoors       the focus card when the focus is a door (FocusPromptSet: before ShowFocusCard)
 //
 // The Sim World's picture carries the doors (DoorSnapshot) and the focus; the Frame World applies them (ApplyDoors).
 
@@ -20,6 +20,8 @@
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -45,6 +47,7 @@ void BuildInteractionFocus(O::WorldSetup& setup);
 // Frame World: the resources (in every screen, with the other Frame types; the focus card and the interface's texts
 // too), and the Systems (the game screen).
 void RegisterDoorViewTypes(O::WorldSetup& setup);
+// BuildDoorView also declares FocusPromptSet: before the other kinds' Build*View, which join it.
 void BuildDoorView(O::WorldSetup& setup);
 // Frame World, the exchange in: a picture's doors and focus. A door's state that changed since the last picture is
 // heard (its cue appended); a door no longer in the picture goes.
@@ -54,10 +57,14 @@ void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<Plac
 // present::kFocusCardInfoLines).
 void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info);
 
-// PromptDoors as an order target (ShowHud runs after it).
-struct PromptDoorsSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.PromptDoors";
+// The Systems that say what the interaction key does at the focus, one a kind of thing the focus can be: each writes the
+// focus card when the focus is of its kind. The focus is one target, so at most one of them writes and their order does
+// not matter; ShowFocusCard runs after them all. A new kind's System joins it.
+struct FocusPromptSet final : K::SetLabel {
+    static constexpr std::string_view kName = "object_fps_pvp.FocusPrompts";
 };
+// Such a System's options (Frame World, Main/Update, in the set).
+[[nodiscard]] K::SystemOptions FocusPrompt(std::string name);
 // ShowDoors as an order target (the occluders are gathered after it).
 struct ShowDoorsSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.ShowDoors";

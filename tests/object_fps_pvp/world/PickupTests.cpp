@@ -3,7 +3,8 @@
 // scene has seven pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two
 // boxes of 60 nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full
 // magazine at (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s
-// (ids 205, 206; weapon-switch declaration 0.6); a backpack at (3.0, 0, 9.0), 30 s (id 207), away from the others.
+// (ids 205, 206; weapon-switch declaration 0.6); a backpack at (3.0, 0, 9.0), 30 s (id 207), away from the others. An
+// eighth (id 208) places from a loot table: LootTests.cpp.
 #include <doctest/doctest.h>
 
 #include "PickupPlanSupport.hpp"
@@ -71,7 +72,7 @@ K::EntityId PointItem(K::World& world, const K::EntityId point) {
 
 // The yaw and pitch that look from a body's eye at a point.
 std::pair<float, float> Aim(K::World& world, const PW::PlayerBody& body, const Math::Vec3& at) {
-    const float eye = sim::EyeHeight(world.Resource<PW::GameRules>()->body, body.crouched != 0);
+    const float eye = sim::EyeHeight(world.Resource<PW::GameRules>()->characters.Player().bodySize, body.crouched != 0);
     const Math::Vec3 d = at - (body.feet + Math::Vec3{0.0F, eye, 0.0F});
     return {std::atan2(d.x, d.z), std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z))};
 }
@@ -238,7 +239,7 @@ TEST_CASE("world: interaction: a target's own reach decides; without one the rul
     SUBCASE("a target met first beyond its own reach stops the view: the one behind is not used") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{2.0F});
-        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false);
+        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false);
         match.World().Insert(kScreen, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         match.World().Insert(kScreen, T::Transform{Math::Vec3{14.5F, eye, 3.0F}});
         match.World().Insert(kScreen, PW::Interactable{});
@@ -270,7 +271,7 @@ TEST_CASE("world: pickups: an item on the ground stops neither a body nor a shot
     const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(shooter);
     REQUIRE(shot.tick != 0);
     const PW::PlayerBody& body = match.Body(shooter);
-    const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false);
+    const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false);
     const float toTop = Math::Distance(body.feet + Math::Vec3{0.0F, eye, 0.0F}, top);
     CHECK_MESSAGE(shot.distance > toTop + 0.05F, "[pu-ground-not-wall] the shot passes the gun: " << shot.distance << " vs " << toTop);
 }
@@ -279,7 +280,7 @@ TEST_CASE("world: pickups: an item on the ground stops neither a body nor a shot
 constexpr K::EntityId kWearer = 1;
 // The item picked up: it lies on the ground, in none of the trees here.
 constexpr K::EntityId kLying = 900;
-PW::ItemTree Worn(const PW::GameRules& rules, std::vector<PW::HeldEntry> held) { return PW::ItemTree(rules, kWearer, rules.slots, 0, std::move(held)); }
+PW::ItemTree Worn(const PW::GameRules& rules, std::vector<PW::HeldEntry> held) { return PW::ItemTree(rules, kWearer, rules.characters.Player().equipmentSlots, 0, std::move(held)); }
 
 TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of its kinds, adds a stack to stacks of the same item, and leaves the rest") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
@@ -495,7 +496,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
 
 TEST_CASE("world: pickups: a pickup point's data is checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
-    const PW::ItemTables content = PW::TablesOf(rules);
+    const PW::SceneTables content{PW::TablesOf(rules), rules.loot};
     const auto scene = [](const std::string& data) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 201, "set": "pickups", "data": )" + data + "}]}";
     };
@@ -849,6 +850,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         return tree;
     };
     std::uint64_t requestNumber = 0;
+    std::set<std::pair<K::EntityId, std::uint32_t>> packsCarried;  // the slots of the players' own a pack was in, not worn
+    std::size_t fullCarried = 0;  // the steps one there had items in it
     // The engine's own output (the standard fixes it), not a distribution (each library has its own).
     std::mt19937 random(20261201U);
     const auto unit = [&random] { return static_cast<float>(random() >> 8U) / 16777216.0F; };
@@ -865,14 +868,18 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             }
             const std::vector<K::EntityId> lying = match.Keys<PW::OnGround>();
             Math::Vec3 at{7.0F, 0.0F, 5.2F};
-            if (!lying.empty()) at = TopOf(match, lying[static_cast<std::size_t>(unit() * lying.size()) % lying.size()]);
+            const K::EntityId aimed = lying.empty() ? 0 : lying[static_cast<std::size_t>(unit() * lying.size()) % lying.size()];
+            if (aimed != 0) at = TopOf(match, aimed);
             const auto [yaw, pitch] = Aim(match, *match.Get<PW::PlayerBody>(player), at);
             PW::PlayerInput input;
             input.present = 1;
             input.yaw = yaw;
             input.pitch = pitch;
             const float roll = unit();
-            if (roll < 0.25F) input.Press(PW::kPressInteract, true);
+            // As a Client asks: at a pack E, or E as held (it is only picked up so), in turn, each player at a pace of its
+            // own: both do either in one step, and one each. At any other item E.
+            const bool held = std::ranges::find(packs, aimed) != packs.end() && frame / static_cast<int>(i + 1) % 2 != 0;
+            if (roll < 0.25F) input.Press(held ? PW::kPressPickUp : PW::kPressInteract, true);
             else if (roll < 0.35F) input.Press(PW::kPressFire, true);
             else if (roll < 0.40F) input.Press(PW::kPressReload, true);
             inputs[i] = input;
@@ -941,12 +948,20 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 // its character's, the players').
                 REQUIRE_MESSAGE((holderItem != nullptr || match.Get<PW::Owner>(in->holder) != nullptr || match.Get<PW::Corpse>(in->holder) != nullptr),
                                 "[pu-conservation] (b) no such holder, frame " << frame);
-                const std::vector<sim::EquipmentSlot>& list = holderItem != nullptr ? rules.items[holderItem->definition].container : rules.slots;
+                const std::vector<sim::EquipmentSlot>& list = holderItem != nullptr ? rules.items[holderItem->definition].container : rules.characters.Player().equipmentSlots;
                 REQUIRE(in->slot >= 1);
                 REQUIRE(in->slot <= list.size());
                 const auto& kinds = rules.items[match.Get<PW::Item>(id)->definition].slots;
                 REQUIRE_MESSAGE(std::find(kinds.begin(), kinds.end(), list[in->slot - 1].kind) != kinds.end(),
                                 "[pu-conservation] (b) a slot not of its kinds, frame " << frame);
+                // No pack is in another (pvp-pack-rules declaration 9); one not worn may have items in it (10).
+                const bool aPack = std::find(packs.begin(), packs.end(), id) != packs.end();
+                REQUIRE_MESSAGE((holderItem == nullptr || !aPack), "[pvp-pack-not-nested] frame " << frame);
+                if (aPack && !list[in->slot - 1].wear) {
+                    packsCarried.insert({id, in->slot});
+                    const PW::HeldItems* inside = match.Get<PW::HeldItems>(id);
+                    fullCarried += inside != nullptr && !inside->empty() ? 1 : 0;
+                }
                 std::uint32_t depth = 1;
                 for (const PW::ItemIn* up = in; match.Get<PW::Item>(up->holder) != nullptr; up = match.Get<PW::ItemIn>(up->holder)) {
                     REQUIRE_MESSAGE(up->holder != id, "[pu-conservation] (g) an item inside itself, frame " << frame);
@@ -967,6 +982,9 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
     const std::vector<PW::ItemRequestResult>& results = match.Resource<ItemDriver>()->results;
     const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
+    MESSAGE("packs carried in " << packsCarried.size() << " slots, full " << fullCarried << " steps");
+    CHECK_MESSAGE(!packsCarried.empty(), "[pvp-pack-pocket] a pack carried, not worn");
+    CHECK_MESSAGE(fullCarried > 0, "[pvp-pack-full-pocket] with items in it");
     CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());
     // (f) Both Clients have what the Match has, each item where the Match has it -- save what is inside a container whose
     // tree is not its player's (inventory-i4-move declaration 4.6) and what a corpse holds (inventory-i4-death

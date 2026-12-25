@@ -73,9 +73,10 @@ enum class SwapchainPresentMode : std::uint8_t {
 
 // The Plugin's settings (ProductDescription::options; none given: these defaults).
 struct SDLGPUOptions final {
-    // The GPU API's validation, for development and CI: API misuse is reported in SDL's log (Direct3D 12, Vulkan)
-    // or ends the process (Metal), and frames are slower. Where the driver has no validation layer SDL warns and
-    // goes on without one. SDL's own checks come with it on every driver. Metal's API validation comes only when no
+    // The GPU API's validation, for development and CI: API misuse is reported in the log, category "sdl.gpu"
+    // (Direct3D 12), printed by the layer itself (Vulkan) or ends the process (Metal), and frames are slower. Where
+    // the driver has no validation layer SDL warns and goes on without one. SDL's own checks come with it on every
+    // driver. Metal's API validation comes only when no
     // Metal device was made before in the process (SDL sets MTL_DEBUG_LAYER when it makes the device): a window made
     // first, as sdl_window makes it, already made one, so a Product on macOS gets it by setting MTL_DEBUG_LAYER=1
     // itself. Unset (the default): the environment variable GYO_GPU_VALIDATION decides, so CI and tools can turn it on

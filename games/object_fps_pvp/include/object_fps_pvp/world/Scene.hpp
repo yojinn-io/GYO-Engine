@@ -20,7 +20,7 @@
 namespace object_fps_pvp::world {
 
 // The entities of a scene's objects: SceneEntity(id) = kSceneEntityBase + id, id 1 to kMaxSceneObjectId. Outside the
-// allotter ranges (kMatchIds, kClientIds, a Client's kFrameIds) and the game's fixed ids (3'000'001 to 3'000'032).
+// allotter ranges (kMatchIds, kClientIds, a Client's kFrameIds) and the game's fixed ids (3'000'001 to 3'000'035).
 inline constexpr K::EntityId kSceneEntityBase = 3'100'000;
 inline constexpr std::uint32_t kMaxSceneObjectId = 99'999;
 
@@ -40,11 +40,11 @@ struct SceneContent final {
     std::vector<SceneObject> objects;
 };
 
-// Reads a scene file with the kinds' table, against the weapon and item tables its objects may name (SceneKinds.hpp's
-// SceneReader). nullopt with error naming the object (its index and id) and what was wrong: a member missing or of the
-// wrong kind, the version is not 1, the id is not 1 to 64 characters, an object's id is not 1 to kMaxSceneObjectId or
-// is another object's, its kind is not in the table, or what the kind's reader says.
-[[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const ItemTables& tables,
+// Reads a scene file with the kinds' table, against the tables its objects may name (SceneKinds.hpp's SceneTables).
+// nullopt with error naming the object (its index and id) and what was wrong: a member missing or of the wrong kind,
+// the version is not 1, the id is not 1 to 64 characters, an object's id is not 1 to kMaxSceneObjectId or is another
+// object's, its kind is not in the table, or what the kind's reader says.
+[[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                                      std::string& error);
 
 // The scene's digest (MatchInfo::sceneDigest): every object, each by its id, its kind's name and the digest of what its

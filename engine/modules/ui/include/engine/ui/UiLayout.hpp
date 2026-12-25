@@ -7,7 +7,7 @@
 // declaration section 3.3).
 //
 // Pixels are those of the area the UI is laid out in (UiViewport), origin at its top-left corner, y down; the design
-// canvas is fitted into it (one uniform scale, centred). world_ui lays a document out in its camera's viewport.
+// canvas is fitted into it at one uniform scale (UiScaleMode). world_ui lays a document out in its camera's viewport.
 
 #include <cstddef>
 #include <cstdint>
@@ -37,12 +37,16 @@ struct UiEvaluatedElement final {
     Kernel::EntityId node{};
 };
 
-// The design canvas fitted into a viewport: one uniform scale, centred (letterboxed or pillarboxed).
+// The design canvas fitted into a viewport by its scale mode: pixels = offset + design units * scale.
 struct UiCanvasFit final {
     float scale{1.0F};
+    // The canvas's top-left corner in the viewport, in pixels.
     Math::Vec2 offset{};
+    // The canvas in design units: the design size; expanded, no smaller on either axis.
+    Math::Vec2 size{};
 };
-[[nodiscard]] UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept;
+// Both sizes are greater than 0. The canvas of a root as it is laid out: CanvasFitOf (UiRoot.hpp).
+[[nodiscard]] UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) noexcept;
 
 // UI hit testing is half-open (right and bottom edges excluded, empty rects never hit), unlike the closed
 // Math::Contains.
@@ -103,17 +107,33 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
+// A pressable element's background colours, resolved (UiButtonColors); none: not written.
+struct UiStateColors final {
+    std::optional<UiColor> normal;
+    std::optional<UiColor> focused;
+    std::optional<UiColor> pressed;
+    std::optional<UiColor> hovered;
+
+    friend bool operator==(const UiStateColors&, const UiStateColors&) = default;
+};
+
 // What an element reads from its root's bindings and its row's list item, resolved: its colour (a panel's fill, an
 // image's tint; none when not written), its text and the text's colour (text, button, slider; a text field's text
 // colour; none when not written: composition draws UiAppearance's for an unwritten tint or text colour), its
-// value (slider, list, text field). Resolved once, in the layout: world_ui's layout System writes it on the element's
-// entity (a component; UiNode.hpp) for composition to draw.
+// value (slider, list, text field), its background's colours (button, slider, text field), a slider's track, fill
+// and thumb colours and a text field's placeholder colour (none when not written). Resolved once, in the layout:
+// world_ui's layout System writes it on the element's entity (a component; UiNode.hpp) for composition to draw.
 struct UiNodeReads final {
     static constexpr bool kInSummary = false;
     std::optional<UiColor> color;
     std::string text;
     std::optional<UiColor> textColor;
     std::optional<UiBindingValue> value;
+    UiStateColors background;
+    std::optional<UiColor> trackColor;
+    std::optional<UiColor> fillColor;
+    std::optional<UiColor> thumbColor;
+    std::optional<UiColor> placeholderColor;
 
     friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;
 };
