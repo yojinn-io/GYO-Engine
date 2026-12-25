@@ -109,7 +109,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp)
+    client/OverheadTests.cpp client/QuestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
@@ -126,14 +126,15 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Six ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
+# Seven ctest entries that run in parallel, each a range of the "client:" cases in their order in the files (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (300 cases, 2026-12-25; the Linux host with 2 CPUs: 44 s, 55 s, 45 s, 44 s, 51 s and
-# 35 s; the Windows runner, the slowest, takes about three times as long: an estimate of 108 s to 160 s; before this cut
-# into six the open last range of four was over the 300 s timeout there). The last one is the shortest, for the cases to
-# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:16" "17:35" "36:106" "107:166" "167:200" "201:")
+# ranges are cut by the cases' time (329 cases, 2026-12-26; for the Linux host, from its total and each case's share of
+# the time on a Mac: 45 s to 54 s, the last 12 s; the Windows runner, the slowest, takes about three times as long: an
+# estimate of up to 162 s; before this cut the open last range of six was at 95 s on the Linux host, near the 300 s
+# timeout there). The last one is the shortest, for the cases to come; cut them again when one entry takes about twice
+# another (doctest --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:17" "18:65" "66:134" "135:189" "190:209" "210:243" "244:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
@@ -163,7 +164,7 @@ set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERT
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
-add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64)
+add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1)
 set_tests_properties(object_fps_pvp.match PROPERTIES LABELS "network" TIMEOUT 60)
 # --load-threads outside 1 to 8 (big-map declaration 17.8): the Match still plays, on the machine's choice, and says
 # that it ignored the count.

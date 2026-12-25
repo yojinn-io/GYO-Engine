@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
-   "replace": "",
+   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -7416,8 +7416,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
-   "replace": "        }\n        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        if (peer == 0) continue;",
+   "replace": "        }\n        if (peer == 0) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -11256,7 +11256,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt",
+   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt",
    "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -12128,8 +12128,8 @@
     "cutscene product-deploy-shot declaration J9"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
-   "replace": "    return page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
+   "replace": "    return page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-pages-close"
@@ -12343,8 +12343,8 @@
     "revision 3 consistency: the stash as the merchant's pages"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
-   "replace": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Inventory;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||",
+   "replace": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Inventory ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the stash page*",
    "expect": "pvp-depart-stash-closes"
@@ -16598,6 +16598,149 @@
    "expect": "lt\\-hit\\-value"
   },
   {
+   "id": "pvp-extract-survival-leave-unsent",
+   "what": "the room's leave is asked but nobody sends it",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->screen == Screen::SoloGame && origin->afterMulti) static_cast<void>(gateway->Update(real->elapsed));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-room-kept",
+   "what": "a player that extracted stays a member of its room",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    LeaveRoom(*origin, gateway);\n",
+   "replace": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-unwritten-leaves-room",
+   "what": "the room is left though the settlement was not written",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!written || !home) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || !home) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-extract\\-survival\\-unwritten"
+  },
+  {
+   "id": "pvp-extract-survival-failed-says-out",
+   "what": "the box of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".title = failed ? \"撤離できませんでした\" : \"撤離しました\"",
+   "replace": ".title = \"撤離しました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-extract\\-survival\\-failed"
+  },
+  {
+   "id": "pvp-extract-survival-forgets-lobby",
+   "what": "the safehouse forgets that the player came from a multiplayer game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".afterMulti = EntranceOf(origin) == Screen::Lobby}",
+   "replace": ".afterMulti = false}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: from the safehouse*",
+   "expect": "pvp\\-extract\\-survival\\-(alone|lobby)"
+  },
+  {
+   "id": "pvp-extract-resume-forgets-expedition",
+   "what": "a game joined again does not know its expedition",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    attempt.expedition = room->map;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "pvp\\-extract\\-resume\\-home"
+  },
+  {
+   "id": "pvp-extract-line-dropped-loses",
+   "what": "one that extracts in the frame its connection ends is let go with nothing kept",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            !found && !failed && away != state.vacant.end()",
+   "replace": "            false && !found && !failed && away != state.vacant.end()",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-line-dropped-holds",
+   "what": "the seat of one settled in its vacant seat is held for ever",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12, J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            state.vacant.erase(away);\n            if (seats->seats) seats->seats->Unhold(end->userId);\n",
+   "replace": "            state.vacant.erase(away);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-survival-leave-any-game",
+   "what": "every single player's game sends what the lobby left waiting",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->afterMulti) static_cast<void>(gateway->Update",
+   "replace": ") static_cast<void>(gateway->Update",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a single player's own game*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\-only"
+  },
+  {
+   "id": "pvp-extract-line-dropped-expires",
+   "what": "a seat not kept is given up before what its player took out is settled",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        expire.mounts.front().after = {SeatPlayersSystem{}};\n        expire.mounts.front().before = {SettleRoundsSystem{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-searched-kept",
+   "what": "E at a way out keeps the E at something to search before it: refused there, the page opens over the player who asked to leave",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9a"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
+   "replace": "        ++controls->exitsAsked;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: E at a chest\\, then at a point the Match does not take*",
+   "expect": "pvp\\-extract\\-searched\\-forgotten"
+  },
+  {
    "id": "pvp-own-life-dead-steers",
    "what": "the controls of a dead player are sent as its life's: the next one takes them",
    "guards": [
@@ -16636,6 +16779,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
+  },
+  {
+   "id": "pvp-default-map-training",
+   "what": "a new player is offered the training ground first, which leads to no raid",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4a"
+   ],
+   "file": "assets/object_fps_pvp/expeditions/expeditions.json",
+   "find": "    \"safehouse_team.json\",\n    \"pvp_training_v1.json\",\n",
+   "replace": "    \"pvp_training_v1.json\",\n    \"safehouse_team.json\",\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room is the multiplayer's*",
+   "expect": "pvp\\-default\\-map"
   },
   {
    "id": "pvp-loot-two-kinds",
@@ -17502,8 +17658,8 @@
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++",
-   "replace": "if (controls.Read().interactPressed && card->target) ++",
+   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {",
+   "replace": "if (controls.Read().interactPressed && card->target) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it over the game going on*",
    "expect": "pvp\\-invui\\-exit\\-only"
@@ -20486,6 +20642,344 @@
    "expect": "pvp\\-hitbox\\-measure"
   },
   {
+   "id": "pvp-console-without-mode",
+   "what": "the key opens the console with the developer mode off",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "if (controls->consolePressed && settings->developerMode)",
+   "replace": "if (controls->consolePressed)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-mode-off"
+  },
+  {
+   "id": "pvp-console-focus-as-others",
+   "what": "what the interaction key would use now is outlined as the others",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "AddOutline(focus == thing.id ? focused.lines : others.lines,",
+   "replace": "AddOutline(others.lines,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the things E can use*",
+   "expect": "pvp-console-focus"
+  },
+  {
+   "id": "pvp-console-interactables-not-sent",
+   "what": "the picture never carries the things the interaction key can use",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "snapshot.interactables = gathered->things;",
+   "replace": "(void)gathered;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the things E can use*",
+   "expect": "pvp-console-(focus|interactables)"
+  },
+  {
+   "id": "pvp-settings-developer-not-written",
+   "what": "the settings file does not keep the developer mode",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "    writer.Key(\"developerMode\");\n    writer.Bool(settings.developerMode);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-roundtrip"
+  },
+  {
+   "id": "pvp-settings-developer-row-dead",
+   "what": "the settings page's developer mode changes nothing",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "            edited.developerMode = !edited.developerMode;\n",
+   "replace": "            edited.developerMode = edited.developerMode;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-switch"
+  },
+  {
+   "id": "pvp-outline-not-cut",
+   "what": "a line through the near plane is not cut at its far end",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "        if (insideB < 0.0F) to = std::min(to, insideA / (insideA - insideB));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a line is cut*",
+   "expect": "pvp-outline-cut"
+  },
+  {
+   "id": "pvp-outline-box-not-turned",
+   "what": "a box's outline ignores its turn",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "corners[i] = pose.translation + Math::Rotate(pose.rotation, local)",
+   "replace": "corners[i] = pose.translation + local",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a turned box*",
+   "expect": "pvp-outline-box-turned"
+  },
+  {
+   "id": "pvp-outline-no-domes",
+   "what": "a capsule's outline has no ends over its circles",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "        AddArc(lines, b, radial, over, kCircleLines / 2);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a capsule*",
+   "expect": "pvp-outline-capsule-ends"
+  },
+  {
+   "id": "pvp-outline-far-not-cut",
+   "what": "a line past the far plane is drawn on",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "if (!cut(a.z, b.z) || !cut(a.w - a.z, b.w - b.z)) return std::nullopt;",
+   "replace": "if (!cut(a.z, b.z)) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a line is cut*",
+   "expect": "pvp-outline-far"
+  },
+  {
+   "id": "pvp-console-targets-not-drawn",
+   "what": "the scene's targets have no outline",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        for (const OccluderBox& target : targets) AddOutline(hit.lines, P::Shape{target.box}, target.pose);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the hit shapes of*",
+   "expect": "pvp-console-targets"
+  },
+  {
+   "id": "pvp-console-bodies-not-drawn",
+   "what": "the other players' hit shapes have no outline",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        for (const AimShape& body : bodies) AddOutline(hit.lines, body.shape);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-hit-shapes"
+  },
+  {
+   "id": "pvp-console-checks-without-mode",
+   "what": "the hit shapes are drawn with the developer mode off",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
+   "find": "return settings.developerMode && settings.*check && rights.checks;",
+   "replace": "return settings.*check && rights.checks;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-mode-off"
+  },
+  {
+   "id": "pvp-console-checks-without-right",
+   "what": "a check set in another game is drawn where it is not allowed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Console.hpp",
+   "find": "return settings.developerMode && settings.*check && rights.checks;",
+   "replace": "return settings.developerMode && settings.*check;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: what needs to be allowed*",
+   "expect": "pvp-console-not-shown"
+  },
+  {
+   "id": "pvp-console-set-without-right",
+   "what": "a restricted variable is set where it is not allowed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "    } else if (!allowed) {\n        log.Print(name",
+   "replace": "    } else if (false) {\n        log.Print(name",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: what needs to be allowed*",
+   "expect": "pvp-console-not-allowed"
+  },
+  {
+   "id": "pvp-console-not-saved",
+   "what": "a variable set in the console is not saved",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "SaveSettingsFile(*file, next)",
+   "replace": "SaveSettingsFile(SettingsFile{}, next)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-saved"
+  },
+  {
+   "id": "pvp-console-case-told-apart",
+   "what": "a name is found only in the case it is registered in",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "return Lower(x) == Lower(y);",
+   "replace": "return x == y;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: a name alone*",
+   "expect": "pvp-console-set"
+  },
+  {
+   "id": "pvp-console-own-key-typed",
+   "what": "the console's own key types its character",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "c > '}' || c == '`' ||",
+   "replace": "c > '~' ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: the line typed*",
+   "expect": "pvp-console-characters"
+  },
+  {
+   "id": "pvp-console-complete-first",
+   "what": "a name several agree on is completed to the first",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "        common = common.substr(0, static_cast<std::size_t>(end - common.begin()));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: a name is completed*",
+   "expect": "pvp-console-complete-common"
+  },
+  {
+   "id": "pvp-console-print-stays-back",
+   "what": "a line printed leaves the output scrolled back",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Console.cpp",
+   "find": "    if (lines_.size() > kLines) lines_.pop_front();\n    back_ = 0;\n",
+   "replace": "    if (lines_.size() > kLines) lines_.pop_front();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: console: the output shows*",
+   "expect": "pvp-console-scroll-print"
+  },
+  {
+   "id": "pvp-console-no-text-input",
+   "what": "the backend is not asked for text while the console is open",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    textInput->enabled = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-text-input"
+  },
+  {
+   "id": "pvp-console-text-input-left-on",
+   "what": "the backend is asked for text after the console is closed",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    textInput->enabled = false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-text-input"
+  },
+  {
+   "id": "pvp-console-method-key-taken",
+   "what": "a key the input method took is the console's too",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        } else if (console.composition.empty()) {\n",
+   "replace": "        } else {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-commit"
+  },
+  {
+   "id": "pvp-console-method-escape-closes",
+   "what": "the Esc that cancels a composition closes the console",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "(controls->escapePressed && state.Read().composition.empty())",
+   "replace": "controls->escapePressed",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-commit"
+  },
+  {
+   "id": "pvp-console-order-by-kind",
+   "what": "a frame's keys are read before its text whenever they happened",
+   "guards": [
+    "pvp-settings-page-declaration 11.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "    std::stable_sort(events.begin(), events.end(), [](const TypedEvent& a, const TypedEvent& b) { return a.time < b.time; });\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: what an input method*",
+   "expect": "pvp-console-order"
+  },
+  {
+   "id": "pvp-console-fitted",
+   "what": "the console is fitted into 16:9 again, bars around it",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_console.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: on a window of another shape*",
+   "expect": "pvp-console-edges"
+  },
+  {
+   "id": "pvp-console-over-inventory",
+   "what": "the console's key opens it from any page",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "\"object_fps_pvp.OpenConsole\", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}",
+   "replace": "\"object_fps_pvp.OpenConsole\", {}, {DepartureStaying()}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: with the inventory open*",
+   "expect": "pvp-console-inventory"
+  },
+  {
    "id": "pvp-full-fit",
    "what": "the inventory page keeps its shape: strips beside it on a screen of another",
    "guards": [
@@ -20588,6 +21082,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-split-slider-number",
+   "what": "the count box's slider shows its own value, 0 to 1, beside the count",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"text_color\": {\n                \"color\": \"clear\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "replace": "\"text_color\": {\n                \"color\": \"ink\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a split's count box shows*",
+   "expect": "pvp\\-split\\-slider\\-number"
   },
   {
    "id": "qc-load-duplicate-id",
