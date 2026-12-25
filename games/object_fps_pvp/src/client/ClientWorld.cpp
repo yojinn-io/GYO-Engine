@@ -23,6 +23,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
 #include "client/RoundPage.hpp"
+#include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
@@ -747,6 +748,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
+    frame.mouseVertical = static_cast<float>(settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale);
     const bool before = c.controls.Captured();
     // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
     present::InteractHold::Frame hold;
@@ -3112,6 +3114,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", {SM::InState<GamePage, GamePage::Paused>()}));
     r.AddSystem<&OpenSettings>(inPage("object_fps_pvp.OpenSettings", {SM::InState<GamePage, GamePage::Paused>()}));
     const K::ConditionRef inSettings = SM::InState<GamePage, GamePage::Settings>();
+    BuildPictureSettings(setup);
     BuildSettingsPage(setup, SM::EnterScheduleName(GamePage::Settings), SM::ExitScheduleName(GamePage::Settings), inSettings);
     r.AddSystem<&LeaveSettings>(inPage("object_fps_pvp.LeaveSettings", {inSettings}, {SettingsActionsSystem{}}));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});

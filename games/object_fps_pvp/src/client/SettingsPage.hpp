@@ -1,7 +1,7 @@
 #pragma once
 
 // The settings page (settings-page declaration section 4; assets/object_fps_pvp/ui/pvp_settings.json), the same one over
-// the main menu and over a game's pause: two tabs over one set of rows. What a tab's rows are, how each is said and
+// the main menu and over a game's pause: three tabs over one set of rows. What a tab's rows are, how each is said and
 // changed, is one table (SettingsPage.cpp); the document knows only rows.
 //
 // A choice starts from the settings in force and is in force, and saved, once 適用 is pressed; leaving drops the rest.
@@ -28,7 +28,7 @@
 
 namespace object_fps_pvp::client {
 
-enum class SettingsTab : std::uint8_t { Display, Controls };
+enum class SettingsTab : std::uint8_t { Display, Sound, Controls };
 
 struct SettingsPage final {
     static constexpr bool kInSummary = false;

@@ -193,6 +193,19 @@ TEST_CASE("PvP controls: the mouse sensitivity scales the turn, yaw and pitch al
     CHECK(controls.Take().pitch == object_fps_pvp::sim::MaximumPitchRadians);
 }
 
+TEST_CASE("PvP controls: the vertical scale is the turn up and down's alone, on top of the sensitivity; negative, the other way") {
+    Controls controls{Settings()};
+    controls.Apply(Click());
+    ControlsFrame turn = Focused();
+    turn.motion = {100.0F, 40.0F};
+    turn.mouseSensitivity = 2.0F;
+    turn.mouseVertical = -0.5F;
+    controls.Apply(turn);
+    const StepInput input = controls.Take();
+    CHECK_MESSAGE(input.yaw == doctest::Approx(200.0F * MouseRadiansPerCount), "[controls-vertical-yaw]");
+    CHECK_MESSAGE(input.pitch == doctest::Approx(-40.0F * MouseRadiansPerCount), "[controls-vertical-pitch]");
+}
+
 TEST_CASE("PvP controls: the jump key held is carried with every step while captured, unlike the press") {
     Controls controls{Settings()};
     ControlsFrame held = Focused();

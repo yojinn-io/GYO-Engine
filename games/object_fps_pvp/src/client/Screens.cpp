@@ -15,6 +15,7 @@
 #include "engine/state_machine/RegisterStateMachine.hpp"
 
 #include "client/Pages.hpp"
+#include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -375,6 +376,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     before.stage = std::string(O::DefaultSchedules::preUpdate);
     follow.mounts.push_back(std::move(before));
     r.AddSystem<&FollowPerformanceOverlay>(std::move(follow));
+    BuildMasterVolume(setup);
     // The first World's notes start from the product's budget; a replaced World's come carried (O-7: a prepare
     // function that puts a default does not overwrite a value already there).
     const auto* start = setup.ProductBuffer().Find<ClientStart>();

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 
@@ -87,11 +88,18 @@ std::string OnOrOff(const ClientSettings& settings) {
 
 bool Borderless(const ClientSettings& settings) { return settings.window == W::WindowMode::BorderlessFullscreen; }
 
-// The rows the document has.
-constexpr std::size_t kRows = 3;
-using TabRows = std::array<SettingsRow, kRows>;
+template <auto Member>
+std::string Percent(const ClientSettings& settings) {
+    return std::to_string(std::lround(settings.*Member * 100.0)) + "%";
+}
+template <auto Member>
+std::string Hundredths(const ClientSettings& settings) {
+    std::array<char, 32> text{};
+    std::snprintf(text.data(), text.size(), "%.2f", settings.*Member);
+    return std::string(text.data());
+}
 
-constexpr TabRows kDisplay{
+constexpr std::array kDisplay{
     SettingsRow{"表示モード", RowKind::Choice, [](const ClientSettings& s) { return std::string(Borderless(s) ? "全画面（枠なし）" : "ウィンドウ"); },
                 [](ClientSettings& s, int) { s.window = Borderless(s) ? W::WindowMode::Windowed : W::WindowMode::BorderlessFullscreen; },
                 &Restore<&ClientSettings::window>},
@@ -99,17 +107,27 @@ constexpr TabRows kDisplay{
     SettingsRow{"解像度", RowKind::Choice, [](const ClientSettings& s) { return ResolutionText(s.resolution) + (Borderless(s) ? "（ウィンドウ時）" : ""); },
                 [](ClientSettings& s, const int direction) { s.resolution = NextResolution(s.resolution, direction); },
                 &Restore<&ClientSettings::resolution>},
+    SettingsRow{"アンチエイリアス", RowKind::Choice,
+                [](const ClientSettings& s) { return s.antiAliasing == 1 ? std::string("オフ") : std::to_string(s.antiAliasing) + "x"; },
+                [](ClientSettings& s, const int direction) { s.antiAliasing = NextAntiAliasing(s.antiAliasing, direction); },
+                &Restore<&ClientSettings::antiAliasing>},
     SettingsRow{"垂直同期（VSync）", RowKind::Choice, &OnOrOff<&ClientSettings::vsync>, &Flip<&ClientSettings::vsync>, &Restore<&ClientSettings::vsync>},
+    SettingsRow{"明るさ", RowKind::Slider, &Percent<&ClientSettings::brightness>, nullptr, &Restore<&ClientSettings::brightness>,
+                Range{&ClientSettings::brightness, 0.5, 1.5, 0.05}},
 };
 
-constexpr TabRows kControls{
-    SettingsRow{"マウス感度", RowKind::Slider,
-                [](const ClientSettings& s) {
-                    std::array<char, 32> text{};
-                    std::snprintf(text.data(), text.size(), "%.2f", s.mouseSensitivity);
-                    return std::string(text.data());
-                },
-                nullptr, &Restore<&ClientSettings::mouseSensitivity>, Range{&ClientSettings::mouseSensitivity, 0.1, 3.0, 0.05}},
+constexpr std::array kSound{
+    SettingsRow{"全体の音量", RowKind::Slider, &Percent<&ClientSettings::masterVolume>, nullptr, &Restore<&ClientSettings::masterVolume>,
+                Range{&ClientSettings::masterVolume, 0.0, 1.0, 0.05}},
+};
+
+constexpr std::array kControls{
+    SettingsRow{"マウス感度", RowKind::Slider, &Hundredths<&ClientSettings::mouseSensitivity>, nullptr, &Restore<&ClientSettings::mouseSensitivity>,
+                Range{&ClientSettings::mouseSensitivity, 0.1, 3.0, 0.05}},
+    SettingsRow{"上下の感度の倍率", RowKind::Slider, &Hundredths<&ClientSettings::mouseVerticalScale>, nullptr,
+                &Restore<&ClientSettings::mouseVerticalScale>, Range{&ClientSettings::mouseVerticalScale, 0.5, 2.0, 0.05}},
+    SettingsRow{"上下反転", RowKind::Choice, &OnOrOff<&ClientSettings::mouseInvertY>, &Flip<&ClientSettings::mouseInvertY>,
+                &Restore<&ClientSettings::mouseInvertY>},
     SettingsRow{"パフォーマンス表示", RowKind::Choice, &OnOrOff<&ClientSettings::performanceOverlay>, &Flip<&ClientSettings::performanceOverlay>,
                 &Restore<&ClientSettings::performanceOverlay>},
     SettingsRow{"開発者モード", RowKind::Switch,
@@ -117,18 +135,22 @@ constexpr TabRows kControls{
                 &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},
 };
 
+// The rows the document has: a tab with fewer leaves the rest out.
+constexpr std::size_t kRows = 5;
+static_assert(kDisplay.size() <= kRows && kSound.size() <= kRows && kControls.size() <= kRows);
+
 struct TabEntry final {
     std::string_view word;    // the document's enum "tab"
     std::string_view action;  // its button's
-    const TabRows* rows;
+    std::span<const SettingsRow> rows;
 };
 // By SettingsTab, in the order they stand in.
-constexpr std::array<TabEntry, 2> kTabs{TabEntry{"display", "pvp.settings_display", &kDisplay},
-                                        TabEntry{"controls", "pvp.settings_controls", &kControls}};
+constexpr std::array<TabEntry, 3> kTabs{TabEntry{"display", "pvp.settings_display", kDisplay}, TabEntry{"sound", "pvp.settings_sound", kSound},
+                                        TabEntry{"controls", "pvp.settings_controls", kControls}};
 constexpr NamedKey kPreviousTabKey{I::KeyCode::Q, "Q"};
 constexpr NamedKey kNextTabKey{I::KeyCode::E, "E"};
 
-const TabRows& RowsOf(const SettingsTab tab) { return *kTabs[static_cast<std::size_t>(tab)].rows; }
+std::span<const SettingsRow> RowsOf(const SettingsTab tab) { return kTabs[static_cast<std::size_t>(tab)].rows; }
 
 SettingsTab Beside(const SettingsTab tab, const int direction) {
     return static_cast<SettingsTab>((static_cast<std::size_t>(tab) + kTabs.size() + static_cast<std::size_t>(direction)) % kTabs.size());
@@ -136,19 +158,20 @@ SettingsTab Beside(const SettingsTab tab, const int direction) {
 
 // ---- The page on the document.
 
-// The row an element is of: the document names a row's elements by its number at the end ("row_0", "next_0").
-std::optional<std::size_t> RowOf(const std::string_view element) {
+// The row of the tab an element is of: the document names a row's elements by its number at the end ("row_0", "next_0").
+std::optional<std::size_t> RowOf(const SettingsTab tab, const std::string_view element) {
     if (element.size() < 2 || element[element.size() - 2] != '_') return std::nullopt;
     const char digit = element.back();
-    if (digit < '0' || digit >= '0' + static_cast<char>(kRows)) return std::nullopt;
-    return static_cast<std::size_t>(digit - '0');
+    if (digit < '0' || digit > '9') return std::nullopt;
+    const auto at = static_cast<std::size_t>(digit - '0');
+    return at < RowsOf(tab).size() ? std::optional(at) : std::nullopt;
 }
 
 // The row with the focus, whichever of its elements has it.
-std::optional<std::size_t> FocusedRow(const Ui::UiRootState& state) {
+std::optional<std::size_t> FocusedRow(const SettingsTab tab, const Ui::UiRootState& state) {
     if (!state.focused) return std::nullopt;
     for (const auto& [id, node] : state.nodes) {
-        if (node == *state.focused) return RowOf(id);
+        if (node == *state.focused) return RowOf(tab, id);
     }
     return std::nullopt;
 }
@@ -160,15 +183,18 @@ Ui::UiBindings Shown(const SettingsPage& page, const std::optional<std::size_t> 
     bindings.Set("tab_keys", std::string(kPreviousTabKey.name) + " / " + std::string(kNextTabKey.name));
     bindings.Set("settings_status", page.status);
     for (std::size_t at = 0; at < kRows; ++at) {
-        const SettingsRow& row = RowsOf(page.tab)[at];
         const std::string number = "_" + std::to_string(at);
+        const bool there = at < RowsOf(page.tab).size();
+        // A row left out is not laid out, so what it would say does not matter; its bindings must be there all the same.
+        const SettingsRow& row = RowsOf(page.tab)[there ? at : 0];
         const bool slider = row.kind == RowKind::Slider;
         bindings.Set("on" + number, focused == at);
         bindings.Set("name" + number, std::string(row.name));
         bindings.Set("value" + number, row.words(page.edited));
-        bindings.Set("choice" + number, !slider);
-        bindings.Set("arrows" + number, row.kind == RowKind::Choice);
-        bindings.Set("range" + number, slider);
+        bindings.Set("shown" + number, there);
+        bindings.Set("choice" + number, there && !slider);
+        bindings.Set("arrows" + number, there && row.kind == RowKind::Choice);
+        bindings.Set("range" + number, there && slider);
         const double share = slider ? (page.edited.*row.range.value - row.range.minimum) / (row.range.maximum - row.range.minimum) : 0.0;
         bindings.Set("share" + number, std::clamp(share, 0.0, 1.0));
     }
@@ -246,7 +272,8 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 
 // 適用 puts the choice in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
 // VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay; the
-// sensitivity: ReadControls; the developer mode: the game screen's console, DeveloperConsole.hpp) and saves it.
+// mouse: ReadControls; the volume and the picture: SettingsInForce.hpp; the developer mode: the game screen's console,
+// DeveloperConsole.hpp) and saves it.
 void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
            K::MessageWriter<W::SetWindowMode>& mode) {
     // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical
@@ -272,12 +299,13 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::Res<U
     // Nothing the player could see to change.
     if (root == nullptr || !root->shown) return {};
     SettingsPage& page = state.Get();
-    const SettingsTab before = page.tab;
+    // What is pressed is of the tab shown, whichever is next.
+    SettingsTab next = page.tab;
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
-        const std::optional<std::size_t> row = RowOf(action->element);
+        const std::optional<std::size_t> row = RowOf(page.tab, action->element);
         for (std::size_t tab = 0; tab < kTabs.size(); ++tab) {
-            if (id == kTabs[tab].action) page.tab = static_cast<SettingsTab>(tab);
+            if (id == kTabs[tab].action) next = static_cast<SettingsTab>(tab);
         }
         // A slider's row takes the focus by a press, and nothing else.
         if (id == "pvp.settings_row" && row && RowsOf(page.tab)[*row].kind != RowKind::Slider) Turn(page, *row, 1);
@@ -288,13 +316,14 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::Res<U
         if (id == "pvp.apply") Apply(page, settings.Get(), *file, *fit, resize, mode);
         if (id == "pvp.settings_back") page.closing = true;
     }
-    const std::optional<std::size_t> focused = FocusedRow(*root);
+    const std::optional<std::size_t> focused = FocusedRow(page.tab, *root);
     const int turned = static_cast<int>(input->adjustNextPressed) - static_cast<int>(input->adjustPreviousPressed);
     if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);
-    if (keys->JustPressed(kPreviousTabKey.key)) page.tab = Beside(page.tab, -1);
-    if (keys->JustPressed(kNextTabKey.key)) page.tab = Beside(page.tab, 1);
+    if (keys->JustPressed(kPreviousTabKey.key)) next = Beside(next, -1);
+    if (keys->JustPressed(kNextTabKey.key)) next = Beside(next, 1);
     if (page.closing) return {};
-    if (page.tab != before) {
+    if (next != page.tab) {
+        page.tab = next;
         // The page put again: the focus is world_ui's to give.
         PutPage(roots, page);
         return {};

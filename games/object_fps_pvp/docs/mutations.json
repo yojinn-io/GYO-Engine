@@ -15874,8 +15874,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "            settings.mouseSensitivity = data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
-   "replace": "            (void)data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "find": "        settings.mouseSensitivity = PositiveOrOne(root, \"mouseSensitivity\");\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-roundtrip"
@@ -15887,8 +15887,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "turned <= 0)",
-   "replace": "turned < 0)",
+   "find": "if (!std::isfinite(taken) || taken <= 0)",
+   "replace": "if (!std::isfinite(taken) || taken < 0)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-bad"
@@ -15965,8 +15965,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "if (!std::isfinite(turned) || turned <= 0)",
-   "replace": "if (turned <= 0)",
+   "find": "if (!std::isfinite(taken) || taken <= 0)",
+   "replace": "if (taken <= 0)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-bad"
@@ -20479,8 +20479,8 @@
     "pvp-settings-page-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "    if (page.tab != before) {",
-   "replace": "    if (false && page.tab != before) {",
+   "find": "        page.tab = next;\n        // The page put again: the focus is world_ui's to give.\n        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.tab = next;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings page: Q and E*",
    "expect": "pvp-settings-tab-focus"
@@ -20505,8 +20505,8 @@
     "pvp-settings-page-declaration 4.4"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_settings.json",
-   "find": "         \"text\": {\"binding\": \"value_2\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_2\"}},\n",
-   "replace": "         \"text\": {\"binding\": \"value_2\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_2\"}},\n",
+   "find": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "replace": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_4\"}},\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the developer mode*",
    "expect": "pvp-settings-developer-click"
@@ -20991,6 +20991,110 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-settings-volume-once",
+   "what": "the volume is given at the start only",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "    if (volume.Read().given == settings->masterVolume) return {};",
+   "replace": "    if (volume.Read().given) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the volume is in force*",
+   "expect": "pvp-settings-volume-silent"
+  },
+  {
+   "id": "pvp-settings-volume-past-one",
+   "what": "a volume past 1 is read",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "settings.masterVolume >= 0 && settings.masterVolume <= 1",
+   "replace": "settings.masterVolume >= 0",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the picture, the volume*",
+   "expect": "pvp-settings-items-bad"
+  },
+  {
+   "id": "pvp-settings-picture-kept",
+   "what": "anti-aliasing turned off stays on the cameras",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "            if (msaa != nullptr) commands.Remove<R::Msaa>(camera);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-plain"
+  },
+  {
+   "id": "pvp-settings-picture-samples-once",
+   "what": "the samples of a camera that has some do not change",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "msaa == nullptr || msaa->samples != wanted",
+   "replace": "msaa == nullptr",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-changed"
+  },
+  {
+   "id": "pvp-settings-picture-curve",
+   "what": "the brightness brings the default curve",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "            commands.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});\n",
+   "replace": "            commands.Insert(camera, R::Tonemapping{});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-curve"
+  },
+  {
+   "id": "pvp-settings-samples-any",
+   "what": "any number of samples is read",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), settings.antiAliasing) == kAntiAliasing.end()) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the picture, the volume*",
+   "expect": "pvp-settings-items-bad"
+  },
+  {
+   "id": "pvp-settings-invert-ignored",
+   "what": "the inversion is not given to the controls",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale",
+   "replace": "settings->mouseVerticalScale",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the scale and the inversion*",
+   "expect": "pvp-settings-vertical-turn"
+  },
+  {
+   "id": "pvp-settings-rows-left-out-focused",
+   "what": "a row the tab does not have is still there for the keys and the pointer",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "bindings.Set(\"shown\" + number, there);",
+   "replace": "bindings.Set(\"shown\" + number, true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-rows"
   }
  ]
 }

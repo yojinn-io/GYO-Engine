@@ -59,6 +59,8 @@ struct ControlsFrame final {
     GYO::Engine::Math::Vec2 motion{};
     // The player's sensitivity in force: a count turns the view by MouseRadiansPerCount times this.
     float mouseSensitivity = 1.0F;
+    // The turn up and down as a multiple of the turn to the sides; negative: the other way.
+    float mouseVertical = 1.0F;
 };
 
 // What the step input is made of (the World's PlayerInput carries the same fields).
