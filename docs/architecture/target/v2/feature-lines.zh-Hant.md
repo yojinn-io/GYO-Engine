@@ -390,7 +390,7 @@
 ├─ 排隊
 │  └─ 安全屋的 Goxel 圖（使用者做；S2 開工前提醒）
 └─ 更後面
-   ├─ 正式地圖的天空 HDRI（Poly Haven CC0，正式地圖那一期）｜2026-12-10 選定 `kloofendal_28d_misty_puresky`，兩張 4k（另一張 misty_pines）已在主 checkout `build/art-source/object_fps_pvp/sky/`；EV1 那一批（`v8-arch-gyo2-1210-sky-hdr-into-assets-at-ev1`）：產品相機掛 `Skybox`＋`EnvironmentMapLight`，使用者在遊戲裡切換確認後，只把選定的一張放進 `assets/object_fps_pvp/`，加三份 `ibl` recipe、登記 `asset_catalog.json`、`LICENSES/SOURCES.zh-Hant.md` 一列；沒選的那張不進 git
+   ├─ 正式地圖的天空（Poly Haven CC0）｜第 1 個 PR `-sky`：三張 `kiriyu_*` 抬頭看得到 `kloofendal_28d_misty_puresky`（2k，`v8-product-pvp-map-sky-asset-2k`）；使用者在遊戲裡看過後，再定要不要換張或改 4k。第 2 個 PR `-light`（`EnvironmentMapLight` 與另外兩份 `ibl`）等第 1 個合併且使用者看過；宣告 `pvp-map-sky-declaration.zh-Hant.md`
    ├─ 場景物件：Goxel 方塊模型 → Blender 轉 FBX（Q3 B）
    ├─ 角色與怪物：Blender 低多邊形、要骨架（Q3 B）；第一隻怪物 Hooded spirits（Q4 A）
    ├─ CG：2D 圖＋即時過場（Q1 A＋B）

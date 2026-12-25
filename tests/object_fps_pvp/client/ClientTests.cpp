@@ -12302,13 +12302,34 @@ TEST_CASE("client: sky: without skies.json the presentation reads, told once; a 
     CHECK_MESSAGE(error.find("skies/skies.json") != std::string::npos, "[pvp-sky-file-wrong] " << error);
 }
 
-// The arenas without a floor of their own to look at (the sky would show under the feet) and the trial map have none.
-TEST_CASE("client: sky: every sky a shipped arena names is there; the arenas that draw no floor name none") {
+// Both ways to lose the sky look like an arena that has none: an arena that names none, and an image the catalog does not
+// have. The arenas without a floor of their own to look at (the sky would show under the feet) and the trial map have none.
+TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its image is the catalog's; the arenas that draw no floor name none") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     const PW::GameContent& content = *ShippedContent();
     CHECK_MESSAGE(object_fps_pvp::present::SkyProblems(content.arenas, presentation->skies).empty(), "[pvp-sky-shipped]");
+    for (const char* id : {"kiriyu_extraction_250m", "kiriyu_incident_250m", "kiriyu_town_graybox"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        CAPTURE(sky.id);
+        const GYO::Engine::Asset::CatalogEntry* image = nullptr;
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == sky.image) image = &entry;
+            }
+        }
+        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << sky.image);
+        CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
+        CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
+    }
     for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "safehouse_team"}) {
         CAPTURE(id);
         const auto arena = content.FindArena(id);

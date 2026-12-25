@@ -3,7 +3,7 @@
 
 2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。基底 master `913374e14`，行號都以它為準。
 
-**狀態：第 1 個 PR（`-sky`）已核准動工，範圍照宣告 `59eed13c1`。** 使用者 2026-12-26 在主會話回答，原話「照建議，天空先做、光之後再做，怪物走門延後」，即 Q1＝A（決定代號 `v8-product-pvp-map-sky-q1-a`）。第 2 個 PR（`-light`）等第 1 個合併、使用者看過天空後，補細節再請核准。Q2 等使用者在遊戲裡選定天空後再問。設計與第 9 節的自判項，主會話 2026-12-26 審過、同意。
+**狀態：第 1 個 PR（`-sky`）已核准動工，範圍照宣告 `59eed13c1`。** 使用者 2026-12-26 在主會話回答，原話「照建議，天空先做、光之後再做，怪物走門延後」，即 Q1＝A（決定代號 `v8-product-pvp-map-sky-q1-a`）。第 2 個 PR（`-light`）等第 1 個合併、使用者看過天空後，補細節再請核准。**天空資料**：使用者 2026-12-26 決定先把 `kloofendal` 的 2k 放進這個 PR，原話「照建議，天空圖先放進專案」（`v8-product-pvp-map-sky-asset-2k`）；要不要換另一張或改 4k，等使用者在遊戲裡看過再問（Q2）。設計與第 9 節的自判項，主會話 2026-12-26 審過、同意。
 
 路徑省略 `games/object_fps_pvp/`；資料在 `assets/object_fps_pvp/`；`render/`＝`engine/modules/render/include/engine/render/`。
 
@@ -180,7 +180,8 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 - `kloofendal` 用 2k，和建議的出貨狀態一致；使用者看到的就是之後放進 repo 的樣子。`misty_pines` 用 4k，因為縮小會糊掉樹枝。
 - 兩份由同一個 commit 的內容，加上未進 git 的 `.hdr`，用 `build/assemble_runtime.py`（它已有 `--assets`、`--processors`、`--stage`）組出來。
 - 要換成 `misty_pines` 時，關掉遊戲，用另一份內容再開。切換要重開遊戲，不是按一個鍵。
-- 使用者選定後，才在最後一個 commit 放 `.hdr`、`.ibl`、catalog、`skies.json`、三張 arena 的 `sky` 與 `SOURCES` 一列。在那之前，分支上的程式沒有任何天空資料，遊戲和現在一樣。push 前用 `git log --stat` 確認歷史裡只有一張 `.hdr`。
+- 天空資料自成一個 commit：`.hdr`、`.ibl`、catalog、`skies.json`、三張 arena 的 `sky`、`SOURCES` 一列與 S10 的出貨內容檢查。原本等使用者在遊戲裡選定才放；使用者 2026-12-26 改為先放 `kloofendal` 2k（決定代號見開頭的狀態）。push 前用 `git log --stat` 確認歷史裡只有一張 `.hdr`。
+- **換圖只改資料**：換掉 `skies/kiriyu_mist.hdr`，改 4k 時把 `kiriyu_mist_sky.ibl` 的 `size` 改成 1024，`SOURCES` 的那一列跟著改；亮度與方向在 `skies.json`。程式與測試不寫圖名、大小、亮度或方向。
 
 **配方的數目**：決定寫的是三份 `ibl`。這個 PR 只放天空那一份；diffuse、specular 兩份跟著第 2 個 PR，否則會有 16.8 MB 沒有人用的檔進安裝檔。`.hdr` 只有一份，兩個 PR 共用。Q1 選 B 時三份一起放。
 
@@ -241,11 +242,11 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 | S7 | 沒有 `sky` 的 arena：沒有天空、清除色是 `kSky`（和現在一樣） | client 測試 |
 | S8 | 圖讀取失敗：遊戲照樣開始，用清除色，警告剛好一次 | client 測試 |
 | S9 | 從沒有天空的一段走到有天空的一段，天空跟著換；反過來也是 | client 測試 |
-| S10 | 出貨內容：三張 `kiriyu_*` 都有 `sky` 且 id 存在，每個 `skies[].image` 在 catalog 裡是 `image`（這兩項要有資料才驗得到，和資料同一個 commit 加）；訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
+| S10 | 出貨內容：三張 `kiriyu_*` 都有 `sky` 且 id 存在，每個 `skies[].image` 在 catalog 裡是 `image`（這兩項和資料同一個 commit 加）；訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
 
 - 天空畫得對不對（方向、位置、透明物在前）由引擎的 `sdl_gpu.environment` 守，遊戲不重複。
 - **動工後的第 1 步的結果**（2026-12-26，先讀程式，再由測試 S8 在 Mac 上實際跑過，一致）：沒有烘過的 `.ibl` 是**失敗**，不是一直等，所以不碰第 7 節停止條件 5。沒有 loader 的資產，只有它的（type, format）先用 `Preregister` 登記過才會等（`engine/modules/asset/src/AssetStore.cpp:700-713` 的 `Judge`），而遊戲、`world_asset` 與遊戲的測試都沒有人登記。失敗算載入完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:68-79`）。S4 仍用測試自己做的小 cube（KTX2，一面 1 個 texel），S8 直接用沒有烘過的 `.ibl`。
-- **分支上先放一份空的 `skies/skies.json`**（`"skies": []`）並登記 catalog：這個檔不在時會說一次 `leftOut`，而出貨內容不可以有 `leftOut`（既有測試 `[sound-abandoned-none]`）。裡面沒有天空，也沒有原檔。
+- **分支上先放一份空的 `skies/skies.json`**（`"skies": []`）並登記 catalog：這個檔不在時會說一次 `leftOut`，而出貨內容不可以有 `leftOut`（既有測試 `[sound-abandoned-none]`）。放天空資料的那個 commit 才填進內容。
 - **讀取放在 `present/Skies.{hpp,cpp}`**（第 3.3 節寫的是全放 `SkyView`）：同其他畫面設定檔（`DoorPicture` 等）的分法，讀取與查找不需要 render，`SkyView` 只剩請求圖與做出 `Skybox`。
 - 新的 client 測試會讓 `client.6` 變長；分段由 #603 重切，跟上後再看要不要動。
 - 既有判定的改動：預期沒有。
@@ -309,7 +310,7 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 
 ### Q2 天空的原檔用多大的放進 repo？
 
-**什麼時候問**：使用者在遊戲裡選定天空之後（主會話 2026-12-26）。動工不等這題。
+**什麼時候問**：使用者在遊戲裡看過天空之後（主會話 2026-12-26）。現在先放 A 的 2k（使用者同日決定，`v8-product-pvp-map-sky-asset-2k`），合併不等這題。
 
 - **(a) 什麼事**：同一張卡，你在遊戲裡選定天空之後，把那一張放進 repo 的時候。
 - **(b) 現在**：兩張 4k 原檔都在 repo 外面。
