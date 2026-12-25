@@ -12609,7 +12609,9 @@ TEST_CASE("client: rooms: the loading page's words") {
     REQUIRE(Canvas(setup) == "loading");
     CHECK_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-loading-map] " << setup.Binding("map"));
     CHECK_MESSAGE(setup.Binding("mode") == "シングルプレイ・制限時間 15 分", "[pvp-loading-map] " << setup.Binding("mode"));
-    CHECK_MESSAGE(PageBinding(setup, "loading", "has_map") == "true", "[pvp-loading-map]");
+    // (read without waiting for the document to be laid out: the loading may be over by then)
+    const auto* page = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    CHECK_MESSAGE((page != nullptr && page->Find("has_map") != nullptr && std::get<bool>(*page->Find("has_map"))), "[pvp-loading-map]");
     std::set<std::string> shares;
     double last = 0.0;
     bool told = true;
