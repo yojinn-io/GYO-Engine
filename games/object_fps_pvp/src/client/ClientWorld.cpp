@@ -108,6 +108,7 @@
 #include <numbers>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -2183,18 +2184,26 @@ bool GameShowsNow(K::Res<GameReadiness> readiness, K::Res<ClientView> sim) { ret
 std::string_view LoadingCanvas(const DeparturePhase& departure) { return departure.over ? "departing" : "loading"; }
 
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
-// layer; nothing while none is asked for.
+// layer; nothing while none is asked for. And whether there is anything to outline, for the console to say.
 K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
                              K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
-                             K::Query<K::Write<R::Shape2d>> shapes) {
+                             K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<CheckTargets> there) {
     constexpr float kThickness = 1.5F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
     std::vector<OccluderBox> boxes;
+    CheckTargets found;
     if (ShowsCheck(*settings, *rights, &ClientSettings::showHitShapes)) {
         targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) { boxes.push_back(BoxOf(id, target)); });
+        found.hitShapes = !boxes.empty() || !characters->shapes.empty();
     }
-    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, interactables->things, card->target);
+    std::span<const InteractableSnapshot> usable;
+    if (ShowsCheck(*settings, *rights, &ClientSettings::showInteractables) && interactables->things) {
+        usable = *interactables->things;
+        found.interactables = !usable.empty();
+    }
+    there.Get() = found;
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, usable, card->target);
     const C::CameraView* world = views.Get<C::CameraView>(kCamera);
     const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;

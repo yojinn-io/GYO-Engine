@@ -20434,6 +20434,45 @@
    "expect": "pvp-console-focus"
   },
   {
+   "id": "pvp-console-nothing-not-said",
+   "what": "a check turned on with nothing to outline says nothing",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-nothing"
+  },
+  {
+   "id": "pvp-console-nothing-always-said",
+   "what": "a check turned on says there is nothing to outline though there is",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (there) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
+   "id": "pvp-console-nothing-too-early",
+   "what": "the usable things not gathered yet are taken for none",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "&ClientSettings::showInteractables) && interactables->things) {\n        usable = *interactables->things;\n",
+   "replace": "&ClientSettings::showInteractables)) {\n        if (interactables->things) usable = *interactables->things;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
    "id": "pvp-console-interactables-not-sent",
    "what": "the picture never carries the things the interaction key can use",
    "guards": [

@@ -8,6 +8,7 @@
 #include "client/ScreenBuilds.hpp"
 #include "client/SystemMounts.hpp"
 #include "gyo/GameConfig.hpp"
+#include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/base/Log.hpp"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -52,6 +54,7 @@ struct ConsoleState final {
     ConsoleLine line;
     std::string composition;  // what an input method composes now
     ConsoleHistory history;
+    std::vector<ConsoleVariable> asked;  // the checks turned on, not answered yet whether there is anything to outline
 };
 
 Ui::UiBindings Shown(const ConsoleState& console) {
@@ -88,7 +91,9 @@ bool PressInConsole(const I::KeyboardInput& key, const DeveloperRights& rights, 
     case I::KeyCode::Enter:
     case I::KeyCode::NumpadEnter:
         if (key.repeat || line.Text().empty()) return false;
-        RunConsoleLine(console.registry, rights, line.Text(), settings, console.log);
+        if (const ConsoleVariable* on = RunConsoleLine(console.registry, rights, line.Text(), settings, console.log); on != nullptr && on->check) {
+            console.asked.push_back(*on);
+        }
         console.history.Add(line.Text());
         line.Set({});
         return true;
@@ -157,6 +162,27 @@ K::SystemResult TypeInConsole(K::MessageReader<I::KeyboardInput> keys, K::Messag
     if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings.Get() = Shown(console);
     return {};
 }
+struct TypeInConsoleSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.TypeInConsole";
+};
+
+// A check just turned on where the game has nothing for it: said once it is known, which is a frame or more after the
+// line (ShowOutlines looks at the end of a frame, and the Sim World gathers the usable things only when asked).
+K::SystemResult SayNothingToShow(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<CheckTargets> targets,
+                                 K::Res<InterfaceLines> lines, K::ResMut<ConsoleState> state, K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (state.Read().asked.empty()) return {};
+    ConsoleState& console = state.Get();
+    std::erase_if(console.asked, [&](const ConsoleVariable& variable) {
+        if (!ShowsCheck(*settings, *rights, variable.value)) return true;  // turned off again
+        const std::optional<bool> there = (*targets).*variable.check->there;
+        if (there == false) {
+            if (auto text = present::Say(lines->lines, variable.check->nothing, {})) console.log.Print(std::move(*text));
+        }
+        return there.has_value();
+    });
+    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings.Get() = Shown(console);
+    return {};
+}
 
 } // namespace
 
@@ -186,12 +212,15 @@ void BuildDeveloperConsole(O::WorldSetup& setup) {
     r.Resource<ConsoleState>({.name = "object_fps_pvp.ConsoleState"});
     r.Resource<DeveloperRights>({.name = "object_fps_pvp.DeveloperRights"});
     r.Resource<ShownInteractables>({.name = "object_fps_pvp.ShownInteractables"});
+    r.Resource<CheckTargets>({.name = "object_fps_pvp.CheckTargets"});
     // Not once the own player has set off (its departure closes the page too: ClosesOnDeparture).
     r.AddSystem<&OpenConsole>(InUpdate("object_fps_pvp.OpenConsole", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     r.AddSystem<&EnterConsole>(OnState("object_fps_pvp.EnterConsole", SM::EnterScheduleName(GamePage::Console)));
     r.AddSystem<&StopTyping>(OnState("object_fps_pvp.StopTyping", SM::ExitScheduleName(GamePage::Console)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitConsole", SM::ExitScheduleName(GamePage::Console)));
-    r.AddSystem<&TypeInConsole>(InUpdate("object_fps_pvp.TypeInConsole", {}, {SM::InState<GamePage, GamePage::Console>()}));
+    r.AddSystem<&TypeInConsole>(InUpdate(std::string(TypeInConsoleSystem::kName), {}, {SM::InState<GamePage, GamePage::Console>()}));
+    r.AddSystem<&SayNothingToShow>(
+        InUpdate("object_fps_pvp.SayNothingToShow", {TypeInConsoleSystem{}}, {SM::InState<GamePage, GamePage::Console>()}));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ConsoleState console;
         console.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.console"));
@@ -200,6 +229,7 @@ void BuildDeveloperConsole(O::WorldSetup& setup) {
         world.SetResource(std::move(console));
         world.SetResource(DeveloperRights{});
         world.SetResource(ShownInteractables{});
+        world.SetResource(CheckTargets{});
         return {};
     });
 }

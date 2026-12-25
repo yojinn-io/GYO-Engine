@@ -39,6 +39,12 @@ TEST_CASE("client: console: a name alone prints its variable, with a value sets 
     CHECK_MESSAGE(console.settings.developerMode, "[pvp-console-set]");
 }
 
+TEST_CASE("client: console: the help of the hit shapes says whose they are") {
+    Console console;
+    const std::string help = console.Run("help show_hitboxes");
+    CHECK_MESSAGE((help.find("ほかのプレイヤーと的") != std::string::npos && help.find("自分には出ない") != std::string::npos), "[pvp-console-help-whose] " << help);
+}
+
 TEST_CASE("client: console: a value that is none, a name that is none and an empty line change nothing") {
     Console console;
     console.settings.showHitShapes = true;
