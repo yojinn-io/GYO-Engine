@@ -21,6 +21,7 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -49,6 +50,7 @@
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/asset/AssetId.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiText.hpp"
@@ -5992,7 +5994,28 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone, "[pvp-pack-still] nothing opened");
 }
 
-// A corpse searched (inventory-i4-ui declaration 4.4; its slots CorpseSlots, inventory-i4-corpse-search declaration 2): the
+namespace {
+// What the page is about (inv_page), and of a standing holder searched its title too.
+std::string LayoutOf(Setup& setup) {
+    const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+    return page == "standing" ? page + " " + PageBinding<std::string>(setup, "inv_standing_name").value_or("?") : page;
+}
+
+// The right column's title as laid out: the text of each element that may write it, one after another (one has a text at a time).
+std::string TitleDrawn(Setup& setup) {
+    std::string drawn;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        const auto* reads = setup.Client().Get<GYO::Engine::Ui::UiNodeReads>(entity);
+        if (node == nullptr || computed == nullptr || reads == nullptr || node->root != setup.Root() || !computed->shown) continue;
+        if (node->element->id == "inv_right_title" || node->element->id == "inv_standing_title") drawn += reads->text;
+    }
+    return drawn;
+}
+} // namespace
+
+// A corpse searched (inventory-i4-ui declaration 4.4; its slots its kind's, inventory-i4-corpse-search declaration 2): the
 // search's column shows the corpse's slots, its character's, each by its slot line, and what was revealed in them; no
 // head, a corpse being no item.
 TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them; the pack it wears is put on where one's own is worn, with all in it, one's own put down first") {
@@ -6033,7 +6056,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-i4u-search-corpse] its page opens");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
     const std::string searched = RowsOf(setup, "inv_opened");
@@ -6044,6 +6067,8 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_corpse_shown") == true && PageBinding<bool>(setup, "inv_wear_shown") == true), "[pvp-corpse-parts] a corpse's titles");
+    CHECK_MESSAGE(LayoutOf(setup) == "standing 死体", "[pvp-corpse-parts] and its name: " << LayoutOf(setup));
+    CHECK_MESSAGE(TitleDrawn(setup) == "死体", "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 8).
     const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
@@ -10253,7 +10278,8 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
     TapE(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E opens the inventory");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == kChest; }), "[pvp-chest-opens] and the same press searches it");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("chest"); }), "[pvp-chest-title] its page says so");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-chest-title] its page says so: " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return TitleDrawn(setup) == "宝箱"; }), "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // Its second item (25 nails) shows once it is revealed, its third (35) not yet.
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-chest-opens] what is revealed shows: " << RowsOf(setup, "inv_opened"));
@@ -10271,13 +10297,13 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
 
 namespace {
 
-// The inventory page's layouts (inv_page) over the next frames, each named once as it changes; a frame without the page
+// The inventory page's layouts (LayoutOf) over the next frames, each named once as it changes; a frame without the page
 // is none.
 void PagesOver(Setup& setup, const int frames, std::vector<std::string>& pages) {
     for (int i = 0; i < frames; ++i) {
         setup.Frame();
         if (PageOf(setup) != "inventory") continue;
-        const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+        const std::string page = LayoutOf(setup);
         if (pages.empty() || pages.back() != page) pages.push_back(page);
     }
 }
@@ -10312,6 +10338,60 @@ void PutMore(K::World& match, const K::EntityId pack, const K::EntityId id = 7'4
 
 } // namespace
 
+// Another thing to search is data alone (container-on-object declaration 0): a scene's object with a name, and the name's
+// line. In the multiplayer game and in the single player's.
+TEST_CASE("client: a chest whose data names it a fridge is searched under that title, by its line; its line not written, under none") {
+    const auto writeLine = [](PC::PresentationContent& presentation) { presentation.lines.holders.emplace("fridge", "冷蔵庫"); };
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (written) setupPresentation = writeLine;
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}, "fridge"));
+        setupPresentation = nullptr;
+        setup.Shown();
+        LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
+        REQUIRE(FocusOn(setup, kChest));
+        CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{written ? "standing 冷蔵庫" : "standing "}, "[pvp-holder-title]");
+        CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos, "[pvp-holder-title] and searched: " << RowsOf(setup, "inv_opened"));
+        if (!written) continue;
+        // The page asks what it has, not what it is: no chest any more, then without a name.
+        const std::size_t cells = ListBinding(setup, "inv_opened")->items.size();
+        setup.Sim().Remove<PW::LootChest>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing 冷蔵庫" && ListBinding(setup, "inv_opened")->items.size() == cells && cells == 12U), "[pvp-container-page] " << LayoutOf(setup));
+        setup.Sim().Remove<PW::DisplayName>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing " && ListBinding(setup, "inv_opened")->items.size() == cells), "[pvp-container-page] " << LayoutOf(setup));
+    }
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
+    auto content = std::make_shared<PW::GameContent>(*ChestContent(ChestObject(601, {0.0F, 0.0F, 0.0F}, "known_crate", 12, "fridge")));
+    // A safehouse whose players do not wear the save's items: where they do, E searches nothing.
+    std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = sim::CarriedEntry::None;
+    setupPresentation = writeLine;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                nullptr, content);
+    setupPresentation = nullptr;
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody body = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    // The scene's own object (a number the safehouse's scene does not have), 1 m ahead of where the player stands (its box's middle 0.3 m up), 25 nails in its last slot.
+    const K::EntityId fridge = PW::SceneEntity(601);
+    REQUIRE(PW::PutScene(content->scenes[0], solo) == std::vector<K::EntityId>{fridge});
+    solo.Insert(fridge, PW::ChestFilled{});
+    solo.GetMut<GYO::Engine::Transform::Transform>(fridge)->translation = body.feet + Math::Vec3{std::sin(body.yaw), 0.3F, std::cos(body.yaw)};
+    const K::EntityId nails = 6'700'001;
+    solo.Insert(nails, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nail_ammo")});
+    solo.Insert(nails, PW::ItemIn{fridge, 12});
+    solo.Insert(nails, PW::Stack{25});
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, (std::atan2(1.6F - 0.3F, 1.0F) - body.pitch) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 冷蔵庫"; }), "[pvp-holder-title] the single player's: " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400), "[pvp-holder-title] its last slot shows");
+}
+
 // The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what
 // E was pressed at, and stays so. The Client knows that it searches only once the Match has said so.
 TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first frame is laid out for it, and stays so, whatever the latency") {
@@ -10329,7 +10409,7 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             setup.Shown();
             LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
             REQUIRE(FocusOn(setup, kChest));
-            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"chest"}, "[pvp-open-one-layout]");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 宝箱"}, "[pvp-open-one-layout]");
         }
         SUBCASE("a corpse, a pack beside it being searched") {
             Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
@@ -10356,7 +10436,7 @@ TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first 
             REQUIRE(FocusOn(setup, corpse));
             *match.GetMut<PW::Searching>(own) = PW::Searching{pack, 0};
             REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->holder == pack; }), "the premise: the pack is searched");
-            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"corpse"}, "[pvp-open-one-layout] not the pack's before it");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"standing 死体"}, "[pvp-open-one-layout] not the pack's before it");
         }
     }
 }
@@ -10512,7 +10592,7 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
         const K::EntityId own = PW::OwnPlayer(setup.Sim());
         LookDownAt(setup, own, 0.3F);
         REQUIRE(FocusOn(setup, kChest));
-        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"chest"});
+        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"standing 宝箱"});
         REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->next == 0U; }, 900));
         setup.Frames(3);
         const std::string all = RowsOf(setup, "inv_opened");
@@ -10524,7 +10604,7 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
         ClosePage(setup);
         REQUIRE(TurnTo(setup, match, own, 0.0F));
         REQUIRE(FocusOn(setup, kChest));
-        CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"chest"}, "[pvp-opened-again] without a round trip");
+        CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"standing 宝箱"}, "[pvp-opened-again] without a round trip");
         CHECK_MESSAGE(RowsOf(setup, "inv_opened") == all, "[pvp-opened-again] all of it at once");
     }
 }
@@ -10700,7 +10780,7 @@ TEST_CASE("client: opened: E at a chest while a pack beside it is searched still
         PagesOver(setup, 1, pages);
         goesOn = goesOn && match.Get<PW::Searching>(own)->holder == kChest;
     }
-    CHECK_MESSAGE((goesOn && pages == std::vector<std::string>{"chest"}), "[pvp-opened-not-stopped]");
+    CHECK_MESSAGE((goesOn && pages == std::vector<std::string>{"standing 宝箱"}), "[pvp-opened-not-stopped]");
 }
 
 // Dead with it open, the page closes and it is forgotten: in the next life the Match searching it again (as if E had been
@@ -12182,7 +12262,7 @@ TEST_CASE("client: inventory: in a window of any shape the page is over all of i
         TapE(setup);
         REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
         setup.Frames(3);
-        REQUIRE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("corpse"));
+        REQUIRE(LayoutOf(setup) == "standing 死体");
         REQUIRE(PageBinding<bool>(setup, "inv_search_running") == true);
         CheckInEachWindow(setup);
     }

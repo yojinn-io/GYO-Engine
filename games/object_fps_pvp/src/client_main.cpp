@@ -734,6 +734,10 @@ int main(int argc, char** argv) {
         for (const std::string& left : PC::LeftOutSlotLines(*game, presentation->lines)) {
             Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
         }
+        // What a standing holder is called (container-on-object declaration 2.5).
+        for (const std::string& left : PC::LeftOutHolderLines(*game, presentation->lines)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
         if (presentation->inventory.layout) {
             for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->inventory.layout)) {
                 Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/inventory.json " + left);

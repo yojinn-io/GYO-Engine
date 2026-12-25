@@ -537,12 +537,16 @@
       "type": "enum",
       "values": [
         "worn",
-        "corpse",
-        "chest",
+        "standing",
         "ground",
         "stash"
       ],
       "preview": "worn"
+    },
+    {
+      "id": "inv_standing_name",
+      "type": "string",
+      "preview": ""
     },
     {
       "id": "inv_worn_shown",
@@ -925,8 +929,7 @@
                   "binding": "inv_page",
                   "cases": {
                     "worn": "装備",
-                    "corpse": "バックパック",
-                    "chest": "バックパック",
+                    "standing": "バックパック",
                     "ground": "バックパック",
                     "stash": "バックパック"
                   }
@@ -1062,8 +1065,7 @@
                   "binding": "inv_page",
                   "cases": {
                     "worn": "バックパック",
-                    "corpse": "死体",
-                    "chest": "宝箱",
+                    "standing": "",
                     "ground": "地面の物",
                     "stash": "倉庫"
                   }
@@ -1075,6 +1077,42 @@
               },
               "horizontal_align": "left",
               "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "inv_standing_title",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1036,
+                  60
+                ],
+                "size_delta": [
+                  392,
+                  48
+                ]
+              },
+              "text": {
+                "binding": "inv_standing_name"
+              },
+              "point_size": 34,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
             },
             {
               "type": "panel",

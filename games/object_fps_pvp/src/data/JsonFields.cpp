@@ -1,5 +1,6 @@
 #include "data/JsonFields.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -146,6 +147,12 @@ std::string PlainFileName(const Json::Value& value, const std::string_view what)
         throw std::runtime_error(std::string{what} + " is not a plain file name: " + name);
     }
     return name;
+}
+
+bool IsLineName(const std::string_view name) noexcept {
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](const char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
 }
 
 std::vector<std::string> ParseFileList(const std::string_view text, const std::string_view member, const std::string_view noun,

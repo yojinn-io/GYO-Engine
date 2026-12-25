@@ -45,6 +45,9 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 [[nodiscard]] std::string ContentPath(const GYO::Engine::Json::Value& value, std::string_view what);
 // A plain file name next to the file that names it (not empty, "." or "..", without '/', '\\' or ':').
 [[nodiscard]] std::string PlainFileName(const GYO::Engine::Json::Value& value, std::string_view what);
+// Whether a name can be the last part of a line's id (ui/lines.json slot.<name>, holder.<name>): not empty, of a to z,
+// 0 to 9 and _.
+[[nodiscard]] bool IsLineName(std::string_view name) noexcept;
 // A list of content files (version 1: { member: [plain file name...] }, at least one), its errors in the words given:
 // e.g. ParseFileList(text, "team_rules", "team rule", "a team rule file"). Throws as the readers above.
 [[nodiscard]] std::vector<std::string> ParseFileList(std::string_view text, std::string_view member, std::string_view noun,

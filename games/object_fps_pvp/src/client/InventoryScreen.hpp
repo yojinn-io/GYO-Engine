@@ -71,7 +71,6 @@ struct Opened final {
 inline void HideSearched(InventorySnapshot& inventory) {
     inventory.searching = {};
     inventory.searched.clear();
-    inventory.corpse = inventory.chest = false;
 }
 
 // Frame World: the types (in every screen, with the other Frame types) and the pages' Systems (the game screen).

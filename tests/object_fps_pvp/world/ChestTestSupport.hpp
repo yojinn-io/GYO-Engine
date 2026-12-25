@@ -28,11 +28,13 @@ inline constexpr const char* kKnownTable = R"({"version": 1, "id": "known_crate"
     {"rolls": [1, 1], "entries": [{"weight": 1, "item": "nail_ammo", "count": [35, 35]}]},
     {"rolls": [1, 1], "entries": [{"weight": 1, "item": "pack_basic"}]}]})";
 
-// One chest of a scene file: 1 m wide, 0.6 m high and deep, at the place, facing yaw 0.
-inline std::string ChestObject(const std::uint32_t id, const Math::Vec3 at, const std::string& table, const std::uint32_t slots) {
+// One chest of a scene file: 1 m wide, 0.6 m high and deep, at the place, facing yaw 0; name: its name (empty: not
+// written).
+inline std::string ChestObject(const std::uint32_t id, const Math::Vec3 at, const std::string& table, const std::uint32_t slots,
+                               const std::string& name = {}) {
     return R"({"id": )" + std::to_string(id) + R"(, "set": "chests", "data": {"at": [)" + std::to_string(at.x) + ", " + std::to_string(at.y) + ", " +
            std::to_string(at.z) + R"(], "yaw": 0.0, "size": [1.0, 0.6, 0.6], "color": [0.4, 0.3, 0.2], "slots": )" + std::to_string(slots) +
-           R"(, "table": ")" + table + R"("}})";
+           R"(, "table": ")" + table + R"(")" + (name.empty() ? std::string() : R"(, "name": ")" + name + R"(")") + "}}";
 }
 
 // The shipped content with the tests' table after the shipped ones and the first arena's scene the objects.
@@ -50,7 +52,9 @@ inline std::shared_ptr<const PW::GameContent> ChestContent(const std::string& ob
     return copy;
 }
 
-// ... one chest (kChest) of the tests' table at the place.
-inline std::shared_ptr<const PW::GameContent> KnownChest(const Math::Vec3 at) { return ChestContent(ChestObject(501, at, "known_crate", 12)); }
+// ... one chest (kChest) of the tests' table at the place, of the name.
+inline std::shared_ptr<const PW::GameContent> KnownChest(const Math::Vec3 at, const std::string& name = {}) {
+    return ChestContent(ChestObject(501, at, "known_crate", 12, name));
+}
 
 } // namespace object_fps_pvp::test
