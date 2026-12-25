@@ -189,4 +189,6 @@ TEST_CASE("Focus card settings: the shipped file; without one, no card; each thi
     }
     const auto zero = ParseFocusCardSettings(settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": 0)"), error);
     CHECK_MESSAGE(zero.has_value(), "[pvp-focus-card-read] no gap: " << error);
+    const auto solid = ParseFocusCardSettings(settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1)"), error);
+    CHECK_MESSAGE(solid.has_value(), "[pvp-focus-card-read] the whole ring as strong: " << error);
 }
