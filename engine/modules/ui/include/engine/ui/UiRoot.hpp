@@ -205,6 +205,15 @@ struct UiPointerDefaults;
 // state.scaleFactor, then state.viewportPosition taken off. Not clamped to the viewport.
 [[nodiscard]] Math::Vec2 ToViewportPixels(const UiRootState& state, Math::Vec2 logicalPixels) noexcept;
 
+// The design canvas of the document root state shows in its viewport, as the layout fits it; none: no document is
+// spawned, or the viewport is not usable (no camera yet).
+[[nodiscard]] std::optional<UiCanvasFit> CanvasFitOf(const UiRootState& state) noexcept;
+
+// A position in logical pixels, as ToViewportPixels takes it, in design units from the top-left corner of the root's
+// canvas: where an author puts an element at the pointer (a tooltip, a dragged picture). It is the rect position of an
+// element directly in the canvas whose anchors are [0, 0]; other anchors count theirs from elsewhere. None as CanvasFitOf.
+[[nodiscard]] std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, Math::Vec2 logicalPixels) noexcept;
+
 // The canvas of document with this id; null when it has none.
 [[nodiscard]] const UiCanvas* FindCanvas(const UiDocument& document, std::string_view id) noexcept;
 

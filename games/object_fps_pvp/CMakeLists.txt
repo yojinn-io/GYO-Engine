@@ -41,6 +41,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Controls.cpp
     src/present/DoorPicture.cpp
     src/present/FocusCard.cpp
+    src/present/InteractHold.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
@@ -102,8 +103,11 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemContentJson.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
+    src/world/Loot.cpp
+    src/world/LootChests.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp
     src/world/Search.cpp

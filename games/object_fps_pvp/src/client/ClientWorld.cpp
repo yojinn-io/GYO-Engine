@@ -198,6 +198,8 @@ struct SimControls final {
     bool stale = true;
     std::uint32_t exitsAsked = 0;                // StepInput::exitsAsked as the steps have it
     std::uint64_t exitTick = 0;                  // ... since this step: the press went to it (or was dropped there)
+    std::uint32_t stopsAsked = 0;                // StepInput::stopsAsked as the steps have it
+    std::uint64_t stopTick = 0;                  // ... since this step
 };
 
 // The game's own numbers (not master's): 200 ms is four frames at 20 frames a second (taken here as the lowest rate
@@ -338,6 +340,8 @@ struct ClientHud final {
     // until its marker goes, though newer shots come).
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
+    // The hold's ring as its shape has it.
+    std::optional<float> ring;
     // Whether the focus card may show (ShowHud: an own player and no status in the way; ShowFocusCard reads it).
     bool cardShows = false;
 };
@@ -550,6 +554,31 @@ void Stroke(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indi
     for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) indices.push_back(base + i);
 }
 
+// The interaction key's hold: a ring around the crosshair, clockwise from the top as far as it has come, the rest faint.
+R::Shape2d HoldRing(const present::FocusCardSettings::Ring& ring, const std::optional<float> progress) {
+    // Straight strokes: enough of them that a ring of the HUD's size reads round.
+    constexpr std::uint32_t kStrokes = 48;
+    R::Shape2d shape;
+    if (!progress) return shape;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    const auto at = [&](const float share) {
+        const float angle = share * 2.0F * std::numbers::pi_v<float>;
+        return Math::Vec2{ring.radiusPixels * std::sin(angle), ring.radiusPixels * std::cos(angle)};
+    };
+    for (std::uint32_t i = 0; i < kStrokes; ++i) {
+        const float from = static_cast<float>(i) / kStrokes;
+        const float to = static_cast<float>(i + 1) / kStrokes;
+        const float done = std::clamp(*progress, from, to);
+        const auto stroke = [&](const float a, const float b, const float alpha) {
+            Stroke(shape.vertices, shape.indices, at(a), at(b), ring.thicknessPixels,
+                   R::Color8{byte(ring.color[0]), byte(ring.color[1]), byte(ring.color[2]), byte(alpha)});
+        };
+        if (done > from) stroke(from, done, 1.0F);
+        if (done < to) stroke(done, to, ring.restAlpha);
+    }
+    return shape;
+}
+
 // The hit marker: an X around the crosshair, four strokes out along the diagonals (none while it does not show).
 R::Shape2d HitMarkerShape(const present::HitFeedbackSettings::HitMarker& marker, const present::HitMarkerSample& sample) {
     R::Shape2d shape;
@@ -618,6 +647,42 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     return {};
 }
 
+// What E is pressed at: the focus, the containers on the ground, the own player's last pickup; and where the hold is said.
+struct HeldAt final {
+    using ParamFields = K::TypeList<K::Query<K::Read<ShownGroundItem>>, K::Query<K::Read<PW::PickupRecord>>, K::Res<InterfaceLines>, K::ResMut<FocusCard>>;
+    K::Query<K::Read<ShownGroundItem>> ground;
+    K::Query<K::Read<PW::PickupRecord>> pickups;
+    K::Res<InterfaceLines> lines;
+    K::ResMut<FocusCard> card;
+};
+
+// The line of what came of a hold.
+std::string HoldText(const present::InteractHold::Says said, const present::UiLines& lines) {
+    std::optional<std::string> text;
+    switch (said) {
+    case present::InteractHold::Says::Nothing: break;
+    case present::InteractHold::Says::Stopped: text = present::Say(lines, present::UiLine::HoldStopped, {}); break;
+    case present::InteractHold::Says::Gone: text = present::Say(lines, present::UiLine::RefusalGone, {}); break;
+    case present::InteractHold::Says::Failed: text = present::Say(lines, present::UiLine::HoldFailed, {}); break;
+    }
+    return text.value_or(std::string());
+}
+
+// What this frame's E asks (present::InteractHold), and the card told of the hold.
+present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, present::InteractHold::Frame frame, const K::EntityId own) {
+    if (const std::optional<K::EntityId> target = at.card.Read().target) {
+        const ShownGroundItem* item = at.ground.Get<ShownGroundItem>(*target);
+        frame.target = present::InteractHold::Target{*target, item != nullptr && item->searchable, item != nullptr && item->fits};
+    }
+    frame.lies = hold.Holding() && at.ground.Contains(*hold.Holding());
+    if (const PW::PickupRecord* record = at.pickups.Get<PW::PickupRecord>(own)) frame.pickedUpAt = record->tick;
+    const present::InteractHold::Asks asks = hold.Step(frame);
+    if (at.card.Read().hold != hold.Progress()) at.card->hold = hold.Progress();
+    std::string notice = HoldText(hold.Said(), at.lines->lines);
+    if (at.card.Read().notice != notice) at.card->notice = std::move(notice);
+    return asks;
+}
+
 // The frame's keys and mouse into the controls (the pointer, the view, the held keys, the presses), and the window
 // asked to lock and hide the cursor while the game has it. Main/PreUpdate after the input and window sets: the steps
 // of this frame run after it.
@@ -627,13 +692,15 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
                              K::Res<ClientSettings> settings, K::Res<GamePageRequest> pages,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
-                             K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
+                             HeldAt heldAt, K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
     // A new life of the own player (joined or respawned) faces its spawn (the user's decision,
     // v8-product-pvp-respawn-yaw-q1).
     c.ownLife = false;
+    K::EntityId own = 0;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
         if (owner.userId != user->userId) return;
+        own = id;
         if (id != c.facedPlayer || combat.lives != c.facedLife) {
             c.controls.Face(body.yaw, body.pitch);
             c.facedPlayer = id;
@@ -661,8 +728,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
-    // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
-    frame.interact = keys->JustPressed(kInteractKey.key) && !pages->Pending();
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -679,11 +744,21 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.motion = motion->delta;
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
     const bool before = c.controls.Captured();
+    // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
+    present::InteractHold::Frame hold;
+    hold.seconds = frame.seconds;
+    hold.pressed = keys->JustPressed(kInteractKey.key);
+    hold.held = keys->Pressed(kInteractKey.key);
+    hold.allowed = c.controls.TakesKeys(frame) && !pages->Pending() && c.ownLife;
+    hold.alive = c.ownLife;
+    const present::InteractHold::Asks asks = AskOfE(c.hold, heldAt, hold, own);
+    frame.interact = asks == present::InteractHold::Asks::Interact;
+    frame.pickUp = asks == present::InteractHold::Asks::PickUp;
     c.controls.Apply(frame);
     const bool focusLost = c.focused && !frame.focused;
     c.focused = frame.focused;
     c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;
-    c.interactPressed = frame.interact && before && c.controls.Captured();
+    c.interactPressed = frame.interact;
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
     c.discardPressed = keys->JustPressed(I::KeyCode::X);
@@ -714,6 +789,11 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules,
         state.exitsAsked = step.exitsAsked;
         state.exitTick = tick;
     }
+    const bool stops = step.stopsAsked != state.stopsAsked;
+    if (stops) {
+        state.stopsAsked = step.stopsAsked;
+        state.stopTick = tick;
+    }
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
         step.forward = step.right = 0.0F;
@@ -735,6 +815,8 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules,
     input.select = step.holster ? PW::kSelectDefaultWeapon : step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
+    input.Press(PW::kPressPickUp, step.pickUp);
+    input.Press(PW::kPressStopSearch, stops);
     if (step.drop) requests.dropAsked = true;
     // Readiness is not the player's input: stale controls keep it, and so do locked ones (the readiness to go on is
     // said only once set off).
@@ -1405,20 +1487,30 @@ K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, 
 // between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
 // Nothing while ShowHud has a status in the way (or no own player), while the inventory is open (the interaction key is
 // not the game's then: inventory-i4-ui declaration 9.2 (17)), nor without the settings (ui/focus_card.json not there).
-// Transform and GlobalTransform are written together (no parent).
+// Transform and GlobalTransform are written together (no parent). What came of the interaction key's hold stands in the
+// action's place while it is said; the hold under way is the ring around the crosshair.
 K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<GamePageState> page, K::ResMut<ClientHud> hud,
-                              K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces) {
+                              K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces,
+                              K::Query<K::Write<R::Shape2d>> shapes) {
     ClientHud& h = hud.Get();
     const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
     const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    if (const std::optional<float> ring = shows ? card->hold : std::nullopt; ring != h.ring) {
+        h.ring = ring;
+        if (auto shape = shapes.GetMut<R::Shape2d>(kHoldRing)) shape.Get() = shows ? HoldRing(layout->hold, ring) : R::Shape2d{};
+    }
     static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
     const auto& kLines = kCardLines;
     float top = shows ? -layout->belowCrosshairPixels : 0.0F;
     for (std::size_t i = 0; i < kLines.size(); ++i) {
         const bool action = i == 0;
         std::string text;
-        if (shows) text = action ? card->action : i - 1 < card->info.size() ? card->info[i - 1] : std::string();
+        if (shows && !card->notice.empty()) {
+            if (action) text = card->notice;
+        } else if (shows) {
+            text = action ? card->action : i - 1 < card->info.size() ? card->info[i - 1] : std::string();
+        }
         // The sprite first: the cached picture is the one its sprite shows.
         auto sprite = pieces.GetMut<R::Sprite>(kLines[i]);
         if (!sprite) continue;
@@ -2494,6 +2586,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     // A step is confirmed whether its input arrived or not: a lost press is answered too.
     const SimControls& sent = *world.Resource<SimControls>();
     if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view.exitsAnswered = sent.exitsAsked;
+    if (view.latestConfirmed.value_or(view.tick) >= sent.stopTick) view.stopsAnswered = sent.stopsAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
     const auto* link = Find<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
@@ -2547,6 +2640,22 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.endDetail = session->detail;
     }
     return snapshot;
+}
+
+// A search that goes on with no page to show it is to stop: the inventory was closed, whatever closed it, or did not open
+// (the pause came before the answer to E). Asked again when the Match answered and goes on with it: the press may be lost.
+// Until it has answered, what is seen here is the search that ends: not shown.
+void StopUnseenSearch(K::World& world, const ClientView& view, InventorySnapshot& inventory) {
+    if (inventory.searching.next == 0) return;
+    const auto* page = world.Resource<GamePageState>();
+    const ClientControls& controls = *world.Resource<ClientControls>();
+    if (controls.stopsAsked == view.stopsAnswered) {
+        if (page == nullptr || page->Current() == GamePage::Inventory || controls.searchAsked != 0) return;
+        ++world.ResourceMut<ClientControls>()->stopsAsked;
+    }
+    inventory.searching = {};
+    inventory.searched.clear();
+    inventory.corpse = inventory.chest = false;
 }
 
 // ---- The Frame World's exchange: in applies the picture, out adds the controls.
@@ -2616,7 +2725,10 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
-    if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
+    if (auto* shown = world.ResourceMut<ShownInventory>()) {
+        shown->inventory = snapshot->inventory;
+        StopUnseenSearch(world, snapshot->view, shown->inventory);
+    }
     ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
@@ -2833,7 +2945,6 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
-    RegisterCorpseViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -2909,9 +3020,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
     // After the focus's kinds wrote the card and ShowHud said whether it may show.
-    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
-                                                                          PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{},
-                                                                          PromptExtractSystem{}}));
+    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, FocusPromptSet{}}));
     r.AddSystem<&ShowRoundTime>(InUpdate("object_fps_pvp.ShowRoundTime", {ShowHudSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
@@ -3006,7 +3115,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(FrameMirror{});
         world.SetResource(RemoteView{});
         world.SetResource(ClientAssets{});
-        world.SetResource(ClientControls{present::Controls{options.content->presentation->controls}});
+        world.SetResource(ClientControls{present::Controls{options.content->presentation->controls},
+                                              present::InteractHold{options.content->presentation->controls.interact}});
         world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
@@ -3097,6 +3207,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kHitDirection, R::Shape2d{});
         hudThing(kHitMarker, {0, 0, 1});
         world.Insert(kHitMarker, R::Shape2d{});
+        hudThing(kHoldRing, {0, 0, 1});
+        world.Insert(kHoldRing, R::Shape2d{});
         const auto text = [&](const K::EntityId id, const Math::Vec3 at, const Math::Vec2 anchor) {
             hudThing(id, at);
             R::Sprite sprite;
@@ -3133,6 +3245,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
         step.exitsAsked = controls.exitsAsked;
+        step.stopsAsked = controls.stopsAsked;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<DeparturePhase>()->setOff;
@@ -3693,9 +3806,13 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
+        // This end is the authority here, so nothing is given away by logging it: a game can be looked into with it.
+        const std::uint64_t lootSeed = std::uint64_t{device()} << 32 | device();
+        Base::Log(Base::LogLevel::Info, GYO_GAME_ID, "loot seed " + std::to_string(lootSeed));
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}}},
+                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}},
+                               .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };

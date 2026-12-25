@@ -15,7 +15,10 @@
 #include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -87,7 +90,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     }
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
-    for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
+    for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract, PW::kPressPickUp, PW::kPressStopSearch}) every.Press(key, true);
     for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady, PW::kHoldFire}) every.Hold(key, true);
     every.select = 2;
     PW::PlayerInput held = every;
@@ -105,7 +108,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     PW::PlayerInput read;
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
-    CHECK(options->codec.version == 4);
+    CHECK(options->codec.version == 5);
 }
 
 TEST_CASE("world: a HitLog operation the game does not know is refused and leaves the HitLog as it was") {
@@ -196,9 +199,9 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     CHECK(shot.target == b);
     CHECK(shot.part == PartNamed("body"));
     CHECK(shot.damage == 25'000);
-    // On B's front, short of its feet's line (5 ahead) by less than a body's depth.
+    // On B's front: its feet are 5 ahead, and its chest is about over them (it leans back a little as it stands).
     CHECK(shot.distance > 4.5F);
-    CHECK(shot.distance < 5.0F);
+    CHECK(shot.distance < 5.1F);
     CHECK(match.Combat(b).hp == MaximumHp() - 25'000);
     const PW::HitLog& hits = *match.World().Get<PW::HitLog>(b);
     CHECK(hits.Count() == 1);
@@ -596,6 +599,24 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
         CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Character, "[pvp-character-mismatch] the character's movement: " << mismatch.reason);
     }
+    // A Client with one end of one capsule of hitbox.json beside where the Match has it, read from its files.
+    for (const auto& [end, was] : {std::pair<std::string, std::string>{"offset", R"("offset": [)"}, {"offset_to", R"("offset_to": [)"}}) {
+        CAPTURE(end);
+        ContentFolder folder;
+        std::string shapes = ContentFolder::ReadText(folder.root / "characters" / "player" / "hitbox.json");
+        const std::size_t at = shapes.rfind(was);
+        REQUIRE(at != std::string::npos);
+        const std::size_t first = at + was.size();
+        shapes.replace(first, shapes.find(',', first) - first, "0.05");
+        folder.Write("characters/player/hitbox.json", shapes);
+        std::string error;
+        const auto other = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(other.has_value(), error);
+        Session session(1, 4, 0, std::make_shared<const PW::GameContent>(*other));
+        session.Frames(90);
+        const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Character, "[pvp-hitbox-offset-mismatch] " << mismatch.reason);
+    }
 }
 
 TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg shot each deal their part's damage") {
@@ -631,11 +652,48 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
     // Over the head: no part of the body.
     CHECK(shootAt(2.3F).kind != sim::ShotHitKind::Player);
+    // Beside the head, over the shoulder, and beside a thigh, each 3 to 4 cm off the model: what is seen to pass does not
+    // hurt (the shapes before pvp-hitbox-fit reached both).
+    CHECK_MESSAGE(shootAt(1.5F, 0.10F).kind != sim::ShotHitKind::Player, "[pvp-hitbox-beside] the head");
+    CHECK_MESSAGE(shootAt(0.7F, 0.29F).kind != sim::ShotHitKind::Player, "[pvp-hitbox-beside] a thigh");
+    CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
+}
+
+TEST_CASE("world: a shot at an arm strikes the arm, for a body shot's damage (pvp-hitbox-fit)") {
+    LoneMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
+    match.Run(4);
+    const sim::BodySize& size = match.World().Resource<PW::GameRules>()->characters.Player().bodySize;
+    const HeldPose held = HeldPoseOf(match.World(), b);
+    const auto shapes = ShapesOf(match.World(), b, TickOf(match.World()) + 1, held.holding, held.change);
+    // The input at the middle of an arm's shape with nothing of another part before it.
+    std::optional<PW::PlayerInput> aim;
+    for (const auto& arm : shapes) {
+        if (arm.part != PartNamed("arm") || aim) continue;
+        PW::PlayerBody body = *match.World().Get<PW::PlayerBody>(a);
+        const Math::Vec3 to = (arm.a + arm.b) * 0.5F - PW::ViewRay(size, body).origin;
+        body.yaw = std::atan2(to.x, to.z);
+        body.pitch = -std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
+        const Math::Ray ray = PW::ViewRay(size, body);
+        const auto struck = PW::StrikeBody(shapes, match.World().Resource<PW::GameRules>()->characters.Player().parts, ray, 100.0F, std::nullopt);
+        if (struck && struck->part == arm.part) aim = Input(0, 0, body.yaw, body.pitch);
+    }
+    REQUIRE_MESSAGE(aim.has_value(), "an arm seen from the front");
+    PW::PlayerInput fire = *aim;
+    fire.Press(PW::kPressFire, true);
+    match.Steer(a, fire);
+    match.Run(1);
+    const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
+    CHECK(shot.kind == sim::ShotHitKind::Player);
+    CHECK_MESSAGE(shot.part == PartNamed("arm"), "[pvp-hitbox-arm]");
+    CHECK_MESSAGE(shot.damage == 25'000U, "[pvp-hitbox-arm] as much as the body");
+    CHECK(match.Combat(b).hp == MaximumHp() - 25'000);
 }
 
 TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg in some step of the gait") {
     LoneMatch match;
-    // B walks across A's view (facing +X, from x 2); A keeps aiming 0.45 ahead of B's feet at 0.65 high and fires
+    // B walks across A's view (facing +X, from x 2); A keeps aiming 0.35 ahead of B's feet at 0.65 high and fires
     // every cooldown: the standing pose has nothing there, the front leg of the gait swings through it. The Match
     // judges on the pose of the step (AnimatePlayers).
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
@@ -644,7 +702,7 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
     int misses = 0;
     for (int frame = 0; frame < 120; ++frame) {
         match.Steer(b, Input(1, 0, kHalfPi));
-        const Math::Vec3 to = match.Body(b).feet + Math::Vec3{0.45F, 0.0F, 0.0F} - match.Body(a).feet;
+        const Math::Vec3 to = match.Body(b).feet + Math::Vec3{0.35F, 0.0F, 0.0F} - match.Body(a).feet;
         const float distance = std::sqrt(to.x * to.x + to.z * to.z);
         PW::PlayerInput aim = Input(0, 0, std::atan2(to.x, to.z), -std::atan2(0.65F - 1.6F, distance));
         aim.Press(PW::kPressFire, frame % 12 == 11);
@@ -662,17 +720,17 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
     CHECK(parts[PartNamed("leg")] > 0);
 }
 
-TEST_CASE("world: the character loads with its skeleton, its clips, seven hit shapes and the arenas' body height") {
+TEST_CASE("world: the character loads with its skeleton, its clips, eighteen hit shapes and the arenas' body height") {
     const auto& rig = *ShippedContent()->characters.Player().rig;
     CHECK(rig.body->nodes.size() == 77);
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
-    CHECK(ShippedContent()->characters.Player().hitShapes.size() == 7);
+    CHECK(ShippedContent()->characters.Player().hitShapes.size() == 18);
     // 1.8 units tall from a model about 0.55 tall.
     CHECK(rig.scale == doctest::Approx(1.8 / 0.554).epsilon(0.02));
     // The idle pose's head above the hips, both within the body.
     sim::AnimationInput input;
     const auto shapes = PosedShapes(sim::Locomotion{}, input);
-    REQUIRE(shapes.size() == 7);
+    REQUIRE(shapes.size() == 18);
     CHECK(shapes[0].part == PartNamed("head"));
     CHECK(shapes[0].a.y > 1.4F);
     CHECK(shapes[0].a.y < 1.9F);
@@ -681,7 +739,9 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
     const auto crouched = PosedShapes(sim::Locomotion{}, input);
     CHECK(crouched[0].a.y < shapes[0].a.y - 0.2F);
     CHECK(crouched[0].a.y > 0.7F);
-    CHECK(crouched[2].a.y > 0.2F);
+    for (const auto& shape : crouched) {
+        if (shape.part == PartNamed("body")) CHECK(shape.a.y > 0.2F);
+    }
     for (const auto& shape : shapes) {
         CHECK(shape.a.y >= -0.1F);
         CHECK(std::abs(shape.a.x) < 0.5F);
@@ -691,6 +751,21 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
 TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     const auto& rig = *ShippedContent()->characters.Player().rig;
     const auto headAt = [](const sim::AnimationInput& input, const sim::Locomotion& locomotion) { return PosedShapes(locomotion, input); };
+    // The far ends of the legs' shapes.
+    const auto legsOf = [](const std::vector<object_fps_pvp::character::HitShape>& shapes) {
+        std::vector<Math::Vec3> ends;
+        for (const auto& shape : shapes) {
+            if (shape.part == PartNamed("leg")) ends.push_back(shape.b);
+        }
+        REQUIRE(!ends.empty());
+        return ends;
+    };
+    // The least and the most any of them moved between two poses.
+    const auto moved = [](const std::vector<Math::Vec3>& a, const std::vector<Math::Vec3>& b) {
+        std::vector<float> by;
+        for (std::size_t i = 0; i < a.size(); ++i) by.push_back(Math::Length(a[i] - b[i]));
+        return std::ranges::minmax(by);
+    };
     // Looking fully up and fully down, at 10 s of a life.
     sim::AnimationInput up;
     up.seconds = 10.0;
@@ -701,7 +776,7 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     const auto lookingDown = headAt(down, sim::Locomotion{});
     // The head moves with the aim; the legs (the lower body) do not.
     CHECK_MESSAGE(Math::Length(lookingUp[0].a - lookingDown[0].a) > 0.05F, "[pvp-aim-upper] the head follows the aim");
-    CHECK(Math::Length(lookingUp[4].b - lookingDown[4].b) < 1e-4F);
+    CHECK(moved(legsOf(lookingUp), legsOf(lookingDown)).max < 1e-4F);
     // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
     up.holding = 1;
     down.holding = 1;
@@ -715,7 +790,7 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     walking.cycles = 0.25;
     sim::Locomotion later = walking;
     later.cycles = 0.75;
-    CHECK(Math::Length(headAt({}, walking)[4].b - headAt({}, later)[4].b) > 0.05F);
+    CHECK(moved(legsOf(headAt({}, walking)), legsOf(headAt({}, later))).min > 0.05F);
 }
 
 

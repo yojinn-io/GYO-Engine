@@ -15,7 +15,7 @@ namespace object_fps_pvp::present {
 
 namespace {
 
-constexpr std::int64_t kControlsVersion = 1;
+constexpr std::int64_t kControlsVersion = 2;
 
 } // namespace
 
@@ -26,9 +26,18 @@ std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, s
         const auto json = data::AsObject(document.Root(), "the controls");
         if (data::Integer(data::Member(json, "version"), "version") != kControlsVersion) throw std::runtime_error("unsupported version");
         ControlsSettings settings;
-        settings.holsterHoldSeconds = data::Number(data::Member(json, "holster_hold_seconds"), "holster_hold_seconds");
-        if (!std::isfinite(settings.holsterHoldSeconds) || settings.holsterHoldSeconds <= 0)
-            throw std::runtime_error("holster_hold_seconds is positive seconds");
+        const auto seconds = [&](const char* key) {
+            const double value = data::Number(data::Member(json, key), key);
+            if (!std::isfinite(value) || value <= 0) throw std::runtime_error(std::string(key) + " is positive seconds");
+            return value;
+        };
+        settings.holsterHoldSeconds = seconds("holster_hold_seconds");
+        settings.interact.pickUp = seconds("pick_up_hold_seconds");
+        settings.interact.shownAfter = seconds("pick_up_shown_after_seconds");
+        settings.interact.answer = seconds("pick_up_answer_seconds");
+        settings.interact.result = seconds("pick_up_result_seconds");
+        if (settings.interact.shownAfter >= settings.interact.pickUp)
+            throw std::runtime_error("pick_up_shown_after_seconds is under pick_up_hold_seconds");
         return settings;
     } catch (const std::exception& failure) {
         error = std::string("controls: ") + failure.what();
@@ -46,6 +55,8 @@ void Controls::Release() noexcept {
     pending_.ClearPresses();
     fireArmed_ = false;
 }
+
+bool Controls::TakesKeys(const ControlsFrame& frame) const noexcept { return captured_ && frame.focused && !frame.uiHasPointer && !frame.escape; }
 
 void Controls::Apply(const ControlsFrame& frame) noexcept {
     // The holster key's hold is followed whether or not the game has the pointer: a hold makes one press at most.
@@ -73,12 +84,13 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     } else if (frame.click && frame.insideWindow && !captured_) {
         // The click that takes the pointer is not a shot.
         captured_ = true;
-    } else if (captured_) {
+    } else if (TakesKeys(frame)) {
         StepInput pressed;
         pressed.fire = frame.click;
         pressed.jump = frame.jump;
         pressed.reload = frame.reload;
         pressed.interact = frame.interact;
+        pressed.pickUp = frame.pickUp;
         pressed.drop = frame.drop;
         pressed.holster = holster;
         pressed.select = frame.select;

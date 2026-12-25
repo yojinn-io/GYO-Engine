@@ -146,10 +146,11 @@ const std::string kShippedSlots =
     R"("equipment_slots": [{"name": "primary", "kind": "weapon"}, {"name": "secondary", "kind": "weapon"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
     R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
-// A character's health of the shipped three parts, with these permilles.
+// A character's health of the shipped four parts, with these permilles (the arm's as shipped).
 std::string HealthOf(const std::string& maximum, const std::string& head, const std::string& body, const std::string& leg) {
     return R"("health": {"maximum_hp": )" + maximum + R"(, "parts": [{"name": "body", "permille": )" + body + R"(, "rank": 2}, {"name": "head", "permille": )" + head +
-           R"(, "rank": 3, "critical": true}, {"name": "leg", "permille": )" + leg + R"(, "rank": 1}]})";
+           R"(, "rank": 3, "critical": true}, {"name": "leg", "permille": )" + leg + R"(, "rank": 1},)" +
+           R"( {"name": "arm", "permille": 1000, "rank": 1}]})";
 }
 const std::string kShippedHealth = HealthOf("100", "2000", "1000", "750");
 
@@ -197,16 +198,18 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[4].id == "pack_basic");
     CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
     CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
-    // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3. None has HP of its own.
+    // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
     const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
     CHECK_MESSAGE(number("body") == 1, "[lt-part-number]");
     CHECK_MESSAGE(number("head") == 2, "[lt-part-number]");
     CHECK_MESSAGE(number("leg") == 3, "[lt-part-number]");
+    CHECK_MESSAGE(number("arm") == 4, "[lt-part-number]");
     CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart{2}) == &content.characters.Player().parts.list[1], "[lt-part-number]");
     CHECK_MESSAGE(content.characters.Player().parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
     CHECK_MESSAGE(content.characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
                                                                {.name = "head", .permille = 2000, .rank = 3, .critical = true},
-                                                               {.name = "leg", .permille = 750, .rank = 1}}}),
+                                                               {.name = "leg", .permille = 750, .rank = 1},
+                                                               {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
@@ -355,7 +358,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         {part("body", R"(, "permille": 1000, "lethal": true)"), "health.parts.body is lethal without a maximum_hp of its own"},
         {part("body", R"(, "permille": 1000, "armour": 1)"), "takes no 'armour'"},
         // The hit shapes name a part the list lacks.
-        {part("body", R"(, "permille": 1000}, {"name": "head", "permille": 2000)"), "hitbox.json: the character has no part 'leg'"},
+        {part("body", R"(, "permille": 1000}, {"name": "head", "permille": 2000)"), "hitbox.json: the character has no part 'arm'"},
         {R"("equipment_slots": {}, )" + kShippedHealth, "equipment_slots is not an array"},
         {R"("equipment_slots": [)" + slot("", "primary") + "], " + kShippedHealth, "an equipment slot's name or kind is not 1 to 32 bytes"},
         {R"("equipment_slots": [)" + slot(std::string(33, 'n'), "primary") + "], " + kShippedHealth,
@@ -387,7 +390,8 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
     CHECK_MESSAGE(other->characters.Player().stats == sim::CharacterStats{80'000}, "[pvp-character-health-read]");
     CHECK_MESSAGE(other->characters.Player().parts == (sim::BodyParts{{{.name = "body", .permille = 900, .rank = 2},
                                                               {.name = "head", .permille = 1500, .rank = 3, .critical = true},
-                                                              {.name = "leg", .permille = 600, .rank = 1}}}),
+                                                              {.name = "leg", .permille = 600, .rank = 1},
+                                                              {.name = "arm", .permille = 1000, .rank = 1}}}),
                   "[pvp-character-health-read]");
     CHECK_MESSAGE(other->characters.Player().equipmentSlots ==
                       (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}}),
@@ -606,7 +610,8 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
 }
 
 TEST_CASE("world: a punch on the head deals the struck player's head share of the fists, at most their maximum; a punch on the last HP kills") {
-    // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.2).
+    // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.3: lower, the hands on
+    // its weapon are before it).
     const auto punch = [](const std::shared_ptr<const PW::GameContent>& content, const float height, const std::optional<std::uint32_t> hp) {
         InventoryMatch match(content);
         const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
@@ -649,13 +654,13 @@ TEST_CASE("world: a punch on the head deals the struck player's head share of th
         REQUIRE(head.shot.part == PartNamed("head"));
         CHECK_MESSAGE(head.fists.shotDamage == 20'000U, "[pvp-punch-cap] the fists' file is read");
         CHECK_MESSAGE(head.shot.damage == head.fists.maximumShotDamage, "[pvp-punch-cap] the head's share capped at the fists' maximum");
-        const auto chest = punch(shared, 1.2F, std::nullopt);
+        const auto chest = punch(shared, 1.3F, std::nullopt);
         REQUIRE(chest.shot.part == PartNamed("body"));
         CHECK_MESSAGE(chest.shot.damage == 20'000U, "[pvp-punch-cap] the body under the cap");
     }
     {
         // B has less than a punch left: the punch takes it and B dies.
-        const auto last = punch(ShippedContent(), 1.2F, 10'000U);
+        const auto last = punch(ShippedContent(), 1.3F, 10'000U);
         REQUIRE(last.shot.kind == sim::ShotHitKind::Player);
         CHECK_MESSAGE(last.shot.damage == 10'000U, "[pvp-punch-kill] at most what is left");
         CHECK_MESSAGE(last.target.hp == 0U, "[pvp-punch-kill]");

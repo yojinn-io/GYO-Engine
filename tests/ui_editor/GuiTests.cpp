@@ -361,11 +361,19 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         {GizmoHandle::Right, {30.0F, 5.0F}, {0.0F, 0.0F, 30.0F, 0.0F}},
         {GizmoHandle::TopLeft, {-10.0F, -20.0F}, {-10.0F, -20.0F, 10.0F, 20.0F}},
     };
-    // Two window sizes: two scales of the design canvas in the preview.
-    for (const Math::Vec2i window : {Math::Vec2i{1600, 960}, Math::Vec2i{2600, 1500}}) {
+    // Two window sizes: two scales of the design canvas in the preview; and the canvas expanded over the preview.
+    struct Preview final {
+        Math::Vec2i window;
+        std::string_view scaleMode;
+    };
+    for (const Preview& preview : {Preview{{1600, 960}, "fit"}, Preview{{2600, 1500}, "fit"}, Preview{{1600, 960}, "expand"}}) {
+        const Math::Vec2i window = preview.window;
+        const std::string scaleMode(preview.scaleMode);
         CAPTURE(window.x);
+        CAPTURE(scaleMode);
         auto product = Make({}, window);
         ui_editor::Editor& editor = EditorIn(*product);
+        REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": ")" + scaleMode + R"("}})"));
         const std::string panel = Add(editor, "panel");
         gui::Select(DocumentWorld(*product), "main", panel);
         // The window's panels settle (the preview's target takes the size they leave it) before the first frame read.
@@ -399,6 +407,17 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         CHECK_MESSAGE(NearPixels(full->elementBounds, full->parentBounds),
                       ("the gizmo's parent " + Text(full->parentBounds) + " is not the canvas world_ui lays out at " +
                        Text(full->elementBounds)));
+        if (scaleMode == "expand") {
+            // The same preview, fitted.
+            REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": "fit"}})"));
+            Frames(*product, 3);
+            const std::optional<GizmoFrame> fitted = gui::GizmoFrameOf(DocumentWorld(*product));
+            REQUIRE(fitted.has_value());
+            CHECK_MESSAGE(full->parentBounds.width + full->parentBounds.height >
+                              fitted->parentBounds.width + fitted->parentBounds.height + 1.0F,
+                          ("[ui-editor-expand] the expanded canvas " + Text(full->parentBounds) + " is no larger than the fitted " +
+                           Text(fitted->parentBounds)));
+        }
     }
 }
 

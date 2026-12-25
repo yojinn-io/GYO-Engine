@@ -29,7 +29,8 @@
     "parts": [
       { "name": "body", "permille": 1000, "rank": 2 },
       { "name": "head", "permille": 2000, "rank": 3, "critical": true },
-      { "name": "leg",  "permille": 750,  "rank": 1 }
+      { "name": "leg",  "permille": 750,  "rank": 1 },
+      { "name": "arm",  "permille": 1000, "rank": 1 }
     ]
   }
 }

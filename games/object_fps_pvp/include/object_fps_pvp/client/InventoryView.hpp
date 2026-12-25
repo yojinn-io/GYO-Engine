@@ -13,7 +13,6 @@
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
-#include "engine/math/linear/Vec2.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiTypes.hpp"
 
@@ -63,8 +62,8 @@ struct InventoryRegionSnapshot final {
 // order (none hard-coded: as deep as the tree goes); searching: its search (holder 0: none); searched: the holder it
 // searches and the containers in it, what is shown to it only (empty: not searching); last: the latest result of its
 // requests; refusal: the latest refused one (another's result may have come after it in the same frame); next: the
-// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse: the holder
-// searched is a corpse.
+// number its next request takes; stash: what is opened is the stash (the stash page), no search; corpse, chest: the
+// holder searched is one (neither: a container on the ground).
 struct InventorySnapshot final {
     std::optional<InventoryRegionSnapshot> own;
     std::vector<InventoryRegionSnapshot> worn;
@@ -75,6 +74,7 @@ struct InventorySnapshot final {
     std::uint64_t next = 0;
     bool stash = false;
     bool corpse = false;
+    bool chest = false;
     friend bool operator==(const InventorySnapshot&, const InventorySnapshot&) = default;
 };
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
@@ -197,13 +197,8 @@ struct SplitCount final {
 [[nodiscard]] std::uint32_t CountAt(const SplitCount& split, double fraction) noexcept;
 [[nodiscard]] double FractionOf(const SplitCount& split, std::uint32_t count) noexcept;
 
-// A point of the window (logical pixels, the pointer's) on a root's design canvas of designSize, as its layout fits it
-// into the root's viewport.
-[[nodiscard]] GYO::Engine::Math::Vec2 CanvasPoint(const GYO::Engine::Ui::UiRootState& state, GYO::Engine::Math::Vec2 designSize,
-                                                  GYO::Engine::Math::Vec2 logical) noexcept;
-
-// How far a search has come toward its next item at tick t, 0 to 1 (the first item's too): from next - per to next.
-// None: not searching, or nothing left to reveal (next 0).
+// How far a search has come through the whole holder at tick t, 0 to 1: the items found, and of the next one its share of
+// the time from next - per to next, of all there are (found and left). None: not searching, or nothing left to reveal.
 [[nodiscard]] std::optional<double> SearchProgress(const world::Searching& searching, std::uint64_t per, double t);
 // The tick a search's progress is read at: once the clock sync has an estimate, the Match's state the Client can have
 // now (its tick less half the round trip; not the Sim World's, whose prediction runs ahead); without one (a Local World
@@ -225,7 +220,9 @@ void SetCells(GYO::Engine::Ui::UiBindings& bindings, const InventoryCells& cells
 // inv_worn_shown and inv_opened_shown (the equipment, on the left, or what is opened, on the right), inv_corpse_shown and
 // inv_corpse_pack_shown (a corpse's titles, and those of the pack it wears), inv_wear_shown (InventoryCells::wear), inv_placed (there is
 // a layout: the carried part, the pockets and the pack, shows), inv_carried_x and inv_carried_y (its place),
-// inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running and inv_search_percent (the search's progress, while something is left to reveal),
+// inv_pack_shown (the pack's titles) and inv_no_pack (the line that none is worn, nothing opened), inv_search_running, inv_search_percent and
+// inv_search_bar (the search's progress, while something is left to reveal: shown, in whole percents, and a part of the bar
+// for each),
 // inv_result (ResultText of the latest result). stepNanoseconds and searchSeconds: the search's pace (its seconds a
 // step); t: SearchClock.
 [[nodiscard]] GYO::Engine::Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const InventoryCells& cells, const present::UiLines& lines,

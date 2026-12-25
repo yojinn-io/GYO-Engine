@@ -165,8 +165,8 @@
     "tools-port-declaration 7.8.9 T4"
    ],
    "file": "tools/ui_editor/src/gui/Canvas.cpp",
-   "find": "return {fit.offset.x, fit.offset.y, size.x * fit.scale, size.y * fit.scale};",
-   "replace": "return {0.0F, 0.0F, size.x * fit.scale, size.y * fit.scale};",
+   "find": "return {fit.offset.x, fit.offset.y, fit.size.x * fit.scale, fit.size.y * fit.scale};",
+   "replace": "return {0.0F, 0.0F, fit.size.x * fit.scale, fit.size.y * fit.scale};",
    "target": "gyo_ui_editor_gui_tests",
    "cases": "*gizmo agrees*",
    "expect": "is not the canvas world_ui lays out"
@@ -178,7 +178,7 @@
     "tools-port-declaration 7.8.9 T4"
    ],
    "file": "tools/ui_editor/src/gui/Canvas.cpp",
-   "find": "GizmoRectOf(element->rect), fit / perPixel.x};",
+   "find": "GizmoRectOf(element->rect), fit->scale / perPixel.x};",
    "replace": "GizmoRectOf(element->rect), 1.0F};",
    "target": "gyo_ui_editor_gui_tests",
    "cases": "*gizmo agrees*",

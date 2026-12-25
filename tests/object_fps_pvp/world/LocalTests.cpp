@@ -67,7 +67,7 @@ TEST_CASE("world: a Local World's player of a kind with parts of their own HP ha
     REQUIRE(player != 0);
     const PW::PartHealth* health = GameWorld(*product).Get<PW::PartHealth>(player);
     REQUIRE_MESSAGE(health != nullptr, "[lt-local-spawn-whole]");
-    CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000}), "[lt-local-spawn-whole]");
+    CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000, 0}), "[lt-local-spawn-whole]");
 }
 
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {

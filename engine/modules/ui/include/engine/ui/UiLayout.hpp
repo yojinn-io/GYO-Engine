@@ -7,7 +7,7 @@
 // declaration section 3.3).
 //
 // Pixels are those of the area the UI is laid out in (UiViewport), origin at its top-left corner, y down; the design
-// canvas is fitted into it (one uniform scale, centred). world_ui lays a document out in its camera's viewport.
+// canvas is fitted into it at one uniform scale (UiScaleMode). world_ui lays a document out in its camera's viewport.
 
 #include <cstddef>
 #include <cstdint>
@@ -37,12 +37,16 @@ struct UiEvaluatedElement final {
     Kernel::EntityId node{};
 };
 
-// The design canvas fitted into a viewport: one uniform scale, centred (letterboxed or pillarboxed).
+// The design canvas fitted into a viewport by its scale mode: pixels = offset + design units * scale.
 struct UiCanvasFit final {
     float scale{1.0F};
+    // The canvas's top-left corner in the viewport, in pixels.
     Math::Vec2 offset{};
+    // The canvas in design units: the design size; expanded, no smaller on either axis.
+    Math::Vec2 size{};
 };
-[[nodiscard]] UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept;
+// Both sizes are greater than 0. The canvas of a root as it is laid out: CanvasFitOf (UiRoot.hpp).
+[[nodiscard]] UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) noexcept;
 
 // UI hit testing is half-open (right and bottom edges excluded, empty rects never hit), unlike the closed
 // Math::Contains.

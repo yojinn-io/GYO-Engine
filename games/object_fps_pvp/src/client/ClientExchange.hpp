@@ -100,12 +100,13 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
-    bool search = false;
+    // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
+    bool searchable = false;
 };
-// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate or an extraction point;
-// safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
-enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
+// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
+// it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
 struct FixtureSnapshot final {
     K::EntityId id = 0;
     FixtureKind kind = FixtureKind::Stash;
@@ -114,11 +115,9 @@ struct FixtureSnapshot final {
     std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
-// searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).
 struct CorpseSnapshot final {
     K::EntityId id = 0;
     PW::Corpse corpse;
-    bool searching = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;
@@ -126,7 +125,7 @@ struct WorldSnapshot final {
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
-    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate and extraction point, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate, extraction point and loot chest, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)

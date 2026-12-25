@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
+#include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -325,7 +326,8 @@ N::InputOptions<PlayerInput> InputOptions() {
                          return r.Value(v.forward) && r.Value(v.right) && r.Value(v.yaw) && r.Value(v.pitch) &&
                                 r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
                      },
-                     4};
+                     // 5: presses says PickUp and StopSearch too.
+                     5};
     // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
     // holds are kept.
     options.held = [](PlayerInput& v) { v.ClearPresses(); };
@@ -1729,30 +1731,29 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // objects: furnishing is not hidden) (it is the only rule of relevance so far, which another rule -- distance, teams --
 // would have to join) (net's PeerVisibility: the others' places are not sent, so no Client can show them); from the
 // start it sees everything. An item follows its holder (ItemIn's registration), so a hidden player's items are hidden
-// with it. What is inside a container (an item whose holder is an item) is seen only by the connection whose player
-// holds the container's tree (its outermost holder): hidden from every other (inventory-i4-move declaration 4.6; net N1
-// hides an item, and what follows it, under a holder that is seen). What a corpse holds, and what is inside it, is as
-// a tree on the ground (inventory-i4-death declaration 4.6; the corpse itself is seen: a corpse is no connection's
-// player). While the tree lies on the ground, or is a corpse's, an item inside it is seen only by the connections whose
-// player it has been revealed to under that outermost holder (Revealed; inventory-i4-search declaration 4.6), with its
-// stack's count. A connection sees the private data (Magazine, Stack) of every item of its player's tree, before the
-// start and after, and its player's search (Searching; not Revealed: inventory-i4-ui Q4).
+// with it. What is inside a container a player carries (an item whose holder is an item) is seen only by that player's
+// connection: hidden from every other (inventory-i4-move declaration 4.6; net N1 hides an item, and what follows it, under
+// a holder that is seen). An item whose outermost holder is no player -- a container on the ground, a corpse, whatever
+// holds items next -- is seen only by the connections whose player it has been revealed to under that holder (Revealed;
+// inventory-i4-search declaration 4.6), with its stack's count; the holder itself is seen. It is asked this way round
+// (is the holder a player, not which kind it is) so that a new kind of holder, forgotten here, shows too little and never
+// what nobody has found (loot-tables declaration 2.5). A connection sees the private data (Magazine, Stack) of every item
+// of its player's tree, before the start and after, and its player's search (Searching; not Revealed: inventory-i4-ui Q4).
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
-                            K::Query<K::Read<Item>> anyItem, K::Query<K::Read<OnGround>> ground, K::Query<K::Read<Corpse>> corpses,
-                            K::Query<K::Read<Revealed>> revealed, K::Res<MatchInfo> info,
+                            K::Query<K::Read<OnGround>> ground, K::Query<K::Read<Revealed>> revealed, K::Res<MatchInfo> info,
                             K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
-    // Each item inside a container, and each a corpse holds, with its tree's outermost holder (a player, a corpse, or a
-    // container on the ground), by id.
+    // Every player has a Revealed and nothing else has one.
+    const auto isPlayer = [&](const K::EntityId holder) { return revealed.Contains(holder); };
+    // Each item inside a container, and each that no player holds, with its tree's outermost holder, by id.
     std::vector<std::pair<K::EntityId, K::EntityId>> contained;
     for (const K::EntityId id : items.Entities()) {
-        K::EntityId root = items.Get<ItemIn>(id)->holder;
-        // The holder an item (held or on the ground: items has only the held ones), or a player or a corpse.
-        const bool inside = anyItem.Contains(root);
-        root = ItemTree::RootOf(items, root);
-        if (inside || corpses.Contains(root)) contained.emplace_back(id, root);
+        const K::EntityId holder = items.Get<ItemIn>(id)->holder;
+        const K::EntityId root = ItemTree::RootOf(items, holder);
+        // items has the held ones: a holder among them is a container in someone's tree.
+        if (items.Contains(holder) || !isPlayer(root)) contained.emplace_back(id, root);
     }
     std::sort(contained.begin(), contained.end());
     peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
@@ -1772,9 +1773,8 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         const K::EntityId player = controls != nullptr ? controls->entity : 0;
         const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;
         for (const auto& [item, root] : contained) {
-            // A player's tree: its own connection's. A tree on the ground, or a corpse's: the connections it was revealed
-            // to.
-            if (!anyItem.Contains(root) && !corpses.Contains(root)) {
+            // A player's tree: its own connection's. Any other: the connections it was revealed to.
+            if (isPlayer(root)) {
                 if (root != player) own.Hide(item);
             } else if (found != nullptr && found->Has(root, item)) {
                 own.ShowPrivate<Stack>(item);
@@ -2116,7 +2116,7 @@ PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamR
     played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
     played.stage = stage;
     played.tables = ComposeRules(rules, play, played.teamRules, stage);
-    played.digest = RulesDigest(played.tables, weapons, items);
+    played.digest = RulesDigest(played.tables, weapons, items, loot);
     return played;
 }
 
@@ -2126,6 +2126,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.tables = tables;
     rules.weapons = content.weapons;
     rules.items = content.items;
+    rules.loot = content.loot;
     rules.characters = content.characters;
     rules.characterDigest = content.characterDigest;
     rules.defaultWeapon = content.defaultWeapon;
@@ -2192,9 +2193,13 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     }
     content.characterDigest = CharacterDigest(content.characters);
     if (!LoadItems(fs, root, content.characters.Player(), content, error)) return std::nullopt;
-    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the weapons and the items
-    // its objects may name are read.
-    const ItemTables tables{content.weapons, content.items};
+    const ItemTables items{content.weapons, content.items};
+    auto loot = LoadLootTables(root, items, error);
+    if (!loot) return std::nullopt;
+    content.loot = std::move(*loot);
+    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
+    // name are read.
+    const SceneTables tables{items, content.loot};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
@@ -2387,6 +2392,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveRules>({.name = "ActiveRules"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
+    r.Resource<LootSeed>({.name = "LootSeed"});
     r.Resource<LegEnd>({.name = "LegEnd"});
     const bool networked = Networked(setup);
     {
@@ -2554,6 +2560,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // there is nothing to roll back.
     A::AuthorityEntry(setup).Component<CharacterKindId>("CharacterKindId", {.rollback = A::RollbackChoice::NoRollback});
     if (networked) N::NetEntry(setup).Replicate<CharacterKindId>("CharacterKindId", CharacterKindCodec());
+    // The loot chests, after all of the above: every authority number before them stays.
+    RegisterLootChests(setup);
+    // What a held E asks (written by JudgeInteractions, read by MoveItems), after the chests: as they are.
+    A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -2576,6 +2586,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
+        const std::uint64_t moves = options.expedition ? options.expedition->moves : 0;
+        world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : LootSeedOf(options.lootSeed, moves)});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
         if (end != WorldEnd::Local) {
@@ -2682,6 +2694,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, c
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
     progress.leg = *after;
+    ++progress.moves;
     progress.expectUsers = next->expect;
     if (auto replaced = product.ReplaceWorld("Game", {}); !replaced) {
         progress = std::move(before);
