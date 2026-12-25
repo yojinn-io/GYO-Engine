@@ -128,7 +128,7 @@ struct InventoryCells final {
         std::uint32_t pages = 1;
     };
     std::array<List, kInventoryLists> lists;
-    std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the canvas (none: no layout)
+    std::optional<std::array<float, 2>> carried;  // where the pockets and the pack stand in the page's inv_stage (none: no layout)
     bool wear = false;                            // the pockets' list has equipment too
     [[nodiscard]] const List& Of(const InventoryList list) const noexcept { return lists[static_cast<std::size_t>(list)]; }
 };
