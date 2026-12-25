@@ -306,7 +306,6 @@ Engine 機制
 | **怪物的更新頻率與相關性**：怪物走動時每隻每步約 31 bytes，每秒 60 步約 15 kbps；net 的頻寬判定是每個 Client 512 kbps，只算怪物約 34 隻同時走動就用完（照編碼格式算的，還沒有量；怪物本體第 2 個 PR 會量 0 隻與 10 隻）。要選：降低更新頻率、壓縮欄位、或只送附近的 | 怪物本體宣告第 4.2 節（`v8-product-pvp-monster-body`；主會話 2026-12-23 審查時要求登記） | `v8-product-pvp-monster-body` 合併後：開 M3（怪物走動）卡時先選 |
 | **控制台改用 `expand`**：#603 跟上 master 時在同一個 PR 做，附貼齊畫面邊緣的測試並請使用者看畫面（12-24 已告訴設定頁卡） | gyo.ui 延伸（`v8-arch-gyo2-ui-expand`，#614 核准頁，2026-12-24） | `v8-product-pvp-settings-page` 合併後：核對做了沒有 |
 | **`LootChest` 與 `FixtureShape` 搬到不含 scene 讀取的 header，畫面的「開了什麼」改成 enum** | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | `v8-product-pvp-corpse-open` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
-| **屍體按 E 的 6 條測試缺口**：長按剛好滿 0.4 秒的那一刻、停止的回覆差 1 step、輪的紅色、輪的中心差 1 pixel、`rest_alpha` 剛好是 1 的資料、只有地上物品數量改變時的提示 | #617 核准頁（`v8-product-pvp-corpse-open`，2026-12-25） | `v8-product-pvp-opened-target` 合併後：和 `v8-product-pvp-own-drop-known` 一起補 |
 | **`local_check.py` 送去 Linux 主機的 `refs/localcheck/head` 要能收非快進的 head**：推送時用 `+HEAD:…`；只影響本機檢查的 volume，不碰 origin | 屍體按 E（`v8-product-pvp-corpse-open`，#617 核准頁，2026-12-25） | `v8-product-pvp-opened-target` 合併後：下一個 harness 小修帶入 |
 | **「問了幾次、哪一步送出、回覆到了沒」的數法收成一個小型別，對象的規則集中到 `InventoryScreen.cpp`**：同樣的數法已有三份，規則分在 `InventoryScreen.cpp` 和 `ClientWorld.cpp`〔會動到：`games/object_fps_pvp/src/client/`〕 | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
 | **畫面打開的同一 frame 又關掉時，會跳到暫停畫面**（原本就有，每個畫面都一樣） | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-opened-target` 合併後：和 `v8-product-pvp-hurt-closes-inventory` 一起看 |
@@ -314,6 +313,8 @@ Engine 機制
 | **尋路第 3 批：連接（例如門），格式 v4**：讓路知道門開著或關著，怪物能走門、比較開門與繞路；宣告 `navigation-3-declaration.zh-Hant.md`〔會動到：`engine/modules/navigation`、`tools/voxel_map_editor`〕 | `v8-arch-gyo2-navigation-3-deferred`（使用者 2026-12-26 延後） | 有地圖用門封住門洞，或怪物要會開門時 |
 | **怪物接尋路（M3）開卡時帶入的障礙物**：訓練場門的關、開兩塊門板寫進設定的 `solids`（對齊 0.125 m 格線）；訓練場的靶子、Kiriyu 的箱子也有碰撞而尋路不知道，同樣寫進去；`NavigationTests.cpp:112` 要求 `solids` 剛好一個，要跟著改並重烘〔會動到：`games/object_fps_pvp/maps-src/*.nav.json`〕 | 尋路第 3 批宣告（#625，2026-12-26） | M3 開卡時 |
 | **`gyo.ui` 的滑軌加「不顯示數值」的設定**：Engine 的滑軌一定會畫出自己的值；值是 0～1 的比例又不顯示小數時，畫面上會多一個「0」（使用者 2026-12-26：「這個滑軌上面的數字是什麼。」）。要升格式版本；背包頁先在自己的資料裡藏起來〔會動到：`engine/modules/ui`、`games/object_fps_pvp` 的 `pvp_inventory.json`〕 | #622 核准頁（`v8-product-pvp-inventory-fullscreen`，2026-12-26） | 下一次改 `gyo.ui` 格式的批次 |
+| **離遠的人要不要繼續收到容器裡的變化**：丟下背包的人（或已經全部翻完的人）走遠後，別人從裡面拿東西，他的 Client 仍會收到變化；畫面不開就看不到〔會動到：`games/object_fps_pvp/src/world/`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
+| **撿走背包時就停止翻找，不再用 `TakenOffGround` 通知**：現在同一步裡 A 撿起又丟下、B 按 E 打開時，B 的翻找會馬上停，要再按一次（原本就有）〔會動到：`Search.cpp`、`MoveItems.cpp`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
