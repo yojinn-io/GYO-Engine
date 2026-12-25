@@ -72,7 +72,7 @@
 | 獎勵一定放得下 | 倉庫沒有格數上限，`AddToStash` 直接加在最後 | `src/client/Save.cpp:272-274` |
 | 扣掉身上的東西後，安全屋裡的人物跟著變 | `WearWritten` | `src/client/WornSave.hpp:38-40`，商人的用法在 `ClientWorld.cpp:2439` |
 | 一局結束時，Match 告訴 Client 結果 | `CarriedOut{items, result}` | `include/object_fps_pvp/world/CarriedWire.hpp:77-85` |
-| 結算只寫一次 | 多人：比的是**記憶體裡**這一局的 request（`:442`），再靠 `HandInState.settled` 擋同一個畫面內的第二次（`:436`、`:448`）；寫的時候**不檢查**存檔的 `entry`，寫完就清掉。單人：離開這一局時寫一次。帶出的東西是整份覆蓋，重寫一次無害；**任務進度是累加，不能只靠這個** | `src/client/GameEnd.cpp:434-453`、`:131-146`；`Save.cpp:356-368` |
+| 結算只寫一次 | 多人：比的是**記憶體裡**這一局的 request（`:442`），再靠 `HandInState.settled` 擋同一個畫面內的第二次（`:436`、`:448`）；寫的時候**不檢查**存檔的 `entry`，寫完就清掉。單人：離開這一局時寫一次。**同一份結算寫第二次會出錯**：收據收過之後，`SettleMultiGame` 先把存檔的「身上」搬進倉庫，再寫進帶出的東西，所以東西變兩份、死亡數多加一次。任務進度是累加，也一樣 | `src/client/GameEnd.cpp:434-453`、`:131-146`；`Save.cpp:356-368` |
 | 按 E 的事實 | `Interacted{actor, target, tick}`，由 Match 判 | `src/world/Interaction.cpp` 的 `JudgeInteractions` |
 | 會同步的物件狀態 | 門的 `DoorState{open}` | `src/world/Doors.cpp:58-61` |
 | 重連的人拿到現在的狀態 | scene 物件兩端各自放好，連上時整份附上 | [net.zh-Hant.md](../net.zh-Hant.md)「放好的實體（`Placed`）」 |
@@ -201,7 +201,7 @@
 
 **兩道要新加的檢查：**
 
-1. **進度只加一次。** 多人：在同一次 `RewriteSave` 裡看存檔，`entry` 還在而且 request 相同才加進度；寫完 `entry` 就清掉，第二份一樣的結算加不進去。現在寫完就離開那個畫面，走不到第二次；撤離合作做完之後，Match 會重送結算（[撤離宣告](../pvp-extraction-loop-declaration.zh-Hant.md)第 2.5 節），就需要它。QB3 要有一條判定：「同一份結算送兩次，進度只加一次」。
+1. **進度只加一次。** 多人：在同一次 `RewriteSave` 裡看存檔，`entry` 還在而且 request 相同才加進度；寫完 `entry` 就清掉，第二份一樣的結算加不進去。現在寫完就離開那個畫面，走不到第二次（走得到的話，東西也會變兩份，見第 2.1 節；那一半屬於撤離合作）；撤離合作做完之後，Match 會重送結算（[撤離宣告](../pvp-extraction-loop-declaration.zh-Hant.md)第 2.5 節），就需要它。QB3 要有一條判定：「同一份結算送兩次，進度只加一次」。
 2. **有些時候不能納品。**
    - 收「身上」的場地（`takesCarried`）：和商人、倉庫頁一樣拒絕（`ClientWorld.cpp:2433`、`InventoryScreen.cpp:826`）。不擋的話，交掉之後撤離，存檔會被身上的清單蓋回去，東西沒少、獎勵也拿了。白板現在只打算擺在安全屋，但 scene 沒有禁止擺在別處。
    - 存檔有 `received: false` 的 `entry`：上一局還沒結清，同樣會蓋回去（第 0.2 節 (e)）。續接只在程式啟動時檢查（`src/client/Screens.cpp:315-318`），所以提示要寫「重開遊戲、先回到那一局」。
