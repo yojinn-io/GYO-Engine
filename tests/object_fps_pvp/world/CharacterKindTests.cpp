@@ -215,9 +215,11 @@ TEST_CASE("world: kinds: a corpse is its dead's: its slots and its box; who come
     const K::EntityId ofCube = kill(cube);
     const K::EntityId ofPlayer = kill(player);
     match.Run(2);
-    const auto slots = [&](const K::EntityId corpse) { return PW::CorpseSlots(rules, *match.World().Get<PW::Corpse>(corpse)); };
+    const auto slots = [&](const K::EntityId corpse) { return PW::StandingSlots(rules, match.World(), corpse).value(); };
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofCube)->character == kCube.value, "[mb-kind-corpse]");
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(ofPlayer)->character == kPlayer.value, "[mb-kind-corpse]");
+    CHECK_MESSAGE(match.World().Get<PW::DisplayName>(ofCube)->id == "corpse_" + rules.characters.kinds[kCube.value].name, "[mb-kind-corpse-name]");
+    CHECK_MESSAGE(match.World().Get<PW::DisplayName>(ofPlayer)->id == "corpse_" + rules.characters.Player().name, "[mb-kind-corpse-name]");
     REQUIRE_MESSAGE(slots(ofCube).size() == 2U, "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofCube)[0].name == "maw", "[mb-kind-corpse-slots]");
     CHECK_MESSAGE(slots(ofPlayer).size() == rules.characters.Player().equipmentSlots.size(), "[mb-kind-corpse-slots]");
@@ -251,7 +253,32 @@ TEST_CASE("world: kinds: a number the table does not have is a kind of nothing: 
     const K::EntityId corpse = match.nextItem++;
     match.World().Insert(corpse, PW::Corpse{.character = kUnknown.value, .user = 9'000, .at = {7.0F, 0.0F, 7.0F}, .yaw = 0.0F, .tick = TickOf(match.World())});
     match.Run(4);
-    CHECK_MESSAGE(PW::CorpseSlots(rules, *match.World().Get<PW::Corpse>(corpse)).empty(), "[mb-kind-unknown] its corpse");
+    const auto slots = PW::StandingSlots(rules, match.World(), corpse);
+    CHECK_MESSAGE((slots.has_value() && slots->empty()), "[mb-kind-unknown] its corpse");
+}
+
+// What a corpse holds and is called is not sent: a Client works it out of the corpse (container-on-object 2.2), in the
+// step after the corpse came at the latest (one that comes back to a search it had gets both at once).
+TEST_CASE("world: kinds: a Client gives a corpse the slots and the name of its own kind, as the Match does, in the step after it came") {
+    Session session(1, 4, 0, ThreeKinds(), {}, 60, std::nullopt, ThreeKinds());
+    session.Frames(90);
+    const auto rules = [](K::World& world) -> const PW::GameRules& { return *world.Resource<PW::GameRules>(); };
+    for (const PW::CharacterKindId kind : {kCube, kPlayer}) {
+        CAPTURE(int{kind.value});
+        const K::EntityId corpse = 7'300'001 + kind.value;
+        session.Match().Insert(corpse, PW::Corpse{.character = kind.value, .user = 9'000, .at = {7.0F, 0.0F, 7.0F}, .yaw = 0.0F, .tick = TickOf(session.Match())});
+        int waited = 0;
+        for (; waited < 120 && session.Client(0).Get<PW::Corpse>(corpse) == nullptr; ++waited) session.Frames(1);
+        REQUIRE(session.Client(0).Get<PW::Corpse>(corpse) != nullptr);
+        if (session.Client(0).Get<PW::Container>(corpse) == nullptr) session.Frames(1);
+        REQUIRE_MESSAGE(session.Client(0).Get<PW::Container>(corpse) != nullptr, "[pvp-container-client] a step later at the latest");
+        for (K::World* world : {&session.Match(), &session.Client(0)}) {
+            const auto slots = PW::StandingSlots(rules(*world), *world, corpse);
+            REQUIRE_MESSAGE(slots.has_value(), "[pvp-container-client]");
+            CHECK_MESSAGE(std::ranges::equal(*slots, PW::KindOf(rules(*world), kind).equipmentSlots), "[pvp-container-client]");
+            CHECK_MESSAGE(world->Get<PW::DisplayName>(corpse)->id == PW::CorpseNameId(PW::KindOf(rules(*world), kind)), "[pvp-container-client]");
+        }
+    }
 }
 
 TEST_CASE("world: kinds: a kind that does not load stops the content, naming it and its file") {

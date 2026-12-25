@@ -12,7 +12,7 @@ Object_PvP，機制（遊戲層）。研究：`research/interaction-design-resea
 
 - 現在要知道一個物件有哪些格子，程式先問「你是屍體嗎」「你是寶箱嗎」，再各自算。多一種容器，就要多改幾處程式。
 - 改成物件自己帶兩個 component：`Container`（有哪些格子）、`DisplayName`（叫什麼）。翻找、搬東西、背包頁只讀這兩個。
-- 做完後，地圖上放一個冰箱只要寫資料：scene 的 `chests` 加一個物件並寫 `"name": "fridge"`，`ui/lines.json` 加一行 `"holder.fridge": "冷蔵庫"`。
+- 做完後，地圖上放一個冰箱只要寫資料：scene 的 `chests` 加一個物件並寫 `"name": "fridge"`，`ui/lines.json` 加一行 `{ "line": "holder.fridge", "text": "冷蔵庫" }`。
 - 玩家看到的畫面不變：屍體仍是「死体」，寶箱仍是「宝箱」。
 - 不改 `engine/**`、連線內容、存檔。
 - 有一處和研究文件不同：物件存的是名字的**代號**，文字寫在 `lines.json`（J1）。
@@ -77,7 +77,7 @@ scene 的 `chests` 多一個選填欄位：
 上面的數值與表名是示意。`ui/lines.json` 對應一行：
 
 ```json
-"holder.fridge": "冷蔵庫"
+{ "line": "holder.fridge", "text": "冷蔵庫" }
 ```
 
 - `name` 是 a 到 z、0 到 9、底線組成的代號，最長 32 字。省略時是 `chest`。
@@ -93,7 +93,7 @@ scene 的 `chests` 多一個選填欄位：
 - `InventorySnapshot` 拿掉 `corpse`、`chest`。`searched` 那一塊多一個選填的「站著的容器」：名字代號，以及格子是不是照身體排。清掉 `searched` 就一起清掉，`HideSearched()` 不必再清兩個 bool。
 - `stash` 保留。倉庫是存檔的頁，不是場景物件。
 - `inv_page` 的值從 `worn、corpse、chest、ground、stash` 改成 `worn、standing、ground、stash`。
-- 右欄標題在 `standing` 時改由新的 binding `inv_opened_name` 顯示文字；其他三種仍用 UI 文件裡的固定文字。位置、字級、顏色不變。名字太長時以省略號結束。
+- 右欄標題在 `standing` 時改由新的 binding `inv_standing_name` 顯示文字；其他三種仍用 UI 文件裡的固定文字。位置、字級、顏色不變。名字太長時以省略號結束。
 - 身體版面的條件從「是屍體」改成「格子是 `BodySlots`」。
 
 ### 2.5 錯誤情況

@@ -12,7 +12,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
@@ -22,7 +22,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -50,35 +49,17 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
-// A corpse's slot list: its kind's.
-[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) {
-    return KindOf(rules, corpse).equipmentSlots;
-}
+// The standing holders as a System reads them.
+using StandingHolders = K::Query<K::Read<Container>>;
 
 // The slot list of a holder that stands where it is and is searched there (never picked up); nullopt: the entity is none.
-// The one place that says which kinds there are and what slots they have: the search, the moves and the Client's page all
-// ask here (StandingHolders reads each kind's component). holders gives each kind's component (a Get<T>(id): StandingHolders, or a World).
+// The one place that says what slots they have: the search, the moves and the Client's page all ask here. holders gives
+// each one's Container (a Get<T>(id): StandingHolders, or a World).
 template <class Holders>
 [[nodiscard]] std::optional<std::span<const sim::EquipmentSlot>> StandingSlots(const GameRules& rules, const Holders& holders, const K::EntityId id) {
-    if (const Corpse* corpse = holders.template Get<Corpse>(id)) return CorpseSlots(rules, *corpse);
-    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);
-    return std::nullopt;
+    const Container* container = holders.template Get<Container>(id);
+    return container != nullptr ? std::optional(SlotsOf(rules, *container)) : std::nullopt;
 }
-
-// The standing holders as a System reads them, as one parameter (a named struct; target/kernel DI-KS 1).
-struct StandingHolders final {
-    using ParamFields = K::TypeList<K::Query<K::Read<Corpse>>, K::Query<K::Read<LootChest>>>;
-    K::Query<K::Read<Corpse>> corpses;
-    K::Query<K::Read<LootChest>> chests;
-    template <class T>
-    [[nodiscard]] const T* Get(const K::EntityId id) const {
-        if constexpr (std::is_same_v<T, LootChest>) {
-            return chests.template Get<T>(id);
-        } else {
-            return corpses.template Get<T>(id);
-        }
-    }
-};
 
 class ItemTree final {
 public:

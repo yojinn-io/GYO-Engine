@@ -81,9 +81,10 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀：對到 `merchants/merchants.json` 所列商人的 `id`；對不到時交流頁寫原因、交易頁沒有交易（[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.2 節） | 缺、空、超過 64 bytes |
 | `slots` | 只有 `chests` | 幾格，1～24；每一格什麼物品都放得下。放在身上物品是存檔的階段（安全屋）時，按 E 只開畫面、不會開始翻找 | 缺、不在 1～24 |
 | `table` | 只有 `chests` | 裝什麼：戰利品表的 id（`loot/`）。權威端在每個 World 的第一個固定步擲一次，從第 1 格往後放，之後不補 | 缺、沒有這張表、表最多會出的件數比 `slots` 多 |
+| `name` | 只有 `chests`，可省略 | 叫什麼：名字的代號，翻找時右欄的標題。文字寫在 `assets/object_fps_pvp/ui/lines.json` 的 `holder.<代號>`；沒有那一行時標題空白，Client 啟動時記一筆 warning。省略＝`chest`（「宝箱」）。例：`"name": "fridge"` 加一行 `{ "line": "holder.fridge", "text": "冷蔵庫" }` 就是冰箱 | 不是字串、不是 1～32 個 `a`～`z`、`0`～`9`、`_` |
 
 - 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
-- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、有寫時的 `reach`；出發口的 `cutscene` **不進**（只是畫面，權威端不看它）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、有寫時的 `reach`；出發口的 `cutscene` 與寶箱的 `name` **不進**（只是畫面，權威端不看它）。
 - 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
 
 

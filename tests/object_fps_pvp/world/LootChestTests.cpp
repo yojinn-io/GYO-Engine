@@ -320,6 +320,41 @@ TEST_CASE("world: loot chest: any item goes into any of its slots; a player's sl
     CHECK((in(gun) == std::pair{player, kPrimary} && in(chestNails) == std::pair{kChest, 2U}));
 }
 
+// What a thing is does not matter, only what it has (container-on-object declaration 2.1): no chest, no corpse.
+TEST_CASE("world: containers: an entity of neither kind that has a Container is searched, taken from and put into; one without is not") {
+    SearchMatch match;
+    K::World& world = match.World();
+    const auto stand = [&](const Math::Vec3 at) {
+        const K::EntityId id = match.nextItem++;
+        const PW::FixtureShape shape{.at = at, .size = {1.0F, 0.6F, 0.6F}};
+        world.Insert(id, PW::Interactable{});
+        world.Insert(id, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{PW::FixtureBox(shape)}});
+        world.Insert(id, PW::FixturePose(shape));
+        return id;
+    };
+    const K::EntityId bare = stand(kBefore + Math::Vec3{3.0F, 0.0F, 0.0F});
+    const K::EntityId holder = stand(kBefore);
+    world.Insert(holder, PW::Container{PW::NumberedSlots{3}});
+    const K::EntityId inside = match.Put(match.nails, holder, 2, 25);
+    const K::EntityId player = match.Carrying(PackAndNails(), kFeet);
+    match.Run(3);
+    const K::EntityId own = match.InSlot(player, kPocket1);
+
+    match.UseLooking(player, LookAtChest(world, player, holder));
+    REQUIRE_MESSAGE(match.SearchOf(player).holder == holder, "[pvp-container-any] searched");
+    match.UntilRevealed(player);
+    CHECK_MESSAGE(match.RevealedTo(player).Has(holder, inside), "[pvp-container-any] revealed");
+    CHECK_MESSAGE(!match.Ask(player, Move(inside, player, kPocket1 + 2)).refused, "[pvp-container-any] taken");
+    CHECK_MESSAGE(!match.Ask(player, Move(own, holder, 3)).refused, "[pvp-container-any] put in its last slot");
+    CHECK((world.Get<PW::ItemIn>(own)->holder == holder && world.Get<PW::ItemIn>(own)->slot == 3U));
+    CHECK_MESSAGE(match.Ask(player, Move(inside, holder, 4)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-container-any] three slots, no more");
+
+    world.GetMut<PW::PlayerBody>(player)->feet = kFeet + Math::Vec3{3.0F, 0.0F, 0.0F};
+    match.Run(3);
+    match.UseLooking(player, LookAtChest(world, player, bare));
+    CHECK_MESSAGE(match.SearchOf(player).holder != bare, "[pvp-container-any] nothing to search in it");
+}
+
 // Conservation: two players at one chest ask at random, both in the same step, a thousand times. After each, every item
 // is in one place, a holder's slot has one item, and of each definition there is as much as before.
 TEST_CASE("world: loot chest: conservation over a thousand random moves, splits, merges, swaps and drops of two players at one chest") {
@@ -468,7 +503,7 @@ TEST_CASE("world: loot chest: a Local World fills and searches a chest in the sa
     CHECK_MESSAGE(In(world, kChest) == filled, "[pvp-chest-fill-once] nothing more comes");
 }
 
-TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object; its box, slots and table are in the scene digest, its color is not") {
+TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object; its box, slots and table are in the scene digest, its color and its name are not") {
     const auto known = KnownChest(kBefore);  // held: the references below are into it
     const PW::GameContent& content = *known;
     const PW::SceneTables tables{.items = {content.weapons, content.items}, .loot = content.loot};
@@ -493,6 +528,8 @@ TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object;
     CHECK_MESSAGE(digest(text(R"(, "slots": 4, "table": "crate_weapon")")) != base, "[pvp-chest-digest] which table");
     CHECK_MESSAGE(digest(text(R"(, "slots": 4, "table": "known_crate", "reach": 2.0)")) != base, "[pvp-chest-digest] the reach");
     digest(text(R"(, "slots": 24, "table": "known_crate")"));
+    CHECK_MESSAGE(digest(text(R"(, "slots": 4, "table": "known_crate", "name": "fridge")")) == base, "[pvp-holder-digest] the name is the picture's");
+    digest(text(R"(, "slots": 4, "table": "known_crate", "name": ")" + std::string(32, 'z') + R"(")"));
 
     refused(R"(, "slots": 3, "table": "known_crate")", "table 'known_crate' can give 4 items, the chest has 3 slots");
     refused(R"(, "slots": 0, "table": "known_crate")", "slots is not 1 to 24");
@@ -501,4 +538,9 @@ TEST_CASE("world: loot chest: a scene's chest reads strictly, naming the object;
     refused(R"(, "slots": 12)", "table");
     refused(R"(, "table": "known_crate")", "slots");
     refused(R"(, "slots": 12, "table": "known_crate", "lock": 1)", "a loot chest takes no 'lock'");
+    for (const std::string name : {R"("")", R"("Fridge")", R"("冷蔵庫")", R"("a.b")"}) {
+        refused(R"(, "slots": 12, "table": "known_crate", "name": )" + name, "name is not 1 to 32 of a to z, 0 to 9 and _");
+    }
+    refused(R"(, "slots": 12, "table": "known_crate", "name": ")" + std::string(33, 'z') + R"(")", "name is not 1 to 32");
+    refused(R"(, "slots": 12, "table": "known_crate", "name": 3)", "name");
 }

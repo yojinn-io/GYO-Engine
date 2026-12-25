@@ -56,7 +56,7 @@ struct ItemLine final {
 // slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
 // can be held in hand; without it the slot only carries. wear: what is in it is worn (world::HoldsIn: an item that can be
 // worn is open only there). A character's slots alone say either, never a container's. any: every item goes in it, whatever
-// its kind. No file says it: only the game's own lists have such slots (a loot chest's, world/Fixtures.hpp ChestSlots), so
+// its kind. No file says it: only the game's own lists have such slots (a loot chest's, world/Containers.hpp SlotsOf), so
 // what files give is hashed without it.
 struct EquipmentSlot final {
     std::string name;

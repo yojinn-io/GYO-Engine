@@ -15835,8 +15835,8 @@
     "inventory-i4-corpse-search-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/Corpses.cpp",
-   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShapes> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        auto known = kept->byKind.find(corpse.character);\n        if (known == kept->byKind.end()) {\n            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;\n        }\n        const CorpseShape& shape = known->second;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
-   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShapes> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        auto known = kept->byKind.find(corpse.character);\n        if (known == kept->byKind.end()) {\n            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;\n        }\n        const CorpseShape& shape = known->second;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
+   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShapes> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        auto known = kept->byKind.find(corpse.character);\n        if (known == kept->byKind.end()) {\n            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;\n        }\n        const CorpseShape& shape = known->second;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
+   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, Container, DisplayName, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShapes> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        auto known = kept->byKind.find(corpse.character);\n        if (known == kept->byKind.end()) {\n            known = kept->byKind.emplace(corpse.character, CorpseShapeOf(KindOf(*rules, corpse))).first;\n        }\n        const CorpseShape& shape = known->second;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a corpse lies as*",
    "expect": "pvp-i4cs-own-reach"
@@ -18776,8 +18776,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "if (inventory.corpse && !inventory.searched.empty()) {",
-   "replace": "if (inventory.corpse && inventory.searched.empty()) {",
+   "find": "    if (BodySearched(inventory)) {\n",
+   "replace": "    if (inventory.searched.empty()) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse's slots stand*",
    "expect": "pvp\\-corpse\\-parts"
@@ -18797,13 +18797,13 @@
   },
   {
    "id": "pvp-corpse-unmarked",
-   "what": "a corpse searched is shown as a container on the ground",
+   "what": "a body searched is laid out as a grid of slots",
    "guards": [
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;\n",
-   "replace": "",
+   "find": "        standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), body};\n",
+   "replace": "        standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), !body};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse searched shows*",
    "expect": "pvp\\-corpse\\-parts"
@@ -18815,8 +18815,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "inventory.corpse && inventory.searched.size() > 1",
-   "replace": "inventory.corpse",
+   "find": "body && inventory.searched.size() > 1",
+   "replace": "body",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-corpse\\-parts"
@@ -19321,9 +19321,9 @@
    "guards": [
     "pvp-loot-tables-declaration 2.4"
    ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
-   "find": "    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "LootChest{read.shape, *table}, Container{NumberedSlots{slots}});",
+   "replace": "LootChest{read.shape, *table});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: E starts a search*",
    "expect": "pvp\\-chest\\-searchable"
@@ -19347,7 +19347,7 @@
    "guards": [
     "pvp-loot-tables-declaration 2.4"
    ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "file": "games/object_fps_pvp/src/world/Containers.cpp",
    "find": ", .kind = \"chest\", .any = true}",
    "replace": ", .kind = \"chest\"}",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -19360,9 +19360,9 @@
    "guards": [
     "pvp-loot-tables-declaration 2.4"
    ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "    return std::span(all).first(chest.slots);",
-   "replace": "    return std::span(all);",
+   "file": "games/object_fps_pvp/src/world/Containers.cpp",
+   "find": "return std::span(numbered).first(slots.count);",
+   "replace": "return std::span(numbered);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: any item*",
    "expect": "pvp\\-chest\\-slots"
@@ -19387,7 +19387,7 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "slots == 0 || slots > kMaxChestSlots)",
+   "find": "slots == 0 || slots > kMaxNumberedSlots)",
    "replace": "slots == 0)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: a scene's chest reads*",
@@ -19399,9 +19399,9 @@
    "guards": [
     "pvp-loot-tables-declaration 2.6"
    ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "    HashValue(h, v.slots);\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/Containers.cpp",
+   "find": "[](const NumberedSlots& slots) { return slots.count; }",
+   "replace": "[](const NumberedSlots&) { return 0U; }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: a scene's chest reads*",
    "expect": "pvp\\-chest\\-digest"
@@ -19478,7 +19478,7 @@
     "pvp-loot-tables-declaration 9"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;\n",
+   "find": "    inventory.searched.front().standing = std::move(standing);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest: it is drawn*",
@@ -20510,6 +20510,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-container-corpse-players",
+   "what": "every corpse holds the slots of the first kind of character",
+   "guards": [
+    "pvp-container-on-object-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "Container{BodySlots{corpse.character}}",
+   "replace": "Container{BodySlots{0}}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: kinds: a corpse is its dead*",
+   "expect": "mb-kind-corpse-slots"
+  },
+  {
+   "id": "pvp-container-corpse-name-players",
+   "what": "every corpse is called as the players' kind's",
+   "guards": [
+    "pvp-container-on-object-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "CorpseNameId(KindOf(*rules, corpse))",
+   "replace": "CorpseNameId(rules->characters.Player())",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: kinds: a corpse is its dead*",
+   "expect": "mb-kind-corpse-name"
+  },
+  {
+   "id": "pvp-container-name-ignored",
+   "what": "a chest's name in its data is not read",
+   "guards": [
+    "pvp-container-on-object-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "if (data::HasMember(data, \"name\")) name.id = data::String(data::Member(data, \"name\"), \"name\");",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a chest whose data names it*",
+   "expect": "pvp-holder-title"
+  },
+  {
+   "id": "pvp-container-name-in-digest",
+   "what": "what a chest is called is in the scene digest",
+   "guards": [
+    "pvp-container-on-object-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        scene.names.push_back(name.id);\n",
+   "replace": "        scene.names.push_back(name.id);\n        scene.digest += name.id.size() + static_cast<unsigned char>(name.id[0]);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp-holder-digest"
+  },
+  {
+   "id": "pvp-container-name-any-letter",
+   "what": "a chest's name may have any letter",
+   "guards": [
+    "pvp-container-on-object-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "!data::IsLineName(name.id) ||",
+   "replace": "name.id.empty() ||",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: loot chest: a scene's chest reads*",
+   "expect": "pvp-chest-read"
+  },
+  {
+   "id": "pvp-container-name-untold",
+   "what": "a scene's name without a line is not told",
+   "guards": [
+    "pvp-container-on-object-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "std::ranges::for_each(object.data.names, add);",
+   "replace": "static_cast<void>(object);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped lines name every holder*",
+   "expect": "pvp-holder-left-out"
+  },
+  {
+   "id": "pvp-container-name-corpse-bare-told",
+   "what": "a corpse of a kind without a slot, which leaves none, is told",
+   "guards": [
+    "pvp-container-on-object-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (!kind.equipmentSlots.empty()) add",
+   "replace": "add",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped lines name every holder*",
+   "expect": "pvp-holder-left-out"
   }
  ]
 }

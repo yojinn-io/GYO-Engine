@@ -133,10 +133,12 @@ InventorySnapshot InventoryOf(K::World& world) {
     // head the container).
     std::optional<PW::ItemTree> searched;
     std::optional<InventoryItemSnapshot> head;
+    std::optional<InventoryStandingSnapshot> standing;
     if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
         searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
-        inventory.corpse = FindComponent<PW::Corpse>(world, searching->holder) != nullptr;
-        inventory.chest = FindComponent<PW::LootChest>(world, searching->holder) != nullptr;
+        const auto* name = FindComponent<PW::DisplayName>(world, searching->holder);
+        const bool body = std::holds_alternative<PW::BodySlots>(FindComponent<PW::Container>(world, searching->holder)->slots);
+        standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), body};
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
         head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
@@ -146,6 +148,7 @@ InventorySnapshot InventoryOf(K::World& world) {
     const auto* revealed = FindComponent<PW::Revealed>(world, own);
     const auto shown = [&](const PW::HeldEntry& entry) { return revealed == nullptr || revealed->Has(searching->holder, entry.id); };
     inventory.searched = RegionsOf(*searched, std::move(head), shown, itemOf);
+    inventory.searched.front().standing = std::move(standing);
     return inventory;
 }
 

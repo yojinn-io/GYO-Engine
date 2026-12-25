@@ -2514,6 +2514,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     }
     // The next leg (E2-J2), after the names: EndLeg (every networked end, run at the Match) reads it.
     r.Resource<NextLeg>({.name = "NextLeg"});
+    // What the standing holders say of themselves (no authority number, no wire id).
+    RegisterContainers(setup);
     // The corpses (inventory-i4-death declaration 4.2), after the names and the next leg: every authority number and wire
     // id before them stays.
     RegisterCorpses(setup);
