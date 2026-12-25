@@ -91,6 +91,14 @@ double Number(const GYO::Engine::Ui::UiListItem& item, const std::string& name) 
     return std::get<double>(found->second);
 }
 
+// What stands on the page's panels: the children of its inv_stage.
+const std::vector<GYO::Engine::Ui::UiElement>& StageOf(const GYO::Engine::Ui::UiDocument& page) {
+    const auto& elements = page.canvases[0].children;
+    const auto stage = std::ranges::find(elements, "inv_stage", &GYO::Engine::Ui::UiElement::id);
+    REQUIRE(stage != elements.end());
+    return stage->children;
+}
+
 } // namespace
 
 TEST_CASE("client: inventory: the cells: each slot in its list and at its place, read as its slot line and its item; none without a layout") {
@@ -215,8 +223,9 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         [[nodiscard]] bool Over(const Box& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
     };
     const auto boxOf = [](const Ui::UiElement& e) { return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y}; };
-    const auto bar = std::ranges::find(parsed->canvases[0].children, "inv_search_bar_list", &Ui::UiElement::id);
-    REQUIRE((bar != parsed->canvases[0].children.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));
+    const auto& stage = StageOf(*parsed);
+    const auto bar = std::ranges::find(stage, "inv_search_bar_list", &Ui::UiElement::id);
+    REQUIRE((bar != stage.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));
     CHECK_MESSAGE((bar->itemStep.x == bar->itemTemplate[0].rect.sizeDelta.x && 100.0F * bar->itemStep.x == bar->rect.sizeDelta.x),
                   "[pvp-open-bar] a hundred parts side by side fill it");
     std::vector<Box> panels;
@@ -225,7 +234,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     // What stands still beside the cells: that of the carried part (from its top left), and a corpse's titles.
     std::vector<Box> still;
     std::vector<Box> titles;
-    for (const Ui::UiElement& element : parsed->canvases[0].children) {
+    for (const Ui::UiElement& element : stage) {
         if (element.id == "inv_left" || element.id == "inv_right") panels.push_back(boxOf(element));
         // The lists of cells (the search's bar is one of parts).
         if (element.type == Ui::UiElementType::FixedStepList && PC::InventoryListOf(element.binding)) lists.push_back(&element);
@@ -420,7 +429,7 @@ TEST_CASE("client: inventory: the shipped page: the pockets and the pack are one
     namespace Ui = GYO::Engine::Ui;
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
-    const auto& elements = parsed->canvases[0].children;
+    const auto& elements = StageOf(*parsed);
     const auto part = std::ranges::find(elements, "inv_carried", &Ui::UiElement::id);
     REQUIRE(part != elements.end());
     CHECK_MESSAGE((part->visible && part->visible->id == "inv_placed"), "[pvp-stash-no-layout] without a layout nothing of it shows");

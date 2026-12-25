@@ -18464,8 +18464,8 @@
     "pvp-pack-rules-declaration 7"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              136,\n",
-   "replace": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              1080,\n",
+   "find": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  136,\n",
+   "replace": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  1080,\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-stash\\-sides"
