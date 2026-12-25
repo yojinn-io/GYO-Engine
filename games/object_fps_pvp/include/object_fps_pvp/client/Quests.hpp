@@ -98,8 +98,7 @@ enum class QuestRefusal : std::uint8_t {
 [[nodiscard]] std::optional<QuestRefusal> AcceptQuest(PlayerSave& save, const Quest& quest);
 // The quest delivered: what it asks for leaves the save, whole items and parts of a stack, the carried list's first, then
 // the stash's, each list in its order and an item before what is inside it (a container emptied so stays: it had something
-// in it); the reward goes to the stash's end and the
-// quest is done. Refused: the save as it was, nothing of it taken.
+// in it); the reward goes to the stash's end and the quest is done. Refused: the save as it was, nothing of it taken.
 [[nodiscard]] std::optional<QuestRefusal> DeliverQuest(PlayerSave& save, const world::ItemTables& tables, const Quest& quest);
 
 // The same done to the save at path: read, judged as it is there, and written once when it was not refused. A save that

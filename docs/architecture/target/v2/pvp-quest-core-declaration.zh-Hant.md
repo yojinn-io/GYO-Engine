@@ -242,7 +242,7 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 | `src/client/SoloScreen.cpp` | `EnterSoloGame` 擋一次 |
 | `include/object_fps_pvp/present/UiLines.hpp`、`src/present/UiLines.cpp`、`assets/object_fps_pvp/ui/lines.json` | 一行字 |
 | `games/object_fps_pvp/CMakeLists.txt`、`tests/object_fps_pvp/CMakeLists.txt` | 各加一個檔 |
-| `tests/object_fps_pvp/client/QuestTests.cpp`（新）、`SaveTests.cpp`、`StashTests.cpp`、`ClientTests.cpp`、`tests/object_fps_pvp/FocusCardTests.cpp` | 測試 |
+| `tests/object_fps_pvp/client/QuestTests.cpp`（新）、`SaveTests.cpp`、`StashTests.cpp`、`ClientTests.cpp`、`MerchantTests.cpp`、`tests/object_fps_pvp/FocusCardTests.cpp` | 測試 |
 | `docs/mutations.json` | 第 5.2 節；另更新 `pvp-i4d-save-v1-refused` 的 `find`（它找的就是版本那一行） |
 | `research/quest-puzzle-research.zh-Hant.md` | 第 0.2 節 (e) 的發生條件；另有已寫好的一處修正（`004079ab9`） |
 
@@ -267,6 +267,7 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 |---|---|
 | 同一份結算寫兩次時，東西會變兩份（第 2.5 節） | `v8-product-pvp-extraction-coop` 做「Match 重送結算」時 |
 | 東西還沒確定時，商人仍可以給東西（第 2.6 節） | 同上 |
+| 東西還沒確定時，從大廳再進另一局多人：「身上」會再交出一次，`entry` 換成新的那一局。原本就有的行為；讀碼看存檔不會多出東西，沒有測試確認 | 同上 |
 | 「回到那一局」的取消頁寫「持ち物は戻りません」，東西還沒確定時不是真的 | 同上，或下次改那一頁時 |
 | 任務檔接到啟動流程、第一個任務、收「身上」的場地拒絕交付 | QB2 |
 | `progress` 與版本 4、「只加一次」 | QB3 |
@@ -280,7 +281,7 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 | `Save.*`、`Stash.*`、`SaveTests.cpp`、`StashTests.cpp` | 沒動 | 沒動 | 改 | 不會 |
 | `GameEnd.cpp` | 改 | 改 | **不碰** | 不會 |
 | `SoloScreen.cpp` | 沒動 | 沒動 | 改 | 不會 |
-| `ClientTests.cpp` | 改 | 改 | 加一個案例 | 不同段落，加在 `[sv-receipt-write-fails-leaves]` 旁 |
+| `ClientTests.cpp` | 改 | 改 | 加兩個案例 | 不同段落，加在 `[sv-receipt-write-fails-leaves]` 旁 |
 | `InventoryScreen.cpp` | 改 `OpenInventory`（:552 附近） | 沿用 #596 | `StashRefusalText`（:785）加一個 `case` | 不同段落 |
 | `ui/lines.json`、`UiLines.hpp`、`UiLines.cpp` | 出發的提示加一行 | 沿用 #596 | 倉庫那一段加一行 | 不同段落 |
 | `games/object_fps_pvp/CMakeLists.txt` | 沒動 | 加檔 | 加檔 | 可能相鄰，兩邊都留 |
@@ -370,7 +371,7 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 |---|---|
 | 程式（`Quests.*` 約 410，其他約 110） | 520 |
 | 測試 | 680 |
-| 突變 18 條 | 220 |
+| 突變 19 條 | 220 |
 | 文件（這份宣告約 450，研究的修正約 20） | 470 |
 | 合計 | **約 1,900** |
 
@@ -445,6 +446,7 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 | 設計 M2、純淨 3 | 目標一個一個扣，背包裡的東西先被拿光，背包就被當成空的交出去 | 改成只走一遍清單；加測試與突變 `qc-emptied-container-given` |
 | 設計 S1 | 商人不動任務、任務檔的版本與少欄位沒有測試 | 補上 |
 | 設計小 1～3 | 註解不準；武器子彈的守恆太寬；和商人檔重複的範圍寫少了 | 改 |
+| 設計小 4 | 研究文件還寫著第 0.2 節 (e) 沒有重現 | 改 |
 | 純淨 4 | 獎勵存的是物品表的編號，換一份表就會變成別的物品 | 改存物品的 id |
 | 純淨 5、11 | 版本的數字寫死在訊息裡，常數之間沒有綁住 | 改；加 `static_assert` |
 | 純淨 12 | 測試沒有確認搬動真的被拒絕 | 補上 |
@@ -452,3 +454,5 @@ QB2 接上之後，任務檔寫錯時的結果和商人檔相同：遊戲在開�
 | 純淨 2 | `StatusOf` 回「可以交」時，納品仍可能因為「還沒確定」被拒 | 不改：狀態只說任務；QB2 的頁面要用 `Unsettled` 顯示提示 |
 | 純淨 6 | 和商人檔重複 | 不改：等 `:147`（第 2.1 節） |
 | 純淨 7～10 | 拒絕的回傳寫法、失敗原因放的位置、目標的 id 還沒有人用、繞圈的檢查是自己寫的 | 不改：行為正確；目標的 id 給 QB3 的進度用 |
+
+檢證與複查（Opus／high，2026-12-26，對象 `5a3e3e8fe`）：第 5.1 節兩處成立，沒有其他現有判定變弱；必改 0、應改 0、小 4。改了文件的數字與清單、一處註解斷行。沒有採用的一條：在隨機的守恆測試裡加背包目標，因為 `[qc-emptied-container]` 的三個例子已經守住。

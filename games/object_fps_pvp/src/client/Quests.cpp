@@ -39,9 +39,11 @@ sim::ItemLine ReadLine(const Json::ObjectView& quest, const std::string_view key
     return sim::ItemLine{ReadWords(object, "line", name + ".line"), ReadWords(object, "text", name + ".text")};
 }
 
-Json::ArrayView ReadList(const Json::ObjectView& object, const std::string_view key, const std::string& what) {
+// The list is a view into the document, not into the arguments: what is a string_view, for GCC takes a temporary string
+// here for what the view points into (-Wdangling-reference).
+Json::ArrayView ReadList(const Json::ObjectView& object, const std::string_view key, const std::string_view what) {
     const auto list = data::Member(object, key).AsArray();
-    if (!list) throw std::runtime_error(what + " is not an array");
+    if (!list) throw std::runtime_error(std::string(what) + " is not an array");
     return list.value();
 }
 
