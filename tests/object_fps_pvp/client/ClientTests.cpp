@@ -11855,13 +11855,31 @@ void HomeWithBox(Setup& setup) {
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-box] shown: " << Canvas(setup));
 }
 
-// The lines of the box's list.
+// The rows of the page's list, each its name and its quantity.
 std::vector<std::string> BoxItems(Setup& setup) {
     std::vector<std::string> lines;
     const auto* value = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_items");
     REQUIRE(value != nullptr);
-    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) lines.push_back(std::get<std::string>(item.fields.at("line")));
+    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) {
+        lines.push_back(std::get<std::string>(item.fields.at("name")) + " " + std::get<std::string>(item.fields.at("quantity")));
+    }
     return lines;
+}
+bool SaysKept(Setup& setup) { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_kept")); }
+
+// What the cameras draw: the figure (its meshes, on a layer only its camera sees) alone, or the game alone.
+void CheckFigure(Setup& setup, const bool shown) {
+    K::World& client = setup.Client();
+    std::size_t meshes = 0;
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        meshes += client.Get<R::Mesh3d>(id) != nullptr && layers != nullptr && layers->mask == 1U << 4U ? 1 : 0;
+    }
+    CHECK_MESSAGE((meshes > 0) == shown, "[pvp-result-figure] its meshes: " << meshes);
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'030)->active == shown, "[pvp-result-figure] its camera");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'010)->active == !shown, "[pvp-result-world-hidden] the world");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'018)->active == !shown, "[pvp-result-world-hidden] the weapon in hand");
+    CHECK_MESSAGE((client.Get<R::RenderLayers>(3'000'011)->mask == 0U) == shown, "[pvp-result-hud-hidden]");
 }
 
 // Whether the box shows its pager.
@@ -11875,16 +11893,19 @@ bool RoundTimeShown(Setup& setup) {
 }
 
 // After a round that took nothing out: the save carries what the player entered with, one more game and its deaths; the
-// box says so and holds no item.
-void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title) {
+// page says how it ended and lists what is gone: of what the player set out with nothing is.
+void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title, const std::string& cause,
+                     const std::vector<std::string>& lost = {}) {
     HomeWithBox(setup);
     const PC::PlayerSave save = SaveAt(path);
     CHECK_MESSAGE(save.carried == RaidSave().carried, "[pvp-extract-solo-kept] [pvp-pack-full-carried] what the save carries is as it was: " << FileText(path));
     CHECK_MESSAGE(save.stash == RaidSave().stash, "[pvp-extract-solo-kept]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{2, 4 + deaths}), "[pvp-extract-solo-record] " << save.record.games << ", " << save.record.deaths);
-    CHECK_MESSAGE(setup.Binding("title") == title, "[pvp-extract-box] " << setup.Binding("title"));
-    CHECK_MESSAGE(BoxItems(setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-box-items] nothing taken out");
-    CHECK_MESSAGE(setup.Binding("result") == "死亡 " + std::to_string(deaths) + " 回。記録しました", "[pvp-extract-box] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("round_cause") == cause, "[pvp-extract-box] " << setup.Binding("round_cause"));
+    CHECK_MESSAGE(BoxItems(setup) == lost, "[pvp-result-lost-solo] only what the save does not carry: " << BoxItems(setup).size());
+    CHECK_MESSAGE(setup.Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-extract-box] " << setup.Binding("round_record"));
+    CHECK_MESSAGE(SaysKept(setup), "[pvp-result-kept]");
+    CHECK_MESSAGE(setup.Screen().status == title + "（死亡 " + std::to_string(deaths) + " 回）。記録しました", "[pvp-extract-box] " << setup.Screen().status);
 }
 
 } // namespace
@@ -11927,14 +11948,20 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         const PC::PlayerSave save = SaveAt(path);
         CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] [pvp-pack-full-carried] " << FileText(path));
         CHECK_MESSAGE(save.record == (PC::PlayerRecord{1 + lap, 4}), "[pvp-extract-solo-record] " << save.record.games);
-        CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-box] " << setup.Binding("title"));
-        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー（" + std::to_string(7 - lap) + "）", "釘 ×30", "バックパック", "　釘 ×12"}),
+        CHECK_MESSAGE(setup.Binding("round_cause") == "extracted", "[pvp-extract-box] " << setup.Binding("round_cause"));
+        // The nails in the pack are with those in the pocket.
+        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 42", "バックパック × 1"}),
                       "[pvp-extract-box-items] what the save was written with");
+        CHECK_MESSAGE(setup.Binding("round_items_count") == "4 個", "[pvp-result-count] a stack is one: " << setup.Binding("round_items_count"));
+        CHECK_MESSAGE(setup.Binding("round_record") == "記録しました", "[pvp-extract-box] " << setup.Binding("round_record"));
+        CHECK_MESSAGE(!SaysKept(setup), "[pvp-result-kept] nothing was lost");
+        CheckFigure(setup, true);
         CHECK_MESSAGE(!Paged(setup), "[pvp-extract-box-pages] one page: no pager");
         // 閉じる: the safehouse, played.
         PressOn(setup, "round");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
                         "[pvp-extract-box] closed, the game goes on: " << Canvas(setup));
+        CheckFigure(setup, false);
     }
 }
 
@@ -11947,7 +11974,7 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     REQUIRE(FramesUntil(setup, [&] { return setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Dead; }, 60));
-    CheckNothingOut(setup, path, 1, "撤離できませんでした");
+    CheckNothingOut(setup, path, 1, "撤離できませんでした", "died");
 }
 
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
@@ -11957,7 +11984,8 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
     SoloSafehouse(setup);
     static_cast<void>(IntoRaid(setup));
-    CheckNothingOut(setup, path, 0, "撤離できませんでした");
+    CheckNothingOut(setup, path, 0, "撤離できませんでした", "time_up");
+    CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
 
 TEST_CASE("client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room") {
@@ -11968,12 +11996,22 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     SoloSafehouse(setup);
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::Magazine>(PW::ItemInSlot(setup.Solo(), own, 1))->rounds = 1;
+    // Nails found in the raid, on the stack it came with.
+    const auto stack = [&]() -> K::EntityId {
+        for (const K::EntityId item : *setup.Solo().Get<PW::HeldItems>(own)) {
+            if (const auto* nails = setup.Solo().Get<PW::Stack>(item); nails != nullptr && nails->count == 30) return item;
+        }
+        return 0;
+    }();
+    REQUIRE(stack != 0);
+    setup.Solo().GetMut<PW::Stack>(stack)->count = 45;
     setup.Frames(2);
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
     setup.Press(I::KeyCode::Enter);
-    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", {"釘 × 15"});
+    CHECK_MESSAGE(setup.Binding("round_items_count") == "1 個", "[pvp-result-count] " << setup.Binding("round_items_count"));
     PressOn(setup, "round");
     REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60));
     const std::string before = FileText(path);
@@ -11989,35 +12027,37 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
 // However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
 TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
     TempDirectory directory;
-    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました"};
+    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました", .recorded = true};
     std::vector<std::string> expected;
     for (std::uint32_t i = 1; i <= 27; ++i) {
-        round.items.push_back({"nail_ammo", "pack_" + std::to_string(i), 0, i});
-        expected.push_back("釘 ×" + std::to_string(i));
+        // Kinds the game does not have are shown by their ids.
+        const std::string id = "item_" + std::to_string(i);
+        round.items.push_back({id, i, 1});
+        expected.push_back(id + " × " + std::to_string(i));
     }
     PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
     back.round = round;
     Setup setup(1, 4, 0, back, directory.Utf8());
     HomeWithBox(setup);
     CHECK_MESSAGE(Paged(setup), "[pvp-extract-box-pages] the pager is shown");
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
     std::vector<std::string> seen;
     // Close, ▲, ▼: the third button turns to the next page.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
-    for (int page = 0; page < 3; ++page) {
+    for (int page = 0; page < 5; ++page) {
         for (std::string& line : BoxItems(setup)) seen.push_back(std::move(line));
         setup.Press(I::KeyCode::Enter);
         setup.Frames(2);
     }
     CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] past the last, the first again");
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] past the last, the first again");
     // ▲, two on from ▼ (past the last button, the first again): from the first page, the last.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
 }
@@ -12077,6 +12117,8 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     FakeGateway gateway;
     gateway.Hold("POST", "/v1/rooms/3/leave");
     auto setup = RoomGame(directory, gateway.Address());
+    const auto* named = GameWorld(*setup->match).Get<PW::PlayerName>(PlayerOf(GameWorld(*setup->match), 1));
+    const std::string name = named != nullptr ? named->text : std::string();
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-extract-survival-home]");
     REQUIRE_MESSAGE(OnSafehouse(*setup), "[pvp-extract-survival-home] " << setup->Screen().status);
@@ -12086,9 +12128,10 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
     HomeWithBox(*setup);
     CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
-    CHECK_MESSAGE(setup->Binding("title") == "撤離しました", "[pvp-extract-survival-box] " << setup->Binding("title"));
-    CHECK_MESSAGE(setup->Binding("result") == "死亡 0 回。記録しました", "[pvp-extract-survival-box] " << setup->Binding("result"));
-    CHECK_MESSAGE(BoxItems(*setup).size() == PlayerLoadout().size(), "[pvp-extract-survival-box] what the save was written with");
+    CHECK_MESSAGE(setup->Binding("round_cause") == "extracted", "[pvp-extract-survival-box] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(setup->Binding("round_record") == "記録しました", "[pvp-extract-survival-box] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-survival-box] what the save was written with");
+    CHECK_MESSAGE(setup->Binding("round_player") == name, "[pvp-result-name] " << setup->Binding("round_player"));
     PlayHome(*setup);
     CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
     gateway.Release();
@@ -12308,7 +12351,8 @@ TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, o
 TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
     TempDirectory directory;
     auto setup = RoomGame(directory);
-    KillAtMatch(*setup);
+    K::World& match = GameWorld(*setup->match);
+    match.GetMut<PW::PlayerBody>(PlayerOf(match, 1))->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     setup->Frames(60);
     GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
     HomeWithBox(*setup);
@@ -12316,9 +12360,10 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
     CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
-    CHECK_MESSAGE(setup->Binding("title") == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Binding("title"));
-    CHECK_MESSAGE(setup->Binding("result") == "死亡 1 回。記録しました", "[pvp-extract-survival-failed] " << setup->Binding("result"));
-    CHECK_MESSAGE(BoxItems(*setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした（死亡 1 回）。記録しました", "[pvp-extract-survival-failed] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Binding("round_cause") == "died", "[pvp-extract-survival-failed] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-result-lost-multi] all it had as it died is gone");
+    CHECK_MESSAGE(!SaysKept(*setup), "[pvp-result-kept] handed in, it is lost");
     PlayHome(*setup);
 }
 
@@ -12361,7 +12406,7 @@ TEST_CASE("client: extraction: survival: from the safehouse the player sets off 
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     setup.Press(I::KeyCode::Enter);
-    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up");
     PlayHome(setup);
     HomeToLobby(setup);
 }

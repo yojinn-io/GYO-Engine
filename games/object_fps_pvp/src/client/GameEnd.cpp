@@ -19,6 +19,7 @@
 #include "engine/net/NetModule.hpp"
 #include "engine/ui/UiRoot.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -123,13 +124,47 @@ void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const Multi
     request.next = EndResume(origin.savePath, entry.request, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
 }
 
+// The kinds of items in the list, what is inside others too, in the order they come.
+void CountItems(const std::vector<PW::CarriedItem>& items, std::vector<RoundItem>& into) {
+    for (const PW::CarriedItem& item : items) {
+        auto kind = std::ranges::find(into, item.item, &RoundItem::item);
+        if (kind == into.end()) kind = into.insert(into.end(), RoundItem{item.item});
+        kind->quantity += std::max<std::uint32_t>(item.count, 1);
+        ++kind->pieces;
+        CountItems(item.contents, into);
+    }
+}
+std::vector<RoundItem> ItemsOf(const std::vector<PW::CarriedItem>& items) {
+    std::vector<RoundItem> kinds;
+    CountItems(items, kinds);
+    return kinds;
+}
+
+// What of them is not among those still had: a kind by its quantity, whichever stacks it lies in.
+std::vector<RoundItem> Without(std::vector<RoundItem> items, const std::vector<RoundItem>& had) {
+    for (RoundItem& item : items) {
+        const auto same = std::ranges::find(had, item.item, &RoundItem::item);
+        if (same == had.end()) continue;
+        item.quantity -= std::min(item.quantity, same->quantity);
+        item.pieces = std::max<std::uint64_t>(item.pieces - std::min(item.pieces, same->pieces), 1);
+    }
+    std::erase_if(items, [](const RoundItem& item) { return item.quantity == 0; });
+    return items;
+}
+
 // The single player's game ends (title: how, in the player's words). On a stage that takes the carried items, it is
 // settled into the save in one write (save-loadout declaration 6.2, 6.7): one more game and the deaths the Solo World
 // counted; taken out, the carried list is what the player has now, and the refused entries are stashed when that was not
 // written yet; failed, the carried list stays as the player entered with it (pvp-extraction-loop declaration 2.3). On a
-// stage that takes nothing, nothing is written. What the player is told: what was written (or why not).
+// stage that takes nothing, nothing is written. What the player is told: what was written (or why not), and of a failed
+// round only what is gone: what the save still carries is not.
 RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim, const PW::RoundResult result, std::string title) {
     RoundSummary round{.title = std::move(title), .deaths = sim.deaths, .record = "記録しません"};
+    if (sim.report) {
+        round.cause = sim.report->cause;
+        round.seconds = sim.report->seconds;
+        round.playersKilled = sim.report->playersKilled;
+    }
     // A game that took nothing from the save writes nothing into it.
     if (!origin.takesCarried) return round;
     const auto settled = RewriteSave(origin.savePath, [&](PlayerSave& save) {
@@ -141,7 +176,10 @@ RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const
         SettleSoloGame(save, sim.carried, sim.deaths);
     });
     round.record = settled ? "記録しました" : "記録できません: " + SaveText(settled.error());
-    if (settled && result == PW::RoundResult::Extracted) round.items = settled->carried;
+    round.recorded = settled.has_value();
+    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->carried);
+    if (settled && result == PW::RoundResult::Failed && sim.report) round.items = Without(ItemsOf(sim.report->lost), ItemsOf(settled->carried));
+    round.kept = settled && result == PW::RoundResult::Failed && !settled->carried.empty();
     return round;
 }
 
@@ -244,6 +282,8 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         const SoloWay way = SoloWayOf(*origin);
         if (way == SoloWay::GiveUp) {
             RoundSummary round = EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Failed, "撤離せずに戻りました");
+            // Given up while it lay dead: it died.
+            if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;
             std::string status = RoundStatus(round);
             request->next = GoOnAlone(*origin, HomeLeg(*origin), std::move(status), std::move(round));
             continue;
@@ -443,8 +483,8 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // nothing; an expedition without a safehouse, or a Match reached by its address (it has no expedition); a write that
 // failed (the room is kept: the entry stays in the save, and the next start's ResumeMatch asks the Match again).
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
-                            K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
-                            K::ResMut<ScreenRequest> request) {
+                            K::Res<LeaveState> leave, K::Query<K::Read<PW::PlayerName>> names, K::ResMut<GatewayClient> gateway,
+                            K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
     // On a stage that takes nothing the Match settles the player with no request: the game is over, nothing written.
     if (!origin->takesCarried) {
@@ -468,7 +508,10 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     }
     // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.
     LeaveRoom(*origin, gateway);
-    RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .items = written->carried, .deaths = deaths->count, .record = "記録しました"};
+    RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .cause = out.report.cause, .seconds = out.report.seconds,
+                       .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->carried),
+                       .deaths = deaths->count, .record = "記録しました", .recorded = true};
+    if (const PW::PlayerName* name = names.Get<PW::PlayerName>(sim->ownPlayer)) round.player = name->text;
     std::string status = RoundStatus(round);
     request->next = GoOnAlone(*origin, home, std::move(status), std::move(round));
     return {};

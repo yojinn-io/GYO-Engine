@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
+#include "client/BodyPicture.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
@@ -34,6 +35,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
@@ -954,63 +956,9 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
 // ---- The characters: every other living player as the body model, posed by its animation, with the weapon in its
 // hand; the own player as the first-person weapon before the viewmodel camera.
 
-// A similarity matrix (rotation, uniform scale, translation) as a Transform.
-T::Transform FromSimilarity(const Math::Matrix4& m) {
-    T::Transform t;
-    const auto& v = m.values;
-    t.translation = {v[12], v[13], v[14]};
-    const float scale = Math::Length(Math::Vec3{v[0], v[1], v[2]});
-    t.scale = {scale, scale, scale};
-    // The rotation from the normalized 3x3 (columns are the axes).
-    const float r00 = v[0] / scale, r01 = v[4] / scale, r02 = v[8] / scale;
-    const float r10 = v[1] / scale, r11 = v[5] / scale, r12 = v[9] / scale;
-    const float r20 = v[2] / scale, r21 = v[6] / scale, r22 = v[10] / scale;
-    Math::Quaternion q;
-    const float trace = r00 + r11 + r22;
-    if (trace > 0.0F) {
-        const float k = 0.5F / std::sqrt(trace + 1.0F);
-        q = {(r21 - r12) * k, (r02 - r20) * k, (r10 - r01) * k, 0.25F / k};
-    } else if (r00 > r11 && r00 > r22) {
-        const float k = 2.0F * std::sqrt(1.0F + r00 - r11 - r22);
-        q = {0.25F * k, (r01 + r10) / k, (r02 + r20) / k, (r21 - r12) / k};
-    } else if (r11 > r22) {
-        const float k = 2.0F * std::sqrt(1.0F + r11 - r00 - r22);
-        q = {(r01 + r10) / k, 0.25F * k, (r12 + r21) / k, (r02 - r20) / k};
-    } else {
-        const float k = 2.0F * std::sqrt(1.0F + r22 - r00 - r11);
-        q = {(r02 + r20) / k, (r12 + r21) / k, 0.25F * k, (r10 - r01) / k};
-    }
-    t.rotation = Math::NormalizeOrIdentity(q);
-    return t;
-}
-
-R::Color8 MaterialColor(const GYO::Engine::Model::ModelData& model, const std::uint32_t material) {
-    if (material >= model.materials.size()) return R::Color8{255, 255, 255, 255};
-    const auto& c = model.materials[material].baseColor;
-    const auto byte = [](const float linear) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(linear) * 255.0F)); };
-    return R::Color8{byte(c[0]), byte(c[1]), byte(c[2]), static_cast<std::uint8_t>(std::lround(std::clamp(c[3], 0.0F, 1.0F) * 255.0F))};
-}
-
 // Neither loaded nor failed yet: what waits for it waits (a failed one is left out).
 bool Pending(const WA::AssetView& view, const A::Handle<GYO::Engine::Model::ModelData>& handle) {
     return view.Get(handle) == nullptr && view.State(handle) != A::AssetState::Failed;
-}
-
-// A mesh of a model drawn with its own material: the material's texture when the catalog has it (the image the
-// model's file names), else its base colour. With a texture the colour stays white: Blender writes its Base Color
-// socket's own value beside a texture linked to that socket, a value it does not draw with.
-R::Mesh3d MeshOf(const A::Handle<GYO::Engine::Model::ModelData>& handle, const GYO::Engine::Model::ModelData& model,
-                 const std::uint32_t m, const WA::AssetRequests& requests) {
-    R::Mesh3d mesh;
-    mesh.model = handle;
-    mesh.mesh = m;
-    const std::uint32_t material = model.meshes[m].material;
-    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {
-        mesh.image = requests.Load(model.materials[material].baseColorImage);
-    } else {
-        mesh.color = MaterialColor(model, material);
-    }
-    return mesh;
 }
 
 
@@ -1349,7 +1297,7 @@ std::string AmmoText(const HeldView* held) {
 }
 
 // The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
-// cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
+// cutscene shows, the HUD camera draws only that: CoverHud).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
@@ -2034,8 +1982,8 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots,
-                               K::ResMut<GameReadiness> readiness) {
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned,
+                               K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
     next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
@@ -2057,6 +2005,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         add(a.font);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
+        add(returned->document);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
             if (const auto* document = std::get_if<A::Handle<Ui::UiAsset>>(&overlay->document)) add(*document);
         }
@@ -2137,11 +2086,14 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
     return {};
 }
 
-// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it).
-K::SystemResult CoverHudForCutscene(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Query<K::Write<R::RenderLayers>> cameras) {
+// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it); on
+// the round's page nothing but the page: it covers the whole game.
+K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
+                         K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
+    const std::uint32_t mask = page->Current() == GamePage::Round ? 0U : HudLayers(*departure);
     auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
-    if (layers && layers.Read().mask != HudLayers(*departure)) layers->mask = HudLayers(*departure);
+    if (layers && layers.Read().mask != mask) layers->mask = mask;
     return {};
 }
 
@@ -2617,7 +2569,16 @@ WorldSnapshot SnapshotOf(K::World& world) {
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
         view.carried = PW::CarriedOf(world, view.ownPlayer);
-        if (const auto* over = world.Get<PW::RoundOver>(view.ownPlayer)) view.roundOver = over->result;
+        const auto* over = world.Get<PW::RoundOver>(view.ownPlayer);
+        if (over != nullptr) view.roundOver = over->result;
+        // Only where the authority runs is the round counted: another Client is told by the settlement.
+        const auto* tally = world.Get<PW::RoundTally>(view.ownPlayer);
+        const auto* combat = world.Get<PW::PlayerCombat>(view.ownPlayer);
+        const auto* info = Find<PW::MatchInfo>(world);
+        if (tally != nullptr && combat != nullptr && info != nullptr) {
+            view.report = PW::ReportRound(over != nullptr ? over->result : PW::RoundResult::Failed, over, *combat, *tally, view.carried, *info,
+                                          view.tick, view.stepNanoseconds);
+        }
     }
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
@@ -3086,7 +3047,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildGameEnd(setup);
     BuildWornSave(setup);
     BuildRoundPage(setup);
-    r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
+    r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3111,7 +3072,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     setup.Prepare([options, port, origin, change, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        world.SetResource(ReturnedRound{change.round});
+        PrepareRoundPage(world, change.round);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});

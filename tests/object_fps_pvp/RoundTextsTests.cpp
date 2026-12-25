@@ -19,6 +19,12 @@ TEST_CASE("round texts: the time left is minutes and two digits of seconds, a pa
     CHECK_MESSAGE(TimeLeftText(0ns) == "残り 0:00", "[pvp-extract-time-text] over");
 }
 
+TEST_CASE("round texts: how long a round was played is two digits of minutes and of seconds, an hour sixty minutes") {
+    CHECK_MESSAGE(PlayedText(0) == "00:00", "[pvp-result-time-text] " << PlayedText(0));
+    CHECK_MESSAGE(PlayedText(136) == "02:16", "[pvp-result-time-text] " << PlayedText(136));
+    CHECK_MESSAGE(PlayedText(3'600) == "60:00", "[pvp-result-time-text] " << PlayedText(3'600));
+}
+
 TEST_CASE("round texts: a dead player waits to respawn, or its round is over, by the death rules") {
     sim::DeathRules rules;
     rules.after = sim::AfterDeath::Respawn;

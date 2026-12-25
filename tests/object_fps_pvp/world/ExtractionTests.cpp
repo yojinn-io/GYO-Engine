@@ -14,6 +14,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
@@ -399,6 +400,34 @@ TEST_CASE("world: extraction: in a session: the one who extracts is settled with
     session.Frames(40, {std::nullopt, walk});
     const Math::Vec3 after = match.Get<PW::PlayerBody>(two)->feet;
     CHECK_MESSAGE(std::hypot(after.x - before.x, after.z - before.z) > 0.5F, "[pvp-extract-one] its Client still controls it");
+}
+
+// ---- What a round came to (pvp-result-page declaration 2.1).
+
+TEST_CASE("world: extraction: the report: how the round ended and how long it was played, from the start of the match on the leg") {
+    const std::uint64_t second = Ticks(1.0);
+    PW::MatchInfo info;
+    info.phase = PW::MatchPhase::Playing;
+    info.startTick = 100;
+    PW::PlayerCombat combat;
+    const PW::RoundTally tally{3, {{"nail_ammo", "pocket_1", 0, 60}}};
+    const std::vector<PW::CarriedItem> now = {{"nailer_v2", "primary", 5, 0}};
+    const auto report = [&](const PW::RoundResult result, const std::uint64_t over) {
+        const PW::RoundOver ended{result, over};
+        return PW::ReportRound(result, &ended, combat, tally, now, info, over + 5 * second, static_cast<std::uint64_t>(kStep));
+    };
+    const PW::RoundReport out = report(PW::RoundResult::Extracted, 100 + 90 * second);
+    CHECK_MESSAGE(out == (PW::RoundReport{PW::RoundCause::Extracted, 90, 3, {}}), "[pvp-result-report] out: nothing lost, " << out.seconds);
+    const PW::RoundReport late = report(PW::RoundResult::Failed, 100 + 90 * second);
+    CHECK_MESSAGE(late == (PW::RoundReport{PW::RoundCause::TimeUp, 90, 3, now}), "[pvp-result-report] too late, with what it has on it");
+    // It died two seconds before its round was over: whatever ended it, it died, and what it had then is lost.
+    combat.life = sim::LifeState::Dead;
+    combat.lifeTick = 100 + 88 * second;
+    const PW::RoundReport died = report(PW::RoundResult::Failed, 100 + 90 * second);
+    CHECK_MESSAGE(died == (PW::RoundReport{PW::RoundCause::Died, 88, 3, tally.carriedAtDeath}), "[pvp-result-report-died] " << died.seconds);
+    // Before the match starts nothing is played.
+    info.phase = PW::MatchPhase::Waiting;
+    CHECK_MESSAGE(report(PW::RoundResult::Extracted, 100 + 90 * second).seconds == 0U, "[pvp-result-report]");
 }
 
 // ---- Failing.

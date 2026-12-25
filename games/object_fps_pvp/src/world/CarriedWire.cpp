@@ -102,6 +102,19 @@ bool ReadRefused(N::NetReader& r, std::vector<RefusedEntry>& refused) {
     return true;
 }
 
+void WriteReport(N::NetWriter& w, const RoundReport& report) {
+    w.Value(static_cast<std::uint8_t>(report.cause));
+    w.Value(report.seconds);
+    w.Value(report.playersKilled);
+    WriteItems(w, report.lost);
+}
+bool ReadReport(N::NetReader& r, RoundReport& report) {
+    std::uint8_t cause = 0;
+    if (!r.Value(cause) || cause > static_cast<std::uint8_t>(RoundCause::GaveUp)) return false;
+    report.cause = static_cast<RoundCause>(cause);
+    return r.Value(report.seconds) && r.Value(report.playersKilled) && ReadItems(r, report.lost);
+}
+
 } // namespace
 
 N::Codec<HandInCarried> HandInCarriedCodec() {
@@ -133,15 +146,16 @@ N::Codec<CarriedOut> CarriedOutCodec() {
                 WriteRefused(w, v.refused);
                 WriteItems(w, v.items);
                 w.Value(static_cast<std::uint8_t>(v.result));
+                WriteReport(w, v.report);
             },
             [](N::NetReader& r, CarriedOut& v) {
                 std::uint8_t result = 0;
                 if (!(r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items) && r.Value(result))) return false;
                 if (result > static_cast<std::uint8_t>(RoundResult::Failed)) return false;
                 v.result = static_cast<RoundResult>(result);
-                return true;
+                return ReadReport(r, v.report);
             },
-            3};
+            4};
 }
 
 // Neither has a field on the wire (LeftMatch's Peer is the recipient's; a Client reads 0).
