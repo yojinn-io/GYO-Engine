@@ -20635,8 +20635,8 @@
     "pvp-hurt-closes-inventory-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
-   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < hurt->hp;\n    hurt->hp = hp;\n    return {};\n}\n",
-   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::HitLog>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::HitLog* combat = view->ownPlayer != 0 ? combats.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::uint32_t hits = combat != nullptr ? static_cast<std::uint32_t>(combat->Count()) : 0;\n    hurt->now = hits > hurt->hp;\n    hurt->hp = hits;\n    return {};\n}\n",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> last, K::ResMut<OwnHurt> hurt) {\n    const PW::HitLog* log = view->ownPlayer != 0 ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = hits > *last;\n    *last = hits;\n    return {};\n}\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hurt: a landing*",
    "expect": "pvp\\-hurt\\-landing"
@@ -20648,8 +20648,8 @@
     "pvp-hurt-closes-inventory-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
-   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < hurt->hp;\n    hurt->hp = hp;\n    return {};\n}\n",
-   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> seen, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    const PW::HitLog* log = combat != nullptr ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = combat != nullptr && (hp < hurt->hp || hits > *seen);\n    *seen = hits;\n    hurt->hp = hp;\n    return {};\n}\n",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> seen,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    const PW::HitLog* log = combat != nullptr ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = combat != nullptr && (hp < *last || hits > *seen);\n    *seen = hits;\n    *last = hp;\n    return {};\n}\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hurt: a hit that takes no HP*",
    "expect": "pvp\\-hurt\\-nothing\\-taken"
@@ -20661,8 +20661,8 @@
     "pvp-hurt-closes-inventory-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
-   "find": "    hurt->now = combat != nullptr && hp < hurt->hp;\n",
-   "replace": "    hurt->now = hurt->now || (combat != nullptr && hp < hurt->hp);\n",
+   "find": "    hurt->now = combat != nullptr && hp < *last;\n",
+   "replace": "    hurt->now = hurt->now || (combat != nullptr && hp < *last);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hurt: a hit that takes HP*",
    "expect": "pvp\\-hurt\\-once"

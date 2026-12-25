@@ -5420,20 +5420,12 @@ constexpr std::array<long, 2> kPackOpened{168, 456};
 constexpr std::array<long, 2> kPocketAlone{1112, 264};
 constexpr std::array<long, 2> kPackAlone{1112, 456};
 
-// A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
-// Shift held through it when split.
 // A point off the inventory page: its bottom bar, which the pointer does not find.
 GYO::Engine::Math::Vec2 OffPage(Setup& setup) { return ElementCentre(setup, "inv_bar"); }
 
-void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
-                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
-    if (split) {
-        // The platform's key event carries the modifiers held with it, Shift's own press too.
-        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
-        shift.modifiers.Add(I::KeyModifier::Shift);
-        setup.Next().keys.push_back(shift);
-        setup.Frame();
-    }
+// The left button pressed at one point of the window and the pointer moved to another (past picking's drag threshold, a
+// few moves), the button still down.
+void BeginDrag(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to) {
     setup.Next().moves.push_back(I::CursorMoved{from, {}});
     setup.Frame();
     I::MouseButtonInput button;
@@ -5448,9 +5440,28 @@ void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Eng
         setup.Next().moves.push_back(I::CursorMoved{{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t}, {}});
         setup.Frame();
     }
+}
+// The button let go there, in the next frame.
+void ReleaseAt(Setup& setup, const GYO::Engine::Math::Vec2 to) {
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
     button.state = I::ButtonState::Released;
     button.position = to;
     setup.Next().buttons.push_back(button);
+}
+
+// Such a drag released, Shift held through it when split.
+void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
+                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
+    if (split) {
+        // The platform's key event carries the modifiers held with it, Shift's own press too.
+        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
+        shift.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(shift);
+        setup.Frame();
+    }
+    BeginDrag(setup, from, to);
+    ReleaseAt(setup, to);
     if (releasedWith) setup.Press(*releasedWith);
     setup.Frame();
     if (split) {
@@ -10738,6 +10749,10 @@ void HitOwn(K::World& match, const K::EntityId own, const std::uint32_t milli) {
     match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), PlayerOf(match, 2), object_fps_pvp::test::PartNamed("body")});
     if (milli != 0) match.GetMut<PW::PlayerCombat>(own)->hp -= milli;
 }
+// The items the player holds at the Match, a stack one.
+std::size_t ItemsHeld(K::World& match, const K::EntityId own) {
+    return PW::ItemTree::OfPlayer(*match.Resource<PW::GameRules>(), match, match, match, own).Entries().size();
+}
 // The page went, and the game has the pointer.
 bool ClosesSoon(Setup& setup) {
     return FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 40);
@@ -10801,8 +10816,7 @@ TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though no
         K::World& match = GameWorld(*setup.match);
         const K::EntityId own = PW::OwnPlayer(setup.Sim());
         const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
-        TapTab(setup);
-        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        OpenInventoryPage(setup);
         match.GetMut<PW::PlayerBody>(own)->feet.y += 7.0F;
         REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerCombat>(own)->hp < whole; }));
         REQUIRE_MESSAGE((match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive && match.Get<PW::HitLog>(own)->Count() == 0U),
@@ -10815,8 +10829,7 @@ TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
-    TapTab(setup);
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    OpenInventoryPage(setup);
     HitOwn(match, own, 0);
     REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::HitLog>(own)->Count() == 1U; }));
     setup.Frames(20);
@@ -10833,11 +10846,10 @@ TEST_CASE("client: hurt: with the count box open the page closes with it, also a
         setup.Shown();
         K::World& match = GameWorld(*setup.match);
         const K::EntityId own = PW::OwnPlayer(setup.Sim());
-        TapTab(setup);
-        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
-        setup.Frames(3);
+        OpenInventoryPage(setup);
         DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), RowCentre(setup, "inv_pocket_cell", 4), true);
         REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+        const std::size_t held = ItemsHeld(match, own);
         const auto hp = [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp; };
         HitOwn(match, own, 10'000);
         setup.Frames(before);
@@ -10848,8 +10860,30 @@ TEST_CASE("client: hurt: with the count box open the page closes with it, also a
         setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
         // An Esc after it closed is the game's: the pause.
         CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 20), "[pvp-hurt-esc]");
+        setup.Frames(10);
+        CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] no stack split");
     }
     CHECK_MESSAGE(together, "the premise: once both in one frame");
+}
+
+TEST_CASE("client: hurt: a drag under way goes with the page: let go after, it asks nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    const std::size_t held = ItemsHeld(match, own);
+    // Off the page: let go there while the page is open, it is dropped.
+    const GYO::Engine::Math::Vec2 off = OffPage(setup);
+    BeginDrag(setup, RowCentre(setup, "inv_pocket_cell", 0), off);
+    HitOwn(match, own, 10'000);
+    REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-closes] " << PageOf(setup));
+    ReleaseAt(setup, off);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nothing dropped");
+    OpenInventoryPage(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nor once it is open again");
 }
 
 // Only the inventory: the pause closed under the player's hand would give the game its clicks.
