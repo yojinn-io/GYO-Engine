@@ -74,6 +74,9 @@ struct Revealed final {
         const auto at = std::lower_bound(items.begin(), items.end(), entry);
         if (at == items.end() || *at != entry) items.insert(at, entry);
     }
+    void AddDone(const K::EntityId holder) {
+        if (!Done(holder)) done.push_back(holder);
+    }
     friend bool operator==(const Revealed&, const Revealed&) = default;
 };
 void HashValue(K::Hasher& h, const Revealed& v);

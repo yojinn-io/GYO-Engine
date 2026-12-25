@@ -193,7 +193,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
         if (const ItemTree* inside = step.itemStep.SearchedTree(detach->item)) {
             auto revealed = step.players.GetMut<Revealed>(actor);
             for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);
-            revealed->done.push_back(detach->item);
+            revealed->AddDone(detach->item);
         }
     }
     return MoveOutcome{std::nullopt, plan.left};

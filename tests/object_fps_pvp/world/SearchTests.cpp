@@ -227,17 +227,19 @@ TEST_CASE("world: search: own drop: a pack a player drops, all in it is known to
     CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-known] what is in the pouch too");
     CHECK_MESSAGE((match.RevealedTo(other).items.empty() && !match.RevealedTo(other).Done(bag)), "[pvp-own-drop-own] to its dropper alone");
     match.Run(2);
-    match.Use(player, bag);
-    CHECK_MESSAGE((match.SearchOf(player).holder == bag && match.SearchOf(player).next == 0U), "[pvp-own-drop-known] opened: none waits");
-    CHECK(knowsAll());
-
-    // Another: one by one, from the first.
-    match.Use(other, bag);
-    CHECK_MESSAGE((match.SearchOf(other).next != 0U && match.SearchOf(other).left == 3U), "[pvp-own-drop-own] another searches for it");
-
-    // Something put there since: that alone, and the page left meanwhile ends nothing known.
+    SUBCASE("opened as it was dropped") {
+        match.Use(player, bag);
+        CHECK_MESSAGE((match.SearchOf(player).holder == bag && match.SearchOf(player).next == 0U), "[pvp-own-drop-known] opened: none waits");
+        CHECK(knowsAll());
+        // Another: one by one, from the first.
+        match.Use(other, bag);
+        CHECK_MESSAGE((match.SearchOf(other).next != 0U && match.SearchOf(other).left == 3U), "[pvp-own-drop-own] another searches for it");
+        return;
+    }
+    // Something put there before the dropper first opens it (opened, a search with none waiting is done of itself): that
+    // alone is searched for, and the page left meanwhile ends nothing known.
     const K::EntityId added = match.Put(match.nails, bag, 3, 5);
-    match.Run(2);
+    match.Use(player, bag);
     CHECK_MESSAGE((match.SearchOf(player).next != 0U && match.SearchOf(player).left == 1U), "[pvp-own-drop-added] what is new alone");
     match.StopSearch(player, bag);
     CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-done] left before it was found: the rest stays known");

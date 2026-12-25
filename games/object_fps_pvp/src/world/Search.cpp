@@ -153,11 +153,11 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
     std::set<K::EntityId> takenOff;
     for (const TakenOffGround* message : taken.Read()) takenOff.insert(message->item);
     const auto stale = [&](const RevealedItem& entry) { return ItemTree::RootOf(items, entry.item) != entry.holder; };
-    const auto anew = [&](const K::EntityId holder) { return !Searchable(*rules, holders, holder); };
+    const auto gone = [&](const K::EntityId holder) { return !Searchable(*rules, holders, holder); };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
         if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);
-        if (std::any_of(revealed.Read().done.begin(), revealed.Read().done.end(), anew)) std::erase_if(revealed->done, anew);
+        if (std::any_of(revealed.Read().done.begin(), revealed.Read().done.end(), gone)) std::erase_if(revealed->done, gone);
         auto searching = searchers.GetMut<Searching>(player);
         const K::EntityId holder = searching.Read().holder;
         if (holder == 0) continue;
@@ -180,7 +180,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
         if (next != 0 && now < next) continue;
         const std::vector<K::EntityId> order = OrderOf(*rules, holders, held, items, stacks, holder);
         const auto allFound = [&] {
-            if (!revealed.Read().Done(holder)) revealed->done.push_back(holder);
+            if (!revealed.Read().Done(holder)) revealed->AddDone(holder);
         };
         if (next == 0) {
             // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.

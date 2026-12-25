@@ -20193,11 +20193,11 @@
     "pvp-own-drop-known-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            revealed->done.push_back(detach->item);\n",
+   "find": "            revealed->AddDone(detach->item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: own drop: a pack a player drops*",
-   "expect": "pvp\\-own\\-drop\\-(known|done)"
+   "expect": "pvp\\-own\\-drop\\-done"
   },
   {
    "id": "pvp-own-drop-to-all",
@@ -20206,8 +20206,8 @@
     "pvp-own-drop-known-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            auto revealed = step.players.GetMut<Revealed>(actor);\n            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n            revealed->done.push_back(detach->item);\n",
-   "replace": "            for (const K::EntityId player : step.players.Entities()) {\n                auto revealed = step.players.GetMut<Revealed>(player);\n                for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n                revealed->done.push_back(detach->item);\n            }\n",
+   "find": "            auto revealed = step.players.GetMut<Revealed>(actor);\n            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n            revealed->AddDone(detach->item);\n",
+   "replace": "            for (const K::EntityId player : step.players.Entities()) {\n                auto revealed = step.players.GetMut<Revealed>(player);\n                for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n                revealed->AddDone(detach->item);\n            }\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: own drop: a pack a player drops*",
    "expect": "pvp\\-own\\-drop\\-own"
