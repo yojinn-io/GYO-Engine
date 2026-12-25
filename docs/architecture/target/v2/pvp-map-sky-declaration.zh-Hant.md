@@ -155,13 +155,13 @@ asset_catalog.json → skies/kiriyu_mist_sky.ibl → skies/kiriyu_mist.hdr
 新檔 `present/Skies.{hpp,cpp}` 放型別、讀取與查找，`src/client/SkyView.{hpp,cpp}` 放「arena → `Skybox`」。`ClientWorld.cpp` 只加接線，約 20 行。
 
 1. `BuildGame` 的準備階段：arena 有天空就請求那張圖，存成資源 `ClientSky`。
-2. `TrackReadiness`（`ClientWorld.cpp:2036`）把這個 handle 算進載入，進度條會等它。讀取失敗算完成、不擋遊戲（同檔現有的規則），畫面用清除色。
+2. `TrackReadiness`（`ClientWorld.cpp:2036`）把這個 handle 算進載入，進度條會等它。讀取失敗算完成、不擋遊戲（同檔現有的規則），畫面用清除色，並記一次警告（審查後加：否則畫面和「沒有天空的圖」一樣，看不出是資料、建置還是程式的問題；過場讀取失敗也是這樣記）。
 3. 世界相機先掛一個**沒有圖**的 `Skybox`；`RevealUnderCover` 在現在換成 `kSky` 的同一個地方給圖。理由：天空不看 `RenderLayers`，太早給圖，載入畫面出來之前會先露出天空。
 4. 過場相機經 `DepartureViewSetup` 拿到同一個 `Skybox`。它平常關著，不必等。現在有過場的只有安全屋，而安全屋沒有天空，所以**過場的畫面這次不變**；接上是為了以後正式地圖有過場時，天空不會突然變成清除色。
 5. `ConfigureClient` 登記 `IM::Ktx2Loader`。
 6. **切地圖不用寫切換的程式**：每一段都重建 World，新的一段照它自己的 arena 準備。
 
-`kSky` 保留：沒有天空的圖、圖還沒好、讀取失敗時都用它。有天空時它會被整個蓋掉，不必改值。
+`kSky` 保留，值不變（它是沒有天空時的清除色，不是天空；註解寫清楚）：沒有天空的圖、圖還沒好、讀取失敗時都用它。有天空時它會被整個蓋掉，不必改值。
 
 **HUD 與第一人稱武器**：不掛 `Skybox`，兩者的畫法不變。武器的相機**絕對不能掛**：它在世界之後畫、只清深度，掛了會用天空蓋掉整個世界（測試與突變守這一條）。要看的是可讀性：HUD 上方的時間與狀態文字會疊在接近白色的天空上（看畫面第 2 題）。
 
@@ -239,9 +239,9 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 | S5 | 武器與 HUD 的相機永遠沒有 `Skybox` | client 測試 |
 | S6 | 過場相機的 `Skybox` 和世界相機的一樣 | client 測試 |
 | S7 | 沒有 `sky` 的 arena：沒有天空、清除色是 `kSky`（和現在一樣） | client 測試 |
-| S8 | 圖讀取失敗：遊戲照樣開始，用清除色 | client 測試 |
+| S8 | 圖讀取失敗：遊戲照樣開始，用清除色，警告剛好一次 | client 測試 |
 | S9 | 從沒有天空的一段走到有天空的一段，天空跟著換；反過來也是 | client 測試 |
-| S10 | 出貨內容：三張 `kiriyu_*` 指到的 id 都存在，訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
+| S10 | 出貨內容：三張 `kiriyu_*` 都有 `sky` 且 id 存在，每個 `skies[].image` 在 catalog 裡是 `image`（這兩項要有資料才驗得到，和資料同一個 commit 加）；訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
 
 - 天空畫得對不對（方向、位置、透明物在前）由引擎的 `sdl_gpu.environment` 守，遊戲不重複。
 - **動工後的第 1 步的結果**（2026-12-26，先讀程式，再由測試 S8 在 Mac 上實際跑過，一致）：沒有烘過的 `.ibl` 是**失敗**，不是一直等，所以不碰第 7 節停止條件 5。沒有 loader 的資產，只有它的（type, format）先用 `Preregister` 登記過才會等（`engine/modules/asset/src/AssetStore.cpp:700-713` 的 `Judge`），而遊戲、`world_asset` 與遊戲的測試都沒有人登記。失敗算載入完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:68-79`）。S4 仍用測試自己做的小 cube（KTX2，一面 1 個 texel），S8 直接用沒有烘過的 `.ibl`。
@@ -250,14 +250,14 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 - 新的 client 測試會讓 `client.6` 變長；分段由 #603 重切，跟上後再看要不要動。
 - 既有判定的改動：預期沒有。
 
-**突變**（條款各一條，寫進 `docs/mutations.json`）：`sky` 進 hash；武器相機也掛天空；建立時就給圖；過場相機不給；沒有 `sky` 時拿清單第一個；旋轉不套用；亮度不套用；載入不等天空。改動行的自動突變照工具的上限。
+**突變**（下列 8 條，加上審查後的「讀取失敗每幀都警告」；另外幾條守 S1、S3 的拒絕、loader 的登記與給圖，都寫進 `docs/mutations.json`）：`sky` 進 hash；武器相機也掛天空；建立時就給圖；過場相機不給；沒有 `sky` 時拿清單第一個；旋轉不套用；亮度不套用；載入不等天空。改動行的自動突變照工具的上限。
 
 ---
 
 ## 7. 先後、碰到的檔、停止條件
 
 - 合併排在撤離 #596 之後。動工前與最後一輪 L1 之前各跟上一次 master。
-- 共同的檔：`ClientWorld.cpp`（#596 改 `BuildGame` 兩小段；#603、#622、#624、大廳）、`ClientWorld.hpp`（#596、#603）、`asset_catalog.json`（#603）。這張卡在 `ClientWorld.cpp` 只動 `BuildGame` 的準備、`TrackReadiness`、`RevealUnderCover`、`ConfigureClient` 四處。
+- 共同的檔：`ClientWorld.cpp`（#596 改 `BuildGame` 兩小段；#603、#622、#624、大廳）、`ClientWorld.hpp`（#596、#603）、`asset_catalog.json`（#603）。這張卡在 `ClientWorld.cpp` 只動 `BuildGame` 的準備、`TrackReadiness`、`RevealUnderCover`、`ConfigureClient`、`RegisterFrameTypes`（登記）、`LoadPresentation`（讀 `skies.json`）六處。
 
 **停下回報的條件**：
 
@@ -276,9 +276,10 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 | 距離霧（遠景淡進天空的顏色；研究 EV3）。不受光的材質不讀霧，所以至少要第 2 個 PR 之後 | 第 2 個 PR 合併，且使用者覺得 150 m 外的地形消失得太突然（世界相機只畫到 150 m，`ClientWorld.cpp:148`） |
 | 平行光與陰影、SSAO、Hdr 與 bloom | 使用者看過第 2 個 PR 後覺得要 |
 | 訓練場與安全屋的地板 | 安全屋換 Goxel 圖時 |
+| `kSky` 改名（例 `kNoSkyClear`）：它是清除色，會和真正的天空混淆（純淨審查） | 設定頁第 2 個 PR 合併後（它在同一處加一個用 `kSky` 的過場鏡頭，先改名會編譯失敗） |
 | 日夜或天氣變化 | 引擎的 RC-C3-1 |
 
-〈後續小事〉：`rebuild-batch-plan.zh-Hant.md` 搜 `天空`、`kSky`、`清除色`、`ibl`，和這張卡有關的只有 `:176`（引擎處理器的整理），不做：要改引擎。`feature-lines.zh-Hant.md:393` 的天空一列，在第 1 個 PR 裡更新狀態。
+〈後續小事〉：`rebuild-batch-plan.zh-Hant.md` 搜 `天空`、`kSky`、`清除色`、`ibl`，和這張卡有關的只有 `:176`（引擎處理器的整理），不做：要改引擎。`feature-lines.zh-Hant.md:393` 的天空一列，在第 1 個 PR 裡更新狀態（和天空的資料同一個 commit）。
 
 ---
 

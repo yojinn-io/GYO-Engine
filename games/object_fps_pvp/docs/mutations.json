@@ -20479,8 +20479,8 @@
     "pvp-map-sky-declaration 6.1 S4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "R::Skybox{{}, sky->brightness, sky->rotation}",
-   "replace": "*sky",
+   "find": "            covered.image = R::ImageRef{};\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sky: the arena's sky is on the world camera*",
    "expect": "pvp\\-sky\\-covered"
@@ -20562,6 +20562,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sky: the loading screen waits for the sky*",
    "expect": "pvp\\-sky\\-waits"
+  },
+  {
+   "id": "pvp-sky-failure-again",
+   "what": "a sky that did not load is told every frame",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S8"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    state->told = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: a sky that does not load holds nothing*",
+   "expect": "pvp\\-sky\\-failed\\-told"
   }
  ]
 }

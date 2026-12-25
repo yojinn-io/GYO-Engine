@@ -27,7 +27,10 @@ struct ClientSky final {
     GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData> image;
 };
 
+// The type (in every screen, with the other Frame types); and the game screen's System, which tells once that the sky did
+// not load (the game shows without it): only there PrepareSky puts ClientSky.
 void RegisterSkyTypes(GYO::Engine::Orchestration::WorldSetup& setup);
+void BuildSkyView(GYO::Engine::Orchestration::WorldSetup& setup);
 
 // In the game screen's prepare: puts ClientSky, the cube asked for, and gives the arena's Skybox whole (none: the arena
 // has no sky, and the clear colour shows). A cube that does not load is not drawn: the clear colour, too.

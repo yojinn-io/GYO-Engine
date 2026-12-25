@@ -5506,6 +5506,10 @@ struct LogNotes {
         const std::lock_guard lock(mutex);
         return lines.empty() ? std::string() : lines.back();
     }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
+    }
 };
 // The pages' lines ("items: ...").
 struct ItemNotes final : LogNotes {
@@ -12084,6 +12088,27 @@ struct TestSkies final : TestContentRoot {
     ~TestSkies() { setupPresentation = nullptr; }
 };
 
+// The Setups made while it lives can read "held", which waits until LetGo (at the latest when this goes).
+struct HeldImage final {
+    HeldImage() {
+        heldImage = std::make_shared<std::latch>(1);
+        setupConfigure = [](O::ProductSetup& setup) {
+            const auto* registry = setup.Buffer().Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+            REQUIRE(registry != nullptr);
+            REQUIRE(registry->Register<HeldImageLoader>().has_value());
+        };
+    }
+    ~HeldImage() {
+        setupConfigure = nullptr;
+        LetGo();
+    }
+    void LetGo() {
+        if (!heldImage->try_wait()) heldImage->count_down();
+    }
+    HeldImage(const HeldImage&) = delete;
+    HeldImage& operator=(const HeldImage&) = delete;
+};
+
 // The shipped content with these arenas (by id) under these skies, the others under none.
 std::shared_ptr<const PW::GameContent> UnderSkies(const std::map<std::string, std::string>& skies) {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
@@ -12208,44 +12233,43 @@ TEST_CASE("client: sky: a sky that does not write its brightness has render's; a
     }
 }
 
-TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, over the clear colour") {
+TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, over the clear colour, and it is told once") {
     const TestSkies skies;
+    LogNotes notes("the sky ");
     const auto setup = SkyGame(TrainingUnder("unread"));
     setup->Shown();
     CHECK_MESSAGE(SkyState(*setup, "test.sky.unread") == GYO::Engine::Asset::AssetState::Failed, "[pvp-sky-failed]");
     CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-failed] the clear colour under it");
+    setup->Frames(10);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-sky-failed-told] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with("test.sky.unread did not load ("), "[pvp-sky-failed-told] " << notes.Last());
 }
 
 TEST_CASE("client: sky: the loading screen waits for the sky") {
     const TestSkies skies;
-    heldImage = std::make_shared<std::latch>(1);
-    setupConfigure = [](O::ProductSetup& setup) {
-        const auto* registry = setup.Buffer().Find<GYO::Engine::Asset::AssetLoaderRegistry>();
-        REQUIRE(registry != nullptr);
-        REQUIRE(registry->Register<HeldImageLoader>().has_value());
-    };
-    const auto setup = SkyGame(TrainingUnder("held"));
-    setupConfigure = nullptr;
-    // Let go whatever happens: the asset threads are joined when the Setup goes.
-    struct LetGo {
-        bool done = false;
-        void Now() {
-            if (!done) heldImage->count_down();
-            done = true;
-        }
-        ~LetGo() { Now(); }
-    } letGo;
+    std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
+    HeldImage held;
+    setup = SkyGame(TrainingUnder("held"));
     setup->Loaded();
-    // Long enough for all the rest to load: the other cases show the game in far fewer.
-    CHECK_MESSAGE(!FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).ready; }, 250), "[pvp-sky-waits] not ready without its sky");
-    letGo.Now();
-    setup->Shown();
+    const auto reading = [&] {
+        const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
+        REQUIRE(store != nullptr);
+        return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
+    };
+    const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
+    // More frames than the game takes to show once its assets are there, as the end of the case checks.
+    constexpr int kFrames = 60;
+    CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
+    held.LetGo();
+    REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
+    CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
 }
 
 TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to one, and one to none") {
+    const TestSkies skies;
     for (const bool toSky : {true, false}) {
         CAPTURE(toSky);
-        const TestSkies skies;
         TempDirectory directory;
         REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
         Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,

@@ -106,7 +106,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "[lt-digest-none] no HP of its own, or none left");
 }
 
-TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id or scene") {
+TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id, scene or sky") {
     const auto& content = *ShippedContent();
     const std::uint64_t base = PW::ArenaDigest(content.arenas[0]);
     const auto changed = [&](const auto& change) {

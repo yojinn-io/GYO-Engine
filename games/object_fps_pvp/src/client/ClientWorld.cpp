@@ -180,7 +180,8 @@ struct CoverState final {
     bool revealed = false;
 };
 
-// The world camera's clear colour once the game shows (black before).
+// The world camera's clear colour once the game shows (black before): what is seen where the arena has no
+// sky (R::Skybox), not the sky itself.
 const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120, 150, 180, 255}};
 
 // The Sim World: the controls the Frame World sent, until a step takes them (WriteStepInput).
@@ -3088,6 +3089,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildSkyView(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildWornSave(setup);
@@ -3163,7 +3165,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
         const std::optional<R::Skybox> sky = PrepareSky(world, arena, options.content->presentation->skies);
-        if (sky) world.Insert(kCamera, R::Skybox{{}, sky->brightness, sky->rotation});
+        if (sky) {
+            R::Skybox covered = *sky;
+            covered.image = R::ImageRef{};
+            world.Insert(kCamera, std::move(covered));
+        }
         world.Insert(kCamera, EyeCamera{});
         Place(world, kCamera, T::Transform{});
         // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only; its
