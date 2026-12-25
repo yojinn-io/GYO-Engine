@@ -1,7 +1,7 @@
 <!-- batch: v8-product-pvp-ui-in-data -->
 # 宣告：遊戲的 UI 文字、版面與戰鬥 HUD 搬進資料檔（`v8-product-pvp-ui-in-data`）
 
-2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。清單的基準是整合版 `claude/pvp-integrated-look`（`69fbe1a34`）；分支從 master `ff6c2b917` 開。**狀態：等核准，還沒動工。** 動工要兩個條件都到：相關的卡都合併（第 8 節）、使用者核准這份宣告。寫的時候只讀程式與用腳本數字串，沒有建置、沒有執行、沒有量測。設計審查（Opus／high）做過一次，4 個必改、10 個應改、2 個可選都已改進本文。
+2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。清單的基準是整合版 `claude/pvp-integrated-look`（`69fbe1a34`）；分支從 master `ff6c2b917` 開。**狀態：三題已定（Q1-A、Q2-A、Q3-A，第 10 節），動工核准還沒明說，還沒動工。** 動工要兩個條件都到：相關的卡都合併（第 8 節）、使用者核准這份宣告。寫的時候只讀程式與用腳本數字串，沒有建置、沒有執行、沒有量測。設計審查（Opus／high）做過一次，4 個必改、10 個應改、2 個可選都已改進本文。
 
 種類：**功能**（`games/object_fps_pvp`），其中一批是**機制**（Engine 的 `gyo.ui`，Q2）。段位：**上段**（使用者點名要做；Engine 那一批改公開的資料格式）。
 
@@ -190,7 +190,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 | 1 `-lines` | 174 個字串進 `lines.json`；句子表給所有畫面；log 改英文 | 1,500 | 上段 | Opus high／Opus high | 先 |
 | 2 `-pages` | 讀畫出來的字的測試工具；34 個字串進頁面；商人記號；人物站位；結算頁的底色 | 1,100 | 上段 | Opus high／Opus high | 1 之後 |
 | 3 `-hud` | `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 1,200 | 上段 | Opus high／Opus high | 2 之後（同改 `ClientWorld.cpp`） |
-| E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版；只在 Q2-A 做 | 500 | 上段 | Opus high／Opus high | `ui-frame` 之後；可和 1～3 同時 |
+| E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版（Q2-A 已定） | 500 | 上段 | Opus high／Opus high | `ui-frame` 之後；可和 1～3 同時 |
 | 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；頁碼的組字；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | E、3、背包小視窗的兩個 PR 之後 |
 
 - **純淨 Code Review**：遊戲的四批用 Opus／high（遊戲層 UI）；E 是 Engine 機制，用 Fable／high。突變結果的說明由檢證者 Opus／medium 核對。
@@ -258,7 +258,7 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 |---|---|---|
 | 遊戲 C++ 裡的 UI 文字、字級、位置、顏色全部搬進資料檔 | 做 | 就是這張卡 |
 | 戰鬥 HUD 改成 `gyo.ui` 文件 | 做 | 第 3 批 |
-| `gyo.ui` 的清單加「分成幾欄」 | 看 Q2 | 批次 E |
+| `gyo.ui` 的清單加「分成幾欄」 | 做 | 批次 E（Q2-A 已定） |
 | 焦點卡的三件整理候選 | 不做 | 和字在哪裡無關；`{{ }}` 沒有句子需要 |
 | 倉庫頁的 7 項中，存檔拒絕文字走 `UiLines` | 做 | 第 1 批；其餘 6 項是別的主題 |
 | 遊戲改用 Engine 預設字型 | 不做 | 要先改字型的引用規則 |
@@ -267,11 +267,13 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 
 **待開卡**：
 
-- 共用樣式（Q3-A 時）。觸發：批次 4 合併後。
+- 共用樣式（Q3-A 已定）。觸發：批次 4 合併後。
 - 測試改成問「說的是哪一句」，不寫死日文。這張卡靠它們當證人，所以不能同時改；但不改的話，之後在 `lines.json` 改一個字，測試就會失敗。觸發：批次 4 合併後，或第一次要改字的時候。
 - 搜尋進度條現在用 100 個小片拼成（`InventoryView.cpp`）。`gyo.ui` 的滑軌可以不顯示數值後就能換掉，但每次前進的寬度會不同，算改外觀。觸發：下一次改背包頁。
 
-## 10. 要使用者決定的題
+## 10. 使用者決定的題
+
+**已定（2026-12-26，使用者在這張任務卡直接回答）**：原話「照建議」，回答的是 Q1～Q3。→ **Q1-A、Q2-A、Q3-A**。這句話沒有提到動工，所以本節最後那段的動工核准另外確認。以下保留當時比過的選項。
 
 ### Q1：HUD 會有兩個避不掉的小差別，要不要接受？
 
