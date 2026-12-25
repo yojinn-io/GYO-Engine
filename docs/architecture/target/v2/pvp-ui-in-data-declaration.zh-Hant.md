@@ -1,7 +1,7 @@
 <!-- batch: v8-product-pvp-ui-in-data -->
 # 宣告：遊戲的 UI 文字、版面與戰鬥 HUD 搬進資料檔（`v8-product-pvp-ui-in-data`）
 
-2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。清單的基準是整合版 `claude/pvp-integrated-look`（`69fbe1a34`）；分支從 master `ff6c2b917` 開。**狀態：三題已定（Q1-A、Q2-A、Q3-A，第 10 節），動工核准還沒明說，還沒動工。** 動工要兩個條件都到：相關的卡都合併（第 8 節）、使用者核准這份宣告。寫的時候只讀程式與用腳本數字串，沒有建置、沒有執行、沒有量測。設計審查（Opus／high）做過一次，4 個必改、10 個應改、2 個可選都已改進本文。
+2026-12-26，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。清單的基準是整合版 `claude/pvp-integrated-look`（`69fbe1a34`）；分支從 master `ff6c2b917` 開。**狀態：已核准（使用者 2026-12-26，第 10 節），等第 8 節的卡合併；還沒動工。** 動工由主會話通知，先在當時的 master 重數清單。寫的時候只讀程式與用腳本數字串，沒有建置、沒有執行、沒有量測。設計審查（Opus／high）做過一次，4 個必改、10 個應改、2 個可選都已改進本文。
 
 種類：**功能**（`games/object_fps_pvp`），其中一批是**機制**（Engine 的 `gyo.ui`，Q2）。段位：**上段**（使用者點名要做；Engine 那一批改公開的資料格式）。
 
@@ -190,7 +190,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 | 1 `-lines` | 174 個字串進 `lines.json`；句子表給所有畫面；log 改英文 | 1,500 | 上段 | Opus high／Opus high | 先 |
 | 2 `-pages` | 讀畫出來的字的測試工具；34 個字串進頁面；商人記號；人物站位；結算頁的底色 | 1,100 | 上段 | Opus high／Opus high | 1 之後 |
 | 3 `-hud` | `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 1,200 | 上段 | Opus high／Opus high | 2 之後（同改 `ClientWorld.cpp`） |
-| E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版（Q2-A 已定） | 500 | 上段 | Opus high／Opus high | `ui-frame` 之後；可和 1～3 同時 |
+| E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版（Q2-A 已定） | 500 | 上段 | Opus high／Opus high | 和第 1 批同樣等第 8 節的卡；之後可和 1～3 同時 |
 | 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；頁碼的組字；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | E、3、背包小視窗的兩個 PR 之後 |
 
 - **純淨 Code Review**：遊戲的四批用 Opus／high（遊戲層 UI）；E 是 Engine 機制，用 Fable／high。突變結果的說明由檢證者 Opus／medium 核對。
@@ -216,6 +216,8 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 - (f) 動工前在當時的 master 重數，字串和 230 差超過 15%：先更新清單再動工。
 
 ## 8. 動工前要合併的卡
+
+合併的順序（主會話 2026-12-26）：#596 → #629 → 大廳整套頁面 → 設定頁 → 結算頁 → 天空 → 重連的兩個小修 → 怪物本體 → #628 → 物件互動第 3 批（都在 `yojinn-io/GYO-Engine`）。批次 E 只依賴框的卡，也一起等，因為使用者的原話是「等到相關任務卡合併後一起處理」。
 
 **第 1 批動工前**（全部）：
 
@@ -273,7 +275,9 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 
 ## 10. 使用者決定的題
 
-**已定（2026-12-26，使用者在這張任務卡直接回答）**：原話「照建議」，回答的是 Q1～Q3。→ **Q1-A、Q2-A、Q3-A**。這句話沒有提到動工，所以本節最後那段的動工核准另外確認。以下保留當時比過的選項。
+**已定（2026-12-26，使用者在這張任務卡直接回答）**：原話「照建議」，回答的是 Q1～Q3。→ **Q1-A、Q2-A、Q3-A**。以下保留當時比過的選項。
+
+**動工核准（同一句話）**：主會話轉三題給使用者時寫明「你回『照建議』，就是三題都選 A，並核准這份宣告在上面那些卡合併後動工。可以在這裡回，也可以直接在那張卡回」（12-26 07:37），接著補說 1,450 行與等待名單的更正（07:42）；使用者 08:00 在這張卡回「照建議」。三則的時間與原文已在兩邊的 transcript 核對。使用者之後若另有回答，以新的為準。
 
 ### Q1：HUD 會有兩個避不掉的小差別，要不要接受？
 
