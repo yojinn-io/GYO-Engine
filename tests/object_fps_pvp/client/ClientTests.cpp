@@ -6169,7 +6169,8 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
 }
 
 // Tab at each of the frames around the one that shows the death: the page is asked for while the player is alive and
-// comes up once it is dead.
+// comes up once it is dead. Hurt is said for one frame, so this holds only while the page is looked at after it came up in
+// that frame (FollowOwnHurt, the page's change, CloseInventory): with CloseInventory before the change it stays.
 TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not stay") {
     constexpr int kDies = 3;
     bool together = false;
