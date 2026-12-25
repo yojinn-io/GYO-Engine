@@ -939,7 +939,7 @@
    "replace": "(void)solid;",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-clearance-cell-middle",
@@ -952,7 +952,7 @@
    "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-step-ignored",
@@ -991,7 +991,7 @@
    "replace": "lift_(cells.maxStep + 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-head-too-low",
@@ -1004,7 +1004,7 @@
    "replace": "height_(cells.height - 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-removes-any-listed",
@@ -1083,6 +1083,45 @@
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav files: a map folder*",
    "expect": "\"the settings or the body table changed\""
+  },
+  {
+   "id": "vme-nav-polygon-area-unchecked",
+   "what": "a polygon over a place no floor is under is written",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(found - DoubleArea(corners)) > kSameArea)",
+   "replace": "if (found - DoubleArea(corners) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(missing\\) == \"polygons\\[1\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floor-area-unchecked",
+   "what": "a floor no polygon is over is written, or left out unsaid",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(covered[f] - DoubleArea(floors[f])) > kSameArea)",
+   "replace": "if (covered[f] - DoubleArea(floors[f]) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(bare\\) == \"floors\\[3\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floors-of-two-heights",
+   "what": "a region's cells are not parted by height, so floors are cut wrongly and can have another cell's height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": " && cells[end].at.y == cells[first].at.y",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: cells of one region and height*",
+   "expect": "REQUIRE\\( tile->floors\\.size\\(\\) == 3 \\)"
   }
  ]
 }

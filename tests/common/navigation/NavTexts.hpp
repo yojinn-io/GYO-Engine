@@ -15,22 +15,24 @@ inline const std::string kHexB(64, 'b');
 
 struct TileText final {
     std::string schema = "\"gyo.nav_tile\"";
-    std::string version = "1";
+    std::string version = "2";
     std::string at = "[0, -1]";
-    // Two unit squares side by side, the second a step higher at its far side.
-    std::string vertices = "[[0,0,0], [1,0,0], [2,1,0], [2,1,1], [1,0,1], [0,0,1]]";
+    // Two unit squares side by side, the second a step higher at its far side; under it the floor is that high all over.
+    std::string vertices = "[[0,0,0], [1,0,0], [2,1,0], [2,1,1], [1,0,1], [0,0,1], [1,1,0], [1,1,1]]";
     std::string polygons = "[[0,1,4,5], [1,2,3,4]]";
+    std::string floors = "[[0,1,4,5], [6,2,3,7]]";
+    std::string polygonFloors = "[[0], [1]]";
     std::string extra;
 
     [[nodiscard]] std::string Text() const {
         return "{\"schema\": " + schema + ", \"version\": " + version + ", \"at\": " + at + ", \"vertices\": " + vertices +
-               ", \"polygons\": " + polygons + extra + "}";
+               ", \"polygons\": " + polygons + ", \"floors\": " + floors + ", \"polygon_floors\": " + polygonFloors + extra + "}";
     }
 };
 
 struct IndexText final {
     std::string schema = "\"gyo.nav_mesh\"";
-    std::string version = "1";
+    std::string version = "2";
     std::string map = "\"" + kHexA + "\"";
     std::string settings = "\"" + kHexB + "\"";
     std::string build = "\"some tool 1\"";

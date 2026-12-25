@@ -21,7 +21,7 @@
 namespace voxel_map_editor {
 
 // Every index names the version that wrote it; raise it when the same map and settings would bake to other data.
-inline constexpr std::string_view kNavBuildVersion = "voxel_map_editor nav 1";
+inline constexpr std::string_view kNavBuildVersion = "voxel_map_editor nav 2";
 inline constexpr std::string_view kNavIndexFile = "nav.json";
 inline constexpr std::string_view kNavTileDirectory = "tiles";
 
@@ -66,6 +66,7 @@ struct BakedNav final {
     std::string tile;
     std::size_t vertices = 0;
     std::size_t polygons = 0;
+    std::size_t floors = 0;
     // For the author: that the tile is not of the usual method, why, and what to do. Empty when it is.
     std::vector<std::string> notes;
 };

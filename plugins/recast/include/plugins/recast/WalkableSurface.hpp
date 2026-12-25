@@ -90,6 +90,12 @@ struct WalkableRequest final {
     std::function<bool(Math::Vec3i cell)> keeps;
 };
 
+// A cell that was kept, with its floor as y.
+struct WalkableCell final {
+    Math::Vec3i at{};
+    std::uint32_t region = 0;
+};
+
 struct WalkableSurface final {
     // Cell corners; y is a floor's height near by.
     std::vector<Math::Vec3i> vertices;
@@ -99,6 +105,11 @@ struct WalkableSurface final {
     // are connected the polygons are too, but not always across that side: with a radius of 0, or a height less than 3 times
     // maxStep, the way may go round (spec section 4.3). Empty when the body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
+    // The region each polygon is a part of. Together a region's polygons are its cells.
+    std::vector<std::uint32_t> regions;
+    // Every cell that was kept, also the single ones the polygons leave out, which are a region without a polygon. A region
+    // has one cell at most in a column, so a polygon's floors are the cells of its region under it.
+    std::vector<WalkableCell> cells;
     // Why Recast's usual (watershed) regions did not give the cells, when they did not: the surface is then of monotone
     // regions, whose polygons are long and thin, so paths over them can be longer and heights between corners further off.
     std::optional<RecastError> watershedRefused;

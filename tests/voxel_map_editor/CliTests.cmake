@@ -183,6 +183,16 @@ check(4 verify_nav_settings verify-nav ${nav_inputs} "${WORK}/nav")
 expect_output(verify_nav_settings "the settings or the body table changed")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
 check(0 verify_nav_again verify-nav ${nav_inputs} "${WORK}/nav")
+
+# A tile cut the second way is said by both. The floor is one Recast's usual way fills a cell of.
+set(second_way "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [-6, -1, 0], \"max\": [-3.5, 0, 2.5]}, {\"min\": [-5, 0, 1], \"max\": [-4.5, 0.5, 1.5]}, {\"min\": [-4.375, 2.0625, 1.625], \"max\": [-3.875, 2.5, 2.125]}]}\n")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${second_way}" @ONLY NEWLINE_STYLE LF)
+check(0 bake_nav_second_way bake-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(bake_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer: the usual one")
+check(0 verify_nav_second_way verify-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(verify_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer; bake-nav says why")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+
 # Another map in the same place.
 check(0 nav_other_map build-map "${WORK}/imported.voxel_grid.json" "${WORK}/nav-map")
 check(4 verify_nav_map verify-nav ${nav_inputs} "${WORK}/nav")

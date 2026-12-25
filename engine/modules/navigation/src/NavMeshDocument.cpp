@@ -165,7 +165,7 @@ bool ValidTileFile(const std::string_view file) {
 Check ReadTiles(const Json::Value& value, std::vector<NavTileEntry>& out) {
     std::optional<Json::ArrayView> entries;
     if (Check broken = Array(value, "tiles", "N6", entries)) return broken;
-    if (entries->Size() != 1) return Broken("N6: version 1 has exactly one tile", "tiles");
+    if (entries->Size() != 1) return Broken("N6: this version has exactly one tile", "tiles");
     const std::string path = Index("tiles", 0);
     std::optional<Json::ObjectView> object;
     if (Check broken = ExactObject(*entries->begin(), {"at", "file", "sha256", "method"}, path, "N6", object)) return broken;
@@ -237,20 +237,20 @@ bool IsConvex(const std::vector<Math::Vec3i>& vertices, const NavPolygon& polygo
     return area;
 }
 
-Check ReadPolygons(const Json::Value& value, NavTileDocument& tile) {
-    std::optional<Json::ArrayView> polygons;
-    if (Check broken = Array(value, "polygons", "T4", polygons)) return broken;
-    if (polygons->Size() == 0) return Broken("T4: no polygons", "polygons");
-    std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
-    for (const Json::Value item : *polygons) {
-        const std::string path = Index("polygons", tile.polygons.size());
+// T4 and T5, which polygons and floors share.
+Check ReadShapes(const Json::Value& value, const std::string& name, const std::vector<Math::Vec3i>& vertices, std::vector<NavPolygon>& out) {
+    std::optional<Json::ArrayView> shapes;
+    if (Check broken = Array(value, name, "T4", shapes)) return broken;
+    if (shapes->Size() == 0) return Broken("T4: none", name);
+    for (const Json::Value item : *shapes) {
+        const std::string path = Index(name, out.size());
         std::optional<Json::ArrayView> indices;
         if (Check broken = Array(item, path, "T4", indices)) return broken;
         if (indices->Size() < 3 || indices->Size() > kMaxNavPolygonVertices) return Broken("T4: not 3 to 16 vertices", path);
         NavPolygon polygon;
         for (const Json::Value index : *indices) {
             std::int64_t vertex = 0;
-            const auto last = static_cast<std::int64_t>(tile.vertices.size()) - 1;
+            const auto last = static_cast<std::int64_t>(vertices.size()) - 1;
             if (Check broken = Integer(index, Index(path, polygon.size()), "T4", 0, last, vertex)) return broken;
             const auto read = static_cast<std::uint32_t>(vertex);
             if (std::find(polygon.begin(), polygon.end(), read) != polygon.end()) {
@@ -258,13 +258,46 @@ Check ReadPolygons(const Json::Value& value, NavTileDocument& tile) {
             }
             polygon.push_back(read);
         }
-        if (!IsConvex(tile.vertices, polygon)) return Broken("T5: not convex with a positive area", path);
+        if (!IsConvex(vertices, polygon)) return Broken("T5: not convex with a positive area", path);
+        out.push_back(std::move(polygon));
+    }
+    return std::nullopt;
+}
+
+Check SidesOnce(const std::vector<NavPolygon>& polygons) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
+    for (std::size_t p = 0; p < polygons.size(); ++p) {
+        const NavPolygon& polygon = polygons[p];
         for (std::size_t i = 0; i < polygon.size(); ++i) {
             if (!edges.emplace(polygon[i], polygon[(i + 1) % polygon.size()]).second) {
-                return Broken("T6: a side another polygon already has in this direction", Index(path, i));
+                return Broken("T6: a side another polygon already has in this direction", Index(Index("polygons", p), i));
             }
         }
-        tile.polygons.push_back(std::move(polygon));
+    }
+    return std::nullopt;
+}
+
+Check ReadPolygonFloors(const Json::Value& value, NavTileDocument& tile) {
+    const std::string name = "polygon_floors";
+    std::optional<Json::ArrayView> lists;
+    if (Check broken = Array(value, name, "T7", lists)) return broken;
+    if (lists->Size() != tile.polygons.size()) return Broken("T7: not one list for each polygon", name);
+    for (const Json::Value item : *lists) {
+        const std::string path = Index(name, tile.polygonFloors.size());
+        std::optional<Json::ArrayView> indices;
+        if (Check broken = Array(item, path, "T7", indices)) return broken;
+        if (indices->Size() == 0) return Broken("T7: a polygon without a floor", path);
+        std::vector<std::uint32_t> floors;
+        std::int64_t next = 0;
+        for (const Json::Value index : *indices) {
+            std::int64_t floor = 0;
+            const auto last = static_cast<std::int64_t>(tile.floors.size()) - 1;
+            // From the one after the last read: ascending, so each once.
+            if (Check broken = Integer(index, Index(path, floors.size()), "T7", next, last, floor)) return broken;
+            floors.push_back(static_cast<std::uint32_t>(floor));
+            next = floor + 1;
+        }
+        tile.polygonFloors.push_back(std::move(floors));
     }
     return std::nullopt;
 }
@@ -274,10 +307,14 @@ Check ReadTile(const std::string_view text, NavTileDocument& tile) {
     auto parsed = Json::Parse(text);
     if (!parsed) return Broken("T1: " + parsed.error().message, "");
     std::optional<Json::ObjectView> root;
-    if (Check broken = ExactObject(parsed->Root(), {"schema", "version", "at", "vertices", "polygons"}, "", "T1", root)) {
+    // The version first, as in ReadMesh.
+    const auto any = parsed->Root().AsObject();
+    if (!any || !any->Find("schema") || !any->Find("version")) return Broken("T1: not an object with schema and version", "");
+    if (Check broken = SchemaAndVersion(*any, kNavTileSchema, "T2")) return broken;
+    if (Check broken = ExactObject(parsed->Root(), {"schema", "version", "at", "vertices", "polygons", "floors", "polygon_floors"}, "",
+                                   "T1", root)) {
         return broken;
     }
-    if (Check broken = SchemaAndVersion(*root, kNavTileSchema, "T2")) return broken;
     std::array<std::int32_t, 2> at{};
     if (Check broken = Coordinates(Get(*root, "at"), "at", "T3", at)) return broken;
     tile.at = {at[0], at[1]};
@@ -288,7 +325,10 @@ Check ReadTile(const std::string_view text, NavTileDocument& tile) {
         if (Check broken = Coordinates(item, Index("vertices", tile.vertices.size()), "T3", vertex)) return broken;
         tile.vertices.push_back({vertex[0], vertex[1], vertex[2]});
     }
-    return ReadPolygons(Get(*root, "polygons"), tile);
+    if (Check broken = ReadShapes(Get(*root, "polygons"), "polygons", tile.vertices, tile.polygons)) return broken;
+    if (Check broken = SidesOnce(tile.polygons)) return broken;
+    if (Check broken = ReadShapes(Get(*root, "floors"), "floors", tile.vertices, tile.floors)) return broken;
+    return ReadPolygonFloors(Get(*root, "polygon_floors"), tile);
 }
 
 } // namespace

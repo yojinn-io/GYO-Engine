@@ -401,7 +401,11 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
         }
         if (area < 0) std::reverse(polygon.begin(), polygon.end());
         surface.polygons.push_back(std::move(polygon));
+        surface.regions.push_back(mesh->regs[p]);
     }
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        if (compact.spans[i].reg != 0) surface.cells.push_back({Math::Vec3i{x, compact.spans[i].y, z} + origin, compact.spans[i].reg});
+    });
     if (const auto where = WhereParted(compact, *mesh, surface)) {
         return Base::Err(RecastError(RecastErrorCode::BuildFailed, "connected cells are parted", "polygons",
                                      CellBox{where->minimum + origin, where->maximum + origin}));
