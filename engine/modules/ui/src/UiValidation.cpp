@@ -421,7 +421,13 @@ struct ValidationContext final {
     if (!element.border) return {};
     const UiBorder& border = *element.border;
     if (!AreLengths(border.width)) return Invalid("border width must be finite and not negative", path + "/border/width");
+    // The colour the other kind of element has would not be written.
+    if (pressable && border.color) return Invalid("this border's color is in its colors", path + "/border/color");
     if (!pressable) {
+        const UiButtonColors& states = border.colors;
+        if (states.normal || states.focused || states.pressed || states.hovered) {
+            return Invalid("this border has one color, not colors", path + "/border/colors");
+        }
         if (!border.color) return Invalid("a border needs a color", path + "/border/color");
         return ValidateColorSource(border.color, context, listBinding, path + "/border/color", false);
     }

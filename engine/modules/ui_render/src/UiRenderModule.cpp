@@ -151,8 +151,12 @@ void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<UiPictur
         room.vertices += more.vertices;
         room.indices += more.indices;
     }
-    pass.vertices.reserve(room.vertices);
-    pass.indices.reserve(room.indices);
+    // At least double what there was, as push_back does: the roots of a camera go into one pass one after another.
+    const auto grow = [](auto& items, const std::size_t size) {
+        if (size > items.capacity()) items.reserve(std::max(size, items.capacity() * 2));
+    };
+    grow(pass.vertices, room.vertices);
+    grow(pass.indices, room.indices);
     std::size_t image = 0;
     for (const Ui::UiDrawCommand& command : drawList.commands) {
         std::visit(

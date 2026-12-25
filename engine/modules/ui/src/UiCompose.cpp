@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -215,7 +216,9 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
                           reads.color.value_or(context.appearance.image.tint), clipPixels, std::nullopt};
         if (element.slice) {
             image.rect = SnapToPixels(pixels);
-            image.slice = UiImageSlice{element.slice->insets, element.slice->scale.value_or(1.0F) * context.fit.scale};
+            // Held in a float's range: the product of two finite ones may be past it.
+            const float scale = element.slice->scale.value_or(1.0F) * context.fit.scale;
+            image.slice = UiImageSlice{element.slice->insets, Math::Min(scale, (std::numeric_limits<float>::max)())};
         }
         drawList.commands.emplace_back(std::move(image));
         break;
@@ -236,18 +239,19 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
         const UiAppearance::Slider& look = context.appearance.slider;
         const Math::Rect textBounds = Share(pixels, look.label);
         // The value is shown whole; the label fits in what is left of the line beside it: all of it when the value is
-        // not shown (version 9), as an empty text has no width.
-        const std::string value = element.showValue.value_or(true)
-            ? FormatScalar(UiScalarValue{clamped}, element.valueFormat)
-            : std::string();
-        const Text::TextLayout* valueLayout =
+        // not shown (version 9).
+        const bool showsValue = element.showValue.value_or(true);
+        const std::string value = FormatScalar(UiScalarValue{clamped}, element.valueFormat);
+        const Text::TextLayout* valueLayout = !showsValue ? nullptr :
             context.text.Layout(FontAssetOf(element, context.document), element.textStyle.pointSize * context.fit.scale,
                                 value, Text::HorizontalAlign::Right);
-        const float valueWidth = valueLayout == nullptr || value.empty() ? 0.0F : valueLayout->width;
+        const float valueWidth = valueLayout == nullptr ? 0.0F : valueLayout->width;
         AppendText(element, reads.text, textColor, UiHorizontalAlign::Left, textBounds,
                    FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth)), clipPixels, context);
-        AppendText(element, value, textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
-                   context);
+        if (showsValue) {
+            AppendText(element, value, textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
+                       context);
+        }
         Math::Rect track = Share(pixels, look.track);
         track.height = Math::Max(look.trackMinHeight, track.height);
         AppendFill(drawList, track, reads.trackColor, clipPixels);

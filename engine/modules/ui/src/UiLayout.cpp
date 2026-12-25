@@ -610,14 +610,15 @@ void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& 
 // A border's widths on one axis in extent whole pixels. A width is at least one pixel and the same for the same number
 // written, whatever part of a pixel the element is at. Those that do not fit share extent in their proportion.
 void FitBorder(float& first, float& second, const float extent, const float scale) noexcept {
-    const auto whole = [scale](const float width) {
-        return width > 0.0F ? Math::Max(1.0F, std::round(width * scale)) : 0.0F;
+    // Double: the product and the sum of finite floats are finite.
+    const auto whole = [scale](const double width) {
+        return width > 0.0 ? Math::Max(1.0, std::round(width * scale)) : 0.0;
     };
-    first = whole(first);
-    second = whole(second);
-    if (first + second <= extent) return;
-    first = std::round(extent * (first / (first + second)));
-    second = extent - first;
+    const double start = whole(first);
+    const double sum = start + whole(second);
+    const bool fits = sum <= extent;
+    first = static_cast<float>(fits ? start : std::round(extent * (start / sum)));
+    second = fits ? static_cast<float>(sum - start) : extent - first;
 }
 
 // The corners' radii held in width by height: all four in one proportion so that two on an edge fit on it (CSS's

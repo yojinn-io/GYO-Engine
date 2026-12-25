@@ -333,7 +333,7 @@ void AppendUiBox(Render::Pass2D& pass, const Ui::UiBoxDraw& box) {
     if (std::any_of(box.border.begin(), box.border.end(), [](const float width) { return width > 0.0F; })) {
         const Render::Color8 color = ToColor8(box.borderColor);
         for (const Corner& corner : corners) {
-            if (!corner.Round()) continue;
+            if (!corner.Round() || (corner.across <= 0.0F && corner.down <= 0.0F)) continue;
             if (corner.RoundInside()) {
                 AddCornerBand(pass, corner, color);
             } else {

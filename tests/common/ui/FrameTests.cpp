@@ -260,6 +260,13 @@ TEST_CASE("ui_runtime: a border and corners that do not fit are held in the elem
     CHECK_MESSAGE((box(border("[6, 0, 2, 0]"), "[4, 10]").at(0).border == Four{3.0F, 0.0F, 1.0F, 0.0F}), "[ui-frame-fit]");
     const Four narrow = box(border("1"), "[1, 10]").at(0).border;
     CHECK_MESSAGE(narrow[0] + narrow[2] == 1.0F, "[ui-frame-fit] one pixel for two sides");
+    // Widths whose sum, or whose pixels, are past a float's range.
+    CHECK_MESSAGE((box(border("[2e38, 0, 2e38, 0]"), "[4, 10]").at(0).border == Four{2.0F, 0.0F, 2.0F, 0.0F}), "[ui-frame-fit]");
+    UiWorld twice(Document("[100, 100]", "", R"({"type": "panel", "id": "p", )" + border("[3e38, 0, 0, 0]") + ", " + At("[10, 10]", "[4, 10]") + "}"),
+                  "main", {200.0F, 200.0F}, UiSupport::TextWithFont());
+    auto large = twice.Compose({});
+    REQUIRE(large);
+    CHECK_MESSAGE((All<UiBoxDraw>(large.value().drawList).at(0).border == Four{8.0F, 0.0F, 0.0F, 0.0F}), "[ui-frame-fit]");
     // Less than a pixel that covers no centre: nothing.
     CHECK_MESSAGE(box(border("1"), "[0.4, 10]").empty(), "[ui-frame-empty]");
     // A pill, and corners in proportion.
@@ -474,6 +481,7 @@ TEST_CASE("ui_runtime: a sliced image is drawn on whole pixels at its scale; one
     CHECK((sliced.slice->insets == Four{1.0F, 2.0F, 3.0F, 4.0F}));
     CHECK_MESSAGE(sliced.slice->scale == 0.75F, "[ui-slice] a design unit's pixels");
     CHECK(image(R"("slice": {"insets": 1}, )").slice->scale == 1.5F);
+    CHECK_MESSAGE(std::isfinite(image(R"("slice": {"insets": 1, "scale": 3e38}, )").slice->scale), "[ui-slice] past a float's range");
 }
 
 TEST_CASE("ui_runtime: what a round corner leaves out is not in the element, each corner on its own") {

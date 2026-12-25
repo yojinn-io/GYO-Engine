@@ -185,6 +185,19 @@ TEST_CASE("ui_contract: a document built in code is held to version 9's rules as
     written = UiDocumentCodec::Serialize(document);
     REQUIRE_FALSE(written);
     CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/colors/normal");
+
+    // The colour the other kind of element has would not be written.
+    document = ParseOrFail(Document(9, Button(kColors)), "frame");
+    document.canvases[0].children[0].border->color = document.canvases[0].children[0].border->colors.normal;
+    written = UiDocumentCodec::Serialize(document);
+    REQUIRE_FALSE(written);
+    CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/color");
+
+    document = ParseOrFail(Document(9, Panel(kPanelBorder)), "frame");
+    document.canvases[0].children[0].border->colors.hovered = document.canvases[0].children[0].border->color;
+    written = UiDocumentCodec::Serialize(document);
+    REQUIRE_FALSE(written);
+    CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/colors");
 }
 
 } // namespace GYO::Test::Ui
