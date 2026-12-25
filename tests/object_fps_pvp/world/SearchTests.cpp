@@ -234,17 +234,18 @@ TEST_CASE("world: search: own drop: a pack a player drops, all in it is known to
         // Another: one by one, from the first.
         match.Use(other, bag);
         CHECK_MESSAGE((match.SearchOf(other).next != 0U && match.SearchOf(other).left == 3U), "[pvp-own-drop-own] another searches for it");
-        return;
     }
-    // Something put there before the dropper first opens it (opened, a search with none waiting is done of itself): that
-    // alone is searched for, and the page left meanwhile ends nothing known.
-    const K::EntityId added = match.Put(match.nails, bag, 3, 5);
-    match.Use(player, bag);
-    CHECK_MESSAGE((match.SearchOf(player).next != 0U && match.SearchOf(player).left == 1U), "[pvp-own-drop-added] what is new alone");
-    match.StopSearch(player, bag);
-    CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-done] left before it was found: the rest stays known");
-    match.UntilRevealed(player);
-    CHECK_MESSAGE(match.RevealedTo(player).Has(bag, added), "[pvp-own-drop-added]");
+    SUBCASE("something put there before its dropper first opens it") {
+        // Before: opened, a search with none waiting is done of itself. What is new alone is searched for, and the page
+        // left meanwhile ends nothing known.
+        const K::EntityId added = match.Put(match.nails, bag, 3, 5);
+        match.Use(player, bag);
+        CHECK_MESSAGE((match.SearchOf(player).next != 0U && match.SearchOf(player).left == 1U), "[pvp-own-drop-added] what is new alone");
+        match.StopSearch(player, bag);
+        CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-done] left before it was found: the rest stays known");
+        match.UntilRevealed(player);
+        CHECK_MESSAGE(match.RevealedTo(player).Has(bag, added), "[pvp-own-drop-added]");
+    }
 }
 
 TEST_CASE("world: search: own drop: picked up by another and dropped, known to that one alone; also taken and dropped in one step") {
