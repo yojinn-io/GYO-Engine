@@ -1974,6 +1974,8 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
     CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info]");
+    match.GetMut<PW::Stack>(box)->count = 40;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return info() == std::vector<std::string>{"釘 ×40"}; }), "[pvp-focus-card-pickup-info] its count alone changed");
     // E: the Match picks it up; nothing on the ground before the player: no prompt.
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
@@ -2115,7 +2117,10 @@ float RingDone(Setup& setup) {
 // A pack on the ground (the user's 2026-12-24): tapped, E opens and searches it; held, it is picked up whole. The card says
 // both, whether it is searched or not.
 TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches it and opens the inventory, however often; held, it is picked up") {
+    // The ring in a colour whose components differ (shipped: white).
+    setupPresentation = [](PC::PresentationContent& presentation) { presentation.focusCard.layout->hold.color = {0.2F, 0.4F, 0.6F}; };
     Setup setup;
+    setupPresentation = nullptr;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
     const PackBefore at = LookAtPack(setup);
@@ -2174,6 +2179,14 @@ TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches 
     setup.Frames(FramesOf(0.2));
     const float half = RingDone(setup);
     CHECK_MESSAGE((half > 0.4F && half < 0.75F), "[pvp-open-ring] about half of it: " << half);
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* ring = setup.Client().Get<GYO::Engine::Render::Shape2d>(id);
+        if (ring == nullptr || ring->vertices.size() < 48U * 4U) continue;
+        const auto colour = ring->vertices.front().color;
+        CHECK_MESSAGE((colour.r == 51 && colour.g == 102 && colour.b == 153), "[pvp-open-ring] in its colour");
+        const auto centre = setup.Client().Get<T::Transform>(id)->translation;
+        CHECK_MESSAGE((centre.x == 0.0F && centre.y == 0.0F), "[pvp-open-ring] around the crosshair");
+    }
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(at.pack) != nullptr; }), "[pvp-pack-full-pocket] picked up");
     CHECK_MESSAGE((match.Get<PW::ItemIn>(at.pack)->holder == at.own && match.Get<PW::ItemIn>(at.pack)->slot != on.slot && *match.Get<PW::ItemIn>(at.nails) == PW::ItemIn{at.pack, 1}),
                   "[pvp-pack-full-pocket] into a pocket, the nails in it");
@@ -10934,6 +10947,32 @@ TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere:
         CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"chest"}, "[pvp-opened-again] without a round trip");
         CHECK_MESSAGE(RowsOf(setup, "inv_opened") == all, "[pvp-opened-again] all of it at once");
     }
+}
+
+// The page closed (its stop asked): answered in the very step the Match stopped the search in, not one later, which would
+// hide a search begun since.
+TEST_CASE("client: a search's stop is answered as of the step the Match took it in") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    PutMore(match, at.pack);
+    REQUIRE(PagesAfterE(setup, 60) == std::vector<std::string>{"ground"});
+    REQUIRE(match.Get<PW::Searching>(at.own)->holder == at.pack);
+    const auto view = [&] { return *setup.Client().Resource<PC::ClientView>(); };
+    const std::uint32_t before = view().stopsAnswered;
+    ClosePage(setup);
+    std::optional<std::uint64_t> stopped;
+    bool told = false;
+    for (int i = 0; i < 60; ++i) {
+        if (!stopped && match.Get<PW::Searching>(at.own)->holder == 0U) stopped = TickOf(match);
+        const bool taken = stopped && view().latestConfirmed.value_or(0) >= *stopped;
+        CHECK_MESSAGE((view().stopsAnswered != before) == taken, "[pvp-stop-answer-step] " << i);
+        told = told || taken;
+        setup.Frame();
+    }
+    CHECK_MESSAGE(told, "the premise: answered");
 }
 
 // Something put into it since is searched for, no page asked: the own page stays as it is.
