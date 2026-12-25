@@ -99,6 +99,8 @@ struct StepInput final {
     // Not the player's: how often a search was to stop so far. The step that takes a new one sends kPressStopSearch,
     // whatever else it drops (a locked player's page closes too).
     std::uint32_t stopsAsked = 0;
+    // Not the player's: the presses of E at something to search so far (this step's too), for the Client's own answer; not sent.
+    std::uint32_t searchesAsked = 0;
 
     // The presses (jump, fire, reload, interact, pickUp, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
