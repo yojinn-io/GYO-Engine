@@ -42,8 +42,10 @@ Result<std::vector<std::string>> SaveNav(const std::string& directory, const Bak
     const std::string index = directory + "/" + std::string(kNavIndexFile);
     std::vector<std::string> previous;
     if (const auto text = ReadText(index, Nav::kMaxNavMeshTextBytes); text) previous = ListedTiles(*text);
-    std::erase(previous, baked.tileFile);
-    if (auto written = WriteFileReplacing(directory + "/" + baked.tileFile, baked.tile); !written) return Base::Err(std::move(written).error());
+    for (const BakedTile& tile : baked.tiles) {
+        std::erase(previous, tile.file);
+        if (auto written = WriteFileReplacing(directory + "/" + tile.file, tile.text); !written) return Base::Err(std::move(written).error());
+    }
     if (auto written = WriteFileReplacing(index, baked.index); !written) return Base::Err(std::move(written).error());
     for (const std::string& tile : previous) {
         if (auto removed = RemoveFileIfPresent(directory + "/" + tile); !removed) return Base::Err(std::move(removed).error());
@@ -64,9 +66,13 @@ Result<NavState> CheckNav(const std::string& directory, const NavSource& source)
     if (mesh->buildVersion != kNavBuildVersion) {
         state.stale.push_back("it was baked by '" + mesh->buildVersion + "', this is '" + std::string(kNavBuildVersion) + "'");
     }
-    const auto tile = ReadText(directory + "/" + mesh->tiles.front().file, Nav::kMaxNavTileTextBytes);
-    if (!tile) return Base::Err(tile.error());
-    if (const auto read = ReadBack(*index, *tile); !read) return Base::Err(read.error());
+    std::vector<std::string> texts;
+    for (const Nav::NavTileEntry& entry : mesh->tiles) {
+        auto tile = ReadText(directory + "/" + entry.file, Nav::kMaxNavTileTextBytes);
+        if (!tile) return Base::Err(std::move(tile).error());
+        texts.push_back(std::move(*tile));
+    }
+    if (const auto read = ReadBack(*index, std::vector<std::string_view>(texts.begin(), texts.end())); !read) return Base::Err(read.error());
     for (const Nav::NavTileEntry& entry : mesh->tiles) {
         if (entry.method == kNavUsualMethod) continue;
         state.notes.push_back(TileName(entry.at) + " was cut the second way (" + entry.method +

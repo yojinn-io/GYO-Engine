@@ -39,4 +39,16 @@ Result<CellSolids> ToCells(const std::span<const Math::Aabbd> solids, const NavV
     return out;
 }
 
+CellSolids Within(const CellSolids& solids, const Recast::CellBox& volume) {
+    CellSolids out{{}, volume};
+    const Math::Vec3i& low = volume.minimum;
+    const Math::Vec3i& high = volume.maximum;
+    for (const Recast::CellBox& box : solids.boxes) {
+        const Recast::CellBox part{{std::max(box.minimum.x, low.x), std::max(box.minimum.y, low.y), std::max(box.minimum.z, low.z)},
+                                   {std::min(box.maximum.x, high.x), std::min(box.maximum.y, high.y), std::min(box.maximum.z, high.z)}};
+        if (part.minimum.x < part.maximum.x && part.minimum.y < part.maximum.y && part.minimum.z < part.maximum.z) out.boxes.push_back(part);
+    }
+    return out;
+}
+
 } // namespace voxel_map_editor::NavParts

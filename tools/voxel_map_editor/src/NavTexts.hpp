@@ -5,8 +5,10 @@
 #include "engine/navigation/NavMeshDocument.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Private to the core: the texts of gyo.nav_mesh and gyo.nav_tile, written and read back.
 namespace voxel_map_editor::NavParts {
@@ -16,11 +18,11 @@ namespace voxel_map_editor::NavParts {
 
 struct ReadNav final {
     Nav::NavMeshDocument index;
-    Nav::NavTileDocument tile;
+    std::vector<Nav::NavTileDocument> tiles;
 };
 
-// The two texts as a game reads them.
-[[nodiscard]] Result<ReadNav> ReadBack(std::string_view index, std::string_view tile);
+// The texts as a game reads them, the tiles in the index's order.
+[[nodiscard]] Result<ReadNav> ReadBack(std::string_view index, std::span<const std::string_view> tiles);
 
 [[nodiscard]] Result<std::string> ReadText(const std::string& path, std::size_t limit);
 

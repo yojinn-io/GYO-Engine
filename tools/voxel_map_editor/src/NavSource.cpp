@@ -60,10 +60,13 @@ Check ReadSettings(const Json::Value& value, NavSettings& out) {
     if (Check broken = ExactObject(value, {"version", "bodies", "voxel", "solids"}, "", "the settings", root)) return broken;
     if (Check broken = Version(*root)) return broken;
     const auto bodies = Get(*root, "bodies").AsArray();
-    if (!bodies || bodies->Size() != 1) return Broken("the name of one body is expected (this version bakes one)", "bodies");
+    if (!bodies || bodies->Size() == 0) return Broken("the names of one body or more are expected", "bodies");
     for (const Json::Value item : *bodies) {
         const std::string path = At("bodies", out.bodies.size());
-        if (Check broken = Name(item, path, out.bodies.emplace_back())) return broken;
+        std::string name;
+        if (Check broken = Name(item, path, name)) return broken;
+        if (std::find(out.bodies.begin(), out.bodies.end(), name) != out.bodies.end()) return Broken("named twice", path);
+        out.bodies.push_back(std::move(name));
     }
     std::optional<Json::ObjectView> voxel;
     if (Check broken = ExactObject(Get(*root, "voxel"), {"size", "height"}, "voxel", "voxel", voxel)) return broken;
@@ -135,7 +138,7 @@ Result<std::vector<Nav::NavBody>> ParseNavBodies(const std::string_view text) {
     return ParseWith<std::vector<Nav::NavBody>>(text, ReadBodies);
 }
 
-Result<NavSource> ReadNavSource(const NavInputs& inputs) {
+Result<std::vector<NavSource>> ReadNavSources(const NavInputs& inputs) {
     auto settingsText = ReadText(inputs.settings, kMaxGridTextBytes);
     if (!settingsText) return Base::Err(std::move(settingsText).error());
     auto bodiesText = ReadText(inputs.bodies, kMaxGridTextBytes);
@@ -144,10 +147,13 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
     if (!settings) return Base::Err(settings.error());
     const auto bodies = ParseNavBodies(*bodiesText);
     if (!bodies) return Base::Err(bodies.error());
-    const std::string& name = settings->bodies.front();
-    const auto body = std::find_if(bodies->begin(), bodies->end(), [&](const Nav::NavBody& candidate) { return candidate.name == name; });
-    if (body == bodies->end()) {
-        return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, "the body table has no '" + name + "'", "bodies[0]"));
+    std::vector<Nav::NavBody> chosen;
+    for (const std::string& name : settings->bodies) {
+        const auto body = std::find_if(bodies->begin(), bodies->end(), [&](const Nav::NavBody& candidate) { return candidate.name == name; });
+        if (body == bodies->end()) {
+            return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, "the body table has no '" + name + "'", At("bodies", chosen.size())));
+        }
+        chosen.push_back(*body);
     }
 
     std::vector<VM::VoxelChunkDocument> chunks;
@@ -155,10 +161,6 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
         chunks.insert(chunks.end(), region.chunks.begin(), region.chunks.end());
     });
     if (!map) return Base::Err(map.error());
-    if (map->index.regions.size() != 1) {
-        return Base::Err(Error::Make(ErrorCode::BuildRefused, "the map has " + std::to_string(map->index.regions.size()) +
-                                                                  " regions; this version bakes a map of one"));
-    }
     NavSource source;
     source.solids = settings->solids;
     // The boxes a game collides with, by the Module's own arithmetic.
@@ -171,12 +173,21 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
         }
     }
     source.voxel = settings->voxel;
-    source.body = *body;
-    source.tile = {map->index.regions.front().at.x, map->index.regions.front().at.z};
+    source.tiling.tiles.clear();
+    for (const VM::VoxelMapRegion& region : map->index.regions) source.tiling.tiles.push_back({region.at.x, region.at.z});
+    const double cell = map->index.cellSize;
+    source.tiling.originX = map->index.origin.x * cell;
+    source.tiling.originZ = map->index.origin.z * cell;
+    source.tiling.side = static_cast<double>(VM::kRegionChunks * VM::kChunkCells) * cell;
     source.mapSha256 = map->index.textSha256;
     source.settingsSha256 =
         Base::Sha256(AsBytes(Base::Sha256(AsBytes(*settingsText)) + "\n" + Base::Sha256(AsBytes(*bodiesText)) + "\n"));
-    return source;
+    std::vector<NavSource> sources;
+    for (Nav::NavBody& body : chosen) {
+        sources.push_back(source);
+        sources.back().body = std::move(body);
+    }
+    return sources;
 }
 
 } // namespace voxel_map_editor

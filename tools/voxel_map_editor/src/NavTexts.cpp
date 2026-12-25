@@ -56,6 +56,31 @@ std::string TileText(const Nav::NavTileDocument& tile) {
     WriteLists(writer, "polygons", tile.polygons);
     WriteLists(writer, "floors", tile.floors);
     WriteLists(writer, "polygon_floors", tile.polygonFloors);
+    writer.Key("seams");
+    writer.BeginArray();
+    for (const Nav::NavSeam& seam : tile.seams) {
+        writer.BeginObject();
+        writer.Key("tile");
+        writer.BeginArray();
+        writer.Int(seam.tile.x);
+        writer.Int(seam.tile.z);
+        writer.EndArray();
+        writer.Key("pieces");
+        writer.BeginArray();
+        for (const Nav::NavSeamPiece& piece : seam.pieces) {
+            writer.BeginArray();
+            writer.Uint(piece.polygon);
+            writer.Uint(piece.across);
+            for (const Math::Vec2i& end : {piece.from, piece.to}) {
+                writer.Int(end.x);
+                writer.Int(end.y);
+            }
+            writer.EndArray();
+        }
+        writer.EndArray();
+        writer.EndObject();
+    }
+    writer.EndArray();
     writer.EndObject();
     // Integers and names only: always written.
     (void)writer.Finish();
@@ -117,14 +142,19 @@ std::string IndexText(const Nav::NavMeshDocument& mesh) {
     return text + "\n";
 }
 
-Result<ReadNav> ReadBack(const std::string_view index, const std::string_view tile) {
+Result<ReadNav> ReadBack(const std::string_view index, const std::span<const std::string_view> tiles) {
     auto mesh = Nav::ParseNavMesh(index);
     if (!mesh) return Base::Err(Refused("the navigation index", mesh.error()));
-    auto document = Nav::ParseNavTile(tile);
-    if (!document) return Base::Err(Refused("a navigation tile", document.error()));
-    const Nav::NavTileDocument* const tiles[] = {&*document};
-    if (auto built = Nav::NavMesh::Build(*mesh, tiles); !built) return Base::Err(Refused("the navigation data", built.error()));
-    return ReadNav{std::move(*mesh), std::move(*document)};
+    ReadNav read{std::move(*mesh), {}};
+    for (const std::string_view text : tiles) {
+        auto tile = Nav::ParseNavTile(text);
+        if (!tile) return Base::Err(Refused("a navigation tile", tile.error()));
+        read.tiles.push_back(std::move(*tile));
+    }
+    std::vector<const Nav::NavTileDocument*> documents;
+    for (const Nav::NavTileDocument& tile : read.tiles) documents.push_back(&tile);
+    if (auto built = Nav::NavMesh::Build(read.index, documents); !built) return Base::Err(Refused("the navigation data", built.error()));
+    return read;
 }
 
 Result<std::string> ReadText(const std::string& path, const std::size_t limit) {
