@@ -141,10 +141,11 @@ Math::Vec2i WindowSizeFor(const Math::Vec2i physical, const float scale) {
     return {static_cast<int>(std::lround(static_cast<float>(physical.x) / by)), static_cast<int>(std::lround(static_cast<float>(physical.y) / by))};
 }
 
-Math::Vec2i NextResolution(const Math::Vec2i now) {
+Math::Vec2i NextResolution(const Math::Vec2i now, const int direction) {
     const auto at = std::find(kResolutions.begin(), kResolutions.end(), now);
-    if (at == kResolutions.end() || at + 1 == kResolutions.end()) return kResolutions[0];
-    return *(at + 1);
+    if (at == kResolutions.end()) return kResolutions[0];
+    const auto index = static_cast<std::size_t>(at - kResolutions.begin());
+    return kResolutions[(index + kResolutions.size() + static_cast<std::size_t>(direction)) % kResolutions.size()];
 }
 
 std::string ResolutionText(const Math::Vec2i size) { return std::to_string(size.x) + " × " + std::to_string(size.y); }

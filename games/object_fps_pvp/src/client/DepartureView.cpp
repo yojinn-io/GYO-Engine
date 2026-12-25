@@ -155,7 +155,7 @@ K::SystemResult RunCutscene(K::Res<GamePageState> page, K::Res<CutscenePlayback>
                             K::ResMut<CutsceneSkip> skip, K::ResMut<DepartureRequest> request) {
     auto player = players.GetMut<WTL::TimelinePlayer>(kCutscenePlayer);
     if (!player) return {};
-    const bool paused = playback->stopsOnPause && page->Current() == GamePage::Paused;
+    const bool paused = playback->stopsOnPause && HoldsSoloGame(page->Current());
     if (player.Read().playhead.paused != paused) player->playhead.paused = paused;
     const bool offered = !player.Read().playhead.finished && view->Ready(std::vector<WA::UntypedHandle>{next->handle}).complete;
     if (skip.Read().offered != offered) skip->offered = offered;

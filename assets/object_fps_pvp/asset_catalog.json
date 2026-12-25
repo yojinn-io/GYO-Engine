@@ -118,6 +118,7 @@
     {"id": "object_fps_pvp.font.ui", "type": "font", "path": "fonts/BIZUDPGothic-Regular.ttf"},
     {"id": "object_fps_pvp.ui.lobby", "type": "ui", "path": "ui/pvp_lobby.json"},
     {"id": "object_fps_pvp.ui.menu", "type": "ui", "path": "ui/pvp_menu.json"},
+    {"id": "object_fps_pvp.ui.settings", "type": "ui", "path": "ui/pvp_settings.json"},
     {"id": "object_fps_pvp.ui.game", "type": "ui", "path": "ui/pvp_game.json"},
     {"id": "object_fps_pvp.ui.console", "type": "ui", "path": "ui/pvp_console.json"},
     {"id": "object_fps_pvp.ui.inventory_page", "type": "ui", "path": "ui/pvp_inventory.json"},

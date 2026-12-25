@@ -90,8 +90,8 @@ inline constexpr std::size_t kNameCandidateBytes = 256;
 // one that is not positive counts as 1).
 [[nodiscard]] GYO::Engine::Math::Vec2i WindowSizeFor(GYO::Engine::Math::Vec2i physical, float scale);
 
-// The next size offered after this one (round), and the player's words for a size.
-[[nodiscard]] GYO::Engine::Math::Vec2i NextResolution(GYO::Engine::Math::Vec2i now);
+// The size offered after this one (direction 1) or before it (-1), round; and the player's words for a size.
+[[nodiscard]] GYO::Engine::Math::Vec2i NextResolution(GYO::Engine::Math::Vec2i now, int direction = 1);
 [[nodiscard]] std::string ResolutionText(GYO::Engine::Math::Vec2i size);
 
 } // namespace object_fps_pvp::client

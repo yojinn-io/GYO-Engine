@@ -39,7 +39,7 @@ inline constexpr K::EntityId kLoadingRoot = 3'000'034;
 using PageRoots = K::CommandsFor<K::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
                                  K::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
 void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document, std::string canvas,
-                 GYO::Engine::Ui::UiBindings bindings);
+                 GYO::Engine::Ui::UiBindings bindings, K::EntityId camera = kScreenCamera);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
@@ -53,12 +53,16 @@ struct SettingsFile final {
     std::string path;
 };
 
+// The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
+// scale were 1). A Resource of every Frame World, carried from screen to screen: the window is one.
+struct WindowFit final {
+    static constexpr bool kInSummary = false;
+    float scale = 1.0F;
+};
+
 // Writes the settings to the file (SaveSettings): true when written, false when the file has no path (nothing to do).
 [[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file,
                                                                                          const ClientSettings& settings);
-
-// The player's words for the performance overlay's switch (the settings page's and the pause's).
-[[nodiscard]] std::string PerformanceOverlayLabel(bool shown);
 
 // A System in Main/Update (after the given Systems).
 [[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});

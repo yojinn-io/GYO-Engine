@@ -238,15 +238,15 @@
   },
   {
    "id": "pvp-pause-overlay-not-saved",
-   "what": "Object_PvP: the pause's switch is not saved",
+   "what": "Object_PvP: the performance overlay applied from the pause's settings is not saved",
    "guards": [
     "performance-overlay 4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {",
-   "replace": "        if (auto saved = SaveSettingsFile(SettingsFile{}, settings.Read()); !saved) {",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "            if (auto saved = SaveSettingsFile(*file, page.edited); !saved) {",
+   "replace": "            if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause's switch*",
+   "cases": "client: the pause's settings*",
    "expect": "\\[pvp-pause-overlay-saved\\]"
   },
   {

@@ -162,6 +162,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/RoundPage.cpp
     src/client/Save.cpp
     src/client/Screens.cpp
+    src/client/SettingsPage.cpp
     src/client/Settings.cpp
     src/client/SoloScreen.cpp
     src/client/WireShapes.cpp
