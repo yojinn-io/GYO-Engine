@@ -29,8 +29,8 @@ struct ClientControls final {
     std::uint32_t exitsAsked = 0;
     // How often a search was to stop (StopUnseenSearch; StepInput::stopsAsked).
     std::uint32_t stopsAsked = 0;
-    // What E was pressed at to search it, until the inventory opens at it or the game is left for a page (0: nothing).
-    GYO::Kernel::EntityId searchAsked = 0;
+    // How often E was pressed at something to search (Opened), this one too.
+    std::uint32_t searchesAsked = 0;
     bool focused = true;  // the window had the focus last frame
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;
