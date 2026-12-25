@@ -120,7 +120,7 @@
    ├─ 合作模式出貨與等待分支（過場 B3；合作 together 現在只在測試）
    ├─ 正式地圖 PvPvE（怪物、Boss、寶箱〔I4 容器〕、任務）
    ├─ 任務白板與任務系統｜2026-12-26 研究完成、五題已定（`v8-product-pvp-quest-puzzle-q1-q5`，`local_b5ccd5c3`）；先後：QB1 → QB2 → PZ1 → PZ2 → QB3 → QB4
-   │  ├─ QB1 `v8-product-pvp-quest-core`｜任務檔、存檔版本 3、接受／交付／獎勵的判定；沒有畫面｜沒有前置，寫宣告中
+   │  ├─ QB1 `v8-product-pvp-quest-core`｜任務檔、存檔版本 3、接受／交付／獎勵的判定；沒有畫面｜**2026-12-26 動工前核准**（`v8-product-pvp-quest-core-approved`）
    │  ├─ QB2 `v8-product-pvp-quest-board`｜白板、任務頁、第一種任務物品｜等 QB1、物件互動第 3 批、任務頁的設計稿
    │  ├─ QB3 `v8-product-pvp-quest-kill`｜照種類累計擊殺、隊伍規則｜等 QB1、結算頁第 2 個 PR、怪物本體第 2 個 PR、撤離合作、正式地圖有怪物
    │  └─ QB4 `v8-product-pvp-quest-mark`｜「碰到目標」｜等 QB3、PZ1
