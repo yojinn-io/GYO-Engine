@@ -809,7 +809,7 @@
     "start-to-loading-declaration 6"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "                    PutLoadingPage(room, roots, time->elapsed, \"pressed start\");\n                    continue;\n",
+   "find": "        PutLoadingPage(room, roots, now, \"pressed start\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the owner's start puts the loading page up*",
@@ -2039,7 +2039,7 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings());\n",
+   "find": "    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings(*overlay));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen*",
@@ -2273,7 +2273,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            room.map = (room.map + 1) % room.expeditions.size();\n",
+   "find": "            room.map = (room.map + (ask == \"pvp.map\" ? 1 : count - 1)) % count;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2298,9 +2298,9 @@
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
-   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "        bindings.Set(\"map\", \"マップ: \" + ExpeditionName(state.choices.expeditions, state.room->map));\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"aim\"",
+   "replace": "    bindings.Set(\"aim\"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-room-map"
@@ -2529,13 +2529,13 @@
   },
   {
    "id": "pvp-room-start-asked-anyway",
-   "what": "a player who does not own the room asks the Gateway to start it",
+   "what": "the room's key Space of a player who does not own the room asks the Gateway to start it",
    "guards": [
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            if (OwnerOf(room, SelfOf(*gateway))) {\n",
-   "replace": "            if (true) {\n",
+   "find": "OwnerOf(state.Read(), SelfOf(gateway.Read())) ? \"pvp.start\" : \"pvp.ready\"",
+   "replace": "\"pvp.start\"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-start-refused"
@@ -2555,13 +2555,13 @@
   },
   {
    "id": "pvp-room-start-label",
-   "what": "the start button reads the same for everyone",
+   "what": "the room's main button reads the same for everyone",
    "guards": [
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "\"開始（部屋主のみ）\"",
-   "replace": "\"開始\"",
+   "find": "    bindings.Set(\"main\", owner ? std::string(\"開始\") : ready);\n",
+   "replace": "    bindings.Set(\"main\", std::string(\"開始\"));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-start-owner"
@@ -4194,8 +4194,8 @@
     "display-name-declaration 9"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "PlayerLabel(member.userId, member.name)",
-   "replace": "\"Player \" + std::to_string(member.userId)",
+   "find": "PlayerLabel(member->userId, member->name)",
+   "replace": "\"Player \" + std::to_string(member->userId)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: name:*",
    "expect": "pvp-room-member-name"
@@ -5024,7 +5024,7 @@
    "guards": [
     "weapon-model-apply-declaration 3.5 (E2)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/ModelDraw.cpp",
    "find": "    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8980,8 +8980,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "return \"マップ: \" + state.expeditions[state.map].name;",
-   "replace": "return \"マップ: \" + state.expeditions[state.map].id;",
+   "find": "    const ExpeditionChoice& map = state.expeditions[state.map];\n",
+   "replace": "    ExpeditionChoice map = state.expeditions[state.map];\n    map.name = map.id;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-name"

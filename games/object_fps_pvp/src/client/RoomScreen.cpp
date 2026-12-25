@@ -1,6 +1,6 @@
 // A room of the Gateway (Screen::Room; assets/object_fps_pvp/ui/pvp_room.json, canvas "room"; game-flow declaration
-// 3.4): its members and who is ready, polled every 0.75 s. The player gets ready (or not); the owner starts it once
-// everyone is. When the room has started and gives this player's connect, the game follows, connected to the Match
+// 3.4; pvp-lobby-screens declaration 2.3): its members standing side by side (ScreenFigures.hpp), who is ready under each
+// name, polled every 0.75 s. The player gets ready (or not); the owner starts it once everyone is. When the room has started and gives this player's connect, the game follows, connected to the Match
 // (the token is good for two minutes and comes fresh with each read). A room this player is no longer in (gone, its
 // match ended, or left elsewhere) sends it back to the lobby.
 //
@@ -11,32 +11,45 @@
 // or reads of the room going wrong for kReadsGiveUp in a row bring the room's page back, with why. A room whose last start
 // found no Match says so to every member (its start_error), until the next start.
 //
-//   Main/Update  RoomActions  pvp.ready (toggles what the player asked last), pvp.start, pvp.leave (-> the lobby once the
-//                             Gateway answers)
+//   Main/Update  RoomActions  pvp.ready (toggles what the player asked last), pvp.start (the owner's), pvp.copy (the room's
+//                             number), pvp.leave (-> the lobby once the Gateway answers), and the keys Space (the page's
+//                             main button: the owner's start, else ready) and C (the copy)
 //                RoomGateway  the calls and their answers (-> the game, the loading page or back, or the lobby)
+//                StandMembers a figure for each member
 
+#include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/ScreenFigures.hpp"
 #include "gyo/GameConfig.hpp"
 
 #include "object_fps_pvp/data/Hex.hpp"
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/input/Input.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiRoot.hpp"
+#include "engine/window/Window.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
+namespace I = GYO::Engine::Input;
 namespace N = GYO::Engine::Net;
 namespace Ui = GYO::Engine::Ui;
+namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
 
@@ -45,12 +58,19 @@ namespace {
 struct RoomActionsSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.RoomActions";
 };
+struct RoomGatewaySystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RoomGateway";
+};
 
 constexpr std::int64_t kPollEvery = 750'000'000;
 // How long the loading page waits on reads of the room that go wrong in a row before it gives the room's page back (a
 // Gateway gone: the page has no way out of its own).
 constexpr std::int64_t kReadsGiveUp = 30'000'000'000;
-constexpr std::string_view kRoomInvitation = "全員が準備したら、部屋主が開始します";
+// The places a member stands in, from the left (pvp_room.json: the list "members" is the plates over them, its max_items
+// their number), and which of them each takes: this player the second, in front, then the others as they are listed.
+constexpr std::array<FigurePlace, 4> kPlaces{{{-250.0F, 296.0F, 472.0F}, {89.0F, 363.0F, 590.0F}, {429.0F, 296.0F, 472.0F}, {769.0F, 296.0F, 472.0F}}};
+constexpr std::size_t kOwnPlace = 1;
+constexpr std::array<std::size_t, 3> kOthersPlaces{2, 0, 3};
 
 struct RoomState final {
     static constexpr bool kInSummary = false;
@@ -64,6 +84,8 @@ struct RoomState final {
     bool leaving = false;
     std::string gateway;
     RoomChoices choices;  // the installed team rules and expeditions (the room's team rule and map are shown by their names)
+    std::shared_ptr<const world::GameContent> game;
+    GearText gear;  // what the save's player carries
     // The status line: the newest word -- on the player's last action (a refusal stays to be read: a read that goes
     // well does not clear it), or on a read that went wrong (it takes the line, and goes with the next good read);
     // with neither, the invitation.
@@ -89,7 +111,7 @@ bool ReadyOf(const RoomState& state, const std::uint64_t self) {
 }
 
 // Whether this player owns the room (as far as it is known: before the first read, it may).
-bool OwnerOf(const RoomState& state, const std::uint64_t self) { return !state.room || state.room->owner == self; }
+bool OwnerOf(const RoomState& state, const std::uint64_t self) { return state.room && state.room->owner == self; }
 
 // Whether the last read has every member ready (what the Gateway asks of a start).
 bool AllReady(const RoomState& state) {
@@ -124,31 +146,88 @@ std::string SinceText(const RoomState& state, const std::int64_t now) {
     return std::to_string(state.starting ? (now - *state.starting) / 1'000'000 : 0) + " ms";
 }
 
-void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
-    Ui::UiList members;
-    if (state.room) {
-        bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, state.room->teamRules));
-        bindings.Set("map", "マップ: " + ExpeditionName(state.choices.expeditions, state.room->map));
-        for (const RoomMember& member : state.room->members) {
-            Ui::UiListItem item;
-            item.fields["line"] = PlayerLabel(member.userId, member.name) + (member.userId == state.room->owner ? "（部屋主）" : "") +
-                                  (member.userId == self ? "（自分）" : "") + "  " + (member.ready ? "準備完了" : "準備中");
-            members.items.push_back(std::move(item));
+// Who stands in each place (none: nobody).
+std::array<const RoomMember*, kPlaces.size()> Standing(const RoomState& state, const std::uint64_t self) {
+    std::array<const RoomMember*, kPlaces.size()> standing{};
+    if (!state.room) return standing;
+    std::size_t others = 0;
+    for (const RoomMember& member : state.room->members) {
+        if (member.userId == self) {
+            standing[kOwnPlace] = &member;
+        } else if (others < kOthersPlaces.size()) {
+            standing[kOthersPlaces[others++]] = &member;
         }
     }
-    bindings.Set("title", "部屋 #" + std::to_string(state.id));
-    bindings.Set("members", std::move(members));
-    bindings.Set("ready", std::string(ReadyOf(state, self) ? "準備をやめる" : "準備する"));
-    // Only the owner starts the room (the Gateway refuses the others: not_owner).
-    bindings.Set("start", std::string(OwnerOf(state, self) ? "開始" : "開始（部屋主のみ）"));
-    // The status line: the player's last word, else a read gone wrong, else the last start's failure, else the invitation.
-    std::string status = std::string(kRoomInvitation);
+    return standing;
+}
+
+// The plates over the places, in their order.
+Ui::UiList PlatesOf(const RoomState& state, const std::uint64_t self) {
+    Ui::UiList plates;
+    const auto standing = Standing(state, self);
+    // Alone, the player sees where the next one comes.
+    const bool alone = state.room && state.room->members.size() == 1;
+    for (std::size_t place = 0; place < standing.size(); ++place) {
+        const RoomMember* member = standing[place];
+        const bool own = member != nullptr && member->userId == self;
+        const bool owner = member != nullptr && member->userId == state.room->owner;
+        Ui::UiListItem plate;
+        plate.fields["name"] = member != nullptr ? PlayerLabel(member->userId, member->name) : std::string();
+        plate.fields["tag"] = std::string(owner ? "部屋主" : "") + (owner && own ? "・" : "") + (own ? "自分" : "");
+        plate.fields["ready"] = member != nullptr && member->ready;
+        plate.fields["own"] = own;
+        plate.fields["other"] = member != nullptr && !own;
+        plate.fields["open"] = alone && place == kOthersPlaces.front();
+        plates.items.push_back(std::move(plate));
+    }
+    return plates;
+}
+
+// What the room waits for, in the player's words.
+std::string WaitingText(const RoomState& state, const std::uint64_t self) {
+    if (!state.room) return "部屋を読み込んでいます…";
+    if (!ReadyOf(state, self)) return "「準備する」を押してください";
+    if (!OwnerOf(state, self)) return "部屋主が開始するのを待っています";
+    return AllReady(state) ? "全員の準備ができました" : "ほかの人の準備を待っています";
+}
+
+// Whether the game takes what its players carry: its first leg's rules say (at the Match, as every other rule it plays).
+bool TakesCarried(const RoomState& state) {
+    const world::GameContent& game = *state.game;
+    const auto map = game.FindExpedition(state.room->map);
+    const auto rules = game.FindTeamRules(state.room->teamRules);
+    if (!map || !rules) return true;  // not installed here: nothing is said against it
+    return game.RulesOf(world::WorldEnd::Client, *rules, game.expeditions[*map].legs.front().stage).tables.entry.Takes();
+}
+
+void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
+    if (state.room) {
+        const Room& room = *state.room;
+        bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, room.teamRules));
+        ShowMap(ChoiceOf(state.choices.expeditions, room.map), state.gear, TakesCarried(state), bindings);
+        bindings.Set("ready_count", std::to_string(std::ranges::count_if(room.members, &RoomMember::ready)));
+        bindings.Set("member_count", std::to_string(room.members.size()));
+        bindings.Set("capacity", std::to_string(room.capacity));
+    }
+    bindings.Set("number", RoomNumberText(state.id));
+    bindings.Set("members", PlatesOf(state, self));
+    const bool owner = OwnerOf(state, self);
+    const std::string ready = ReadyOf(state, self) ? "準備をやめる" : "準備する";
+    bindings.Set("ready", ready);
+    // Only the owner starts the room (the Gateway refuses the others: not_owner): the others have no such button.
+    bindings.Set("owner", owner);
+    bindings.Set("member", state.room && !owner);
+    bindings.Set("can_start", AllReady(state));
+    bindings.Set("main", owner ? std::string("開始") : ready);
+    // The status line: the player's last word, else a read gone wrong, else the last start's failure, else what the room
+    // waits for.
+    std::string status = WaitingText(state, self);
     if (state.said) {
         status = *state.said;
     } else if (!state.problem.empty()) {
         status = state.problem;
     } else if (state.room && !state.room->startError.empty()) {
-        status = StartFailureText(state.room->startError, OwnerOf(state, self));
+        status = StartFailureText(state.room->startError, owner);
     }
     bindings.Set("status", std::move(status));
 }
@@ -156,9 +235,9 @@ void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& 
 Ui::UiBindings RoomBindings(const RoomState& state, const std::uint64_t self) {
     Ui::UiBindings bindings;
     if (!state.room) {
-        // (the team rule and the map come with the first read of the room)
-        bindings.Set("team_rules", std::string("ルール: —"));
-        bindings.Set("map", std::string("マップ: —"));
+        // (these come with the first read of the room)
+        for (const char* id : {"team_rules", "map", "aim", "weapon", "pack"}) bindings.Set(id, std::string());
+        for (const char* id : {"ready_count", "member_count", "capacity"}) bindings.Set(id, std::string("—"));
     }
     ShowRoom(state, self, bindings);
     return bindings;
@@ -168,6 +247,8 @@ Ui::UiBindings LoadingBindings(const RoomState& state, const std::int64_t now) {
     Ui::UiBindings bindings;
     bindings.Set("loading", StartingText(state, now));
     bindings.Set("progress", 0.0);
+    bindings.Set("percent", std::string());  // (a server's start has no share done)
+    ShowGameAhead(state.room ? ChoiceOf(state.choices.expeditions, state.room->map) : ExpeditionChoice{}, false, bindings);
     return bindings;
 }
 
@@ -210,38 +291,54 @@ void ReadWentWrong(RoomState& state, PageRoots& roots, const std::uint64_t self,
 
 std::uint64_t SelfOf(const GatewayClient& gateway) { return gateway.Session() ? gateway.Session()->userId : 0; }
 
-K::SystemResult RoomActions(K::Res<WT::RealTime> time, K::MessageReader<Ui::UiAction> actions, K::ResMut<RoomState> state,
-                            K::ResMut<GatewayClient> gateway, K::Query<K::Write<Ui::UiBindings>> bindings, PageRoots roots) {
-    for (const Ui::UiAction* action : actions.Read()) {
+// 準備する / 準備をやめる: the other of what the player asked last.
+void AskReady(RoomState& room, GatewayClient& gateway) {
+    const bool ready = !ReadyOf(room, SelfOf(gateway));
+    room.asked = ready;
+    ++room.readyCalls;
+    room.said.reset();
+    gateway.Ask("ready", ReadyRequest(room.id, ready, RandomHex(16)));
+}
+
+// The owner's 開始.
+void AskStart(RoomState& room, GatewayClient& gateway, PageRoots& roots, const std::int64_t now) {
+    gateway.Ask("start", StartRequest(room.id, RandomHex(16)));
+    room.said.reset();
+    if (AllReady(room)) {
+        // The loading page at once, before any answer (a start not ready everywhere waits for its refusal).
+        room.startAsked = true;
+        PutLoadingPage(room, roots, now, "pressed start");
+    } else {
+        room.said = "開始しています…";
+    }
+}
+
+K::SystemResult RoomActions(K::Res<WT::RealTime> time, K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys,
+                            K::ResMut<RoomState> state, K::ResMut<GatewayClient> gateway, K::MessageWriter<W::CopyToClipboard> clipboard,
+                            K::Query<K::Write<Ui::UiBindings>> bindings, PageRoots roots) {
+    // What the player asked this frame, by the page's buttons and the room's own keys; nothing on the loading page.
+    std::vector<std::string> asked;
+    for (const Ui::UiAction* action : actions.Read()) asked.push_back(action->action);
+    if (keys->JustPressed(I::KeyCode::Space)) asked.emplace_back(OwnerOf(state.Read(), SelfOf(gateway.Read())) ? "pvp.start" : "pvp.ready");
+    if (keys->JustPressed(I::KeyCode::C)) asked.emplace_back("pvp.copy");
+    for (const std::string& ask : asked) {
         RoomState& room = *state;
-        if (room.leaving) continue;
-        if (action->action == "pvp.ready") {
-            const bool ready = !ReadyOf(room, SelfOf(*gateway));
-            room.asked = ready;
-            ++room.readyCalls;
-            room.said.reset();
-            gateway->Ask("ready", ReadyRequest(room.id, ready, RandomHex(16)));
-        } else if (action->action == "pvp.start") {
-            if (OwnerOf(room, SelfOf(*gateway))) {
-                gateway->Ask("start", StartRequest(room.id, RandomHex(16)));
-                room.said.reset();
-                if (AllReady(room)) {
-                    // The loading page at once, before any answer (a start not ready everywhere waits for its refusal).
-                    room.startAsked = true;
-                    PutLoadingPage(room, roots, time->elapsed, "pressed start");
-                    continue;
-                }
-                room.said = "開始しています…";
-            } else {
-                room.said = GatewayErrorText(GatewayResult{"start", 0, {}, "not_owner", {}}, room.gateway);
-            }
-        } else if (action->action == "pvp.leave") {
+        if (room.leaving || room.starting) continue;
+        if (ask == "pvp.ready") {
+            AskReady(room, *gateway);
+        } else if (ask == "pvp.start") {
+            AskStart(room, *gateway, roots, time->elapsed);
+        } else if (ask == "pvp.copy") {
+            clipboard.Send(W::CopyToClipboard{RoomNumberText(room.id)});
+            room.said = "部屋番号をコピーしました";
+        } else if (ask == "pvp.leave") {
             gateway->Ask("leave", LeaveRequest(room.id, RandomHex(16)));
             room.leaving = true;
         } else {
             continue;
         }
-        if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) ShowRoom(room, SelfOf(*gateway), *root);
+        if (room.starting) continue;  // (the room's page is gone)
+        if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(room, SelfOf(*gateway), *root);
     }
     return {};
 }
@@ -357,20 +454,35 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
     if (auto shown = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(room, self, *shown);
     return {};
 }
+
+K::SystemResult StandMembers(K::Res<RoomState> room, K::Res<GatewayClient> gateway, K::ResMut<ScreenFigures> figures) {
+    std::vector<FigurePlace> places;
+    const auto standing = Standing(*room, SelfOf(*gateway));
+    for (std::size_t place = 0; place < standing.size(); ++place) {
+        if (standing[place] != nullptr) places.push_back(kPlaces[place]);
+    }
+    if (figures.Read().places != places) figures->places = std::move(places);
+    return {};
+}
+
 } // namespace
 
 std::string_view RoomDocument() noexcept { return "object_fps_pvp.ui.room"; }
 
-void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
+void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context,
+               const std::shared_ptr<const world::GameContent>& game) {
     K::Registrar& r = setup.Registrar();
     r.Resource<RoomState>({.name = "object_fps_pvp.RoomState"});
     r.AddSystem<&RoomActions>(InScreenUpdate(std::string(RoomActionsSystem::kName)));
-    r.AddSystem<&RoomGateway>(InScreenUpdate("object_fps_pvp.RoomGateway", {RoomActionsSystem{}}));
-    setup.Prepare([change, context](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+    r.AddSystem<&RoomGateway>(InScreenUpdate(std::string(RoomGatewaySystem::kName), {RoomActionsSystem{}}));
+    r.AddSystem<&StandMembers>(InScreenUpdate("object_fps_pvp.StandMembers", {RoomGatewaySystem{}}));
+    setup.Prepare([change, context, game](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         RoomState state;
         state.id = change.room;
         state.gateway = context.gateway.ToString();
         state.choices = context.choices;
+        state.game = game;
+        state.gear = GearOf(ReadSave(SavePath(context.dataDirectory)), *game);
         if (!change.status.empty()) state.said = change.status;
         const auto* gateway = w.Resource<GatewayClient>();
         state.roomDocument = PlaceScreenDocument(w, RoomDocument(), "room", RoomBindings(state, gateway != nullptr ? SelfOf(*gateway) : 0), {});
@@ -380,6 +492,7 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         w.SetResource(std::move(state));
         return {};
     });
+    BuildScreenFigures(setup, game->characters.Player(), {});
 }
 
 } // namespace object_fps_pvp::client

@@ -2,6 +2,7 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/ScreenFigures.hpp"
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
@@ -57,7 +58,8 @@ K::SystemResult FollowPerformanceOverlay(K::Res<ClientSettings> settings, K::Res
 K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::Res<WA::AssetView> view,
                               K::ResMut<FrameNotes> notes) {
     roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
-        if (state.shown && !state.failure && !notes.Read().shown) notes->shown = true;
+        // (a backdrop alone is not the screen shown)
+        if (state.shown && !state.failure && root.acceptsInput && !notes.Read().shown) notes->shown = true;
         if (!notes.Read().failure.empty()) return;
         if (state.failure) {
             notes->failure = "the document of canvas '" + root.canvas + "': " + state.failure->message;
@@ -94,11 +96,14 @@ K::SystemResult FitWindow(K::Res<W::WindowState> window, K::Res<ClientSettings> 
 // is left.
 
 constexpr std::string_view kMenuInvitation = "モードを選んでください";
+// Where the player's character stands beside the menu.
+constexpr FigurePlace kMenuFigure{350.0F, 385.0F, 690.0F};
 
-// The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
+// The pages' documents (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
     static constexpr bool kInSummary = false;
-    A::Handle<Ui::UiAsset> document;
+    A::Handle<Ui::UiAsset> title;     // the menu page's (pvp_title.json)
+    A::Handle<Ui::UiAsset> settings;  // the settings page's (pvp_menu.json)
     std::string status;
 };
 
@@ -122,7 +127,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
 K::SystemResult EnterMenuMain(K::Res<MenuDocument> menu, PageRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("status", menu->status.empty() ? std::string(kMenuInvitation) : menu->status);
-    PutPageRoot(roots, kScreenRoot, menu->document, "menu", std::move(bindings));
+    PutPageRoot(roots, kScreenRoot, menu->title, "menu", std::move(bindings));
     return {};
 }
 K::SystemResult ExitMenuMain(PageRoots roots) {
@@ -139,7 +144,7 @@ K::SystemResult EnterSettings(K::Res<MenuDocument> menu, K::Res<ClientSettings> 
     Ui::UiBindings bindings;
     ShowSettings(edit.Read().edited, bindings);
     bindings.Set("settings_status", std::string("変更したら「適用」を押してください"));
-    PutPageRoot(roots, kSettingsRoot, menu->document, "settings", std::move(bindings));
+    PutPageRoot(roots, kSettingsRoot, menu->settings, "settings", std::move(bindings));
     return {};
 }
 K::SystemResult ExitSettings(PageRoots roots) {
@@ -376,17 +381,17 @@ K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> af
     return options;
 }
 
-void PlaceScreenCamera(K::World& world) {
+void PlaceScreenCamera(K::World& world, const K::EntityId id) {
     // The camera the document is laid out in (its target is the window: window_camera writes the size).
-    world.Insert(kScreenCamera, C::Camera{});
-    world.Insert(kScreenCamera, C::Camera2d{});
-    world.Insert(kScreenCamera, C::CameraTarget{});
-    world.Insert(kScreenCamera, C::Projection{C::OrthographicProjection::Default2d()});
-    world.Insert(kScreenCamera, C::ComputedCamera{});
-    world.Insert(kScreenCamera, C::CameraView{});
+    world.Insert(id, C::Camera{});
+    world.Insert(id, C::Camera2d{});
+    world.Insert(id, C::CameraTarget{});
+    world.Insert(id, C::Projection{C::OrthographicProjection::Default2d()});
+    world.Insert(id, C::ComputedCamera{});
+    world.Insert(id, C::CameraView{});
     const T::Transform at;
-    world.Insert(kScreenCamera, at);
-    world.Insert(kScreenCamera, T::GlobalTransform{T::ToMatrix(at)});
+    world.Insert(id, at);
+    world.Insert(id, T::GlobalTransform{T::ToMatrix(at)});
 }
 
 A::Handle<Ui::UiAsset> PlaceScreenDocument(K::World& world, const std::string_view documentId, const std::string_view canvas,
@@ -487,7 +492,7 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
     });
 }
 
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change) {
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player) {
     K::Registrar& r = setup.Registrar();
     r.Resource<MenuDocument>({.name = "object_fps_pvp.MenuDocument"});
     r.Resource<SettingsEdit>({.name = "object_fps_pvp.SettingsEdit"});
@@ -506,13 +511,16 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change) {
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
     setup.Prepare([status = change.status](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         w.SetResource(SettingsEdit{*w.Resource<ClientSettings>()});
-        w.SetResource(MenuDocument{w.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.menu")), status});
+        auto* requests = w.ResourceMut<WA::AssetRequests>();
+        w.SetResource(MenuDocument{requests->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.title")),
+                                   requests->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.menu")), status});
         PlaceScreenCamera(w);
         // The pages' roots: the entities are there from the start (a page's enter puts the root's components on them).
         w.Insert(kScreenRoot, T::Transform{});
         w.Insert(kSettingsRoot, T::Transform{});
         return {};
     });
+    BuildScreenFigures(setup, player, {kMenuFigure});
 }
 
 } // namespace object_fps_pvp::client

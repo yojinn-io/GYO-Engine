@@ -9,6 +9,7 @@
 //                LobbyGateway  the calls: the list, the room picked, the join or the creation (-> the room's screen)
 //                ShowLobby     what the pages read (UiBindings), when it changed
 
+#include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"
 
 #include "object_fps_pvp/client/Save.hpp"
@@ -209,12 +210,6 @@ void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : std::string("—"));
     bindings.Set("picked_players", PlayersText(*room));
     bindings.Set("picked_rules", TeamRulesText(lobby.choices.teamRules, room->teamRules));
-}
-
-// "15"; "1.5" for a limit that is not of whole minutes.
-std::string MinutesText(const std::uint32_t seconds) {
-    const std::uint32_t rest = seconds % 60;
-    return std::to_string(seconds / 60) + (rest != 0 ? "." + std::to_string(rest / 6) : std::string());
 }
 
 void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {

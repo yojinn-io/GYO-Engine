@@ -1,0 +1,58 @@
+{
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": {
+    "size": [
+      1920,
+      1080
+    ],
+    "scale_mode": "expand"
+  },
+  "fonts": {
+    "ui": "object_fps_pvp.font.ui"
+  },
+  "default_font": "ui",
+  "colors": {
+    "wall": "#C6D6E4FF",
+    "floor": "#B4C5D6FF"
+  },
+  "actions": [],
+  "bindings": [],
+  "canvases": [
+    {
+      "id": "backdrop",
+      "backdrop_color": "wall",
+      "children": [
+        {
+          "type": "panel",
+          "id": "floor",
+          "rect": {
+            "anchor_min": [
+              0,
+              0.5
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              230
+            ],
+            "size_delta": [
+              0,
+              -230
+            ]
+          },
+          "color": {
+            "color": "floor"
+          }
+        }
+      ]
+    }
+  ]
+}
