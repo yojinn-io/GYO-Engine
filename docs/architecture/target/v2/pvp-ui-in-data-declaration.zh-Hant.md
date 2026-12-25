@@ -219,7 +219,7 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 | 卡 | 為什麼要等 |
 |---|---|
 | 大廳與房間（`claude/pvp-lobby-screens-0cb546`） | `RoomWords`、人物站位、三頁文件都在裡面 |
-| 控制台 `yojinn-io/GYO-Engine#603` 與設定頁（`claude/pvp-settings-items`） | 設定頁 25 個字串；控制台的字要確認不搬 |
+| 設定頁（`claude/pvp-settings-items`） | 25 個字串；它前面的控制台 `yojinn-io/GYO-Engine#603` 已在 2026-12-26 合併（`336976e4b`） |
 | 撤離 `yojinn-io/GYO-Engine#596` 與結算頁（`claude/pvp-result-page`） | 改 `GameEnd.cpp`，全部 51 個字串所在 |
 | 天空（`claude/pvp-map-sky-aa6cd6`） | 改 `ClientWorld.cpp` 同一段的相機設定 |
 | `gyo.ui` 的框（`v8-arch-gyo2-ui-frame`） | 升到 version 9；批次 E 接在它後面 |
