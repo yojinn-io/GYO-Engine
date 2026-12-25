@@ -36,7 +36,7 @@ master（`ff6c2b917`）有 195 個、12 檔。只在分支的：`RoomWords.cpp`�
 | `ClientWorld.cpp:2344` | `▶ ` | `pvp_game.json`，依 `picked` 挑 |
 | `ClientWorld.cpp:2357-2360` | ` →`、`, ` | `lines.json` |
 | `RoundPage.cpp:73`、`:78` | `× N`、`1 / 2` | `pvp_result.json` 的組字 |
-| `InventoryView.cpp:32` | `1 / 2` | `pvp_inventory.json` 的組字 |
+| `InventoryView.cpp:32` | `1 / 2` | `pvp_inventory.json` 的組字（第 4 批） |
 | `LobbyScreen.cpp:172`、`:198`；`RoomChoices.cpp:46`、`RoomWords.cpp:31` | `N / M` | 用到的頁面的組字；和名字二選一的兩處進 `lines.json` |
 | `LobbyScreen.cpp:415`、`GatewayScreen.cpp:39` | `Gateway: ` | `lines.json` |
 | `GatewayScreen.cpp:68` | `Player N` | `lines.json` |

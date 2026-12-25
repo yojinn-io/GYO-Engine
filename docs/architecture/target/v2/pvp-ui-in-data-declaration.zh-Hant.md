@@ -191,7 +191,7 @@ AssetBuilder 把 `gyo.ui_source` 轉回遊戲用的 `gyo.ui`，是另一件事�
 | 2 `-pages` | 讀畫出來的字的測試工具；34 個字串進頁面；商人記號；人物站位；結算頁的底色 | 1,100 | 上段 | Opus high／Opus high | 1 之後 |
 | 3 `-hud` | `pvp_hud.json`；刪掉 HUD 的 sprite；Q1 | 1,200 | 上段 | Opus high／Opus high | 2 之後（同改 `ClientWorld.cpp`） |
 | E `v8-arch-gyo2-ui-list-columns` | Engine：清單的 `columns`，`gyo.ui` 升一版；只在 Q2-A 做 | 500 | 上段 | Opus high／Opus high | `ui-frame` 之後；可和 1～3 同時 |
-| 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | E、3、背包小視窗的兩個 PR 之後 |
+| 4 `-grid` | 背包用 `columns`，背包小視窗的格子也改；頁碼的組字；`inventory.json` 拿掉 `grids` 與 `corpse` | 950（小視窗約 150） | 上段 | Opus high／Opus high | E、3、背包小視窗的兩個 PR 之後 |
 
 - **純淨 Code Review**：遊戲的四批用 Opus／high（遊戲層 UI）；E 是 Engine 機制，用 Fable／high。突變結果的說明由檢證者 Opus／medium 核對。
 - **突變**：只跑改動行加條款。條款：該說的句子對錯行；缺句時顯示代號；HUD 的每個布林一條；焦點卡在死亡時不出現；`columns` 的欄與列對調；每頁格數讀錯。`mutations.json` 現有 1,705 條，其中 `find` 寫著日文的有 17 條（16 條在 C++），這些行搬走後要改寫；指到 HUD 的 5 條、指到格子的 5 條同樣要改。
@@ -244,7 +244,7 @@ python3 -B build/ci/local/hint_hook.py timebox stop
 
 **第 1～3 批不等背包小視窗**：
 
-- 背包頁的 C++ 沒有日文字串（清單第 4 節沒有 `InventoryView.cpp`、`InventoryScreen.cpp`），第 1～3 批不改這兩個檔，也不改 `pvp_inventory.json`、`inventory.json`。
+- 背包頁的 C++ 沒有日文字串（清單第 4 節沒有 `InventoryView.cpp`、`InventoryScreen.cpp`），第 1～3 批不改這兩個檔，也不改 `pvp_inventory.json`、`inventory.json`。唯一的組字是頁碼「1 / 2」（`InventoryView.cpp:32`），放在第 4 批一起搬。
 - 會一起改的只有各加各的：`lines.json` 與 `kKinds` 多幾句、`ClientTests.cpp`、`mutations.json`、`Save.cpp`（第 1 批只換說出來的句子；小視窗的第二個 PR 改倉庫的搬動）。後合併的一方跟上。第 1 批先合併時，小視窗新加的句子要照新寫法在 `kKinds` 那列寫上自己的 `UiLine`，漏了編譯不過。
 - 若小視窗在某一批進行中合併，那一批跟上 master 後重錄一次「搬之前」的紀錄，再比對。
 
