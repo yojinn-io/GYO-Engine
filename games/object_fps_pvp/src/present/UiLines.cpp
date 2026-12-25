@@ -72,6 +72,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"refusal.stash.no_slot", {}, 0},
     {"refusal.stash.no_room", {}, 0},
     {"refusal.stash.carried_stage", {}, 0},
+    {"refusal.stash.unsettled", {}, 0},
     {"stash.put_away", {"item"}, 1},
     {"stash.moved", {"item", "slot"}, 2},
     {"stash.count", {"count"}, 1},

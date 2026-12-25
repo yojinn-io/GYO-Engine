@@ -76,6 +76,7 @@ enum class UiLine : std::uint8_t {
     StashNoSlot,        // refusal.stash.no_slot
     StashNoRoom,        // refusal.stash.no_room
     StashCarriedStage,  // refusal.stash.carried_stage (a stage that takes the carried items)
+    StashUnsettled,     // refusal.stash.unsettled (the carried items are in a Match still open)
     // stash.*: what a move of the stash page says, and how many items the stash has.
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}

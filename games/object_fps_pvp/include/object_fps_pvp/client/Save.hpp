@@ -44,12 +44,13 @@ namespace object_fps_pvp::client {
 // The version written (2), and the oldest read (1).
 inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};
 
-// Why the save could not be read or written.
+// Why the save could not be read or written, or was read and is not to be used for what was asked.
 enum class SaveFailureCode : std::uint8_t {
     NoDirectory = 1,  // the player has no directory (ClientStart::dataDirectory)
     ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
     BadSave,          // the file is not a save of this version (what was wrong in the detail)
     WriteFailed,      // the file could not be written
+    Unsettled,        // the carried list was asked for and is not settled (Unsettled below)
 };
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
 using SaveFailure = GYO::Engine::Base::Error<SaveFailureCode>;
@@ -115,6 +116,11 @@ struct PlayerSave final {
 // RewriteSave with a change that always writes.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
+
+// Whether the carried list was handed in to a Match whose receipt is not in the save yet: the Match has the items and the
+// save still has them too. Until the game is joined again and settled, or given up, nothing may change that list or use
+// it: the receipt will empty it, and the settlement gives back what was handed in, whatever became of it here.
+[[nodiscard]] bool Unsettled(const PlayerSave& save) noexcept;
 
 // The entries of the list a player entered with that the entry refused (CarriedRefusal::index, a place in entered in
 // pre-order; one outside entered is no entry), moved from the carried list to the stash's top with their state and what

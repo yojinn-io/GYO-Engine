@@ -4034,7 +4034,10 @@ TEST_CASE("client: single player: while a multiplayer game's hand-in has no rece
     setup.Press(I::KeyCode::Enter);  // 開始
     setup.Frames(2);
     CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
-    if (!enters) CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
+    if (!enters) {
+        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
+        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
+    }
 }
 
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {

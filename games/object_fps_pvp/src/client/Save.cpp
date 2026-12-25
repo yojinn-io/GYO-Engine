@@ -25,6 +25,7 @@ const char* ToString(const SaveFailureCode code) noexcept {
     case SaveFailureCode::ReadFailed: return "ReadFailed";
     case SaveFailureCode::BadSave: return "BadSave";
     case SaveFailureCode::WriteFailed: return "WriteFailed";
+    case SaveFailureCode::Unsettled: return "Unsettled";
     }
     return "Unknown";
 }
@@ -269,6 +270,8 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
     });
 }
 
+bool Unsettled(const PlayerSave& save) noexcept { return save.entry && !save.entry->received; }
+
 void AddToStash(PlayerSave& save, const world::CarriedItem& item) {
     save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});
 }
@@ -384,6 +387,7 @@ std::string SaveText(const SaveFailure& failure) {
     case SaveFailureCode::ReadFailed: return "記録を読めません（" + failure.detail + "）";
     case SaveFailureCode::BadSave: return "記録の形式が違います（" + failure.detail + "）";
     case SaveFailureCode::WriteFailed: return "記録を書けません（" + failure.detail + "）";
+    case SaveFailureCode::Unsettled: return "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください";
     }
     return failure.message;
 }
