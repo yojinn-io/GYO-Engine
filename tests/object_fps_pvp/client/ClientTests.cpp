@@ -50,6 +50,7 @@
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/asset/AssetId.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiText.hpp"
@@ -5999,6 +6000,19 @@ std::string LayoutOf(Setup& setup) {
     const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
     return page == "standing" ? page + " " + PageBinding<std::string>(setup, "inv_standing_name").value_or("?") : page;
 }
+
+// The right column's title as laid out: the text of each element that may write it, one after another (one has a text at a time).
+std::string TitleDrawn(Setup& setup) {
+    std::string drawn;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        const auto* reads = setup.Client().Get<GYO::Engine::Ui::UiNodeReads>(entity);
+        if (node == nullptr || computed == nullptr || reads == nullptr || node->root != setup.Root() || !computed->shown) continue;
+        if (node->element->id == "inv_right_title" || node->element->id == "inv_standing_title") drawn += reads->text;
+    }
+    return drawn;
+}
 } // namespace
 
 // A corpse searched (inventory-i4-ui declaration 4.4; its slots its kind's, inventory-i4-corpse-search declaration 2): the
@@ -6054,6 +6068,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_corpse_shown") == true && PageBinding<bool>(setup, "inv_wear_shown") == true), "[pvp-corpse-parts] a corpse's titles");
     CHECK_MESSAGE(LayoutOf(setup) == "standing 死体", "[pvp-corpse-parts] and its name: " << LayoutOf(setup));
+    CHECK_MESSAGE(TitleDrawn(setup) == "死体", "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 8).
     const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
@@ -10264,6 +10279,7 @@ TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E opens the inventory");
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == kChest; }), "[pvp-chest-opens] and the same press searches it");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return LayoutOf(setup) == "standing 宝箱"; }), "[pvp-chest-title] its page says so: " << LayoutOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return TitleDrawn(setup) == "宝箱"; }), "[pvp-holder-title] drawn: " << TitleDrawn(setup));
     // Its second item (25 nails) shows once it is revealed, its third (35) not yet.
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-chest-opens] what is revealed shows: " << RowsOf(setup, "inv_opened"));

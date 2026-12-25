@@ -261,3 +261,7 @@ scene 的 `chests` 多一個選填欄位：
 - **編號格的名字從 `chest_N` 改成 `slot_N`**：它不只給寶箱用，這個名字會寫進操作的 log。
 - **突變**：改寫 11 條，新增 8 條。「背包頁把身體格當一般格」由改寫後的 `pvp-corpse-unmarked`、`pvp-corpse-one-grid` 守，不另加。
 - **角色資料夾名**可以有大寫或 `-`，`holder.` 的代號不行。這種角色的屍體標題會是空白，啟動時記 warning。現有的角色沒有這種名字，不加檢查，寫在 `CorpseNameId` 的註解。
+- **第 8 節第 2 點漏列的改判定**：`[pvp-open-one-layout]`（兩處）、`[pvp-opened-again]`、`[pvp-opened-not-stopped]`，以及兩個沒有標籤的 REQUIRE（在 `ClientTests.cpp`，打開寶箱與屍體後確認頁面）。改法和已列的相同：`inv_page` 從 `chest`、`corpse` 改成 `standing` 加標題文字。
+- **第 8 節第 4 點的「玩家實際看到的文字」**：上面這些判定比的是 binding `inv_standing_name` 的值。另外加了兩個判定（寶箱、屍體各一），比對兩個標題元件排版後的文字，元件被拿掉、接錯或兩個同時有字都會失敗。標題的位置沒有測試，由整合版看畫面。
+- **`pvp-corpse-unmarked` 的性質換了**：原本是「屍體被當成地上的容器」，現在是「身體被排成一般格子」。原本的性質由 `pvp-chest-title-ground` 破壞（屍體與寶箱現在是同一行程式），屍體那一側由 `[pvp-corpse-parts]` 與 `[pvp-open-one-layout]` 守。
+- **`pvp-i4u-search-corpse-left-out`**：它指定的測試原本停在一個沒有訊息的 REQUIRE，對不上預期的訊息；這次替那個 REQUIRE 加了訊息，條件不變。
