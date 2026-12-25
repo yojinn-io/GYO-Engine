@@ -1,6 +1,7 @@
 // The gyo.ui Data Contract of version 8 (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; UI-17): the color
 // type, a colour read from a value source, a colour selected by a list item field, and the colours written as a name
-// before version 8 taking a selection or a value source. Tags "[ui-v8-...]" are the mutants' expectations.
+// before version 8 taking a selection or a value source; a text selected by a list item field as a colour is.
+// Tags "[ui-v8-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <limits>
@@ -80,6 +81,10 @@ constexpr std::string_view kFlagCases = R"("cases": {"false": "white", "true": "
 
 [[nodiscard]] std::string Select(const std::string_view key) {
     return R"({"select": {)" + std::string(key) + ", " + std::string(kFlagCases) + "}}";
+}
+// A text selected by key between two texts.
+[[nodiscard]] std::string TextSelect(const std::string_view key) {
+    return R"({"select": {)" + std::string(key) + R"(, "cases": {"false": "off", "true": "on"}}})";
 }
 
 struct Refused final {
@@ -175,7 +180,7 @@ TEST_CASE("ui_contract: what version 8 adds is a version error at the member in 
         {"a text colour selected by an item field",
          Document(7, kOldRows, List(Text(R"({"literal": "A"})", R"("text_color": )" + Select(R"("item_field": "on")")))),
          UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/template/0/text_color/item_field", "[ui-v8-version]"},
-        {"a text selected by an item field", Document(7, kOldRows, List(Text(Select(R"("item_field": "on")")))),
+        {"a text selected by an item field", Document(7, kOldRows, List(Text(TextSelect(R"("item_field": "on")")))),
          UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/template/0/text/item_field", "[ui-v8-version]"},
         {"a background selected", Document(7, kFlag, Button(R"("normal": )" + Select(R"("binding": "flag")"))),
          UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/background/normal", "[ui-v8-version]"},
@@ -255,14 +260,6 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
          "[ui-v8-select-field-boolean]"},
         {"a selection by an item field outside a list", in(Panel(Select(R"("item_field": "on")"))),
          UiFailureCode::ValidationFailed, "/canvases/0/children/0/color/item_field", "[ui-v8-item-field-outside]"},
-        {"a text selected by a string item field", in(List(Text(Select(R"("item_field": "label")")))),
-         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/template/0/text/item_field",
-         "[ui-v8-select-field-boolean]"},
-        {"a text selected by an item field not covering false and true",
-         in(List(Text(R"({"select": {"item_field": "on", "cases": {"true": "A"}}})"))), UiFailureCode::ValidationFailed,
-         "/canvases/0/children/0/template/0/text/cases", "[ui-v8-select-field-boolean]"},
-        {"a text selected by an item field outside a list", in(Text(Select(R"("item_field": "on")"))),
-         UiFailureCode::ValidationFailed, "/canvases/0/children/0/text/item_field", "[ui-v8-item-field-outside]"},
         {"a background written as {\"color\": name}", in(Button(R"("normal": {"color": "white"})")),
          UiFailureCode::ValidationFailed, "/canvases/0/children/0/background/normal/color", "[ui-v8-named-form]"},
         {"a colour preview that is not hex", Document(8, R"({"id": "tint", "type": "color", "preview": "red"})", ""),
@@ -283,8 +280,6 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
         // A text shows a color as colors writes one.
         in(Text(R"({"binding": "tint"})")),
         in(List(Text(R"({"compose": {"format": "{c}", "placeholders": {"c": {"item_field": "tint"}}}})"))),
-        // A text selected by its row's boolean field, as a colour is.
-        in(List(Text(Select(R"("item_field": "on")")))),
     };
     for (const std::string& json : accepted) {
         auto parsed = UiDocumentCodec::Parse(json, "accepted");
@@ -297,6 +292,33 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
     auto written = UiDocumentCodec::Serialize(pressedOnly.value());
     REQUIRE(written);
     CHECK_MESSAGE(written.value().find(R"("pressed")") != std::string::npos, "[ui-v8-written-back] a pressed colour alone");
+}
+
+TEST_CASE("ui_contract: a text is selected by its row's boolean field, as a colour is") {
+    const std::string bindings = Join({kFlag, kRows});
+    const auto in = [&](const std::string_view children) { return Document(8, bindings, children); };
+    const std::vector<Refused> refused{
+        {"a text selected by a string item field", in(List(Text(TextSelect(R"("item_field": "label")")))),
+         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/template/0/text/item_field",
+         "[ui-v8-select-field-boolean]"},
+        {"a text selected by an item field not covering false and true",
+         in(List(Text(R"({"select": {"item_field": "on", "cases": {"true": "on"}}})"))), UiFailureCode::ValidationFailed,
+         "/canvases/0/children/0/template/0/text/cases", "[ui-v8-select-field-boolean]"},
+        {"a text selected by an item field outside a list", in(Text(TextSelect(R"("item_field": "on")"))),
+         UiFailureCode::ValidationFailed, "/canvases/0/children/0/text/item_field", "[ui-v8-item-field-outside]"},
+        {"a text selected by both a binding and an item field",
+         in(List(Text(TextSelect(R"("binding": "flag", "item_field": "on")")))), UiFailureCode::ValidationFailed,
+         "/canvases/0/children/0/template/0/text/select", "[ui-v8-select-key]"},
+        {"a text selected by nothing", in(List(Text(R"({"select": {"cases": {"false": "off", "true": "on"}}})"))),
+         UiFailureCode::ValidationFailed, "/canvases/0/children/0/template/0/text/select", "[ui-v8-select-key]"},
+    };
+    for (const Refused& each : refused) CheckRefused(each);
+
+    for (const std::string& json : {in(List(Text(TextSelect(R"("item_field": "on")")))),
+                                    in(List(Text(TextSelect(R"("binding": "flag")"))))}) {
+        auto parsed = UiDocumentCodec::Parse(json, "accepted");
+        CHECK_MESSAGE(parsed, json << "\n" << (parsed ? std::string() : parsed.error().message + " at " + parsed.error().jsonPointer));
+    }
 }
 
 } // namespace GYO::Test::Ui

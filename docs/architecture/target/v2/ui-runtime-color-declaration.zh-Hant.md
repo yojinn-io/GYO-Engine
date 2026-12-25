@@ -81,6 +81,14 @@
   - 寫回把 `item_field` 寫成 `binding`（`ui-v8-text-select-field-written-as-binding`）。
   版本閘與 `boolean` 是 `ValidateCases` 的同一段程式，既有的 `ui-v8-select-item-field-v7-accepted`、`ui-v8-select-field-any-type` 守，測試加了文字的案例。
 - **流程**：純淨 Code Review（Fable／high，只給這段的範圍）→ 跟上 master 一次 → 本機檢查 → 突變（跑前找主會話排 Linux 主機）→ L1，都在最後的 head。
+- **純淨 Code Review**（Fable／high，範圍 `5381a4da0..5ed83becd`；主 checkout 的 `build/evidence/v8-arch-gyo2-ui-runtime-color/pure-review-text-select.md`）：blocker 0、should 3、nit 5。
+  - 改了：S3（文字的案例從顏色的 TEST_CASE 拆成自己的一個，`cases` 寫成文字；執行期改用 `GlyphCountIn` 數字數）、N2（補 reader 的兩個反例：`binding` 與 `item_field` 都寫、都沒寫，`[ui-v8-select-key]`）。
+  - 交 Module 審核卡（併進「審查後的修正」已登記的四項）：
+    - S1 pointer 少 `/select`。審查補充：文字的 `/text/item_field` 字面上是 v7 合法的值來源位置，所以「需要 v8」的錯誤指向一個看起來合法的地方。
+    - S2 文字與顏色的 select 逐欄相同，可抽成 `UiSelection{by, cases}`，`ValidateCases` 的 `valuesAreColors` 是 flag argument。和 variant 化一起做；在這裡做要改公開型別與大量測試，會超過停止線。
+    - N1 訊息仍叫 binding（`selection cases must exactly cover the binding domain` 等），改了會動 v1 起的訊息。
+    - N3 `UiTextSource` 沒有 `operator==`（variant 化時一起）。
+  - 不改：N4（版本閘用裸數字，同檔 19 處的既有寫法）、N5（golden 用位置索引，既有寫法）、S3 的「內嵌整份文件」（共用的 `kDocument` 加元素會改動其他測試的版面）。
 
 ## 修訂 2 改了什麼（相對修訂 1，2026-12-14）
 

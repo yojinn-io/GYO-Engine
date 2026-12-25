@@ -149,6 +149,11 @@ constexpr UiColor kBlue{0.0F, 0.0F, 1.0F, 0.5F};
     return colors;
 }
 
+// How many glyphs are drawn inside rect.
+[[nodiscard]] std::size_t GlyphCountIn(const UiFrame& frame, const Math::Rect rect) {
+    return GlyphColorsIn(frame, rect).size();
+}
+
 [[nodiscard]] bool AllAre(const std::vector<UiColor>& colors, const UiColor color) {
     return !colors.empty() && std::all_of(colors.begin(), colors.end(), [&](const UiColor& c) { return c == color; });
 }
@@ -268,7 +273,7 @@ TEST_CASE("ui_runtime: each row of a list selects its own text by its own field"
     CHECK(drawn.frame.skipped.empty());
     const std::array<std::size_t, 3> glyphs{2U, 1U, 2U};
     for (std::size_t item = 0; item < glyphs.size(); ++item) {
-        CHECK_MESSAGE(GlyphColorsIn(drawn.frame, drawn.Bounds("state", item)).size() == glyphs[item],
+        CHECK_MESSAGE(GlyphCountIn(drawn.frame, drawn.Bounds("state", item)) == glyphs[item],
                       "[ui-v8-text-select-by-item-field] row " << item);
     }
 }
