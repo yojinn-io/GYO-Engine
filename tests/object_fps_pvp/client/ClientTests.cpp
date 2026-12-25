@@ -12124,6 +12124,30 @@ TEST_CASE("client: extraction: the figure stands clear of what the page writes, 
     }
 }
 
+TEST_CASE("client: extraction: the page's buttons take the pointer: the pages, and both ways to close it") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    for (std::uint32_t i = 1; i <= 27; ++i) back.round->items.push_back({"item_" + std::to_string(i), i, 1});
+    Setup setup(1, 4, 0, back, directory.Utf8());
+    HomeWithBox(setup);
+    const auto click = [&](const std::string_view button) {
+        ClickAt(setup, ElementCentre(setup, button));
+        setup.Frames(2);
+    };
+    click("round_next");
+    CHECK_MESSAGE(setup.Binding("round_page") == "2 / 5", "[pvp-result-click] the next page: " << setup.Binding("round_page"));
+    click("round_prev");
+    click("round_prev");
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-result-click] the page before: " << setup.Binding("round_page"));
+    std::string closes;
+    SUBCASE("the button") { closes = "round_close"; }
+    SUBCASE("the bar's Esc") { closes = "round_esc"; }
+    click(closes);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                  "[pvp-result-click] closed, the game goes on: " << closes);
+}
+
 TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
     TempDirectory directory;
     PC::RoundSummary round{.title = "撤離しました", .record = "記録しました", .recorded = true};

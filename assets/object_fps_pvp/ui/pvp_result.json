@@ -1483,8 +1483,7 @@
                 "hovered": "primary_focused"
               }
             }
-          ],
-          "pickable": false
+          ]
         }
       ]
     }

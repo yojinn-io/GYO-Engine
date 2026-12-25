@@ -20900,6 +20900,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: the figure stands clear*",
    "expect": "pvp\\-result\\-figure\\-clear"
+  },
+  {
+   "id": "pvp-result-pointer-passes",
+   "what": "the page's buttons do not take the pointer",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_result.json",
+   "find": "\"id\": \"round_stage\",\n",
+   "replace": "\"id\": \"round_stage\",\n          \"pickable\": false,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the page's buttons take the pointer*",
+   "expect": "pvp\\-result\\-click"
   }
  ]
 }
