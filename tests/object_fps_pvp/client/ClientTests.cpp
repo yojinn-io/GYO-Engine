@@ -21,6 +21,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -7393,6 +7394,42 @@ TEST_CASE("client: the developer console: the things E can use are outlined, the
     setup.Client().ResourceMut<PC::ClientSettings>()->showInteractables = false;
     setup.Frames(3);
     CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-interactables] off: nothing");
+}
+
+TEST_CASE("client: the developer console: a check turned on where the game has nothing for it says so, and shows what comes later") {
+    TempDirectory directory;
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    PlaySolo(setup);
+    REQUIRE_MESSAGE(TargetVertices(setup) == 0, "the premise: no target, and the player alone");
+    const auto run = [&setup](const std::string& line) {
+        TypeText(setup, line);
+        setup.Press(I::KeyCode::Enter);
+        setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+        setup.Frames(20);
+        return setup.Binding("output");
+    };
+    const auto& lines = setup.presentation->lines;
+    const std::string noHitShapes = "show_hitboxes = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoHitShapes, {}).value();
+    const std::string noUsables = "show_usables = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoUsables, {}).value();
+    OpenConsole(setup);
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] " << setup.Binding("output"));
+    CHECK_MESSAGE(run("show_hitboxes 0").ends_with("show_hitboxes = 0"), "[pvp-console-nothing] off: nothing to say: " << setup.Binding("output"));
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] on again, again: " << setup.Binding("output"));
+    // The merchant and the others are known a while after the line: not taken for none.
+    CHECK_MESSAGE(run("show_usables 1").ends_with("show_usables = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    CHECK(Outlines(setup).interactable + Outlines(setup).focus > 0);
+    // A target comes: outlined with no line typed, and no longer said to be missing.
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody own = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    const K::EntityId target = 4'900'001;
+    solo.Insert(target, PW::TargetShape{.at = own.feet + GroundForward(setup.Client()) * 2.0F, .health = 100, .name = "target"});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit > 0; }, 60), "[pvp-console-something-later] the target's box");
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with("show_hitboxes = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    // Nothing to use any more.
+    const std::vector<K::EntityId> all(solo.Entities().begin(), solo.Entities().end());
+    for (const K::EntityId id : all) solo.Remove<PW::Interactable>(id);
+    CHECK_MESSAGE(run("show_usables 1").ends_with(noUsables), "[pvp-console-nothing] " << setup.Binding("output"));
 }
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
