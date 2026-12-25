@@ -288,6 +288,8 @@ Check ReadRegions(const Json::Value& value, const VoxelMapDocument& map, std::ve
     return std::nullopt;
 }
 
+std::string TextSha256(const std::string_view text) { return Base::Sha256(std::as_bytes(std::span<const char>(text.data(), text.size()))); }
+
 Check ReadMap(const std::string_view text, VoxelMapDocument& map) {
     if (text.size() > kMaxMapTextBytes) return Broken("M10: the text is larger than 1 MiB", "");
     auto parsed = Json::Parse(text);
@@ -380,6 +382,7 @@ Check ReadQuads(const Json::Value& value, const std::string& path, std::vector<V
                        static_cast<VoxelFace>(v[3]), static_cast<std::int32_t>(v[4]), static_cast<std::int32_t>(v[5]),
                        static_cast<std::uint32_t>(v[6])});
     }
+    map.textSha256 = TextSha256(text);
     return std::nullopt;
 }
 
@@ -440,7 +443,7 @@ Check ReadRegion(const std::string_view text, VoxelRegionDocument& region) {
         if (Check broken = ChunkRules(chunk)) return Broken(std::move(broken->message), Prefixed(path, broken->path));
         region.chunks.push_back(std::move(chunk));
     }
-    region.textSha256 = Base::Sha256(std::as_bytes(std::span<const char>(text.data(), text.size())));
+    region.textSha256 = TextSha256(text);
     return std::nullopt;
 }
 

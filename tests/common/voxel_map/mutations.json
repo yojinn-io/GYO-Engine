@@ -593,6 +593,19 @@
    "expect": "TEST CASE:\\s+Loaders:"
   },
   {
+   "id": "vmap-text-hash",
+   "what": "an index's hash is not its text's, so data made from the map cannot be told from another map's",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "engine/modules/voxel_map/src/VoxelMap.cpp",
+   "find": "    map.textSha256 = TextSha256(text);\n",
+   "replace": "    map.textSha256 = map.sourceSha256;\n",
+   "target": "gyo_voxel_map_tests",
+   "cases": "M: a valid index*",
+   "expect": "CHECK\\( map\\.textSha256 == "
+  },
+  {
    "id": "vlink-physics",
    "what": "VM-1: the Module links physics_3d",
    "guards": [

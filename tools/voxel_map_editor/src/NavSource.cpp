@@ -173,7 +173,7 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
     source.voxel = settings->voxel;
     source.body = *body;
     source.tile = {map->index.regions.front().at.x, map->index.regions.front().at.z};
-    source.mapSha256 = map->indexSha256;
+    source.mapSha256 = map->index.textSha256;
     source.settingsSha256 =
         Base::Sha256(AsBytes(Base::Sha256(AsBytes(*settingsText)) + "\n" + Base::Sha256(AsBytes(*bodiesText)) + "\n"));
     return source;
