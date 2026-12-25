@@ -28,15 +28,32 @@ class NavMesh final {
 public:
     static constexpr std::uint32_t kNoPolygon = 0xFFFFFFFFU;
 
-    // One side of a polygon, from this vertex to the next edge's.
-    struct Edge final {
-        std::uint32_t vertex = 0;
-        // The polygon across the side, or kNoPolygon.
-        std::uint32_t neighbour = kNoPolygon;
+    // A way out of a polygon into another: over a side they share, or over a piece of one where two tiles meet.
+    struct Exit final {
+        std::uint32_t polygon = kNoPolygon;
+        // Its two ends as whoever walks out sees them, in the world, on the floor.
+        Math::Vec3d left{};
+        Math::Vec3d right{};
+    };
+
+    // The rectangle something lies within sideways, in the world.
+    struct Extent final {
+        double minimumX = 0.0;
+        double minimumZ = 0.0;
+        double maximumX = 0.0;
+        double maximumZ = 0.0;
+    };
+
+    // The polygons of one tile, from first up to end.
+    struct Tile final {
+        std::uint32_t first = 0;
+        std::uint32_t end = 0;
+        Extent extent;
     };
 
     // tiles[i] was read for document.tiles[i]. InvalidNavTile when a tile is not the one its entry names (its at or its
-    // text's SHA-256).
+    // text's SHA-256), or T9 when a seam does not fit both its tiles: a tile and polygon that are there, a piece along a side
+    // of the one and against a side of the other, floors on both sides of it no more than a step apart (StepUnits).
     [[nodiscard]] static NavigationResult<NavMesh> Build(const NavMeshDocument& document,
                                                          std::span<const NavTileDocument* const> tiles);
 
@@ -45,10 +62,14 @@ public:
     // The SHA-256 of the map's text the surface was baked from, for whoever has the map to compare.
     [[nodiscard]] std::string_view MapSha256() const noexcept { return mapSha256_; }
 
-    [[nodiscard]] std::size_t PolygonCount() const noexcept { return firstEdge_.size() - 1; }
-    [[nodiscard]] std::span<const Edge> Edges(const std::uint32_t polygon) const noexcept {
-        return Part(edges_, firstEdge_, polygon);
+    [[nodiscard]] std::size_t PolygonCount() const noexcept { return firstVertex_.size() - 1; }
+    [[nodiscard]] std::span<const Tile> Tiles() const noexcept { return tiles_; }
+    [[nodiscard]] std::span<const Exit> Exits(const std::uint32_t polygon) const noexcept { return Part(exits_, firstExit_, polygon); }
+    [[nodiscard]] std::span<const std::uint32_t> Polygon(const std::uint32_t polygon) const noexcept {
+        return Part(polygonVertices_, firstVertex_, polygon);
     }
+    // Whether a polygon is near enough to look at: most are not.
+    [[nodiscard]] const Extent& ExtentOf(const std::uint32_t polygon) const noexcept { return extents_[polygon]; }
     // In the world.
     [[nodiscard]] const Math::Vec3d& Vertex(const std::uint32_t vertex) const noexcept { return vertices_[vertex]; }
     // The floors under a polygon, and the vertices of a floor.
@@ -58,8 +79,6 @@ public:
     [[nodiscard]] std::span<const std::uint32_t> Floor(const std::uint32_t floor) const noexcept {
         return Part(floorVertices_, firstFloorVertex_, floor);
     }
-    // A polygon's vertex at the height of a floor there. Several can meet in it: the one nearest to the vertex's own height.
-    [[nodiscard]] const Math::Vec3d& OnFloor(const std::uint32_t vertex) const noexcept { return onFloor_[vertex]; }
 
 private:
     NavMesh() = default;
@@ -74,9 +93,12 @@ private:
     NavBody body_;
     std::string mapSha256_;
     std::vector<Math::Vec3d> vertices_;
-    std::vector<Math::Vec3d> onFloor_;
-    std::vector<Edge> edges_;
-    std::vector<std::uint32_t> firstEdge_{0};
+    std::vector<Tile> tiles_;
+    std::vector<std::uint32_t> polygonVertices_;
+    std::vector<std::uint32_t> firstVertex_{0};
+    std::vector<Extent> extents_;
+    std::vector<Exit> exits_;
+    std::vector<std::uint32_t> firstExit_{0};
     std::vector<std::uint32_t> floorVertices_;
     std::vector<std::uint32_t> firstFloorVertex_{0};
     std::vector<std::uint32_t> floorsUnder_;
@@ -149,9 +171,9 @@ private:
                                                                        SearchReach reach);
 
 // The path from start to goal: A* over the polygons by their sideways length, straightened (the funnel). It is short, not
-// proven shortest: the search goes through one point of each side, where the way to the goal would be shortest. A goal that cannot be reached is an answer
-// (Path::end), not an error. StartNotWalkable or GoalNotWalkable when there is no walkable point within reach of one,
-// InvalidQuery as for NearestPoint.
+// proven shortest: the search goes through one point of each side, where the way to the goal would be shortest. A goal that
+// cannot be reached is an answer (Path::end), not an error. StartNotWalkable or GoalNotWalkable when there is no walkable
+// point within reach of one, InvalidQuery as for NearestPoint.
 [[nodiscard]] NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, Math::Vec3 start, Math::Vec3 goal,
                                               const PathOptions& options);
 
