@@ -15,6 +15,7 @@
 
 #include "engine/input/Input.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/transform/Transform.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
@@ -393,6 +394,8 @@ void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayC
         ShowState(state, bindings);
         state.document = PlaceScreenDocument(w, LobbyDocument(), "lobby", std::move(bindings),
                                              [](std::string_view, const std::string_view text) { return DigitsOf(text); });
+        // The page "create"'s root: an entity a page is put on and taken from (OpenCreate).
+        w.Insert(kCreateRoot, GYO::Engine::Transform::Transform{});
         w.SetResource(std::move(state));
         return {};
     });
