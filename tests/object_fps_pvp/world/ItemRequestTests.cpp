@@ -978,7 +978,7 @@ TEST_CASE("world: item requests: a Match asks a connection's request for its use
     CHECK(match.Resource<PW::ItemRequestRecord>()->Find(1, 5) != nullptr);
 }
 
-TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, no one") {
+TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, who dropped it") {
     // User 1 wears a pack; user 2 none (so it can pick one up).
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, PackAndNails()}, {2, {Entry("nail_ammo", "pocket_1", 0, 40)}}};
     Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
@@ -1014,13 +1014,14 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     CHECK(seesA.Get<PW::Stack>(nails)->count == 50U);
     CHECK_MESSAGE(seesB.Get<PW::Item>(pack) != nullptr, "the worn pack itself is seen");
     CHECK_MESSAGE(seesB.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] another's Client has nothing of what is in the pack");
-    // The pack dropped: on the ground, its contents seen by no one.
+    // The pack dropped: on the ground, its contents known to its dropper alone (own-drop-known declaration 1).
     ask(2, Drop(pack));
     REQUIRE(match.Get<PW::OnGround>(pack) != nullptr);
     CHECK(seesA.Get<PW::OnGround>(pack) != nullptr);
     CHECK(seesB.Get<PW::OnGround>(pack) != nullptr);
-    CHECK_MESSAGE(seesA.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] a pack on the ground: its holder's Client no longer has its contents");
-    CHECK(seesB.Get<PW::Item>(nails) == nullptr);
+    CHECK_MESSAGE(seesB.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] a pack on the ground: another's Client has nothing of it");
+    REQUIRE_MESSAGE((seesA.Get<PW::ItemIn>(nails) != nullptr && seesA.Get<PW::Stack>(nails) != nullptr), "[pvp-own-drop-shown] who dropped it still has it");
+    CHECK(seesA.Get<PW::Stack>(nails)->count == 50U);
     // B picks it up: now B's Client has the contents, A's not.
     const PW::OnGround lying = *match.Get<PW::OnGround>(pack);
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
