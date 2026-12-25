@@ -694,8 +694,8 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiSerialization.cpp",
-      "find": "    if (name.empty()) return;\n    writer.Key(key);",
-      "replace": "    writer.Key(key);",
+      "find": "    if (!source) return;\n    writer.Key(key);\n    WriteColorSource(writer, *source, true);",
+      "replace": "    writer.Key(key);\n    if (!source) {\n        writer.String(\"\");\n        return;\n    }\n    WriteColorSource(writer, *source, true);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-unwritten\\-not\\-written\\]"
@@ -715,13 +715,13 @@
     },
     {
       "id": "ui-color-name-empty-accepted",
-      "what": "a colour name written empty reads as not written",
+      "what": "a colour name written empty is not refused (validation refuses every name colors does not have, the empty one among them)",
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
-      "find": "        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference,",
-      "replace": "        if (false) Fail(UiFailureCode::MissingReference,",
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "    case UiColorSourceKind::Color:\n        if (!context.colors.contains(source.color)) {",
+      "replace": "    case UiColorSourceKind::Color:\n        if (!source.color.empty() && !context.colors.contains(source.color)) {",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-color\\-name\\-empty\\-refused\\]"
@@ -733,8 +733,8 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;",
-      "replace": "    const std::string_view whenFocused = colors.focused;",
+      "find": "    const std::optional<UiColor> whenFocused = colors.focused ? colors.focused : colors.normal;",
+      "replace": "    const std::optional<UiColor> whenFocused = colors.focused;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a background state left empty*",
       "expect": "\\[ui\\-state\\-color\\-falls\\-back\\]"
@@ -2037,8 +2037,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "case DrawnState::Hovered: return colors.hovered.empty() ? std::string_view(colors.normal) : colors.hovered;",
-      "replace": "case DrawnState::Hovered: return colors.hovered.empty() ? whenFocused : colors.hovered;",
+      "find": "case DrawnState::Hovered: return colors.hovered ? colors.hovered : colors.normal;",
+      "replace": "case DrawnState::Hovered: return colors.hovered ? colors.hovered : whenFocused;",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-hover\\-look\\]"
@@ -2076,8 +2076,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "StateColor(element, StateOf(editing || pressed, focused, laid.hovered))",
-      "replace": "StateColor(element, StateOf(pressed, focused, laid.hovered))",
+      "find": "StateColor(reads.background, StateOf(editing || pressed, focused, laid.hovered))",
+      "replace": "StateColor(reads.background, StateOf(pressed, focused, laid.hovered))",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-press\\-focus\\]"
@@ -2167,7 +2167,7 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiValidation.cpp",
-      "find": "if (!element.background.hovered.empty() && context.document.version < 6) {",
+      "find": "if (element.background.hovered && context.document.version < 6) {",
       "replace": "if (false) {",
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract:*",
@@ -2342,6 +2342,292 @@
       "target": "gyo_ui_tests",
       "cases": "ui_layout:*",
       "expect": "\\[ui\\-text\\-fallback\\-cache\\-kept\\]"
+    },
+    {
+      "id": "ui-v8-color-binding-v7-accepted",
+      "what": "version 7 reads a binding of the color type",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (binding.type == UiBindingType::Color && document.version < 8) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-color-item-field-v7-accepted",
+      "what": "version 7 reads a list item field of the color type",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (type == UiScalarType::Color && document.version < 8) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-value-source-v7-accepted",
+      "what": "version 7 reads a colour from a value source",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "    case UiColorSourceKind::Value:\n        if (context.document.version < 8) {",
+      "replace": "    case UiColorSourceKind::Value:\n        if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-named-select-v7-accepted",
+      "what": "version 7 reads a selection where a colour was written as a name",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (writtenAsName && context.document.version < 8) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-select-item-field-v7-accepted",
+      "what": "version 7 selects by a list item field",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "        if (context.document.version < 8) {\n            return Invalid(\"a selection by a list item field",
+      "replace": "        if (false) {\n            return Invalid(\"a selection by a list item field",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-value-type-unchecked",
+      "what": "a colour reads a value source of any type",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "return ValidateTypedReference(source.value, context, listBinding, path, {UiBindingType::Color},\n                                      {UiScalarType::Color}, \"a color\");",
+      "replace": "return ValidateValueReference(source.value, context, listBinding, path);",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-value\\-type\\]"
+    },
+    {
+      "id": "ui-v8-select-field-any-type",
+      "what": "a selection by a list item field reads a field of any type",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "auto validation = ValidateTypedReference(selection, context, listBinding, path + \"/item_field\", {},\n                                                 {UiScalarType::Boolean}, \"a boolean\");",
+      "replace": "auto validation = ValidateValueReference(selection, context, listBinding, path + \"/item_field\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-select\\-field\\-boolean\\]"
+    },
+    {
+      "id": "ui-v8-name-written-as-object",
+      "what": "the writer writes a colour written as a name as an object",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "if (source.kind == UiColorSourceKind::Color && asName) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-written\\-back\\]"
+    },
+    {
+      "id": "ui-v8-color-scalar-not-encoded",
+      "what": "the writer writes every colour value as white",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    } else if constexpr (std::is_same_v<T, UiColor>) {\n        writer.String(EncodeSrgbHexColor(value));",
+      "replace": "    } else if constexpr (std::is_same_v<T, UiColor>) {\n        writer.String(\"#FFFFFFFF\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-written\\-back\\]"
+    },
+    {
+      "id": "ui-v8-value-not-read",
+      "what": "a colour from a value source is drawn white",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "return std::get<UiColor>(value.value());",
+      "replace": "return UiColor{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-value\\-drawn\\]"
+    },
+    {
+      "id": "ui-v8-value-not-per-row",
+      "what": "a colour from a value source does not read the row",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "        auto value = ResolveScalar(document, bindings, source.value, item);\n        if (!value) return Base::Err(std::move(value).error());\n        // Validate",
+      "replace": "        auto value = ResolveScalar(document, bindings, source.value, nullptr);\n        if (!value) return Base::Err(std::move(value).error());\n        // Validate",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-item\\-field\\-drawn\\]"
+    },
+    {
+      "id": "ui-v8-select-not-per-row",
+      "what": "a colour selection does not read the row",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "    case UiColorSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, item);",
+      "replace": "    case UiColorSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, nullptr);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-select\\-by\\-item\\-field\\]"
+    },
+    {
+      "id": "ui-v8-text-select-field-as-binding",
+      "what": "a text selection's key is always read as a binding",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "        return ValidateCases(source.selection, source.cases, context, listBinding, path, false);",
+      "replace": "        return ValidateCases({UiValueReferenceKind::Binding, source.selection.id}, source.cases, context, listBinding,\n                             path, false);",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-text-select-not-per-row",
+      "what": "a text selection does not read the row",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "    case UiTextSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, item);",
+      "replace": "    case UiTextSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, nullptr);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-text\\-select\\-by\\-item\\-field\\]"
+    },
+    {
+      "id": "ui-v8-text-select-field-written-as-binding",
+      "what": "a text selected by a list item field is written back as a binding",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    case UiTextSourceKind::Select:\n        writer.Key(\"select\");\n        writer.BeginObject();\n        WriteValueReference(writer, source.selection);",
+      "replace": "    case UiTextSourceKind::Select:\n        writer.Key(\"select\");\n        writer.BeginObject();\n        writer.Key(\"binding\");\n        writer.String(source.selection.id);",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-written\\-back\\]"
+    },
+    {
+      "id": "ui-v8-button-background-not-resolved",
+      "what": "a button's background is not resolved",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "    case UiElementType::Button:\n        resolved = resolveText();\n        if (resolved) resolved = resolveBackground();",
+      "replace": "    case UiElementType::Button:\n        resolved = resolveText();",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-value\\-drawn\\]"
+    },
+    {
+      "id": "ui-v8-track-from-thumb",
+      "what": "a slider's track is resolved from its thumb colour",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "{&element.trackColor, &reads.trackColor}",
+      "replace": "{&element.thumbColor, &reads.trackColor}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-value\\-drawn\\]"
+    },
+    {
+      "id": "ui-v8-placeholder-color-dropped",
+      "what": "a placeholder colour written is not drawn",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "if (reads.placeholderColor) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-value\\-drawn\\]"
+    },
+    {
+      "id": "ui-v8-preview-not-decoded",
+      "what": "a color preview is read as white, not decoded from sRGB",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "        auto decoded = DecodeSrgbHexColor(encoded, source_, path);\n        if (!decoded) {\n            Fail(std::move(decoded).error());\n            return {};\n        }\n        return *decoded;",
+      "replace": "        auto decoded = DecodeSrgbHexColor(encoded, source_, path);\n        if (!decoded) {\n            Fail(std::move(decoded).error());\n            return {};\n        }\n        return UiColor{};",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-color\\-preview\\]"
+    },
+    {
+      "id": "ui-v8-text-color-not-shown",
+      "what": "a text reading a color shows nothing",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "                return EncodeSrgbHexColor(typed);",
+      "replace": "                return std::string{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-text\\-shows\\-color\\]"
+    },
+    {
+      "id": "ui-v8-preview-out-of-range",
+      "what": "a color preview out of [0,1] passes",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "            color != nullptr && !IsUnitColor(*color)) {",
+      "replace": "            false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-color\\-preview\\]"
+    },
+    {
+      "id": "ui-v8-item-preview-out-of-range",
+      "what": "a list preview's color field out of [0,1] passes",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "                        if (IsBadColor(field->second)) {",
+      "replace": "                        if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-color\\-preview\\]"
     }
   ]
 }

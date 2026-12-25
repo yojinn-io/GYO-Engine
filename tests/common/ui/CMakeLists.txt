@@ -3,7 +3,7 @@
 
 # ui.contract: the gyo.ui Data Contract (Design Invariant UI-2). The documents under contract/ are master's (see
 # UiContractSupport.hpp for where each one comes from) and the canonical forms the JSON Module's Writer gives them.
-add_executable(gyo_ui_contract_tests TestMain.cpp UiContractTests.cpp UiValidationRuleTests.cpp)
+add_executable(gyo_ui_contract_tests TestMain.cpp UiContractTests.cpp UiValidationRuleTests.cpp ColorContractTests.cpp)
 target_link_libraries(gyo_ui_contract_tests PRIVATE GYO::Ui GYO::Json gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_ui_contract_tests PRIVATE GYO_UI_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)
@@ -15,7 +15,7 @@ add_test(NAME ui.contract COMMAND gyo_ui_contract_tests "--test-case=ui_contract
 set_tests_properties(ui.contract PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 # The runtime, text, world_ui, ui_render, the lobby, the element entities and the appearance (ui.runtime ... ui.appearance).
-add_executable(gyo_ui_tests TestMain.cpp AppearanceTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
+add_executable(gyo_ui_tests TestMain.cpp AppearanceTests.cpp ColorSourceTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
     WrapBindingTests.cpp UiNodeTests.cpp UiPickingTests.cpp UiPointerTests.cpp)
 target_link_libraries(gyo_ui_tests PRIVATE GYO::Ui GYO::WorldUi GYO::UiRender GYO::Input GYO::Window GYO::WindowCamera GYO::Camera
     GYO::Transform GYO::EntityIds GYO::WorldAsset GYO::WorldRender GYO::RenderWorld GYO::CameraRender

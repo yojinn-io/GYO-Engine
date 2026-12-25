@@ -107,17 +107,33 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
+// A pressable element's background colours, resolved (UiButtonColors); none: not written.
+struct UiStateColors final {
+    std::optional<UiColor> normal;
+    std::optional<UiColor> focused;
+    std::optional<UiColor> pressed;
+    std::optional<UiColor> hovered;
+
+    friend bool operator==(const UiStateColors&, const UiStateColors&) = default;
+};
+
 // What an element reads from its root's bindings and its row's list item, resolved: its colour (a panel's fill, an
 // image's tint; none when not written), its text and the text's colour (text, button, slider; a text field's text
 // colour; none when not written: composition draws UiAppearance's for an unwritten tint or text colour), its
-// value (slider, list, text field). Resolved once, in the layout: world_ui's layout System writes it on the element's
-// entity (a component; UiNode.hpp) for composition to draw.
+// value (slider, list, text field), its background's colours (button, slider, text field), a slider's track, fill
+// and thumb colours and a text field's placeholder colour (none when not written). Resolved once, in the layout:
+// world_ui's layout System writes it on the element's entity (a component; UiNode.hpp) for composition to draw.
 struct UiNodeReads final {
     static constexpr bool kInSummary = false;
     std::optional<UiColor> color;
     std::string text;
     std::optional<UiColor> textColor;
     std::optional<UiBindingValue> value;
+    UiStateColors background;
+    std::optional<UiColor> trackColor;
+    std::optional<UiColor> fillColor;
+    std::optional<UiColor> thumbColor;
+    std::optional<UiColor> placeholderColor;
 
     friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;
 };
