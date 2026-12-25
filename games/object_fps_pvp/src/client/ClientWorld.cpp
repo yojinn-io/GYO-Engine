@@ -3150,6 +3150,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
+    origin.afterMulti = change.afterMulti;
     if (played < options.content->game->scenes.size()) {
         for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
             origin.extraction = origin.extraction || object.kind == PW::kExtractsKind;
@@ -3235,7 +3236,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
-                                                       .nextDocument = std::string(solo ? SoloRoomDocument() : LobbyDocument()),
+                                                       .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();

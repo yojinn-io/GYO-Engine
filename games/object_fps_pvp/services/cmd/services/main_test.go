@@ -21,7 +21,7 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(maps) == 0 || maps[0] != "pvp_training_v1" {
+	if len(maps) == 0 || maps[0] != "safehouse_team" {
 		t.Fatalf("the shipped expeditions are %v", maps)
 	}
 	// --team-rules wins over the content; without either, any team rule.

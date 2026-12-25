@@ -552,14 +552,18 @@ K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
 // before the player's eyes; a search the Match does not begin opens none. Tab over an E, of the same frame or not answered yet.
 // The inventory and going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame,
 // Tab opens none (and is not kept) until the authority has answered; answered and not set off (the others still to
-// come), it opens again.
+// come), it opens again. Nor is an E at something to search kept that was not answered before it: a press at the way out
+// that came to nothing would open the page over a player who is trying to leave.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
                               K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::Query<K::Read<PW::Corpse>> corpses,
                               K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<Opened> opened,
                               K::ResMut<GamePageRequest> page) {
     const ShownGroundItem* lying = card->target ? ground.Get<ShownGroundItem>(*card->target) : nullptr;
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
-    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
+    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {
+        ++controls->exitsAsked;
+        opened->target = 0;
+    }
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
     const bool searched = controls.Read().interactPressed && card->target &&
                           ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
