@@ -129,15 +129,15 @@ InventorySnapshot InventoryOf(K::World& world) {
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
     if (searching->holder == 0) return inventory;
-    // The holder searched: a standing one (world::StandingSlots; no item, so no head) or a container on the ground (its
+    // The holder searched: a standing one (world::Container; no item, so no head) or a container on the ground (its
     // head the container).
     std::optional<PW::ItemTree> searched;
     std::optional<InventoryItemSnapshot> head;
     std::optional<InventoryStandingSnapshot> standing;
-    if (const auto slots = PW::StandingSlots(*rules, world, searching->holder)) {
-        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, *slots));
+    if (const auto* container = FindComponent<PW::Container>(world, searching->holder)) {
+        searched.emplace(PW::ItemTree::OfStanding(*rules, world, world, world, searching->holder, PW::SlotsOf(*rules, *container)));
         const auto* name = FindComponent<PW::DisplayName>(world, searching->holder);
-        const bool body = std::holds_alternative<PW::BodySlots>(FindComponent<PW::Container>(world, searching->holder)->slots);
+        const bool body = std::holds_alternative<PW::BodySlots>(container->slots);
         standing = InventoryStandingSnapshot{name != nullptr ? name->id : std::string(), body};
     } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
         searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));

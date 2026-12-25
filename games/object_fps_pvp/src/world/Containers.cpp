@@ -20,7 +20,7 @@ void HashValue(K::Hasher& h, const DisplayName& v) { HashValue(h, v.id); }
 std::span<const sim::EquipmentSlot> SlotsOf(const GameRules& rules, const Container& container) {
     static const std::vector<sim::EquipmentSlot> numbered = [] {
         std::vector<sim::EquipmentSlot> slots;
-        for (std::uint32_t i = 1; i <= kMaxNumberedSlots; ++i) slots.push_back({.name = "chest_" + std::to_string(i), .kind = "chest", .any = true});
+        for (std::uint32_t i = 1; i <= kMaxNumberedSlots; ++i) slots.push_back({.name = "slot_" + std::to_string(i), .kind = "numbered", .any = true});
         return slots;
     }();
     return std::visit(Overloaded{[](const NumberedSlots& slots) {

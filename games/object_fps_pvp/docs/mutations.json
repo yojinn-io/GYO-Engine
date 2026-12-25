@@ -19348,8 +19348,8 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/Containers.cpp",
-   "find": ", .kind = \"chest\", .any = true}",
-   "replace": ", .kind = \"chest\"}",
+   "find": ", .kind = \"numbered\", .any = true}",
+   "replace": ", .kind = \"numbered\"}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: any item*",
    "expect": "pvp\\-chest\\-any"
@@ -20523,6 +20523,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: a corpse is its dead*",
    "expect": "mb-kind-corpse-slots"
+  },
+  {
+   "id": "pvp-container-corpse-none",
+   "what": "a corpse says no slots of its own",
+   "guards": [
+    "pvp-container-on-object-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "        commands.Insert(id, Container{BodySlots{corpse.character}});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: kinds: a Client gives a corpse*",
+   "expect": "pvp-container-client"
   },
   {
    "id": "pvp-container-corpse-name-players",

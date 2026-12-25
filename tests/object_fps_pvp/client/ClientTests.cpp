@@ -10323,10 +10323,19 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
         REQUIRE(FocusOn(setup, kChest));
         CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{written ? "standing 冷蔵庫" : "standing "}, "[pvp-holder-title]");
         CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos, "[pvp-holder-title] and searched: " << RowsOf(setup, "inv_opened"));
+        if (!written) continue;
+        // The page asks what it has, not what it is: no chest any more, then without a name.
+        const std::size_t cells = ListBinding(setup, "inv_opened")->items.size();
+        setup.Sim().Remove<PW::LootChest>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing 冷蔵庫" && ListBinding(setup, "inv_opened")->items.size() == cells && cells == 12U), "[pvp-container-page] " << LayoutOf(setup));
+        setup.Sim().Remove<PW::DisplayName>(kChest);
+        setup.Frames(3);
+        CHECK_MESSAGE((LayoutOf(setup) == "standing " && ListBinding(setup, "inv_opened")->items.size() == cells), "[pvp-container-page] " << LayoutOf(setup));
     }
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
-    auto content = std::make_shared<PW::GameContent>(*KnownChest({0.0F, 0.0F, 0.0F}, "fridge"));
+    auto content = std::make_shared<PW::GameContent>(*ChestContent(ChestObject(601, {0.0F, 0.0F, 0.0F}, "known_crate", 12, "fridge")));
     // A safehouse whose players do not wear the save's items: where they do, E searches nothing.
     std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = sim::CarriedEntry::None;
     setupPresentation = writeLine;
@@ -10336,13 +10345,14 @@ TEST_CASE("client: a chest whose data names it a fridge is searched under that t
     SoloSafehouse(setup);
     K::World& solo = setup.Solo();
     const PW::PlayerBody body = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
-    // The scene's own object, 1 m ahead of where the player stands (its box's middle 0.3 m up), 25 nails in its last slot.
-    REQUIRE(PW::PutScene(content->scenes[0], solo) == std::vector<K::EntityId>{kChest});
-    solo.Insert(kChest, PW::ChestFilled{});
-    solo.GetMut<GYO::Engine::Transform::Transform>(kChest)->translation = body.feet + Math::Vec3{std::sin(body.yaw), 0.3F, std::cos(body.yaw)};
+    // The scene's own object (a number the safehouse's scene does not have), 1 m ahead of where the player stands (its box's middle 0.3 m up), 25 nails in its last slot.
+    const K::EntityId fridge = PW::SceneEntity(601);
+    REQUIRE(PW::PutScene(content->scenes[0], solo) == std::vector<K::EntityId>{fridge});
+    solo.Insert(fridge, PW::ChestFilled{});
+    solo.GetMut<GYO::Engine::Transform::Transform>(fridge)->translation = body.feet + Math::Vec3{std::sin(body.yaw), 0.3F, std::cos(body.yaw)};
     const K::EntityId nails = 6'700'001;
     solo.Insert(nails, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nail_ammo")});
-    solo.Insert(nails, PW::ItemIn{kChest, 12});
+    solo.Insert(nails, PW::ItemIn{fridge, 12});
     solo.Insert(nails, PW::Stack{25});
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, (std::atan2(1.6F - 0.3F, 1.0F) - body.pitch) / 0.0025F}, {}});
     setup.Frame();

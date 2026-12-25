@@ -352,7 +352,12 @@ TEST_CASE("world: containers: an entity of neither kind that has a Container is 
     world.GetMut<PW::PlayerBody>(player)->feet = kFeet + Math::Vec3{3.0F, 0.0F, 0.0F};
     match.Run(3);
     match.UseLooking(player, LookAtChest(world, player, bare));
-    CHECK_MESSAGE(match.SearchOf(player).holder != bare, "[pvp-container-any] nothing to search in it");
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-container-any] nothing to search in it");
+    // The same press at the same thing once it has slots: that alone was missing.
+    world.Insert(bare, PW::Container{PW::NumberedSlots{1}});
+    match.Run(1);
+    match.UseLooking(player, LookAtChest(world, player, bare));
+    CHECK_MESSAGE(match.SearchOf(player).holder == bare, "[pvp-container-any] with slots, searched");
 }
 
 // Conservation: two players at one chest ask at random, both in the same step, a thousand times. After each, every item

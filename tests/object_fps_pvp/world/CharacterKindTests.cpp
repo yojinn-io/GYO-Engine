@@ -258,7 +258,7 @@ TEST_CASE("world: kinds: a number the table does not have is a kind of nothing: 
 }
 
 // What a corpse holds and is called is not sent: a Client works it out of the corpse (container-on-object 2.2), in the
-// step after the corpse came at the latest (one that comes back to a search it had gets both at once).
+// step after the corpse came at the latest.
 TEST_CASE("world: kinds: a Client gives a corpse the slots and the name of its own kind, as the Match does, in the step after it came") {
     Session session(1, 4, 0, ThreeKinds(), {}, 60, std::nullopt, ThreeKinds());
     session.Frames(90);
@@ -270,7 +270,9 @@ TEST_CASE("world: kinds: a Client gives a corpse the slots and the name of its o
         int waited = 0;
         for (; waited < 120 && session.Client(0).Get<PW::Corpse>(corpse) == nullptr; ++waited) session.Frames(1);
         REQUIRE(session.Client(0).Get<PW::Corpse>(corpse) != nullptr);
-        if (session.Client(0).Get<PW::Container>(corpse) == nullptr) session.Frames(1);
+        for (const std::uint64_t came = TickOf(session.Client(0)); waited < 240 && session.Client(0).Get<PW::Container>(corpse) == nullptr && TickOf(session.Client(0)) == came; ++waited) {
+            session.Frames(1);
+        }
         REQUIRE_MESSAGE(session.Client(0).Get<PW::Container>(corpse) != nullptr, "[pvp-container-client] a step later at the latest");
         for (K::World* world : {&session.Match(), &session.Client(0)}) {
             const auto slots = PW::StandingSlots(rules(*world), *world, corpse);

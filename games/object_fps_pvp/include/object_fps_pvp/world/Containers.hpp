@@ -49,7 +49,8 @@ struct DisplayName final {
 void HashValue(K::Hasher&, const DisplayName&);
 
 inline constexpr std::size_t kMaxDisplayNameBytes = 32;
-// What a corpse of the kind is called: corpse_<the kind's folder>.
+// What a corpse of the kind is called: corpse_<the kind's folder>. A folder with another letter than a line's id may have
+// (data::IsLineName) has a corpse no line can name: it shows no title, and the Client tells so as it starts.
 [[nodiscard]] std::string CorpseNameId(const character::CharacterDefinition& kind);
 
 // Registers both, in every World: a World with nothing that has them is asked for them as well.
