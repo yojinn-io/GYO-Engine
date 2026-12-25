@@ -15411,8 +15411,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
-   "replace": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
+   "replace": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it*",
    "expect": "pvp-i4u-no-return"
@@ -15425,8 +15425,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {",
-   "replace": "    } else if (controls->tabPressed || controls->escapePressed) {",
+   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {",
+   "replace": "escapePressed || gone) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the own player's death*",
    "expect": "pvp-i4u-death-closes"
@@ -18464,8 +18464,8 @@
     "pvp-pack-rules-declaration 7"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              136,\n",
-   "replace": "\"id\": \"inv_weapon_list\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              1080,\n",
+   "find": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  136,\n",
+   "replace": "\"id\": \"inv_weapon_list\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  1080,\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-stash\\-sides"
@@ -19985,21 +19985,21 @@
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "inventory.searching.holder == sought &&",
-   "replace": "inventory.searching.holder != 0 &&",
+   "find": "    const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;\n",
+   "replace": "    const bool begun = opened.Read().target != 0 && Searches(shown->inventory, shown->inventory.searching.holder);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the inventory's first frame is laid out for it*",
    "expect": "pvp\\-open\\-one\\-layout"
   },
   {
    "id": "pvp-open-asked-on",
-   "what": "the answer opens the inventory again after it was closed",
+   "what": "the answer opens the inventory after the pause came and went",
    "guards": [
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    controls->searchAsked = 0;\n",
-   "replace": "    static_cast<void>(controls);\n",
+   "find": "page->Current() != GamePage::Playing || (",
+   "replace": "(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the answer opens none",
    "expect": "pvp\\-open\\-left"
@@ -20128,7 +20128,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    inventory.searching = {};\n    inventory.searched.clear();\n",
+   "find": "    HideSearched(inventory);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the inventory closed on a search not done*",
@@ -20144,8 +20144,8 @@
    "find": "    if (inventory.searching.next == 0) return;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the inventory closed on a search not done*",
-   "expect": "pvp\\-stop\\-done"
+   "cases": "client: opened: a chest all found*",
+   "expect": "pvp\\-opened\\-again"
   },
   {
    "id": "pvp-stop-done-ends-by-added",
@@ -20193,11 +20193,128 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "page->Current() == GamePage::Inventory ||",
-   "replace": "page->Current() != GamePage::Playing ||",
+   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "replace": "        if (world.Resource<GamePageState>()->Current() != GamePage::Playing ||",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E at a pack\\, and the inventory or the pause*",
    "expect": "pvp\\-stop\\-sent"
+  },
+  {
+   "id": "pvp-opened-show-any",
+   "what": "the own page, open, turns into the holder searched last",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    const bool laid = LayOut(g, OnPage(*shown, *opened),",
+   "replace": "    const bool laid = LayOut(g, shown->inventory,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a pack all found and closed*",
+   "expect": "pvp\\-opened\\-tab"
+  },
+  {
+   "id": "pvp-opened-tab-keeps",
+   "what": "Tab leaves what E was pressed at to be opened",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (controls.Read().tabPressed) opened->target = 0;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack\\, then Tab*",
+   "expect": "pvp\\-opened\\-before\\-answer"
+  },
+  {
+   "id": "pvp-opened-stop-by-page",
+   "what": "a search is stopped by the page alone: under the own page another goes on",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (inventory.searching.holder == world.Resource<Opened>()->target ||",
+   "replace": "        if (world.Resource<GamePageState>()->Current() == GamePage::Inventory ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack\\, then Tab*",
+   "expect": "pvp\\-opened\\-unseen\\-ends"
+  },
+  {
+   "id": "pvp-opened-gone-stays",
+   "what": "what was opened gone, its page stays",
+   "guards": [
+    "pvp-opened-target-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "escapePressed || gone || !Own",
+   "replace": "escapePressed || !Own",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: the pack opened*",
+   "expect": "pvp\\-opened\\-gone"
+  },
+  {
+   "id": "pvp-opened-gone-own",
+   "what": "what was opened gone, the page is one's own before it closes",
+   "guards": [
+    "pvp-opened-target-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!shown->gone) shown->inventory = std::move(now);\n",
+   "replace": "        shown->inventory = std::move(now);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: the pack opened*",
+   "expect": "pvp\\-opened\\-gone"
+  },
+  {
+   "id": "pvp-opened-gone-at-once",
+   "what": "what was opened is taken as gone before the Match has taken the E",
+   "guards": [
+    "pvp-opened-target-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "shown->gone && SearchAnswered(*controls, *view)",
+   "replace": "shown->gone",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a pack all found\\, left*",
+   "expect": "pvp\\-opened\\-waits\\-answer"
+  },
+  {
+   "id": "pvp-opened-refused-kept",
+   "what": "an E the Match did not begin a search for still opens the holder later",
+   "guards": [
+    "pvp-opened-target-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "(SearchAnswered(*controls, *view) && !begun)",
+   "replace": "false",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a pack taken*",
+   "expect": "pvp\\-opened\\-forgotten"
+  },
+  {
+   "id": "pvp-opened-stop-early",
+   "what": "a stop is asked while an E is not answered",
+   "guards": [
+    "pvp-opened-target-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " || controls.searchesAsked != view.searchesAnswered) return;",
+   "replace": ") return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: E at a chest while*",
+   "expect": "pvp\\-opened\\-not\\-stopped"
+  },
+  {
+   "id": "pvp-opened-left-kept",
+   "what": "the page closed is not forgotten and opens again",
+   "guards": [
+    "pvp-opened-target-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    opened->target = 0;\n",
+   "replace": "K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {\n    static_cast<void>(opened);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: opened: a chest all found*",
+   "expect": "pvp\\-opened\\-closed"
   },
   {
    "id": "hf-offset-unread",
@@ -20289,6 +20406,110 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the hitbox coverage of a known surface*",
    "expect": "pvp\\-hitbox\\-measure"
+  },
+  {
+   "id": "pvp-full-fit",
+   "what": "the inventory page keeps its shape: strips beside it on a screen of another",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-bar-from-top",
+   "what": "the bottom bar stands a fixed way from the top, not at the window's bottom",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              1\n            ],\n            \"anchor_max\": [\n              1,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              -80\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "replace": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              1,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              1000\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-stage-left",
+   "what": "in a wider window the panels stay at its left",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-panel-height",
+   "what": "in a higher window a panel does not reach down to the bar",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 2 (A)"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  1\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  -60\n                ]\n              }",
+   "replace": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  940\n                ]\n              }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-bar-line-pickable",
+   "what": "what the bottom bar says is a part of the page the pointer finds: a release there drops nothing",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          \"pickable\": false,\n",
+   "replace": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-drop"
+  },
+  {
+   "id": "pvp-full-split-place",
+   "what": "the count box stands where it did in the design, not in the middle of the window",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0.5\n            ],\n            \"anchor_max\": [\n              0.5,\n              0.5\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -270,\n              -135\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "replace": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              690,\n              405\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-split"
+  },
+  {
+   "id": "pvp-full-tip-design-size",
+   "what": "the tooltip turns to the pointer's other side at the design's edge, not at the window's",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "{fit->size.x, fit->size.y}, *settings)",
+   "replace": "{1920.0F, 1080.0F}, *settings)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-pointer"
+  },
+  {
+   "id": "pvp-full-stage-short",
+   "what": "the panels end above the bottom bar's edge: the lowest cells stand out of them",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -200\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
   }
  ]
 }

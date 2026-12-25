@@ -32,6 +32,8 @@ Owner：Engine（`engine/modules/voxel_map` → `GYO::VoxelMap`；`include/engin
 
 M1 欄位恰為 11 個、鍵不重複、是 JSON｜M2 schema 與 version 1｜M3 `source_sha256` 64 個小寫十六進位、`build_version` 1～64 個可印 ASCII｜M4 `origin` 三個整數且 16×origin 在 ±2²⁰ 內、`cell_size` 轉成 float 在 [2⁻¹⁶, 2¹⁶]｜M5 `chunk_size` 16、`region_size` 8｜M6 `bounds` 的 min ≤ max、整個範圍的每個角在 ±2²⁰ 內｜M7 palette｜M8 `regions`：至少一項，`at` 在 bounds 的 region 範圍內、依 `at` 嚴格遞增，`file` 合法（1～128 個 `a-z 0-9 _ . - /`、沒有空段（所以不以 `/` 開頭、不以 `/` 結尾）、沒有以 `.` 結尾的段、沒有 Windows 裝置名的段）且不重複，`sha256` 64 個小寫十六進位｜M9 每個整數在 ±2³⁰ 內｜M10 文字 ≤ 1 MiB。
 
+讀出的索引記下自己文字的 SHA-256（`textSha256`）。文字裡有每個 region 的雜湊，所以它就是整張地圖的版本：由地圖產生的資料（例如尋路資料）用它說自己是哪一版地圖的。
+
 ### 2.2 region：兩步
 
 asset 的 loader 只拿得到位元組，拿不到索引（`LoadContext.hpp`），所以 region 分兩步讀，兩步跑同一組區塊規則：

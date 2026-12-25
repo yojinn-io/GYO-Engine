@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -17,37 +18,51 @@ namespace {
 struct Visit final {
     // Which search wrote this; an older number is no visit.
     std::uint64_t search = 0;
-    // Where the best way so far enters, and its length up to there.
+    // Where the best way so far enters, and its length up to there, sideways.
     Math::Vec3d entry{};
     double travelled = 0.0;
-    // The polygon before it, and which of that one's sides the way goes through.
+    // The length of the way through its entry if the rest were straight, and no less than that of the polygon before it.
+    double estimate = 0.0;
+    // The polygon before it, and which of that one's exits the way goes through.
     std::uint32_t from = NavMesh::kNoPolygon;
-    std::size_t side = 0;
+    std::size_t exit = 0;
 };
 
-// A polygon to look at, by the length of the way through its entry if the rest were straight.
+// A polygon to look at, by its estimate when it was put in.
 struct Open final {
     double estimate = 0.0;
-    double travelled = 0.0;
     std::uint32_t polygon = 0;
 };
+
+// What the search measures by: a body walks as far sideways whether the floor goes up or not, and the heights of the
+// polygons' sides are not the floor's.
+double Sideways(const Math::Vec3d& a, const Math::Vec3d& b) { return std::sqrt(Detail::SidewaysSquared(a, b)); }
+
+// The point of a side that makes the way from a point over it to the goal shortest, if the rest were straight. The
+// nearest to the point would not do: it counts a slanting way as one along the sides, and other ways then look shorter.
+Math::Vec3d EntryOn(const Math::Vec3d& begin, const Math::Vec3d& end, const Math::Vec3d& from, const Math::Vec3d& goal) {
+    const double fromLine = std::abs(Detail::Turn(begin, end, from));
+    const double goalLine = std::abs(Detail::Turn(begin, end, goal));
+    // Both on the side's own line: over the side's point nearest to where it is, as any between the two is as short.
+    if (!(fromLine + goalLine > 0.0)) return Detail::NearestOnSegment(begin, end, from);
+    // With the goal turned about the side's line to the other side of it, the shortest is where a straight line crosses.
+    const double dx = end.x - begin.x;
+    const double dz = end.z - begin.z;
+    const auto along = [&](const Math::Vec3d& at) { return ((at.x - begin.x) * dx + (at.z - begin.z) * dz) / (dx * dx + dz * dz); };
+    const double t = along(from) + (along(goal) - along(from)) * (fromLine / (fromLine + goalLine));
+    return begin + (end - begin) * std::clamp(t, 0.0, 1.0);
+}
 
 // For the heap: the shortest estimate first, then the lowest polygon, so ties do not depend on the order of arrival.
 bool Later(const Open& a, const Open& b) {
     return a.estimate != b.estimate ? a.estimate > b.estimate : a.polygon > b.polygon;
 }
 
-// The two ends of a side, as whoever walks out of the polygon through it sees them.
+// The two ends of an exit, as whoever walks out of the polygon through it sees them.
 struct Portal final {
     Math::Vec3d left{};
     Math::Vec3d right{};
 };
-
-Portal PortalOf(const NavMesh& mesh, const std::uint32_t polygon, const std::size_t side) {
-    const auto edges = mesh.Edges(polygon);
-    // Counter-clockwise, so the side runs from the walker's right to the left.
-    return {mesh.Vertex(edges[(side + 1) % edges.size()].vertex), mesh.Vertex(edges[side].vertex)};
-}
 
 bool Same(const Math::Vec3d& a, const Math::Vec3d& b) { return a.x == b.x && a.z == b.z; }
 
@@ -70,9 +85,8 @@ void Straighten(const Math::Vec3d& start, const Math::Vec3d& goal, const std::ve
     for (std::size_t i = 0; i <= portals.size(); ++i) {
         const Portal next = portal(i);
         // Standing on the first side is being through it: its ends lie both ways from there, which is no funnel.
-        constexpr double kOnSide = 1.0e-12;  // a micrometre, squared
         if (i == 0 && !portals.empty() &&
-            Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < kOnSide) continue;
+            Detail::SidewaysSquared(Detail::NearestOnSegment(next.left, next.right, start), start) < Detail::kOnSide) continue;
         if (Detail::Turn(apex, funnel.right, next.right) >= 0.0) {
             if (Same(apex, funnel.right) || Detail::Turn(apex, funnel.left, next.right) < 0.0) {
                 funnel.right = next.right;
@@ -134,23 +148,27 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
     if (memory.visits.size() < mesh.PolygonCount()) memory.visits.resize(mesh.PolygonCount());
     memory.open.clear();
     memory.lookedAt.clear();
-    const auto come = [&](const std::uint32_t polygon, const Math::Vec3d& entry, const double travelled, const std::uint32_t by,
-                          const std::size_t side) {
+    // Of two ways to a polygon the better has the shorter estimate, not the shorter way so far: they enter it at different
+    // points, and the one nearer to the start can be farther from the goal. As an estimate never falls along a way,
+    // rounding or not, no way comes back to a polygon it went through, and none is looked at twice.
+    const auto come = [&](const std::uint32_t polygon, const Math::Vec3d& entry, const double travelled, const double before,
+                          const std::uint32_t by, const std::size_t exit) {
+        const double estimate = std::max(before, travelled + Sideways(entry, last->position));
         Visit& visit = memory.visits[polygon];
-        if (visit.search == memory.search && !(travelled < visit.travelled)) return;
-        visit = {memory.search, entry, travelled, by, side};
-        memory.open.push_back({travelled + Math::Length(last->position - entry), travelled, polygon});
+        if (visit.search == memory.search && !(estimate < visit.estimate)) return;
+        visit = {memory.search, entry, travelled, estimate, by, exit};
+        memory.open.push_back({estimate, polygon});
         std::push_heap(memory.open.begin(), memory.open.end(), Later);
     };
 
     PathEnd end = PathEnd::NearestReachable;
-    come(first->polygon, first->position, 0.0, NavMesh::kNoPolygon, 0);
+    come(first->polygon, first->position, 0.0, 0.0, NavMesh::kNoPolygon, 0);
     while (!memory.open.empty()) {
         std::pop_heap(memory.open.begin(), memory.open.end(), Later);
         const Open best = memory.open.back();
         memory.open.pop_back();
-        // A shorter way came to it after this was put in.
-        if (best.travelled != memory.visits[best.polygon].travelled) continue;
+        // A better way came to it after this was put in.
+        if (best.estimate != memory.visits[best.polygon].estimate) continue;
         if (best.polygon == last->polygon) {
             end = PathEnd::Goal;
             break;
@@ -161,12 +179,11 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
         }
         memory.lookedAt.push_back(best.polygon);
         const Math::Vec3d entry = memory.visits[best.polygon].entry;
-        const auto edges = mesh.Edges(best.polygon);
-        for (std::size_t i = 0; i < edges.size(); ++i) {
-            if (edges[i].neighbour == NavMesh::kNoPolygon) continue;
-            const Math::Vec3d through = Detail::NearestOnSegment(mesh.Vertex(edges[i].vertex),
-                                                                 mesh.Vertex(edges[(i + 1) % edges.size()].vertex), entry);
-            come(edges[i].neighbour, through, best.travelled + Math::Length(through - entry), best.polygon, i);
+        const double travelled = memory.visits[best.polygon].travelled;
+        const auto exits = mesh.Exits(best.polygon);
+        for (std::size_t i = 0; i < exits.size(); ++i) {
+            const Math::Vec3d through = EntryOn(exits[i].right, exits[i].left, entry, last->position);
+            come(exits[i].polygon, through, travelled + Sideways(entry, through), best.estimate, best.polygon, i);
         }
     }
 
@@ -174,10 +191,10 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
     if (end != PathEnd::Goal) {
         double shortest = std::numeric_limits<double>::infinity();
         for (const std::uint32_t polygon : memory.lookedAt) {
-            const Math::Vec3d on = Detail::NearestInPolygon(mesh, polygon, last->position);
-            const double distance = Math::LengthSquared(on - last->position);
+            const Detail::SurfacePoint on = Detail::NearestInPolygon(mesh, polygon, last->position);
+            const double distance = Math::LengthSquared(on.position - last->position);
             if (distance < shortest) {
-                finish = {on, polygon};
+                finish = on;
                 shortest = distance;
             }
         }
@@ -186,20 +203,26 @@ NavigationResult<Path> FindPath(const NavMesh& mesh, PathSearch& search, const M
     memory.portals.clear();
     for (std::uint32_t polygon = finish.polygon; memory.visits[polygon].from != NavMesh::kNoPolygon;
          polygon = memory.visits[polygon].from) {
-        memory.portals.push_back(PortalOf(mesh, memory.visits[polygon].from, memory.visits[polygon].side));
+        const NavMesh::Exit& exit = mesh.Exits(memory.visits[polygon].from)[memory.visits[polygon].exit];
+        memory.portals.push_back({exit.left, exit.right});
     }
     std::reverse(memory.portals.begin(), memory.portals.end());
     memory.points.clear();
     Straighten(first->position, finish.position, memory.portals, memory.points);
 
+    // The funnel may turn at a portal's end it stands on, or at the goal itself. The start and the end stay: they are on
+    // the floors that were asked for, a turn on the one nearest to its vertex.
+    std::vector<Math::Vec3d>& points = memory.points;
+    const Math::Vec3d finishing = points.back();
+    points.erase(std::unique(points.begin(), points.end(), Same), points.end());
+    if (points.size() > 1) points.back() = finishing;
+
     Path path;
     path.end = end;
     double length = 0.0;
-    for (std::size_t i = 0; i < memory.points.size(); ++i) {
-        // The funnel may turn at a portal's end it stands on, or at the goal itself.
-        if (i > 0 && Same(memory.points[i], memory.points[i - 1])) continue;
-        if (i > 0) length += Math::Length(memory.points[i] - Math::ToVec3d(path.points.back()));
-        path.points.push_back(Math::ToVec3(memory.points[i]));
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (i > 0) length += Math::Length(points[i] - points[i - 1]);
+        path.points.push_back(Math::ToVec3(points[i]));
     }
     path.length = static_cast<float>(length);
     return path;

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -67,6 +68,13 @@ Check Coordinates(const Json::Value& value, const std::string& path, const std::
         if (Check broken = Integer(item, Index(path, i), rule, -kNavCoordinateLimit, kNavCoordinateLimit, number)) return broken;
         out[i++] = static_cast<std::int32_t>(number);
     }
+    return std::nullopt;
+}
+
+Check Key(const Json::Value& value, const std::string& path, const std::string_view rule, NavTileKey& out) {
+    std::array<std::int32_t, 2> at{};
+    if (Check broken = Coordinates(value, path, rule, at)) return broken;
+    out = {at[0], at[1]};
     return std::nullopt;
 }
 
@@ -165,20 +173,21 @@ bool ValidTileFile(const std::string_view file) {
 Check ReadTiles(const Json::Value& value, std::vector<NavTileEntry>& out) {
     std::optional<Json::ArrayView> entries;
     if (Check broken = Array(value, "tiles", "N6", entries)) return broken;
-    if (entries->Size() != 1) return Broken("N6: version 1 has exactly one tile", "tiles");
-    const std::string path = Index("tiles", 0);
-    std::optional<Json::ObjectView> object;
-    if (Check broken = ExactObject(*entries->begin(), {"at", "file", "sha256", "method"}, path, "N6", object)) return broken;
-    NavTileEntry entry;
-    std::array<std::int32_t, 2> at{};
-    if (Check broken = Coordinates(Get(*object, "at"), Field(path, "at"), "N6", at)) return broken;
-    entry.at = {at[0], at[1]};
-    const auto file = Get(*object, "file").AsString();
-    if (!file || !ValidTileFile(*file)) return Broken("N6: a file name the contract does not allow", Field(path, "file"));
-    entry.file = std::string(*file);
-    if (Check broken = Hash(Get(*object, "sha256"), Field(path, "sha256"), "N6", entry.sha256)) return broken;
-    if (Check broken = Word(Get(*object, "method"), Field(path, "method"), "N6", IsPrintable, entry.method)) return broken;
-    out.push_back(std::move(entry));
+    if (entries->Size() == 0) return Broken("N6: none", "tiles");
+    for (const Json::Value item : *entries) {
+        const std::string path = Index("tiles", out.size());
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(item, {"at", "file", "sha256", "method"}, path, "N6", object)) return broken;
+        NavTileEntry entry;
+        if (Check broken = Key(Get(*object, "at"), Field(path, "at"), "N6", entry.at)) return broken;
+        if (!out.empty() && !(out.back().at < entry.at)) return Broken("N6: not after the tile before it", Field(path, "at"));
+        const auto file = Get(*object, "file").AsString();
+        if (!file || !ValidTileFile(*file)) return Broken("N6: a file name the contract does not allow", Field(path, "file"));
+        entry.file = std::string(*file);
+        if (Check broken = Hash(Get(*object, "sha256"), Field(path, "sha256"), "N6", entry.sha256)) return broken;
+        if (Check broken = Word(Get(*object, "method"), Field(path, "method"), "N6", IsPrintable, entry.method)) return broken;
+        out.push_back(std::move(entry));
+    }
     return std::nullopt;
 }
 
@@ -237,20 +246,20 @@ bool IsConvex(const std::vector<Math::Vec3i>& vertices, const NavPolygon& polygo
     return area;
 }
 
-Check ReadPolygons(const Json::Value& value, NavTileDocument& tile) {
-    std::optional<Json::ArrayView> polygons;
-    if (Check broken = Array(value, "polygons", "T4", polygons)) return broken;
-    if (polygons->Size() == 0) return Broken("T4: no polygons", "polygons");
-    std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
-    for (const Json::Value item : *polygons) {
-        const std::string path = Index("polygons", tile.polygons.size());
+// T4 and T5, which polygons and floors share.
+Check ReadShapes(const Json::Value& value, const std::string& name, const std::vector<Math::Vec3i>& vertices, std::vector<NavPolygon>& out) {
+    std::optional<Json::ArrayView> shapes;
+    if (Check broken = Array(value, name, "T4", shapes)) return broken;
+    if (shapes->Size() == 0) return Broken("T4: none", name);
+    for (const Json::Value item : *shapes) {
+        const std::string path = Index(name, out.size());
         std::optional<Json::ArrayView> indices;
         if (Check broken = Array(item, path, "T4", indices)) return broken;
         if (indices->Size() < 3 || indices->Size() > kMaxNavPolygonVertices) return Broken("T4: not 3 to 16 vertices", path);
         NavPolygon polygon;
         for (const Json::Value index : *indices) {
             std::int64_t vertex = 0;
-            const auto last = static_cast<std::int64_t>(tile.vertices.size()) - 1;
+            const auto last = static_cast<std::int64_t>(vertices.size()) - 1;
             if (Check broken = Integer(index, Index(path, polygon.size()), "T4", 0, last, vertex)) return broken;
             const auto read = static_cast<std::uint32_t>(vertex);
             if (std::find(polygon.begin(), polygon.end(), read) != polygon.end()) {
@@ -258,13 +267,106 @@ Check ReadPolygons(const Json::Value& value, NavTileDocument& tile) {
             }
             polygon.push_back(read);
         }
-        if (!IsConvex(tile.vertices, polygon)) return Broken("T5: not convex with a positive area", path);
+        if (!IsConvex(vertices, polygon)) return Broken("T5: not convex with a positive area", path);
+        out.push_back(std::move(polygon));
+    }
+    return std::nullopt;
+}
+
+Check SidesOnce(const std::vector<NavPolygon>& polygons) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> edges;
+    for (std::size_t p = 0; p < polygons.size(); ++p) {
+        const NavPolygon& polygon = polygons[p];
         for (std::size_t i = 0; i < polygon.size(); ++i) {
             if (!edges.emplace(polygon[i], polygon[(i + 1) % polygon.size()]).second) {
-                return Broken("T6: a side another polygon already has in this direction", Index(path, i));
+                return Broken("T6: a side another polygon already has in this direction", Index(Index("polygons", p), i));
             }
         }
-        tile.polygons.push_back(std::move(polygon));
+    }
+    return std::nullopt;
+}
+
+Check ReadPolygonFloors(const Json::Value& value, NavTileDocument& tile) {
+    const std::string name = "polygon_floors";
+    std::optional<Json::ArrayView> lists;
+    if (Check broken = Array(value, name, "T7", lists)) return broken;
+    if (lists->Size() != tile.polygons.size()) return Broken("T7: not one list for each polygon", name);
+    for (const Json::Value item : *lists) {
+        const std::string path = Index(name, tile.polygonFloors.size());
+        std::optional<Json::ArrayView> indices;
+        if (Check broken = Array(item, path, "T7", indices)) return broken;
+        if (indices->Size() == 0) return Broken("T7: a polygon without a floor", path);
+        std::vector<std::uint32_t> floors;
+        std::int64_t next = 0;
+        for (const Json::Value index : *indices) {
+            std::int64_t floor = 0;
+            const auto last = static_cast<std::int64_t>(tile.floors.size()) - 1;
+            // From the one after the last read: ascending, so each once.
+            if (Check broken = Integer(index, Index(path, floors.size()), "T7", next, last, floor)) return broken;
+            floors.push_back(static_cast<std::uint32_t>(floor));
+            next = floor + 1;
+        }
+        tile.polygonFloors.push_back(std::move(floors));
+    }
+    return std::nullopt;
+}
+
+Check ReadSeamPiece(const Json::Value& value, const std::string& path, const std::size_t polygons, NavSeamPiece& out) {
+    std::optional<Json::ArrayView> numbers;
+    if (Check broken = Array(value, path, "T8", numbers)) return broken;
+    if (numbers->Size() != 6) return Broken("T8: not two polygons and two points", path);
+    std::array<std::int64_t, 6> read{};
+    std::size_t i = 0;
+    for (const Json::Value item : *numbers) {
+        // How many polygons the other tile has is for NavMesh::Build, which has it.
+        const std::int64_t minimum = i < 2 ? 0 : -kNavCoordinateLimit;
+        const std::int64_t maximum = i == 0   ? static_cast<std::int64_t>(polygons) - 1
+                                     : i == 1 ? std::int64_t{std::numeric_limits<std::int32_t>::max()}
+                                              : kNavCoordinateLimit;
+        if (Check broken = Integer(item, Index(path, i), "T8", minimum, maximum, read[i])) return broken;
+        ++i;
+    }
+    const auto at = [&read](const std::size_t x) { return Math::Vec2i{static_cast<std::int32_t>(read[x]), static_cast<std::int32_t>(read[x + 1])}; };
+    out = {static_cast<std::uint32_t>(read[0]), static_cast<std::uint32_t>(read[1]), at(2), at(4)};
+    if (out.from == out.to) return Broken("T8: a piece without a length", path);
+    return std::nullopt;
+}
+
+// By polygon, then the one across, then along their side: in another order, one way through would be read as several. Two
+// convex polygons meet along one line only.
+bool After(const NavSeamPiece& before, const NavSeamPiece& piece) {
+    const std::pair last{before.polygon, before.across};
+    const std::pair next{piece.polygon, piece.across};
+    if (last != next) return last < next;
+    const std::int64_t alongX = std::int64_t{before.to.x} - before.from.x;
+    const std::int64_t alongZ = std::int64_t{before.to.y} - before.from.y;
+    return alongX * (piece.from.x - before.to.x) + alongZ * (piece.from.y - before.to.y) >= 0;
+}
+
+Check ReadSeams(const Json::Value& value, NavTileDocument& tile) {
+    std::optional<Json::ArrayView> seams;
+    if (Check broken = Array(value, "seams", "T8", seams)) return broken;
+    for (const Json::Value item : *seams) {
+        const std::string path = Index("seams", tile.seams.size());
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(item, {"tile", "pieces"}, path, "T8", object)) return broken;
+        NavSeam seam;
+        if (Check broken = Key(Get(*object, "tile"), Field(path, "tile"), "T8", seam.tile)) return broken;
+        if (!((tile.seams.empty() ? tile.at : tile.seams.back().tile) < seam.tile)) {
+            return Broken("T8: not after this tile and the seam before it", Field(path, "tile"));
+        }
+        const std::string name = Field(path, "pieces");
+        std::optional<Json::ArrayView> pieces;
+        if (Check broken = Array(Get(*object, "pieces"), name, "T8", pieces)) return broken;
+        if (pieces->Size() == 0) return Broken("T8: none", name);
+        for (const Json::Value piece : *pieces) {
+            const std::string at = Index(name, seam.pieces.size());
+            NavSeamPiece read;
+            if (Check broken = ReadSeamPiece(piece, at, tile.polygons.size(), read)) return broken;
+            if (!seam.pieces.empty() && !After(seam.pieces.back(), read)) return Broken("T8: not after the piece before it", at);
+            seam.pieces.push_back(read);
+        }
+        tile.seams.push_back(std::move(seam));
     }
     return std::nullopt;
 }
@@ -274,13 +376,15 @@ Check ReadTile(const std::string_view text, NavTileDocument& tile) {
     auto parsed = Json::Parse(text);
     if (!parsed) return Broken("T1: " + parsed.error().message, "");
     std::optional<Json::ObjectView> root;
-    if (Check broken = ExactObject(parsed->Root(), {"schema", "version", "at", "vertices", "polygons"}, "", "T1", root)) {
+    // The version first, as in ReadMesh.
+    const auto any = parsed->Root().AsObject();
+    if (!any || !any->Find("schema") || !any->Find("version")) return Broken("T1: not an object with schema and version", "");
+    if (Check broken = SchemaAndVersion(*any, kNavTileSchema, "T2")) return broken;
+    if (Check broken = ExactObject(parsed->Root(), {"schema", "version", "at", "vertices", "polygons", "floors", "polygon_floors", "seams"},
+                                   "", "T1", root)) {
         return broken;
     }
-    if (Check broken = SchemaAndVersion(*root, kNavTileSchema, "T2")) return broken;
-    std::array<std::int32_t, 2> at{};
-    if (Check broken = Coordinates(Get(*root, "at"), "at", "T3", at)) return broken;
-    tile.at = {at[0], at[1]};
+    if (Check broken = Key(Get(*root, "at"), "at", "T3", tile.at)) return broken;
     std::optional<Json::ArrayView> vertices;
     if (Check broken = Array(Get(*root, "vertices"), "vertices", "T3", vertices)) return broken;
     for (const Json::Value item : *vertices) {
@@ -288,7 +392,11 @@ Check ReadTile(const std::string_view text, NavTileDocument& tile) {
         if (Check broken = Coordinates(item, Index("vertices", tile.vertices.size()), "T3", vertex)) return broken;
         tile.vertices.push_back({vertex[0], vertex[1], vertex[2]});
     }
-    return ReadPolygons(Get(*root, "polygons"), tile);
+    if (Check broken = ReadShapes(Get(*root, "polygons"), "polygons", tile.vertices, tile.polygons)) return broken;
+    if (Check broken = SidesOnce(tile.polygons)) return broken;
+    if (Check broken = ReadShapes(Get(*root, "floors"), "floors", tile.vertices, tile.floors)) return broken;
+    if (Check broken = ReadPolygonFloors(Get(*root, "polygon_floors"), tile)) return broken;
+    return ReadSeams(Get(*root, "seams"), tile);
 }
 
 } // namespace
@@ -308,6 +416,12 @@ NavigationResult<NavTileDocument> ParseNavTile(const std::string_view text) {
     }
     tile.textSha256 = Base::Sha256(std::as_bytes(std::span(text)));
     return tile;
+}
+
+std::int32_t StepUnits(const float maxStep, const float verticalUnit) {
+    const double units = static_cast<double>(maxStep) / verticalUnit;
+    // Both are floats, each off by up to 2^-24 of itself.
+    return static_cast<std::int32_t>(std::floor(units + std::max(1.0e-6, units * 0x1p-22)));
 }
 
 } // namespace GYO::Engine::Navigation

@@ -59,8 +59,9 @@ constexpr std::string_view kHelp =
     "that text). A km2 map takes gigabytes of memory and tens of seconds.\n"
     "bake-nav bakes where a body can walk on a map: <settings> is the map's\n"
     "<map>.nav.json, <bodies> the game's nav_bodies.json, and the data goes to\n"
-    "<nav-dir>/<body>/nav.json and its tile. verify-nav says whether that data is of\n"
-    "this map, these settings and this version of the tool.\n"
+    "<nav-dir>/<body>/nav.json and its tiles, for every body the settings name.\n"
+    "verify-nav says whether that data is of this map, these settings and this version\n"
+    "of the tool.\n"
     "Exit status: 0 done, 1 an input the formats refuse, 2 usage, 3 a file could\n"
     "not be read or written, 4 verify-map found a different map or verify-nav data\n"
     "that is out of date.\n";
