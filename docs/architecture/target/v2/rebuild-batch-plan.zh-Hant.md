@@ -55,7 +55,7 @@ Engine 機制
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 高度圖，第 2 輪之後、第 3 輪之前（`v8-research-genre-feature-gap-q1-q3`）；光合併後先試作外觀；轉換歸工具，格式與碰撞歸 Engine，材質與移動歸遊戲（宣告時確認）
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
-├─ gyo.ui 框的繪製：9-slice（優先）、邊框與圓角（程式畫）、陰影與漸層（裝飾）；對照 Bevy UI 的 `border`／`border_radius`／`BoxShadow`／`NodeImageMode::Sliced` ···· 12-26 開卡，寫宣告中（`v8-arch-gyo2-ui-frame`）
+├─ gyo.ui 框的繪製：9-slice（優先）、邊框與圓角（程式畫）、陰影與漸層（裝飾）；對照 Bevy UI 的 `border`／`border_radius`／`BoxShadow`／`NodeImageMode::Sliced` ···· 12-26 核准動工（`v8-arch-gyo2-ui-frame`）
 └─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
 ```
 
