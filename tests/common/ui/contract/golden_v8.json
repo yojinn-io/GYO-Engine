@@ -1,0 +1,107 @@
+{
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": { "size": [200, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "white": "#FFFFFFFF", "accent": "#E08020FF", "gray": "#808080FF" },
+  "actions": [
+    { "id": "go", "payload": "none" },
+    { "id": "set_volume", "payload": "number" },
+    { "id": "rename", "payload": "string" }
+  ],
+  "bindings": [
+    { "id": "item_color", "type": "color", "preview": "#7A8C5C" },
+    { "id": "ready", "type": "boolean", "preview": true },
+    { "id": "volume", "type": "number", "preview": 0.5 },
+    { "id": "name", "type": "string", "preview": "" },
+    {
+      "id": "rooms",
+      "type": "list<object>",
+      "item_fields": { "label": "string", "selected": "boolean", "tint": "color" },
+      "preview": [ { "label": "A", "selected": true, "tint": "#FF000080" } ]
+    }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": ["go_button", "volume_slider", "name_field"],
+      "children": [
+        {
+          "type": "panel",
+          "id": "swatch",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [10, 10] },
+          "color": { "binding": "item_color" }
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "room_list",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 0], "size_delta": [80, 20] },
+          "binding": "rooms",
+          "max_items": 4,
+          "item_step": [0, 20],
+          "template": [
+            {
+              "type": "image",
+              "id": "room_icon",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [20, 20] },
+              "texture_asset": "icons",
+              "tint": { "item_field": "tint" }
+            },
+            {
+              "type": "text",
+              "id": "room_label",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 0], "size_delta": [60, 20] },
+              "text": { "item_field": "label", "format": { "decimals": 0, "show_plus": false } },
+              "text_color": { "select": { "item_field": "selected", "cases": { "false": "white", "true": "accent" } } }
+            },
+            {
+              "type": "text",
+              "id": "room_state",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [80, 0], "size_delta": [20, 20] },
+              "text": { "select": { "item_field": "selected", "cases": { "false": "", "true": "*" } } }
+            }
+          ]
+        },
+        {
+          "type": "button",
+          "id": "go_button",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 0], "size_delta": [80, 20] },
+          "text": { "literal": "Go" },
+          "action": "go",
+          "background": {
+            "normal": { "select": { "binding": "ready", "cases": { "false": "gray", "true": "accent" } } },
+            "pressed": "white",
+            "hovered": { "binding": "item_color" }
+          }
+        },
+        {
+          "type": "horizontal_slider",
+          "id": "volume_slider",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 30], "size_delta": [80, 20] },
+          "text": { "literal": "Vol" },
+          "action": "set_volume",
+          "binding": "volume",
+          "minimum": 0,
+          "maximum": 1,
+          "step": 0.1,
+          "value_format": { "decimals": 1, "show_plus": false },
+          "track_color": "gray",
+          "fill_color": { "select": { "binding": "ready", "cases": { "false": "gray", "true": "accent" } } },
+          "thumb_color": { "binding": "item_color" }
+        },
+        {
+          "type": "text_field",
+          "id": "name_field",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 60], "size_delta": [80, 20] },
+          "action": "rename",
+          "binding": "name",
+          "max_length": 8,
+          "placeholder": "name",
+          "placeholder_color": { "binding": "item_color" }
+        }
+      ]
+    }
+  ]
+}

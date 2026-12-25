@@ -128,7 +128,8 @@ struct UiNumberFormat final {
     friend bool operator==(const UiNumberFormat&, const UiNumberFormat&) = default;
 };
 
-using UiScalarValue = std::variant<std::string, std::int64_t, double, bool>;
+// Version 8 adds a colour (a list item field of type color), last so that the indices before it stay.
+using UiScalarValue = std::variant<std::string, std::int64_t, double, bool, UiColor>;
 
 struct UiListItem final {
     std::map<std::string, UiScalarValue, std::less<>> fields;
@@ -142,7 +143,8 @@ struct UiList final {
     friend bool operator==(const UiList&, const UiList&) = default;
 };
 
-using UiBindingValue = std::variant<std::string, std::int64_t, double, bool, UiList>;
+// Version 8 adds a colour (a binding of type color), last so that the indices before it stay.
+using UiBindingValue = std::variant<std::string, std::int64_t, double, bool, UiList, UiColor>;
 using UiBindingTable = std::unordered_map<std::string, UiBindingValue>;
 
 using UiActionPayload = std::variant<std::monostate, double, std::string>;
