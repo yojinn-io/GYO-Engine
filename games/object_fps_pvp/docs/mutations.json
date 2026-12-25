@@ -16638,7 +16638,7 @@
   },
   {
    "id": "pvp-extract-survival-failed-says-out",
-   "what": "the box of a failed multiplayer round says the player got out",
+   "what": "what a failed multiplayer round is called (a status line, not the page) says the player got out",
    "guards": [
     "pvp-extraction-loop declaration 5.1 J10"
    ],
@@ -20861,6 +20861,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: extraction: the report:*",
    "expect": "pvp\\-result\\-report\\]"
+  },
+  {
+   "id": "pvp-result-multi-cause-lost",
+   "what": "the page of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".cause = out.report.cause,",
+   "replace": ".cause = PW::RoundCause::Extracted,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-result\\-cause\\-multi"
+  },
+  {
+   "id": "pvp-result-headline-died-late",
+   "what": "the page calls a death the time limit's",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_result.json",
+   "find": "\"died\": \"死亡\"",
+   "replace": "\"died\": \"時間切れ\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who dies*",
+   "expect": "pvp\\-result\\-headline"
   }
  ]
 }
