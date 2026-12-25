@@ -12,14 +12,14 @@ target_include_directories(gyo_voxel_map_editor_tests PRIVATE "${GYO_REPOSITORY_
 target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
     GYO_VOXEL_MAP_FIXTURES="${_gyo_voxel_map_editor_fixtures}"
     GYO_VOXEL_MAP_WORK="${CMAKE_CURRENT_BINARY_DIR}/work")
-# A real map where the repository has one. Only the folder of the product is asked for: a map that moved fails.
+# Real maps where the repository has some. Only the folder of the product is asked for: a map that moved fails.
 set(_gyo_nav_product object_fps_pvp)
 if(IS_DIRECTORY "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}")
     set(_gyo_nav_map "${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps/pvp_arena")
     set(_gyo_nav_source "${GYO_REPOSITORY_ROOT}/games/${_gyo_nav_product}/maps-src")
     target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
-        GYO_SHIPPED_MAP="${_gyo_nav_map}"
-        GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}/pvp_arena.nav.json"
+        GYO_SHIPPED_MAPS="${GYO_REPOSITORY_ROOT}/assets/${_gyo_nav_product}/maps"
+        GYO_SHIPPED_MAP_SETTINGS="${_gyo_nav_source}"
         GYO_SHIPPED_MAP_BODIES="${_gyo_nav_source}/nav_bodies.json")
     # The baked data the game's tests carry is what this tool would bake now. By hand when it is not: bake-nav with the
     # same four arguments.

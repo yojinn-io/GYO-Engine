@@ -31,7 +31,7 @@
 - [transform.zh-Hant.md](transform.zh-Hant.md)：姿態 `transform`（`Transform`、`GlobalTransform`、沿 Kernel 的父子傳播）的用法、Design Invariants TF-1～TF-5 與 Replacement Criteria（`v8-arch-gyo2-sdl-transform-camera`，SDL 線子批 X1；X2 加父子傳播 `v8-arch-gyo2-sdl-transform-hierarchy`；最終文字在合併前核准）。
 - [camera.zh-Hant.md](camera.zh-Hant.md)：相機 `camera`（元件、投影、2D／3D、推導值、目標大小的副本、座標換算）的用法、Design Invariants CM-1～CM-5 與 Replacement Criteria（同上）。
 - [voxel-map.zh-Hant.md](voxel-map.zh-Hant.md)：分塊地圖 Module `voxel_map`（`gyo.voxel_map`／`gyo.voxel_region` v1，wire 同 master；region 兩步驗證、展開、兩個 loader）的契約、VM-1～VM-7 與 RC（`v8-arch-gyo2-big-map-s1`）。
-- [navigation.zh-Hant.md](navigation.zh-Hant.md)：尋路：Module `navigation`（`gyo.nav_mesh`／`gyo.nav_tile` v1、最近可走點、找路）、`voxel_map_editor` 的 `bake-nav`／`verify-nav`、Recast Plugin 的契約、NV-1～NV-5 與 RC（`v8-arch-gyo2-navigation`）。
+- [navigation.zh-Hant.md](navigation.zh-Hant.md)：尋路：Module `navigation`（`gyo.nav_mesh`／`gyo.nav_tile` v2、最近可走點、找路）、`voxel_map_editor` 的 `bake-nav`／`verify-nav`、Recast Plugin 的契約、NV-1～NV-5 與 RC（`v8-arch-gyo2-navigation`、`-2`）。
 - [big-map-declaration.zh-Hant.md](big-map-declaration.zh-Hant.md)：大地圖線的事前宣告（分層重劃、別家對照、地圖來源、量測、loading、分段）與 S1、S2 小宣告（`v8-arch-gyo2-big-map`）。
 - [overhead-ui-declaration.zh-Hant.md](overhead-ui-declaration.zh-Hant.md)：Object_PvP 頭頂 UI（名字與血條）的事前宣告（螢幕空間 vs billboard、`Overhead` 標記、照 Overwatch 的顯示方針與隱藏條件、測試與分批；敵方玩家不顯示、怪物顯示；`v8-arch-gyo2-overhead-ui`，修訂 3：玩家與隊友只顯示名字、靶子當驗證對象、`JudgeShots` 只記打到的實體；已核准，第 1～4 步實作中，和宣告不同處在第 11 節）。
 - [overhead-ui-followup-declaration.zh-Hant.md](overhead-ui-followup-declaration.zh-Hant.md)：#372 的後續（11-30 試玩的兩件）：頭頂名字在遠處太顯眼（修訂 1：使用者選 A＋D，準心對到才顯示、隨距離縮小）、擊殺時準心變紅（Client 從已複製的權威資料推，不改協議；爆頭改黃）；`v8-arch-gyo2-overhead-ui-followup`，已核准並實作；和宣告不同處在第 10、12 節，改判定在第 11 節。
