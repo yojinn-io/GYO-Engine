@@ -116,10 +116,33 @@ void CheckPolygons(const Built& built) {
     }
 }
 
+// The cells it gives are those that were kept, each region's its polygons' area, and of the regions without a polygon each is
+// one cell.
+void CheckRegions(const Built& built) {
+    std::map<Column, std::set<std::int32_t>> given;
+    std::map<std::uint32_t, std::int64_t> cells;
+    std::set<std::pair<std::uint32_t, Column>> columns;
+    for (const WalkableCell& cell : built.surface.cells) {
+        CHECK(given[{cell.at.x, cell.at.z}].insert(cell.at.y).second);
+        CHECK(columns.insert({cell.region, {cell.at.x, cell.at.z}}).second);
+        ++cells[cell.region];
+    }
+    CHECK(given == built.kept);
+    REQUIRE(built.surface.regions.size() == built.surface.polygons.size());
+    std::map<std::uint32_t, std::int64_t> doubled;
+    for (std::size_t p = 0; p < built.surface.polygons.size(); ++p) {
+        const auto corners = Corners(built.surface, p);
+        for (std::size_t i = 1; i + 1 < corners.size(); ++i) doubled[built.surface.regions[p]] += Turn(corners[0], corners[i], corners[i + 1]);
+    }
+    for (const auto& [region, count] : cells) CHECK((doubled.contains(region) ? doubled[region] == 2 * count : count == 1));
+    for (const auto& [region, area] : doubled) CHECK(cells.contains(region));
+}
+
 // And the same area.
 void CheckExact(const Built& built, const std::int32_t maxStep) {
     CHECK(DoubleArea(built.surface) == 2 * ConnectedCells(built, maxStep));
     CheckPolygons(built);
+    CheckRegions(built);
 }
 
 // How many parts of more than one cell the kept cells make, going from cell to cell where the body has room for the step.
@@ -261,6 +284,27 @@ TEST_CASE("surface: a single refused cell stays out") {
     CheckExact(built, kBody.maxStep);
 }
 
+// The corner is out as well, but no polygon is over it.
+TEST_CASE("surface: the place it names is the cell that was filled, not the first that is out") {
+    const Built built = Build({Floor(20)}, Volume(20), kBody, [](const Vec3i cell) {
+        return !(cell.x == 9 && cell.z == 9) && !(cell.x < 5 && cell.z < 5) && !(cell.x > 14 && cell.z < 5);
+    });
+    REQUIRE(built.surface.watershedRefused.has_value());
+    REQUIRE(built.surface.watershedRefused->where.has_value());
+    CHECK(built.surface.watershedRefused->where->minimum == Vec3i{9, 0, 9});
+    CheckExact(built, kBody.maxStep);
+}
+
+// Recast makes room for eight outlines and warns when it needs more, which is no fault.
+TEST_CASE("surface: a floor with many holes is cut the usual way") {
+    const Built built = Build({Floor(40)}, Volume(40), kBody, [](const Vec3i cell) {
+        return cell.x < 6 || cell.x >= 34 || cell.z < 6 || cell.z >= 34 || cell.x % 8 < 6 || cell.z % 8 < 6;
+    });
+    CHECK_FALSE(built.surface.watershedRefused.has_value());
+    CHECK(DoubleArea(built.surface) == 2 * (36 * 36 - 16 * 4));
+    CheckExact(built, kBody.maxStep);
+}
+
 TEST_CASE("surface: nowhere to stand is an empty surface") {
     CHECK(Build({}, Volume(20), kBody).surface.polygons.empty());
     CHECK(Build({Floor(4)}, Volume(20), kBody).surface.polygons.empty());
@@ -389,6 +433,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         built.surface = *surface;
         if (surface->watershedRefused) ++secondWay;
         CheckPolygons(built);
+        CheckRegions(built);
         const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
         CHECK(missing >= 0);
         if (missing == 0) CHECK(PolygonParts(built.surface) == CellParts(built, solids, body));

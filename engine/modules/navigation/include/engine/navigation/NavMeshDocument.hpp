@@ -21,7 +21,7 @@ namespace GYO::Engine::Navigation {
 
 inline constexpr std::string_view kNavMeshSchema = "gyo.nav_mesh";
 inline constexpr std::string_view kNavTileSchema = "gyo.nav_tile";
-inline constexpr std::int64_t kNavMeshVersion = 1;
+inline constexpr std::int64_t kNavMeshVersion = 2;
 inline constexpr std::size_t kMaxNavMeshTextBytes = std::size_t{1} << 20;
 inline constexpr std::size_t kMaxNavTileTextBytes = std::size_t{16} << 20;
 inline constexpr std::int32_t kNavCoordinateLimit = 1 << 20;
@@ -69,7 +69,7 @@ struct NavMeshDocument final {
     // The world length of one unit.
     float horizontalUnit = 0.0F;
     float verticalUnit = 0.0F;
-    // Version 1 has exactly one.
+    // This version has exactly one.
     std::vector<NavTileEntry> tiles;
 
     friend bool operator==(const NavMeshDocument&, const NavMeshDocument&) = default;
@@ -82,7 +82,13 @@ using NavPolygon = std::vector<std::uint32_t>;
 struct NavTileDocument final {
     NavTileKey at{};
     std::vector<Math::Vec3i> vertices;
+    // What paths are found over. A vertex's height is near the floor's, not on it.
     std::vector<NavPolygon> polygons;
+    // What a body stands on: polygons of the same kind, whose vertices are at the floor's height.
+    std::vector<NavPolygon> floors;
+    // For each polygon the floors that lie under it, together all of it, by index in floors from the lowest. A floor can be
+    // under several polygons. That they cover the polygon is the tool's to see to.
+    std::vector<std::vector<std::uint32_t>> polygonFloors;
     // Of the text it was read from, which NavMesh::Build compares with the index.
     std::string textSha256;
 
@@ -94,8 +100,9 @@ struct NavTileDocument final {
 [[nodiscard]] NavigationResult<NavMeshDocument> ParseNavMesh(std::string_view text);
 
 // Every rule of a tile that needs no index: InvalidNavTile otherwise. T1 JSON with exactly the fields, T2 schema and
-// version, T3 coordinates within +-2^20, T4 polygons of 3 to 16 different vertices, T5 convex with a positive area, T6
-// every directed edge in one polygon only (more would give an edge two neighbours); N7 for its size.
+// version, T3 coordinates within +-2^20, T4 polygons and floors of 3 to 16 different vertices, T5 each convex with a positive
+// area, T6 every directed edge in one polygon only (more would give an edge two neighbours), T7 one floor or more under
+// every polygon; N7 for its size.
 [[nodiscard]] NavigationResult<NavTileDocument> ParseNavTile(std::string_view text);
 
 } // namespace GYO::Engine::Navigation
