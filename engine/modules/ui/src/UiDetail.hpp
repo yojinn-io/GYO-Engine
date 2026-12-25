@@ -44,9 +44,6 @@ struct PlacedText final {
 
 [[nodiscard]] std::string FormatScalar(const UiScalarValue& value, UiNumberFormat format);
 
-// Validate guarantees every colour an element names exists.
-[[nodiscard]] UiColor NamedColor(const UiDocument& document, std::string_view id);
-
 // The font asset id an element's text uses. Validate guarantees the alias exists.
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document);
 

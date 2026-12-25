@@ -154,7 +154,8 @@ TEST_CASE("ui_contract: an interactive list template child is rejected") {
     UiElement& list = document.canvases[0].children[3];
     list.itemTemplate[0].type = UiElementType::Button;
     list.itemTemplate[0].action = "one";
-    list.itemTemplate[0].background = {.normal = "normal", .focused = "focused", .pressed = "pressed", .hovered = {}};
+    list.itemTemplate[0].background = {.normal = UiColorSource{.color = "normal"}, .focused = UiColorSource{.color = "focused"},
+                                       .pressed = UiColorSource{.color = "pressed"}, .hovered = {}};
     auto validation = UiDocumentCodec::Validate(document);
     REQUIRE_FALSE(validation);
     CHECK(validation.error().code == UiFailureCode::ValidationFailed);
@@ -196,8 +197,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 7 are supported; 0, 8 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 8", "\"version\": -1"}) {
+    // Versions 2 to 8 are supported; 0, 9 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 9", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -210,6 +211,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 5")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 6")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 7")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 8")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -263,7 +265,7 @@ TEST_CASE("ui_contract: references and list item fields are typed") {
     UiDocument document = ParseOrFail(Document());
 
     SUBCASE("a selection needs an enum or boolean binding") {
-        document.canvases[0].children[4].text.selectionBinding = "gamma";
+        document.canvases[0].children[4].text.selection.id = "gamma";
         auto validation = UiDocumentCodec::Validate(document);
         REQUIRE_FALSE(validation);
         CHECK(validation.error().code == UiFailureCode::BindingTypeMismatch);
@@ -511,18 +513,18 @@ TEST_CASE("ui_contract: version 2 reads, validates and writes text_field") {
     CHECK(field.action == "submit_address");
     CHECK(field.maxLength == 8U);
     CHECK(field.placeholder == "host:port");
-    CHECK(field.placeholderColor == "gray");
+    CHECK(field.placeholderColor == UiColorSource{.color = "gray"});
     CHECK_MESSAGE(field.textStyle.verticalAlign == UiVerticalAlign::Center, "a text field is centred by default");
     CHECK(field.textStyle.horizontalAlign == UiHorizontalAlign::Left);
-    CHECK(field.background.pressed == "editing");
+    CHECK(field.background.pressed == UiColorSource{.color = "editing"});
     CHECK(reparsed.actions[0].payload == UiActionPayloadType::String);
     CHECK_MESSAGE(SerializeOrFail(reparsed) == serialized, "the canonical form is stable");
 
     // The omitted background states default in turn: focused to normal, pressed to focused.
     const UiElement& go = reparsed.canvases[0].children[1];
-    CHECK(go.background.normal == "normal");
-    CHECK(go.background.focused == "normal");
-    CHECK(go.background.pressed == "normal");
+    CHECK(go.background.normal == UiColorSource{.color = "normal"});
+    CHECK(go.background.focused == UiColorSource{.color = "normal"});
+    CHECK(go.background.pressed == UiColorSource{.color = "normal"});
     CHECK(go.textStyle.horizontalAlign == UiHorizontalAlign::Center);
     CHECK(go.textStyle.verticalAlign == UiVerticalAlign::Center);
     CHECK(go.textStyle.pointSize == 16.0F);
@@ -732,10 +734,10 @@ TEST_CASE("ui_contract: the golden of version 6 (the pointer's fields)") {
     const UiElement& start = parsed.canvases[0].children[0];
     REQUIRE(start.activateOn.has_value());
     CHECK(*start.activateOn == UiActivateOn::Press);
-    CHECK(start.background.hovered == "hover");
+    CHECK(start.background.hovered == UiColorSource{.color = "hover"});
     const UiElement& quit = parsed.canvases[0].children[1];
     CHECK_FALSE(quit.activateOn.has_value());
-    CHECK(quit.background.hovered.empty());
+    CHECK_FALSE(quit.background.hovered.has_value());
 
     // [ui-v6-written-back] written: written back; none of the three, none written back.
     const std::string canonical = ReadContractFile("golden_v6_canonical.json");

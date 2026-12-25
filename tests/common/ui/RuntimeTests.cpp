@@ -509,8 +509,8 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
                   "[ui-rect-default-fills] in part");
     CHECK_FALSE(children[0].color.has_value());
     CHECK_FALSE(children[2].textStyle.color.has_value());
-    CHECK(children[3].background.normal.empty());
-    CHECK(children[5].placeholderColor.empty());
+    CHECK_FALSE(children[3].background.normal.has_value());
+    CHECK_FALSE(children[5].placeholderColor.has_value());
 
     UiWorld ui(std::make_shared<const UiDocument>(document), "main", {100.0F, 100.0F},
                GYO::Test::UiSupport::TextWithFont());
@@ -559,7 +559,7 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     REQUIRE_FALSE(refused);
     CHECK(refused.error().code == UiFailureCode::MissingReference);
     CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
-    // A colour name written empty is refused: the empty name is the model's "not written", not a name.
+    // A colour name written empty is refused: colors has no empty name, so validation refuses it like any name not there.
     for (const auto& [from, to, pointer] :
          {std::tuple{R"("background": { "normal": "normal" })", R"("background": { "normal": "" })",
                      "/canvases/0/children/5/background/normal"},
@@ -580,8 +580,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     // Built by a program: button_one (the default focus) has its normal colour only.
     UiElement& one = built.canvases[0].children[0].children[0];
     REQUIRE(one.id == "button_one");
-    one.background.focused.clear();
-    one.background.pressed.clear();
+    one.background.focused.reset();
+    one.background.pressed.reset();
     const UiColor normal = built.colors.at("normal");
     const auto normalFills = [&](const UiDocument& document) {
         UiWorld ui(std::make_shared<const UiDocument>(document), "screen", {100.0F, 100.0F}, UiText{});
@@ -595,8 +595,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     };
     // The same button with its focused and pressed colours written as its normal one.
     UiDocument written = built;
-    written.canvases[0].children[0].children[0].background.focused = "normal";
-    written.canvases[0].children[0].children[0].background.pressed = "normal";
+    written.canvases[0].children[0].children[0].background.focused = UiColorSource{.color = "normal"};
+    written.canvases[0].children[0].children[0].background.pressed = UiColorSource{.color = "normal"};
     const std::size_t expected = normalFills(written);
     // button_one has the focus: not written, its focused colour is its normal one.
     CHECK_MESSAGE(normalFills(built) == expected, "[ui-state-color-falls-back] focused, not written: the normal colour");
