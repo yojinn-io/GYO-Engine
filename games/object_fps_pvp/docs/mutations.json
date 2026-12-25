@@ -20588,6 +20588,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-hurt-stays",
+   "what": "the own player hurt leaves the inventory open",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (false && hurt->now) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-closes"
+  },
+  {
+   "id": "pvp-hurt-own-page-only",
+   "what": "hurt closes one's own page only, not what E opened",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && shown->inventory.searching.holder == 0) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a chest half searched*",
+   "expect": "pvp\\-hurt\\-chest"
+  },
+  {
+   "id": "pvp-hurt-esc-uses-up",
+   "what": "an Esc of the frame it was hurt in closes the count box only, and the page stays",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && !controls->escapePressed) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: with the count box open*",
+   "expect": "pvp\\-hurt\\-esc"
+  },
+  {
+   "id": "pvp-hurt-by-hits",
+   "what": "hurt is a new hit in the HitLog, not HP lost: a landing hurts nobody",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < hurt->hp;\n    hurt->hp = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::HitLog>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::HitLog* combat = view->ownPlayer != 0 ? combats.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::uint32_t hits = combat != nullptr ? static_cast<std::uint32_t>(combat->Count()) : 0;\n    hurt->now = hits > hurt->hp;\n    hurt->hp = hits;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a landing*",
+   "expect": "pvp\\-hurt\\-landing"
+  },
+  {
+   "id": "pvp-hurt-any-hit",
+   "what": "a hit that takes no HP is a hurt too",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = combat != nullptr && hp < hurt->hp;\n    hurt->hp = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> seen, K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    const PW::HitLog* log = combat != nullptr ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = combat != nullptr && (hp < hurt->hp || hits > *seen);\n    *seen = hits;\n    hurt->hp = hp;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes no HP*",
+   "expect": "pvp\\-hurt\\-nothing\\-taken"
+  },
+  {
+   "id": "pvp-hurt-sticks",
+   "what": "hurt once, the inventory closes whenever it is opened after",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "    hurt->now = combat != nullptr && hp < hurt->hp;\n",
+   "replace": "    hurt->now = hurt->now || (combat != nullptr && hp < hurt->hp);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-once"
+  },
+  {
+   "id": "pvp-hurt-closes-pause",
+   "what": "hurt closes the pause",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "InUpdate(std::string(CloseInventorySystem::kName), {}, {inventory})",
+   "replace": "InUpdate(std::string(CloseInventorySystem::kName), {}, {SM::InState<GamePage, GamePage::Paused>()})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: the pause stays",
+   "expect": "pvp\\-hurt\\-pause"
   }
  ]
 }

@@ -7,6 +7,7 @@
 #include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
 #include "client/WornSave.hpp"
@@ -729,12 +730,17 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
 // Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so do the own player's
 // death and what was opened gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc
 // with the count box open closes the box only, and during a drag ends the drag only (nothing asked).
+// The own player hurt closes it too, whatever it shows (the user's 2026-12-25). Asked first: it is said for one frame,
+// so an Esc of that frame that only closed the count box would leave the page open.
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).
 K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                               K::Res<ShownInventory> shown, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+                               K::Res<ShownInventory> shown, K::Res<OwnHurt> hurt, K::ResMut<GamePageRequest> page,
+                               K::ResMut<InventoryGesture> gesture) {
     const bool gone = shown->gone && SearchAnswered(*controls, *view);
-    if (controls->escapePressed && gesture.Read().asking) {
+    if (hurt->now) {
+        page->Request(GamePage::Playing);
+    } else if (controls->escapePressed && gesture.Read().asking) {
         gesture->asking.reset();
     } else if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
