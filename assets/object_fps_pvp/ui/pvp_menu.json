@@ -44,6 +44,10 @@
       "payload": "number"
     },
     {
+      "id": "pvp.developer_mode",
+      "payload": "none"
+    },
+    {
       "id": "pvp.apply",
       "payload": "none"
     },
@@ -79,6 +83,11 @@
       "preview": 1.0
     },
     {
+      "id": "developer_mode",
+      "type": "string",
+      "preview": "開発者モード: オフ（押すとオン）"
+    },
+    {
       "id": "settings_status",
       "type": "string",
       "preview": "変更したら「適用」を押してください"
@@ -95,6 +104,7 @@
         "vsync",
         "performance_overlay",
         "mouse_sensitivity",
+        "developer_mode",
         "apply",
         "settings_back"
       ],
@@ -181,11 +191,11 @@
             ],
             "position": [
               440,
-              136
+              120
             ],
             "size_delta": [
               400,
-              56
+              50
             ]
           },
           "text": {
@@ -222,11 +232,11 @@
             ],
             "position": [
               440,
-              200
+              177
             ],
             "size_delta": [
               400,
-              56
+              50
             ]
           },
           "text": {
@@ -263,11 +273,11 @@
             ],
             "position": [
               440,
-              264
+              234
             ],
             "size_delta": [
               400,
-              56
+              50
             ]
           },
           "text": {
@@ -304,11 +314,11 @@
             ],
             "position": [
               440,
-              328
+              291
             ],
             "size_delta": [
               400,
-              56
+              50
             ]
           },
           "text": {
@@ -345,11 +355,11 @@
             ],
             "position": [
               440,
-              392
+              348
             ],
             "size_delta": [
               400,
-              56
+              50
             ]
           },
           "text": {
@@ -376,6 +386,47 @@
           "track_color": "backdrop",
           "fill_color": "accent",
           "thumb_color": "text"
+        },
+        {
+          "type": "button",
+          "id": "developer_mode",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              440,
+              405
+            ],
+            "size_delta": [
+              400,
+              50
+            ]
+          },
+          "text": {
+            "binding": "developer_mode"
+          },
+          "point_size": 21,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.developer_mode",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
         },
         {
           "type": "button",

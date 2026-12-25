@@ -8,6 +8,7 @@
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -158,13 +159,15 @@ struct Pending final {
     std::vector<I::MouseMotion> motions;
     std::vector<W::WindowFocused> focus;
     std::vector<W::WindowResized> sizes;
+    std::vector<I::TextComposition> compositions;
     std::vector<I::TextCommitted> committed;
 };
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
                             K::MessageWriter<I::MouseMotion> motions, K::MessageWriter<W::WindowFocused> focus,
-                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextCommitted> committed) {
+                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextComposition> compositions,
+                            K::MessageWriter<I::TextCommitted> committed) {
     Pending& p = pending.Get();
     for (auto& m : p.keys) keys.Send(m);
     for (auto& m : p.buttons) buttons.Send(m);
@@ -172,6 +175,7 @@ K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::Keyb
     for (auto& m : p.motions) motions.Send(m);
     for (auto& m : p.focus) focus.Send(m);
     for (auto& m : p.sizes) sizes.Send(m);
+    for (auto& m : p.compositions) compositions.Send(m);
     for (auto& m : p.committed) committed.Send(m);
     p = {};
     return {};
@@ -583,6 +587,15 @@ void PressWayOut(Setup& setup) {
 void ConfirmLeave(Setup& setup) {
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
+}
+// Tab until the element has the focus: a case that needs a button, not its place in the page's order.
+void TabTo(Setup& setup, const std::string_view element) {
+    const auto focused = [&] {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        return state != nullptr && state->focused && state->focused == state->Node(element);
+    };
+    for (int i = 0; i < 20 && !focused(); ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(focused(), "no focus by Tab on " << element);
 }
 
 // HUD texts drawn as pictures (HP, ammo, status).
@@ -6835,8 +6848,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
     CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
-    setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
-    setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
@@ -6872,8 +6884,8 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 戻る
+    TabTo(setup, "settings_back");
+    setup.Press(I::KeyCode::Enter);
     setup.Load();
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
@@ -6932,7 +6944,7 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     setup.Press(I::KeyCode::ArrowLeft);
     CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
-    setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
@@ -6991,9 +7003,9 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     resized.clear();
-    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Press(I::KeyCode::Enter);
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, setup.Binding("settings_status"));
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-apply-physical] " << resized.front().x);
@@ -7161,6 +7173,268 @@ K::EntityId RivalBefore(Setup& setup, const float metres) {
     return rival;
 }
 } // namespace
+
+TEST_CASE("client: settings: the developer mode and its checks are saved, a file without them reads off, and the page's switch applies") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.developerMode = true;
+    chosen.showInteractables = true;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
+    PC::ClientSettings hits;
+    hits.showHitShapes = true;
+    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits), error);
+    REQUIRE_MESSAGE(kept.has_value(), error);
+    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits));
+    const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
+    const auto without = PC::DecodeSettings(old + "}", error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE((!without->developerMode && !without->showHitShapes && !without->showInteractables), "[pvp-settings-developer-old]");
+    for (const std::string_view key : {"developerMode", "showHitShapes", "showInteractables"}) {
+        CAPTURE(key);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + ",\"" + std::string(key) + "\":1}", error).has_value(), "[pvp-settings-developer-type]");
+    }
+
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    CHECK(setup.Binding("developer_mode") == "開発者モード: オフ（押すとオン）");
+    TabTo(setup, "developer_mode");
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    TabTo(setup, "apply");
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+namespace {
+
+// How many vertices of each color the developer console's outlines have this frame.
+struct OutlineCount final {
+    std::size_t hit = 0;
+    std::size_t interactable = 0;
+    std::size_t focus = 0;
+};
+OutlineCount Outlines(Setup& setup) {
+    OutlineCount count;
+    const auto* shape = setup.Client().Get<R::Shape2d>(3'000'035);
+    REQUIRE(shape != nullptr);
+    for (const R::Vertex2D& vertex : shape->vertices) {
+        if (vertex.color == R::Color8{255, 90, 90, 255}) ++count.hit;
+        if (vertex.color == R::Color8{255, 210, 74, 255}) ++count.interactable;
+        if (vertex.color == R::Color8{90, 255, 125, 255}) ++count.focus;
+    }
+    return count;
+}
+
+// The vertices the scene's targets can have at most: a box's twelve strokes, four vertices each. More hit vertices are a
+// player's.
+std::size_t TargetVertices(Setup& setup) {
+    std::size_t targets = 0;
+    for (const K::EntityId id : setup.Client().Entities()) targets += setup.Client().Get<PW::TargetShape>(id) != nullptr ? 1 : 0;
+    return targets * 12 * 4;
+}
+
+void TapConsoleKey(Setup& setup) {
+    setup.Press(I::KeyCode::Backquote);
+    setup.Next().keys.push_back(Key(I::KeyCode::Backquote, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+void OpenConsole(Setup& setup) {
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
+}
+
+void TypeText(Setup& setup, const std::string& text) {
+    setup.Next().committed.push_back(I::TextCommitted{text, {}});
+    setup.Frames(1);
+}
+
+} // namespace
+
+TEST_CASE("client: the developer console: its key opens it only in the developer mode; a line typed is run, saved and kept as it closes") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    setup.Shown();
+    RivalBefore(setup, 4.0F);
+    // The mode off: no console, and a check left on shows nothing.
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = true;
+    TapConsoleKey(setup);
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-console-mode-off] no console");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-mode-off] nothing drawn");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = false;
+    setup.Client().ResourceMut<PC::ClientSettings>()->developerMode = true;
+    const auto typing = [&] { return setup.Client().Resource<I::TextInputRequest>()->enabled; };
+    CHECK_FALSE(typing());
+    OpenConsole(setup);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-console-pointer] the pointer is the player's");
+    CHECK_MESSAGE(typing(), "[pvp-console-text-input] the backend is asked for text");
+    CHECK(Outlines(setup).hit == 0);
+    // Typed with the keys of its letters held, as a keyboard sends them: the player does not walk.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    TypeText(setup, "show_hitboxes 1");
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-line] " << setup.Binding("line"));
+    setup.Frames(30);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - before) < 0.01F, "[pvp-console-stands]");
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-line] run: empty again");
+    CHECK_MESSAGE(setup.Binding("output").ends_with("] show_hitboxes 1\nshow_hitboxes = 1"), "[pvp-console-output] " << setup.Binding("output"));
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-one-each] the other check stays off");
+    const auto* placed = setup.Client().Get<T::GlobalTransform>(3'000'035);
+    REQUIRE(placed != nullptr);
+    CHECK_MESSAGE((placed->matrix.values[12] == 0.0F && placed->matrix.values[13] == 0.0F), "[pvp-console-outlines-at] the lines are the HUD's own units");
+    // The keys of the line: Up brings back the line run (an Enter on an empty line is none), Tab completes a name.
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    setup.Press(I::KeyCode::Enter);
+    setup.Press(I::KeyCode::ArrowUp);
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-history] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::ArrowDown);
+    TypeText(setup, "dev");
+    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-complete] " << setup.Binding("line"));
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
+    CHECK_FALSE_MESSAGE(typing(), "[pvp-console-text-input] and no more once it is closed");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-stays-on] drawn in the game");
+    // Not where the game does not let it be, though the setting is on.
+    setup.Client().ResourceMut<PC::DeveloperRights>()->checks = false;
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-rights] not allowed: not drawn");
+    // Esc closes it too, to the game and not to the pause.
+    OpenConsole(setup);
+    setup.Press(I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: what an input method composes is shown, and its Enter and Esc are not the console's") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    OpenConsole(setup);
+    const auto compose = [&setup](const std::string& text) { setup.Next().compositions.push_back(I::TextComposition{text, -1, -1, {}}); };
+    // After what is typed already: a key the method takes must not run it.
+    TypeText(setup, "he");
+    compose("lp");
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] he[lp]|", "[pvp-console-composition] " << setup.Binding("line"));
+    // The Enter that commits comes with the text it commits, and the composition is over.
+    compose("");
+    setup.Next().committed.push_back(I::TextCommitted{"lp", {}});
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] typed, not run: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    // The Esc that cancels a composition leaves the console open.
+    compose("ni");
+    setup.Frames(1);
+    compose("");
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(3);
+    CHECK_MESSAGE(CanvasShown(setup, "console"), "[pvp-console-commit] still open");
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-commit] then Enter runs it: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    // Typed and entered within one frame: in the order they happened.
+    const GYO::Engine::Time::TimePoint first{std::chrono::milliseconds(1)};
+    setup.Next().committed.push_back(I::TextCommitted{"developer", first});
+    I::KeyboardInput enter = Key(I::KeyCode::Enter);
+    enter.time = first + std::chrono::milliseconds(1);
+    setup.Next().keys.push_back(enter);
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-order] run whole: " << setup.Binding("line"));
+    CHECK_MESSAGE(setup.Binding("output").find("developer = 1") != std::string::npos, "[pvp-console-order] " << setup.Binding("output"));
+}
+
+TEST_CASE("client: the developer console: on a window of another shape than 16:9 it is at the window's top, from edge to edge") {
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1600, 1000}, GYO::Engine::Math::Vec2i{2100, 900}}) {
+        CAPTURE(window.x);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+        setup.Shown();
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(2);
+        OpenConsole(setup);
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        REQUIRE_MESSAGE(state->viewport.width == static_cast<float>(window.x), "the premise: laid out in the new window");
+        const auto bounds = [&](const std::string_view id) {
+            const std::optional<K::EntityId> node = state->Node(id);
+            REQUIRE(node.has_value());
+            return setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(*node)->boundsPixels;
+        };
+        // Both windows are 1.25 pixels a design unit (the tighter axis).
+        const auto width = static_cast<double>(window.x);
+        for (const std::string_view id : {"console_panel", "console_rule"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(0.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width), "[pvp-console-edges] " << bounds(id).width);
+        }
+        CHECK_MESSAGE(bounds("console_panel").y == doctest::Approx(0.0), "[pvp-console-edges] the top " << bounds("console_panel").y);
+        CHECK_MESSAGE(bounds("console_panel").height == doctest::Approx(348.0 * 1.25), "[pvp-console-edges] as high as on 16:9");
+        for (const std::string_view id : {"output", "line"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(25.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width - 50.0), "[pvp-console-edges] " << bounds(id).width);
+        }
+    }
+}
+
+TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showHitShapes = true;
+    });
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    REQUIRE(Outlines(setup).hit > TargetVertices(setup));
+    KillAt(GameWorld(*setup.match), rival, 100'000);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit <= TargetVertices(setup); }), "[pvp-console-dead] a dead player has none");
+    // Six metres before the big target, looking at it.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), own, 0.0F));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(own)->feet = {15.0F, 0.0F, 10.0F};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit >= 12 * 4; }), "[pvp-console-targets] the target's box");
+}
+
+TEST_CASE("client: the developer console: the things E can use are outlined, the one it would use now in its own color") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showInteractables = true;
+    });
+    setup.Shown();
+    const K::EntityId box = LookAtGroundBox(setup);
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
+    REQUIRE(FramesUntil(setup, [&] { return focus() == std::optional<K::EntityId>{box}; }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus > 0, "[pvp-console-focus] the box under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-one-each]");
+    // The view turned off it, the box still in the picture: outlined, no longer as the focus.
+    setup.Next().motions.push_back(I::MouseMotion{{1.0F / 0.0025F, 0.0F}, {}});
+    REQUIRE(FramesUntil(setup, [&] { return !focus(); }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus == 0, "[pvp-console-focus] nothing under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).interactable > 0, "[pvp-console-interactables] the box is still outlined");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showInteractables = false;
+    setup.Frames(3);
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-interactables] off: nothing");
+}
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
     Setup setup;
@@ -11265,6 +11539,78 @@ TEST_CASE("client: opened: the own player's death with a pack open closes it; re
     }
 }
 
+// The console and the inventory exclude each other: each page has the keys while it is open (settings-page declaration 11.3, 11.6).
+TEST_CASE("client: the developer console: with the inventory open its key does nothing; with the console open Tab and E are its own") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    const auto playing = [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; };
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    TapConsoleKey(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-console-inventory] it stays: " << PageOf(setup));
+    CHECK_FALSE_MESSAGE(setup.Client().Resource<I::TextInputRequest>()->enabled, "[pvp-console-inventory] nothing typed");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, playing));
+
+    // Tab completes a name, E is a letter: neither tapped nor held does it reach the pack under the crosshair.
+    OpenConsole(setup);
+    TypeText(setup, "dev");
+    TapTab(setup);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-own-keys] " << setup.Binding("line"));
+    TapE(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-own-keys] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-console-own-keys] nothing searched");
+    // Held as the console closes, and let go in the game: still not a press in the game.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.8));
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(FramesOf(0.8));
+    ELet(setup, false);
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-own-keys] not picked up");
+    CHECK_MESSAGE(PageOf(setup).empty(), "[pvp-console-own-keys] " << PageOf(setup));
+
+    // A hold begun in the game ends as the console opens: neither picked up nor opened.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.2));
+    REQUIRE_MESSAGE(RingDone(setup) > 0.0F, "the premise: a hold under way");
+    OpenConsole(setup);
+    setup.Frames(FramesOf(0.6));
+    ELet(setup, false);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-ends-hold] not picked up");
+    CHECK_MESSAGE((PageOf(setup).empty() && match.Get<PW::Searching>(at.own)->holder == 0U), "[pvp-console-ends-hold] not opened");
+
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "in the game E opens it as ever");
+}
+
+TEST_CASE("client: the developer console: E at a pack, and the console opened before the Match's answer: it stays, and no page opens after it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    CHECK(PagesAfterE(setup, 1).empty());
+    const auto searching = [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder; };
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE((PageOf(setup) == "console" && searching() == 0U), "the premise: open, not answered");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return searching() == at.pack; }), "the premise: answered");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return searching() == 0U; }, 40), "[pvp-stop-sent] no page shows it: it ends");
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-before-answer] " << PageOf(setup));
+    TapConsoleKey(setup);
+    std::vector<std::string> pages;
+    PagesOver(setup, 100, pages);
+    CHECK_MESSAGE((pages.empty() && PageOf(setup).empty()), "[pvp-console-before-answer] the game again");
+}
+
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
 // and gone to the merchant before the other uses it. The departure closes the talk, and E at the merchant opens none
 // after it (a departure is not taken back).
@@ -13089,4 +13435,51 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("枠の上で離してください"), "[pvp-full-drop] at the top");
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
+}
+
+// The slider's own value is where it stands from 0 to 1: a number beside the count that says nothing (the user's
+// 2026-12-26 "這個滑軌上面的數字是什麼。"). gyo.ui draws it always; the page gives it a colour that does not show.
+TEST_CASE("client: inventory: a split's count box shows the count alone: no number on its slider, wherever it stands") {
+    namespace Ui = GYO::Engine::Ui;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 4), true);
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+    setup.Frames(3);
+    // The glyphs to be seen with their middle in an element: not those under the box (a panel drawn over them).
+    const auto glyphsIn = [&](const std::string_view id) {
+        const GYO::Engine::Math::Rect in = PixelsOf(setup, id);
+        const auto* state = setup.Client().Get<Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        int seen = 0;
+        for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+            if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&command)) {
+                const GYO::Engine::Math::Rect& over = quad->rect;
+                const bool covers = quad->color.alpha >= 1.0F && over.x <= in.x && over.y <= in.y && over.x + over.width >= in.x + in.width &&
+                                    over.y + over.height >= in.y + in.height;
+                if (covers) seen = 0;
+            }
+            const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
+            if (glyph == nullptr || glyph->color.alpha <= 0.0F) continue;
+            const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+            const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+            seen += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+        }
+        return seen;
+    };
+    const GYO::Engine::Math::Rect slider = PixelsOf(setup, "inv_split_slider");
+    std::vector<std::int64_t> counts;
+    for (const float at : {0.05F, 0.5F, 0.95F}) {
+        CAPTURE(at);
+        ClickAt(setup, {slider.x + slider.width * at, slider.y + slider.height * 0.5F});
+        setup.Frames(3);
+        CHECK_MESSAGE(glyphsIn("inv_split_slider") == 0, "[pvp-split-slider-number] " << glyphsIn("inv_split_slider"));
+        CHECK_MESSAGE(glyphsIn("inv_split_title") > 0, "the premise: the count beside it is drawn");
+        counts.push_back(PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
+    }
+    CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
+                      << counts[0] << ", " << counts[1] << ", " << counts[2]);
 }
