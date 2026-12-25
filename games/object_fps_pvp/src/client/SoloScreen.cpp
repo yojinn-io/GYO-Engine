@@ -70,7 +70,7 @@ std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
 } // namespace
 
 bool SoloTakesCarried(const world::GameContent& game, const std::size_t stage) {
-    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.carried;
+    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.Takes();
 }
 
 Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const bool takesCarried, const std::string& savePath) {

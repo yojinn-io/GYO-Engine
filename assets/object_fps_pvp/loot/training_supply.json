@@ -1,0 +1,8 @@
+{ "version": 1, "id": "training_supply",
+  "pools": [
+    { "rolls": [1, 1], "entries": [
+      { "weight": 30, "item": "nail_ammo", "count": [15, 45] },
+      { "weight": 30, "item": "rifle_ammo", "count": [15, 45] },
+      { "weight": 15, "item": "nailer_v2", "rounds": [4, 12] },
+      { "weight": 15, "item": "patchwood_ak", "rounds": [10, 30] },
+      { "weight": 10, "item": "pack_basic" } ] } ] }

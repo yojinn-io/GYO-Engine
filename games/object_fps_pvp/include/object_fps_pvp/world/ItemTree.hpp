@@ -1,17 +1,18 @@
 #pragma once
 
-// The tree of what a holder carries (a player, a corpse, a container on the ground), as the item rules read it: each
+// The tree of what a holder carries (a player, a corpse, a loot chest, a container on the ground), as the item rules read it: each
 // item with its slot and the holder it is in, the places in their one order, how deep a holder is and how deep an
 // item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
 // search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
 //
-// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a corpse's too -- its tree is the dead player's, and a
-// corpse is never picked up (OfCorpse) -- a container on the ground's 1, where it goes when it is picked up (OfGround);
+// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), and so is that of a holder that stands where it is and is
+// never picked up, a corpse or a loot chest (OfStanding); a container on the ground's is 1, where it goes when it is picked up (OfGround);
 // an item is one deeper than the holder it is in. A tree may go no deeper than
 // kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
@@ -21,6 +22,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -48,15 +50,35 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
-// The character a corpse's player played: its equipment slots and its rig (none: the content has no character). 0 is
-// the players' (rules.slots, rules.character), the only character there is until a character table is read.
-struct CorpseCharacter final {
-    std::span<const sim::EquipmentSlot> slots;
-    const character::CharacterRig* rig = nullptr;
+// A corpse's slot list: its kind's.
+[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) {
+    return KindOf(rules, corpse).equipmentSlots;
+}
+
+// The slot list of a holder that stands where it is and is searched there (never picked up); nullopt: the entity is none.
+// The one place that says which kinds there are and what slots they have: the search, the moves and the Client's page all
+// ask here (StandingHolders reads each kind's component). holders gives each kind's component (a Get<T>(id): StandingHolders, or a World).
+template <class Holders>
+[[nodiscard]] std::optional<std::span<const sim::EquipmentSlot>> StandingSlots(const GameRules& rules, const Holders& holders, const K::EntityId id) {
+    if (const Corpse* corpse = holders.template Get<Corpse>(id)) return CorpseSlots(rules, *corpse);
+    if (const LootChest* chest = holders.template Get<LootChest>(id)) return ChestSlots(*chest);
+    return std::nullopt;
+}
+
+// The standing holders as a System reads them, as one parameter (a named struct; target/kernel DI-KS 1).
+struct StandingHolders final {
+    using ParamFields = K::TypeList<K::Query<K::Read<Corpse>>, K::Query<K::Read<LootChest>>>;
+    K::Query<K::Read<Corpse>> corpses;
+    K::Query<K::Read<LootChest>> chests;
+    template <class T>
+    [[nodiscard]] const T* Get(const K::EntityId id) const {
+        if constexpr (std::is_same_v<T, LootChest>) {
+            return chests.template Get<T>(id);
+        } else {
+            return corpses.template Get<T>(id);
+        }
+    }
 };
-[[nodiscard]] CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse);
-// A corpse's slot list: its character's (CharacterOf).
-[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) { return CharacterOf(rules, corpse).slots; }
 
 class ItemTree final {
 public:
@@ -70,13 +92,13 @@ public:
     template <class Held, class Items, class Stacks>
     [[nodiscard]] static ItemTree OfPlayer(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
                                            K::EntityId player) {
-        return Of(rules, held, items, stacks, player, rules.slots, 0);
+        return Of(rules, held, items, stacks, player, rules.characters.Player().equipmentSlots, 0);
     }
-    // A corpse's tree (its slot list: CorpseSlots), read as OfPlayer's.
+    // A standing holder's tree (slots: its slot list, StandingSlots), read as OfPlayer's.
     template <class Held, class Items, class Stacks>
-    [[nodiscard]] static ItemTree OfCorpse(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
-                                           K::EntityId corpse, const Corpse& lying) {
-        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);
+    [[nodiscard]] static ItemTree OfStanding(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
+                                             K::EntityId holder, std::span<const sim::EquipmentSlot> slots) {
+        return Of(rules, held, items, stacks, holder, slots, 0);
     }
     // A container on the ground's tree (definition: the container's, which the rules know), read as OfPlayer's.
     template <class Held, class Items, class Stacks>
@@ -86,6 +108,7 @@ public:
     }
 
     [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
+    [[nodiscard]] const GameRules& Rules() const noexcept { return *rules_; }
     // An item's definition (nullptr: one the rules do not know, as a save may name): the one place the item rules look
     // a definition up. An item the rules do not know has no slots, goes into none and is no ammunition.
     [[nodiscard]] const sim::ItemDefinition* DefinitionOf(const Item& item) const;
@@ -93,7 +116,7 @@ public:
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
-    // A holder's slot list (empty: an item that is no container).
+    // A holder's slot list (empty: an item that is no container, or one that is shut where it is, HoldsIn).
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
@@ -105,8 +128,8 @@ public:
     [[nodiscard]] bool Within(K::EntityId holder, K::EntityId item) const;
     // The places in the one order items are put into them and taken from them (inventory-i4-move declaration 4.4; the
     // user's Q1 B): the root's own slots in their order; then its containers in pre-order -- at each level by slot, a
-    // container's own slots (in its container list's order) before the containers inside it. A container whose
-    // definition the rules do not know has no places; no place an item would go deeper than kMaxCarriedDepth from.
+    // container's own slots (in its container list's order) before the containers inside it. A container with no slots
+    // (SlotsOf) has no places; no place an item would go deeper than kMaxCarriedDepth from.
     [[nodiscard]] std::vector<HeldPlace> Places() const;
     // The items in the places' order.
     [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;

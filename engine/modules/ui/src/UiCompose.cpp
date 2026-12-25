@@ -131,11 +131,10 @@ void AppendEditMarks(const PlacedText& placed, const UiEditing& edit, const std:
             box.height * share.height};
 }
 
-// A quad of the colour named; a name not written draws nothing.
-void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Rect rect, const std::string_view name,
-                const Math::Rect clip) {
-    if (name.empty()) return;
-    drawList.commands.emplace_back(UiQuadDraw{rect, NamedColor(document, name), clip});
+// A quad of the colour; a colour not written draws nothing.
+void AppendFill(UiDrawList& drawList, const Math::Rect rect, const std::optional<UiColor> color, const Math::Rect clip) {
+    if (!color) return;
+    drawList.commands.emplace_back(UiQuadDraw{rect, *color, clip});
 }
 
 // An interactive element's state as drawn, the first that holds (uGUI's Pressed > Selected > Highlighted > Normal).
@@ -148,16 +147,15 @@ enum class DrawnState : std::uint8_t { Normal, Hovered, Focused, Pressed };
     return DrawnState::Normal;
 }
 
-// The background colour of a pressable element in its state. A state not written is the one before it (pressed:
-// focused; focused: normal; hovered: normal), as the reader fills the first two, so a document drawn and the same
-// document written and read again draw alike.
-[[nodiscard]] std::string_view StateColor(const UiElement& element, const DrawnState state) noexcept {
-    const UiButtonColors& colors = element.background;
-    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;
+// The background colour of a pressable element in its state, resolved. A state not written is the one before it
+// (pressed: focused; focused: normal; hovered: normal), as the reader fills the first two, so a document drawn and the
+// same document written and read again draw alike; a state read from a binding falls back the same way.
+[[nodiscard]] std::optional<UiColor> StateColor(const UiStateColors& colors, const DrawnState state) noexcept {
+    const std::optional<UiColor> whenFocused = colors.focused ? colors.focused : colors.normal;
     switch (state) {
-    case DrawnState::Pressed: return colors.pressed.empty() ? whenFocused : colors.pressed;
+    case DrawnState::Pressed: return colors.pressed ? colors.pressed : whenFocused;
     case DrawnState::Focused: return whenFocused;
-    case DrawnState::Hovered: return colors.hovered.empty() ? std::string_view(colors.normal) : colors.hovered;
+    case DrawnState::Hovered: return colors.hovered ? colors.hovered : colors.normal;
     case DrawnState::Normal: break;
     }
     return colors.normal;
@@ -196,12 +194,12 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::Button:
-        AppendFill(context.document, drawList, pixels, StateColor(element, drawn), clipPixels);
+        AppendFill(drawList, pixels, StateColor(reads.background, drawn), clipPixels);
         AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
-        AppendFill(context.document, drawList, pixels, StateColor(element, drawn), clipPixels);
+        AppendFill(drawList, pixels, StateColor(reads.background, drawn), clipPixels);
         const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
         const UiAppearance::Slider& look = context.appearance.slider;
@@ -218,21 +216,21 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
                    context);
         Math::Rect track = Share(pixels, look.track);
         track.height = Math::Max(look.trackMinHeight, track.height);
-        AppendFill(context.document, drawList, track, element.trackColor, clipPixels);
-        AppendFill(context.document, drawList, {track.x, track.y, track.width * ratio, track.height}, element.fillColor,
-                   clipPixels);
+        AppendFill(drawList, track, reads.trackColor, clipPixels);
+        AppendFill(drawList, {track.x, track.y, track.width * ratio, track.height}, reads.fillColor, clipPixels);
         // The thumb is centred on the value and on the track.
         const float thumbWidth = Math::Max(look.thumbMinWidth, pixels.height * look.thumbWidth);
-        AppendFill(context.document, drawList,
+        AppendFill(drawList,
                    {track.x + track.width * ratio - thumbWidth * 0.5F,
                     track.y - track.height * ((look.thumbHeight - 1.0F) * 0.5F), thumbWidth,
                     track.height * look.thumbHeight},
-                   element.thumbColor, clipPixels);
+                   reads.thumbColor, clipPixels);
         break;
     }
     case UiElementType::TextField: {
         const bool editing = edit != nullptr;
-        AppendFill(context.document, drawList, pixels, StateColor(element, StateOf(editing || pressed, focused, laid.hovered)), clipPixels);
+        AppendFill(drawList, pixels, StateColor(reads.background, StateOf(editing || pressed, focused, laid.hovered)),
+                   clipPixels);
         UiColor color = textColor;
         std::string shown;
         if (editing) {
@@ -242,10 +240,10 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
             shown = std::get<std::string>(*reads.value);
             if (shown.empty() && !element.placeholder.empty()) {
                 shown = element.placeholder;
-                if (element.placeholderColor.empty()) {
-                    color.alpha *= context.appearance.textField.placeholderAlpha;
+                if (reads.placeholderColor) {
+                    color = *reads.placeholderColor;
                 } else {
-                    color = NamedColor(context.document, element.placeholderColor);
+                    color.alpha *= context.appearance.textField.placeholderAlpha;
                 }
             }
         }
@@ -285,7 +283,7 @@ UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, const std::span<const
     const Math::Rect viewportRect{0.0F, 0.0F, state.viewport.width, state.viewport.height};
     result.drawList.commands.emplace_back(UiQuadDraw{viewportRect, backdrop->second, viewportRect});
     ComposeContext context{document, state.focused, state.focusVisible, state.activated,
-                           MakeFit(document, state.viewport), appearance, result, text};
+                           FitDesignCanvas(document.designCanvas, state.viewport), appearance, result, text};
     for (const UiLaidOutElement& element : elements) ComposeElement(element, context);
     return result;
 }

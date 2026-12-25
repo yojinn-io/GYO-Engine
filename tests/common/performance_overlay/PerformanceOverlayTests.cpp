@@ -532,6 +532,27 @@ TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and e
     CHECK_MESSAGE((same(glyphs[n - 1], glyphs[n - 2]) && same(glyphs[n - 2], glyphs[n - 3])), "[po-line-ellipsis] no ellipsis");
 }
 
+TEST_CASE("performance_overlay: on a viewport taller than 16:9 its box is in the corner of the viewport, the graph in it") {
+    auto p = Make();
+    K::World& w = Game(*p);
+    w.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1600, 1000}, 1.0F});
+    Frames(*p, 5);
+    const Ui::UiRootState* state = w.Get<Ui::UiRootState>(OverlayRoot(w));
+    REQUIRE(state != nullptr);
+    REQUIRE(state->shown);
+    const std::optional<K::EntityId> box = state->Node("box");
+    REQUIRE(box.has_value());
+    const GYO::Engine::Math::Rect bounds = w.Get<Ui::UiComputedNode>(*box)->boundsPixels;
+    // 8 design units from the top and from the right, at 1.25 pixels a unit.
+    CHECK_MESSAGE(bounds.y == doctest::Approx(10.0), "[po-expand-top] " << bounds.y);
+    CHECK_MESSAGE(1600.0F - (bounds.x + bounds.width) == doctest::Approx(10.0), "[po-expand-top] " << bounds.x + bounds.width);
+    CHECK_MESSAGE(bounds.width == doctest::Approx(240.0 * 1.25), "[po-expand-top] as large as on 16:9");
+    const PO::PerformanceOverlayGraph& graph = *w.Resource<PO::PerformanceOverlayGraph>();
+    REQUIRE(graph.shown);
+    CHECK_MESSAGE(graph.area.x == doctest::Approx(bounds.x + 6.0 * 1.25), "[po-expand-top] the graph " << graph.area.x);
+    CHECK_MESSAGE(graph.area.y == doctest::Approx(bounds.y + 63.0 * 1.25), "[po-expand-top] the graph " << graph.area.y);
+}
+
 TEST_CASE("performance_overlay: a World replaced goes on with the same frame intervals and the same config") {
     auto p = Make();
     Frames(*p, 5);

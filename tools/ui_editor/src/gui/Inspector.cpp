@@ -19,6 +19,14 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 namespace Ui = GYO::Engine::Ui;
 
+const char* ScaleModeText(const Ui::UiScaleMode mode) {
+    switch (mode) {
+    case Ui::UiScaleMode::Fit: return "fit";
+    case Ui::UiScaleMode::Expand: return "expand";
+    }
+    return "";
+}
+
 class InspectorPanel final {
 public:
     explicit InspectorPanel(EditorView& view) : view_(view), s_(view.s), editor_(view.editor) {}
@@ -170,8 +178,9 @@ private:
 
     void DocumentInspector() {
         const UiDocument& document = editor_.Document();
-        ImGui::Text("gyo.ui version %u, design canvas %.0f x %.0f", document.version, document.designCanvas.size.x,
-                    document.designCanvas.size.y);
+        ImGui::Text("gyo.ui version %u, design canvas %.0f x %.0f, %s", document.version, document.designCanvas.size.x,
+                    document.designCanvas.size.y,
+                    ScaleModeText(document.designCanvas.scaleMode));
         ImGui::TextUnformatted("Fonts");
         for (const auto& [alias, file] : document.fonts) {
             FileRow(PathField::OfFont(alias), file, alias.c_str());

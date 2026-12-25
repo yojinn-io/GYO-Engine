@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/audio/AudioFormat.hpp"
+#include "plugins/sdl/Log.hpp"
 
 namespace GYO::Plugins::SDLAudio {
 
@@ -93,6 +94,7 @@ struct AudioDevice::State final {
 Engine::Base::Result<std::unique_ptr<AudioDevice>, AudioOutputFailure> AudioDevice::Open(
     Audio::Mixer& mixer, const AudioDeviceSettings& settings) {
     auto state = std::make_unique<State>(mixer);
+    SDL::ForwardSDLLog();
     // Audio implies SDL's events subsystem, which installs SIGINT and SIGTERM
     // handlers unless told not to: signals belong to the os layer (os.md DI 8),
     // so no sdl* lets SDL take them (sdl.zh-Hant.md, SDL's global state).

@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 5, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 8, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -22,12 +22,20 @@ inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
 // Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
 // a rect's position read from a value source, fit_content and the size limits; version 5, pickable; version 6, a
-// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus.
-inline constexpr std::uint32_t kUiSchemaVersion = 6;
+// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus; version 7, the expand scale
+// mode; version 8, the color type and a colour read from a value source or selected by a list item field, in every
+// colour an element names.
+inline constexpr std::uint32_t kUiSchemaVersion = 8;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
+// How the design canvas is fitted into the viewport; the scale is the same in both, the largest at which the design
+// size fits (Godot's content_scale_aspect keep and expand, scene/main/window.cpp:1399-1429).
 enum class UiScaleMode : std::uint8_t {
+    // The design size, centred: a viewport of another shape has empty bars.
     Fit,
+    // Version 7: the whole viewport. The axis with room to spare is longer than the design size, so anchors reach the
+    // viewport's edges.
+    Expand,
 };
 
 struct UiDesignCanvas final {
@@ -52,6 +60,7 @@ enum class UiScalarType : std::uint8_t {
     Number,
     Boolean,
     Enum,
+    Color, // version 8
 };
 
 enum class UiBindingType : std::uint8_t {
@@ -61,6 +70,7 @@ enum class UiBindingType : std::uint8_t {
     Boolean,
     Enum,
     List,
+    Color, // version 8
 };
 
 struct UiBindingDeclaration final {
@@ -81,6 +91,8 @@ enum class UiValueReferenceKind : std::uint8_t {
 struct UiValueReference final {
     UiValueReferenceKind kind{UiValueReferenceKind::Binding};
     std::string id;
+
+    friend bool operator==(const UiValueReference&, const UiValueReference&) = default;
 };
 
 // A document that does not write a rect, or some of its members, gets these: the element fills its parent (Godot's
@@ -121,20 +133,33 @@ struct UiTextSource final {
     UiNumberFormat format{};
     std::string composeFormat;
     std::map<std::string, UiTextPlaceholder, std::less<>> placeholders;
-    std::string selectionBinding;
+    // What selects: a boolean or enum binding, or from version 8 a boolean list item field (as a colour's selection).
+    UiValueReference selection;
     std::map<std::string, std::string, std::less<>> cases;
 };
 
+// Where a colour an element names comes from: one of a colour in the document's colors, one of them selected by a
+// boolean or enum (a binding, or from version 8 a boolean list item field), or (version 8) a value source of type
+// color. One source per colour, so a colour is never both written and read.
 enum class UiColorSourceKind : std::uint8_t {
     Color,
     Select,
+    Value, // version 8
 };
 
 struct UiColorSource final {
     UiColorSourceKind kind{UiColorSourceKind::Color};
-    std::string color;
-    std::string selectionBinding;
-    std::map<std::string, std::string, std::less<>> cases;
+    // Each member is initialized, so a source built by naming only its kind's members (UiColorSource{.color = ...})
+    // leaves the others empty without GCC's -Wmissing-field-initializers.
+    // Color: a name in the document's colors.
+    std::string color{};
+    // Select: what selects the case (a list item field from version 8), and the colour name of each case.
+    UiValueReference selection{};
+    std::map<std::string, std::string, std::less<>> cases{};
+    // Value: the binding or list item field the colour is read from.
+    UiValueReference value{};
+
+    friend bool operator==(const UiColorSource&, const UiColorSource&) = default;
 };
 
 struct UiTextStyle final {
@@ -151,16 +176,16 @@ struct UiTextStyle final {
     std::optional<UiLineBreak> lineBreak;
 };
 
-// A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's
-// colors; an empty name: not written. A fill not written is not drawn; a placeholder's colour not written is its text
-// colour at 0.6 of its alpha.
+// The colours of a pressable element's background (these, a slider's track, fill and thumb, a placeholder's) are
+// written as a name in the document's colors, or from version 8 as a selection or a value source; none: not written.
+// A fill not written is not drawn; a placeholder's colour not written is its text colour at 0.6 of its alpha.
 struct UiButtonColors final {
-    std::string normal;
-    std::string focused;
-    std::string pressed;
+    std::optional<UiColorSource> normal;
+    std::optional<UiColorSource> focused;
+    std::optional<UiColorSource> pressed;
     // Version 6: under the pointer. Not filled when not written (a version 5 document written back stays one); drawn
     // as normal then.
-    std::string hovered;
+    std::optional<UiColorSource> hovered;
 };
 
 // When a button acts on the pointer (version 6): on the press, or on the release over the button it was pressed on
@@ -223,9 +248,9 @@ struct UiElement final {
     double maximum{1.0};
     double step{0.1};
     UiNumberFormat valueFormat{};
-    std::string trackColor;
-    std::string fillColor;
-    std::string thumbColor;
+    std::optional<UiColorSource> trackColor;
+    std::optional<UiColorSource> fillColor;
+    std::optional<UiColorSource> thumbColor;
 
     // fixed_step_list
     std::size_t maxItems{};
@@ -236,7 +261,7 @@ struct UiElement final {
     // length counts code points.
     std::size_t maxLength{};
     std::string placeholder;
-    std::string placeholderColor;
+    std::optional<UiColorSource> placeholderColor;
 };
 
 struct UiCanvas final {
@@ -254,7 +279,8 @@ struct UiCanvas final {
 struct UiDocument final {
     // Written back as is; a document built in code stays version 1 unless it
     // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
-    // fit_content or a size limit: 4).
+    // fit_content or a size limit: 4; the expand scale mode: 7; the color type, a colour's value source or list item
+    // field selection, or a selection or value source in a colour written as a name before: 8).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;

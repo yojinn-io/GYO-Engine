@@ -12,9 +12,11 @@ std::optional<MovementAbility> ParseMovementAbility(const std::string_view chara
         const auto document = data::ParseDocument(characterText);
         const auto character = data::AsObject(document.Root(), "the character");
         MovementAbility ability;
-        if (!data::HasMember(character, "movement")) return ability;
         const auto json = data::AsObject(data::Member(character, "movement"), "movement");
-        data::OnlyMembers(json, {"movement_speed", "crouch_speed_scale", "jump_speed", "sprint_speed_scale"}, "movement");
+        data::OnlyMembers(json, {"mode", "movement_speed", "crouch_speed_scale", "jump_speed", "sprint_speed_scale"}, "movement");
+        if (const std::string mode = data::String(data::Member(json, "mode"), "mode"); mode != "walk") {
+            throw std::runtime_error("movement has no mode '" + mode + "'");
+        }
         ability.movementSpeed = data::PositiveOr(json, "movement_speed", ability.movementSpeed);
         ability.crouchSpeedScale = data::PositiveOr(json, "crouch_speed_scale", ability.crouchSpeedScale);
         ability.jumpSpeed = data::PositiveOr(json, "jump_speed", ability.jumpSpeed);

@@ -2,6 +2,7 @@
 
 #include "voxel_map_editor/ChunkedMap.hpp"
 #include "voxel_map_editor/GoxImport.hpp"
+#include "voxel_map_editor/NavBake.hpp"
 #include "voxel_map_editor/Synthetic.hpp"
 #include "voxel_map_editor/Tools.hpp"
 
@@ -460,6 +461,69 @@ Reply VerifyMapFiles(VoxelDocument&, const Shell::Arguments& arguments) {
     });
 }
 
+NavInputs NavInputsOf(const Shell::Arguments& arguments) {
+    return {std::string(arguments.String("map_dir")), std::string(arguments.String("settings")),
+            std::string(arguments.String("bodies"))};
+}
+
+std::string NoteLines(const std::vector<std::string>& notes) {
+    std::string text;
+    for (const std::string& note : notes) text += "note: " + note + "\n";
+    return text;
+}
+
+void WriteNotes(Json::Writer& writer, const std::vector<std::string>& notes) {
+    writer.Key("notes");
+    writer.BeginArray();
+    for (const std::string& note : notes) writer.String(note);
+    writer.EndArray();
+}
+
+Reply BakeNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto source = ReadNavSource(NavInputsOf(arguments));
+    if (!source) return Base::Err(source.error());
+    const auto baked = BakeNav(*source);
+    if (!baked) return Base::Err(baked.error());
+    const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
+    const auto removed = SaveNav(directory, *baked);
+    if (!removed) return Base::Err(removed.error());
+    const std::size_t bytes = baked->index.size() + baked->tile.size();
+    std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
+                       std::to_string(baked->floors) + " floors, " +
+                       std::to_string(baked->vertices) + " vertices, " + std::to_string(bytes) + " bytes, " +
+                       std::to_string(static_cast<long long>(MillisecondsSince(start))) + " ms\n" + NoteLines(baked->notes);
+    for (const std::string& tile : *removed) text += "removed " + directory + "/" + tile + "\n";
+    return Answer(text, [&](Json::Writer& writer) {
+        writer.Key("polygons");
+        writer.Uint(baked->polygons);
+        writer.Key("floors");
+        writer.Uint(baked->floors);
+        writer.Key("vertices");
+        writer.Uint(baked->vertices);
+        writer.Key("bytes");
+        writer.Uint(bytes);
+        WriteNotes(writer, baked->notes);
+    });
+}
+
+// Out of date is an answer, not an error: data says same false, as verify_map's.
+Reply VerifyNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
+    const auto source = ReadNavSource(NavInputsOf(arguments));
+    if (!source) return Base::Err(source.error());
+    const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
+    const auto state = CheckNav(directory, *source);
+    if (!state) return Base::Err(state.error());
+    std::string text = state->stale.empty() ? "up to date: " + directory + "\n" : "out of date: " + directory + "\n";
+    for (const std::string& reason : state->stale) text += "  " + reason + "\n";
+    text += NoteLines(state->notes);
+    return Answer(std::move(text), [&](Json::Writer& writer) {
+        writer.Key("same");
+        writer.Bool(state->stale.empty());
+        WriteNotes(writer, state->notes);
+    });
+}
+
 Reply InspectGrid(VoxelDocument&, const Shell::Arguments& arguments) {
     const std::string path(arguments.String("grid"));
     auto bytes = ReadFile(path, kMaxFileBytes);
@@ -662,6 +726,20 @@ void AddOperations(OperationTable& table) {
                .parameters = {Positional("grid", "The gyo.voxel_grid file"), Positional("map_dir", "The map folder")},
                .effect = Effect::ReadOnly},
               &handlers::VerifyMapFiles);
+    const std::vector<Shell::Parameter> nav{Positional("map_dir", "The map folder"),
+                                            Positional("settings", "The map's navigation settings"),
+                                            Positional("bodies", "The game's body table"),
+                                            Positional("nav_dir", "The navigation folder, one folder a body")};
+    table.Add({.name = "voxel.bake_nav",
+               .description = "Bake where a body can walk on a map into navigation data.",
+               .parameters = nav,
+               .effect = Effect::WritesOutside},
+              &handlers::BakeNavFiles);
+    table.Add({.name = "voxel.verify_nav",
+               .description = "Check that navigation data is of this map, these settings and this version of the tool.",
+               .parameters = nav,
+               .effect = Effect::ReadOnly},
+              &handlers::VerifyNavFiles);
     table.Add({.name = "voxel.inspect_grid",
                .description = "Summarize a grid file.",
                .parameters = {Positional("grid", "The gyo.voxel_grid file")},
@@ -706,6 +784,8 @@ std::string_view OperationForCommand(const std::string_view command) {
     if (command == "inspect-map") return "voxel.inspect_map";
     if (command == "import-boxes") return "voxel.import_boxes";
     if (command == "import-gox") return "voxel.import_gox_file";
+    if (command == "bake-nav") return "voxel.bake_nav";
+    if (command == "verify-nav") return "voxel.verify_nav";
     if (command == "synthesize") return "voxel.synthesize";
     return {};
 }
