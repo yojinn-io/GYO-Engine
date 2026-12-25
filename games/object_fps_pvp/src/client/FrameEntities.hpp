@@ -30,6 +30,7 @@ inline constexpr GYO::Kernel::EntityId kSkipText = 3'000'025;         // ... its
 inline constexpr GYO::Kernel::EntityId kCardInfo1 = 3'000'026;        // the focus card's info lines
 inline constexpr GYO::Kernel::EntityId kCardInfo2 = 3'000'027;
 inline constexpr GYO::Kernel::EntityId kRoundTimeText = 3'000'028;    // the time left before the leg's limit
+inline constexpr GYO::Kernel::EntityId kHoldRing = 3'000'029;         // the interaction key's hold, around the crosshair
 // The focus card's lines from the top: its action, then its info lines.
 inline constexpr std::array<GYO::Kernel::EntityId, 3> kCardLines{kCardAction, kCardInfo1, kCardInfo2};
 

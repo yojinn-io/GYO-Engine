@@ -215,6 +215,10 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         [[nodiscard]] bool Over(const Box& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
     };
     const auto boxOf = [](const Ui::UiElement& e) { return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y}; };
+    const auto bar = std::ranges::find(parsed->canvases[0].children, "inv_search_bar_list", &Ui::UiElement::id);
+    REQUIRE((bar != parsed->canvases[0].children.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));
+    CHECK_MESSAGE((bar->itemStep.x == bar->itemTemplate[0].rect.sizeDelta.x && 100.0F * bar->itemStep.x == bar->rect.sizeDelta.x),
+                  "[pvp-open-bar] a hundred parts side by side fill it");
     std::vector<Box> panels;
     std::vector<const Ui::UiElement*> lists;
     std::vector<const Ui::UiElement*> carried;  // of the lists, those of the carried part
@@ -223,7 +227,8 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     std::vector<Box> titles;
     for (const Ui::UiElement& element : parsed->canvases[0].children) {
         if (element.id == "inv_left" || element.id == "inv_right") panels.push_back(boxOf(element));
-        if (element.type == Ui::UiElementType::FixedStepList) lists.push_back(&element);
+        // The lists of cells (the search's bar is one of parts).
+        if (element.type == Ui::UiElementType::FixedStepList && PC::InventoryListOf(element.binding)) lists.push_back(&element);
         for (const Ui::UiElement& child : element.children) {
             if (element.id == "inv_corpse") titles.push_back({boxOf(element).x + boxOf(child).x, boxOf(element).y + boxOf(child).y, boxOf(child).w, boxOf(child).h});
         }
@@ -352,14 +357,18 @@ TEST_CASE("client: inventory: the item of a row is followed to the slot it went 
     CHECK_MESSAGE(!PC::RowNow(inventory, PC::InventoryRow{5, 1, other}), "[pvp-invui-follow] another item there now");
 }
 
-TEST_CASE("client: inventory: the search's progress goes from the next item's start to it; nothing left, none; the Match's tick less half the round trip") {
+TEST_CASE("client: inventory: the search's progress goes through all of the holder's items; nothing left, none; the Match's tick less half the round trip") {
     // A search of 30 steps an item, the next at 130.
-    const PW::Searching searching{5, 130};
+    const PW::Searching searching{5, 130, 0, 1};
     CHECK_MESSAGE(PC::SearchProgress(searching, 30, 100.0) == std::optional<double>{0.0}, "[pvp-i4u-search-progress] at its start");
     CHECK_MESSAGE(PC::SearchProgress(searching, 30, 115.0) == std::optional<double>{0.5}, "[pvp-i4u-search-progress] halfway");
     CHECK_MESSAGE(PC::SearchProgress(searching, 30, 90.0) == std::optional<double>{0.0}, "[pvp-i4u-search-progress] before (the first item's too): 0");
     CHECK_MESSAGE(PC::SearchProgress(searching, 30, 140.0) == std::optional<double>{1.0}, "[pvp-i4u-search-progress] past: 1");
     CHECK_MESSAGE(!PC::SearchProgress(PW::Searching{5, 0}, 30, 115.0), "[pvp-i4u-search-progress] nothing left to reveal");
+    // Of a whole holder: three found, two left, the next halfway.
+    CHECK_MESSAGE(PC::SearchProgress(PW::Searching{5, 130, 3, 2}, 30, 115.0) == std::optional<double>{0.7}, "[pvp-open-progress] of all there are");
+    CHECK_MESSAGE(PC::SearchProgress(PW::Searching{5, 130, 3, 2}, 30, 130.0) == PC::SearchProgress(PW::Searching{5, 160, 4, 1}, 30, 130.0),
+                  "[pvp-open-progress] found as its time is up: no jump");
     CHECK_MESSAGE(!PC::SearchProgress(PW::Searching{}, 30, 115.0), "[pvp-i4u-search-progress] not searching");
     PC::ClientView local;
     local.tick = 120;
@@ -477,12 +486,14 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindings.Find("inv_no_pack") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-binding-tree] no pack worn");
     CHECK_MESSAGE(*bindings.Find("inv_pack_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-open-no-pack] nothing opened: the pack's part, to say so");
     CHECK_MESSAGE(*bindings.Find("inv_opened_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-i4u-search-column] not searching");
-    inventory.searching = PW::Searching{5, 130};
+    inventory.searching = PW::Searching{5, 130, 0, 1};
     inventory.searched = {PC::InventoryRegionSnapshot{5, Item(5, "バックパック", std::nullopt), {{5, 1, "pack_1", Item(6, "釘", 20)}}}};
     bindings = bindingsAt(115.0);
     CHECK_MESSAGE(*bindings.Find("inv_opened_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-search-column]");
     CHECK_MESSAGE(*bindings.Find("inv_search_running") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-search-progress]");
     CHECK_MESSAGE(*bindings.Find("inv_search_percent") == GYO::Engine::Ui::UiBindingValue{std::int64_t{50}}, "[pvp-i4u-search-progress]");
+    const auto parts = [](const GYO::Engine::Ui::UiBindings& of) { return std::get<GYO::Engine::Ui::UiList>(*of.Find("inv_search_bar")).items; };
+    REQUIRE_MESSAGE(parts(bindings).size() == 50U, "[pvp-open-bar] a part for each percent");
     CHECK_MESSAGE(*bindings.Find("inv_page") == GYO::Engine::Ui::UiBindingValue{std::string("ground")}, "[pvp-corpse-parts] a container on the ground");
     CHECK_MESSAGE(*bindings.Find("inv_wear_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-wear-cell] the player has no such slot here");
     inventory.corpse = true;
@@ -522,8 +533,23 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     const GYO::Engine::Ui::UiBindings bare = PC::InventoryBindings(inventory, PC::CellsOf(inventory, lines, std::nullopt, {}), lines, kStep, 0.5, 115.0);
     CHECK_MESSAGE(*bare.Find("inv_placed") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-stash-no-layout]");
     inventory.searched = {Filled(5, 1)};
-    inventory.searching.next = 0;
+    // While something is left, a slot that shows nothing may hold it: not told from a free one but marked; then free.
+    const auto unknown = [&](const std::size_t cell) {
+        const GYO::Engine::Ui::UiList list = PC::CellsOf(inventory, lines, ShippedLayout(), {}).Of(PC::InventoryList::Opened).list;
+        REQUIRE(cell < list.items.size());
+        return list.items[cell].fields.at("unknown") == GYO::Engine::Ui::UiScalarValue{true};
+    };
+    inventory.searched = {PC::InventoryRegionSnapshot{5, std::nullopt, {{5, 1, "pack_1", Item(6, "釘", 20)}, {5, 2, "pack_2", std::nullopt}}}};
+    CHECK_MESSAGE(!unknown(0), "[pvp-open-unknown] what is found is shown");
+    CHECK_MESSAGE(unknown(1), "[pvp-open-unknown] not searched yet");
+    inventory.stash = true;
+    CHECK_MESSAGE(!unknown(1), "[pvp-open-unknown] nothing of the stash is hidden");
+    inventory.stash = false;
+    inventory.searching = PW::Searching{5, 0, 1, 0};
+    CHECK_MESSAGE(!unknown(1), "[pvp-open-unknown] all found: it is free");
+    inventory.searched = {Filled(5, 1)};
     bindings = bindingsAt(115.0);
+    CHECK_MESSAGE(parts(bindings).empty(), "[pvp-open-bar] no part");
     CHECK_MESSAGE(*bindings.Find("inv_search_running") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-i4u-search-progress] all revealed: no progress");
     CHECK_MESSAGE(*bindings.Find("inv_opened_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-search-column] the column stays");
 }

@@ -168,7 +168,11 @@ void BuildDoorView(O::WorldSetup& setup) {
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
     // The focus: another target's card is not this one's.
     FocusCard& card = *world.ResourceMut<FocusCard>();
-    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};
+    if (card.target != snapshot.focus) {
+        card.target = snapshot.focus;
+        card.action.clear();
+        card.info.clear();
+    }
     ClientDoors& doors = *world.ResourceMut<ClientDoors>();
     std::set<K::EntityId> pictured;
     for (const DoorSnapshot& door : snapshot.doors) {

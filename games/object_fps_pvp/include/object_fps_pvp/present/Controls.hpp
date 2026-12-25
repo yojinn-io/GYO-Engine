@@ -1,5 +1,7 @@
 #pragma once
 
+#include "object_fps_pvp/present/InteractHold.hpp"
+
 #include "engine/math/linear/Vec2.hpp"
 
 #include <cstdint>
@@ -15,10 +17,11 @@ namespace object_fps_pvp::present {
 // pointer (RequestPointer), taken as soon as the frame lets it. Tab is not the controls': it opens the inventory, a
 // page whose box has the pointer (inventory-i4-ui declaration 4.1).
 
-// controls/controls.json (version 1): how long the holster key is held before the player holsters (seconds, positive).
-// Only the Client reads it; the rules of a step do not see it.
+// controls/controls.json (version 2): how long the holster key is held before the player holsters, and the interaction key's
+// hold at a container on the ground (seconds, positive). Only the Client reads it; the rules of a step do not see it.
 struct ControlsSettings final {
     double holsterHoldSeconds = 0.0;
+    InteractHoldSettings interact;
 };
 
 // Parses controls/controls.json; nullopt with an error otherwise.
@@ -39,6 +42,7 @@ struct ControlsFrame final {
     bool jump = false;
     bool reload = false;
     bool interact = false;
+    bool pickUp = false;  // the interaction key held long enough (InteractHold)
     bool drop = false;  // the item in hand to the ground (inventory-i4-move declaration 4.7)
     // The equipment slot a number key asks for this frame (1 to 9; 0: none).
     std::uint8_t select = 0;
@@ -75,6 +79,7 @@ struct StepInput final {
     bool fireHeld = false;
     bool reload = false;
     bool interact = false;
+    bool pickUp = false;
     // Not a PlayerInput's press: the Client asks the authority to drop the item in hand (an ItemRequest).
     bool drop = false;
     // The holster key was held long enough (ControlsSettings) since the last step took the presses.
@@ -91,12 +96,15 @@ struct StepInput final {
     bool readyToGo = false;
     // Not the player's: the presses of E at a way out so far (this step's too), for the Client's own answer; not sent.
     std::uint32_t exitsAsked = 0;
+    // Not the player's: how often a search was to stop so far. The step that takes a new one sends kPressStopSearch,
+    // whatever else it drops (a locked player's page closes too).
+    std::uint32_t stopsAsked = 0;
 
-    // The presses (jump, fire, reload, interact, drop, holster, select) each go to one step only; these are the one list of them.
+    // The presses (jump, fire, reload, interact, pickUp, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
     // newer select wins, none keeps this one's).
     void ClearPresses() noexcept {
-        jump = fire = reload = interact = drop = holster = false;
+        jump = fire = reload = interact = pickUp = drop = holster = false;
         select = 0;
     }
     void AddPresses(const StepInput& newer) noexcept {
@@ -104,6 +112,7 @@ struct StepInput final {
         fire = fire || newer.fire;
         reload = reload || newer.reload;
         interact = interact || newer.interact;
+        pickUp = pickUp || newer.pickUp;
         drop = drop || newer.drop;
         holster = holster || newer.holster;
         if (newer.select != 0) select = newer.select;
@@ -134,6 +143,8 @@ public:
     [[nodiscard]] StepInput Take() noexcept;
 
     [[nodiscard]] bool Captured() const noexcept { return captured_; }
+    // Whether this frame's keys are the game's: it has the pointer and nothing in the frame takes it away.
+    [[nodiscard]] bool TakesKeys(const ControlsFrame& frame) const noexcept;
     [[nodiscard]] float Yaw() const noexcept { return yaw_; }
     [[nodiscard]] float Pitch() const noexcept { return pitch_; }
 
