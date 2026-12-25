@@ -161,7 +161,8 @@ std::vector<RoundItem> Without(std::vector<RoundItem> items, const std::vector<R
 RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim, const PW::RoundResult result, std::string title) {
     RoundSummary round{.title = std::move(title), .deaths = sim.deaths, .record = "記録しません"};
     if (sim.report) {
-        round.cause = sim.report->cause;
+        // A failed round's: the report of one that goes on is what it would be if it failed now.
+        if (result == PW::RoundResult::Failed) round.cause = sim.report->cause;
         round.seconds = sim.report->seconds;
         round.playersKilled = sim.report->playersKilled;
     }
@@ -483,8 +484,8 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // nothing; an expedition without a safehouse, or a Match reached by its address (it has no expedition); a write that
 // failed (the room is kept: the entry stays in the save, and the next start's ResumeMatch asks the Match again).
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
-                            K::Res<LeaveState> leave, K::Query<K::Read<PW::PlayerName>> names, K::ResMut<GatewayClient> gateway,
-                            K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
+                            K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
+                            K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
     // On a stage that takes nothing the Match settles the player with no request: the game is over, nothing written.
     if (!origin->takesCarried) {
@@ -511,7 +512,6 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .cause = out.report.cause, .seconds = out.report.seconds,
                        .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->carried),
                        .deaths = deaths->count, .record = "記録しました", .recorded = true};
-    if (const PW::PlayerName* name = names.Get<PW::PlayerName>(sim->ownPlayer)) round.player = name->text;
     std::string status = RoundStatus(round);
     request->next = GoOnAlone(*origin, home, std::move(status), std::move(round));
     return {};

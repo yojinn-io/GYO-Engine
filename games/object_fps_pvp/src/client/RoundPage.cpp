@@ -44,8 +44,8 @@ const Ui::UiElement* FindElement(const std::vector<Ui::UiElement>& elements, con
 }
 
 // The rows the page's list shows, as its document says (max_items; 1: the document has no such list).
-std::size_t PageRows(const Ui::UiAsset* asset) {
-    const Ui::UiCanvas* canvas = asset != nullptr ? Ui::FindCanvas(*asset->document, kCanvas) : nullptr;
+std::size_t PageRows(const Ui::UiAsset& asset) {
+    const Ui::UiCanvas* canvas = Ui::FindCanvas(*asset.document, kCanvas);
     const Ui::UiElement* list = canvas != nullptr ? FindElement(canvas->children, kList) : nullptr;
     return list != nullptr ? std::max<std::size_t>(list->maxItems, 1) : 1;
 }
@@ -79,10 +79,17 @@ void SetPage(Ui::UiBindings& bindings, const ReturnedRound& shown, const std::ve
 }
 
 // GamePage.Enter.Round: the page, once (the round is taken).
-K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules> rules, K::ResMut<ReturnedRound> returned, OverlayRoots roots) {
+K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules> rules, K::ResMut<ReturnedRound> returned, K::ResMut<GamePageRequest> page,
+                           OverlayRoots roots) {
     if (!returned.Read().round) return {};
     ReturnedRound& shown = returned.Get();
-    shown.pageRows = PageRows(assets->Get(shown.document));
+    const Ui::UiAsset* document = assets->Get(shown.document);
+    // It did not load (the game waited for it): nothing would be there to read or to close.
+    if (document == nullptr) {
+        page->Request(GamePage::Playing);
+        return {};
+    }
+    shown.pageRows = PageRows(*document);
     RoundSummary round = *std::exchange(shown.round, std::nullopt);
     shown.items = std::move(round.items);
     std::uint64_t pieces = 0;
@@ -92,7 +99,7 @@ K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules
     bindings.Set("round_cause", CauseName(round.cause));
     bindings.Set("round_time", present::PlayedText(round.seconds));
     bindings.Set("round_players", std::to_string(round.playersKilled));
-    bindings.Set("round_player", round.player);
+    bindings.Set("round_player", shown.player);
     bindings.Set("round_items_count", std::to_string(pieces) + " 個");
     SetPage(bindings, shown, rules->items);
     // Written, a failed round says what that means for the player; not written, any round says why.
@@ -136,8 +143,8 @@ void BuildRoundPage(O::WorldSetup& setup) {
     BuildRoundFigure(setup);
 }
 
-void PrepareRoundPage(K::World& world, std::optional<RoundSummary> round) {
-    ReturnedRound returned{std::move(round)};
+void PrepareRoundPage(K::World& world, std::optional<RoundSummary> round, std::string player) {
+    ReturnedRound returned{.round = std::move(round), .player = std::move(player)};
     // Only a game come back to from a round has the page: another asks for nothing and waits for nothing.
     if (returned.round) {
         returned.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(GYO::Engine::Asset::AssetId("object_fps_pvp.ui.result"));

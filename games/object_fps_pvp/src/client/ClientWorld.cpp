@@ -3069,10 +3069,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             origin.extraction = origin.extraction || object.kind == PW::kExtractsKind;
         }
     }
-    setup.Prepare([options, port, origin, change, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, change, user, played, tables, player = start->name](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        PrepareRoundPage(world, change.round);
+        PrepareRoundPage(world, change.round, player);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});

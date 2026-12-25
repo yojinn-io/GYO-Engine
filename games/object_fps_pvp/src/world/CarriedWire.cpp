@@ -110,7 +110,7 @@ void WriteReport(N::NetWriter& w, const RoundReport& report) {
 }
 bool ReadReport(N::NetReader& r, RoundReport& report) {
     std::uint8_t cause = 0;
-    if (!r.Value(cause) || cause > static_cast<std::uint8_t>(RoundCause::GaveUp)) return false;
+    if (!r.Value(cause) || cause > static_cast<std::uint8_t>(RoundCause::TimeUp)) return false;  // none is given up at a Match
     report.cause = static_cast<RoundCause>(cause);
     return r.Value(report.seconds) && r.Value(report.playersKilled) && ReadItems(r, report.lost);
 }

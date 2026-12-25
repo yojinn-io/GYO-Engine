@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 
 #include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/GroundItems.hpp"
 #include "world/ItemStates.hpp"
 #include "world/Wielding.hpp"
 
@@ -21,8 +22,9 @@ RoundReport ReportRound(const RoundResult result, const RoundOver* over, const P
     report.playersKilled = tally.playersKilled;
     std::uint64_t end = over != nullptr ? over->tick : now;
     if (result == RoundResult::Failed) {
-        // Dead is dead, though the time limit came during its wait: the player saw itself die.
-        const bool dead = combat.life == sim::LifeState::Dead;
+        // Dead is dead, though the time limit came during its wait: the player saw itself die. A death in a step after
+        // the round was over (a frame may run several) is none of the round's.
+        const bool dead = combat.life == sim::LifeState::Dead && combat.lifeTick <= end;
         report.cause = dead ? RoundCause::Died : RoundCause::TimeUp;
         report.lost = dead ? tally.carriedAtDeath : std::move(carried);
         if (dead) end = combat.lifeTick;
@@ -56,9 +58,10 @@ K::SystemResult TallyRounds(K::Query<K::Read<PlayerCombat>, K::Read<HitLog>> pla
 void RegisterRoundReport(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Component<RoundTally>({.name = "RoundTally"});
-    // A step run again would count its deaths again.
+    // Before the dead's items go to a corpse. A step run again would count its deaths again.
     K::SystemOptions tally = FixedSystem(std::string(TallyRoundsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {JudgeShotsSystem{}},
                                          Networked(setup));
+    tally.mounts.front().before = {ItemMoveSet{}};
     GYO::Engine::Rollback::RollbackEntry(setup).SkipDuringResimulation(tally);
     r.AddSystem<&TallyRounds>(std::move(tally));
 }

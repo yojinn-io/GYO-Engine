@@ -9,6 +9,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -11974,7 +11975,13 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     REQUIRE(FramesUntil(setup, [&] { return setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Dead; }, 60));
-    CheckNothingOut(setup, path, 1, "撤離できませんでした", "died");
+    SUBCASE("it waits for the round to end") { CheckNothingOut(setup, path, 1, "撤離できませんでした", "died"); }
+    SUBCASE("it gives the round up as it lies dead: it died all the same") {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 100));
+        setup.Press(I::KeyCode::Enter);
+        CheckNothingOut(setup, path, 1, "撤離せずに戻りました", "died");
+    }
 }
 
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
@@ -12037,8 +12044,9 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     }
     PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
     back.round = round;
-    Setup setup(1, 4, 0, back, directory.Utf8());
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
     HomeWithBox(setup);
+    CHECK_MESSAGE(setup.Binding("round_player") == "小林", "[pvp-result-name] " << setup.Binding("round_player"));
     CHECK_MESSAGE(Paged(setup), "[pvp-extract-box-pages] the pager is shown");
     CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
     std::vector<std::string> seen;
@@ -12052,7 +12060,8 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     }
     CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
     CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] past the last, the first again");
-    // ▲, two on from ▼ (past the last button, the first again): from the first page, the last.
+    // ▲, three on from ▼ (Esc's button, past the last the first again): from the first page, the last.
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
@@ -12117,8 +12126,6 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     FakeGateway gateway;
     gateway.Hold("POST", "/v1/rooms/3/leave");
     auto setup = RoomGame(directory, gateway.Address());
-    const auto* named = GameWorld(*setup->match).Get<PW::PlayerName>(PlayerOf(GameWorld(*setup->match), 1));
-    const std::string name = named != nullptr ? named->text : std::string();
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-extract-survival-home]");
     REQUIRE_MESSAGE(OnSafehouse(*setup), "[pvp-extract-survival-home] " << setup->Screen().status);
@@ -12131,7 +12138,6 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     CHECK_MESSAGE(setup->Binding("round_cause") == "extracted", "[pvp-extract-survival-box] " << setup->Binding("round_cause"));
     CHECK_MESSAGE(setup->Binding("round_record") == "記録しました", "[pvp-extract-survival-box] " << setup->Binding("round_record"));
     CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-survival-box] what the save was written with");
-    CHECK_MESSAGE(setup->Binding("round_player") == name, "[pvp-result-name] " << setup->Binding("round_player"));
     PlayHome(*setup);
     CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
     gateway.Release();
@@ -12352,8 +12358,15 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     TempDirectory directory;
     auto setup = RoomGame(directory);
     K::World& match = GameWorld(*setup->match);
+    // Played for some seconds, then dead for one: only the first count.
+    setup->Frames(130);
     match.GetMut<PW::PlayerBody>(PlayerOf(match, 1))->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     setup->Frames(60);
+    const std::uint64_t started = match.Resource<PW::MatchInfo>()->startTick;
+    const auto* dead = match.Get<PW::PlayerCombat>(PlayerOf(match, 1));
+    REQUIRE(dead->life == sim::LifeState::Dead);
+    const std::string played = object_fps_pvp::present::PlayedText(static_cast<std::uint32_t>((dead->lifeTick - started) / 64));
+    REQUIRE(played != "00:00");
     GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
     HomeWithBox(*setup);
     const PC::PlayerSave save = ReadBack(directory);
@@ -12362,6 +12375,7 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
     CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした（死亡 1 回）。記録しました", "[pvp-extract-survival-failed] " << setup->Screen().status);
     CHECK_MESSAGE(setup->Binding("round_cause") == "died", "[pvp-extract-survival-failed] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(setup->Binding("round_time") == played, "[pvp-result-time] " << setup->Binding("round_time") << ", not " << played);
     CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-result-lost-multi] all it had as it died is gone");
     CHECK_MESSAGE(!SaysKept(*setup), "[pvp-result-kept] handed in, it is lost");
     PlayHome(*setup);

@@ -14,15 +14,18 @@
   "default_font": "ui",
   "colors": {
     "clear": "#00000000",
-    "text": "#F4F8FCFF",
-    "muted": "#B4C2D0FF",
-    "line": "#6A7B8CFF",
-    "accent": "#F2A154FF",
+    "text": "#EAF1FAFF",
+    "muted": "#B9C9D8FF",
+    "line": "#5B7288FF",
+    "accent": "#F0894FFF",
     "good": "#92E3B4FF",
-    "bad": "#F2A154FF",
-    "button": "#152430FF",
-    "focused": "#2B4159FF",
-    "pressed": "#3A556FFF"
+    "bad": "#F0894FFF",
+    "bar": "#1A2B42FF",
+    "lit": "#FFFFFF33",
+    "primary": "#C84B11FF",
+    "primary_focused": "#DB5A1DFF",
+    "primary_pressed": "#A93D0BFF",
+    "primary_text": "#FFFFFFFF"
   },
   "actions": [
     {
@@ -126,9 +129,39 @@
       "focus_order": [
         "round_close",
         "round_prev",
-        "round_next"
+        "round_next",
+        "round_esc"
       ],
       "children": [
+        {
+          "type": "panel",
+          "id": "round_bar",
+          "rect": {
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              -80
+            ],
+            "size_delta": [
+              0,
+              80
+            ]
+          },
+          "color": {
+            "color": "bar"
+          }
+        },
         {
           "type": "container",
           "id": "round_stage",
@@ -183,7 +216,7 @@
               "text": {
                 "literal": "戦闘報告"
               },
-              "point_size": 40,
+              "point_size": 38,
               "text_color": {
                 "color": "text"
               },
@@ -1045,10 +1078,10 @@
                   "vertical_align": "center",
                   "action": "pvp.round_prev",
                   "background": {
-                    "normal": "button",
-                    "focused": "focused",
-                    "pressed": "pressed",
-                    "hovered": "focused"
+                    "normal": "clear",
+                    "focused": "lit",
+                    "pressed": "lit",
+                    "hovered": "lit"
                   }
                 },
                 {
@@ -1122,10 +1155,10 @@
                   "vertical_align": "center",
                   "action": "pvp.round_next",
                   "background": {
-                    "normal": "button",
-                    "focused": "focused",
-                    "pressed": "pressed",
-                    "hovered": "focused"
+                    "normal": "clear",
+                    "focused": "lit",
+                    "pressed": "lit",
+                    "hovered": "lit"
                   }
                 }
               ]
@@ -1181,7 +1214,7 @@
                 ],
                 "size_delta": [
                   528,
-                  44
+                  84
                 ]
               },
               "text": {
@@ -1198,8 +1231,7 @@
                 }
               },
               "horizontal_align": "right",
-              "vertical_align": "center",
-              "text_overflow": "ellipsis"
+              "vertical_align": "top"
             },
             {
               "type": "text",
@@ -1241,7 +1273,7 @@
             },
             {
               "type": "panel",
-              "id": "round_foot_line",
+              "id": "round_esc_edge",
               "rect": {
                 "anchor_min": [
                   0,
@@ -1257,20 +1289,20 @@
                 ],
                 "position": [
                   80,
-                  -166
+                  -60
                 ],
                 "size_delta": [
-                  1760,
-                  2
+                  72,
+                  40
                 ]
               },
               "color": {
-                "color": "line"
+                "color": "text"
               }
             },
             {
               "type": "panel",
-              "id": "round_close_edge",
+              "id": "round_esc_key",
               "rect": {
                 "anchor_min": [
                   0,
@@ -1285,16 +1317,128 @@
                   0
                 ],
                 "position": [
-                  1488,
-                  -138
+                  81,
+                  -59
                 ],
                 "size_delta": [
-                  352,
-                  92
+                  70,
+                  38
                 ]
               },
               "color": {
-                "color": "line"
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_esc_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  80,
+                  -60
+                ],
+                "size_delta": [
+                  72,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Esc"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_esc_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  164,
+                  -66
+                ],
+                "size_delta": [
+                  120,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "閉じる"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "round_esc",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  68,
+                  -68
+                ],
+                "size_delta": [
+                  220,
+                  56
+                ]
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.round_close",
+              "background": {
+                "normal": "clear",
+                "focused": "lit",
+                "pressed": "lit",
+                "hovered": "lit"
               }
             },
             {
@@ -1314,32 +1458,33 @@
                   0
                 ],
                 "position": [
-                  1490,
-                  -136
+                  1520,
+                  -72
                 ],
                 "size_delta": [
-                  348,
-                  88
+                  320,
+                  64
                 ]
               },
               "text": {
                 "literal": "閉じる"
               },
-              "point_size": 32,
+              "point_size": 30,
               "text_color": {
-                "color": "text"
+                "color": "primary_text"
               },
               "horizontal_align": "center",
               "vertical_align": "center",
               "action": "pvp.round_close",
               "background": {
-                "normal": "button",
-                "focused": "focused",
-                "pressed": "pressed",
-                "hovered": "focused"
+                "normal": "primary",
+                "focused": "primary_focused",
+                "pressed": "primary_pressed",
+                "hovered": "primary_focused"
               }
             }
-          ]
+          ],
+          "pickable": false
         }
       ]
     }

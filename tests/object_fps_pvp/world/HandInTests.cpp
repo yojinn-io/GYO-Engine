@@ -203,7 +203,7 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     N::NetReader unknownReader(unknown);
     CHECK_MESSAGE(!PW::CarriedOutCodec().decode(unknownReader, outBack), "[pvp-extract-wire] a result it does not know");
     unknown = bytes;
-    unknown[cause] = std::byte{4};
+    unknown[cause] = std::byte{3};
     N::NetReader causeReader(unknown);
     CHECK_MESSAGE(!PW::CarriedOutCodec().decode(causeReader, outBack), "[pvp-result-wire] a cause it does not know");
     failed.report = {PW::RoundCause::Died, 136, 2, PlayerLoadout()};

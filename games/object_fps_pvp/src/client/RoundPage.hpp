@@ -17,23 +17,25 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 // The round the player came back from (a Resource of the game screen's Frame World; ScreenChange::round), until its page
-// was shown, and that page's document (none without a round); then what the page lists, how many rows a page of it shows
+// was shown, that page's document (none without a round) and the player's name (ClientStart::name; empty: none); then what the page lists, how many rows a page of it shows
 // and the page it is on.
 struct ReturnedRound final {
     static constexpr bool kInSummary = false;
     std::optional<RoundSummary> round;
     GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document{};
+    std::string player{};
     std::vector<RoundItem> items{};
     std::size_t pageRows = 1;
     std::size_t page = 0;
 };
 
 void BuildRoundPage(O::WorldSetup& setup);
-void PrepareRoundPage(GYO::Kernel::World& world, std::optional<RoundSummary> round);
+void PrepareRoundPage(GYO::Kernel::World& world, std::optional<RoundSummary> round, std::string player);
 
 } // namespace object_fps_pvp::client

@@ -425,6 +425,9 @@ TEST_CASE("world: extraction: the report: how the round ended and how long it wa
     combat.lifeTick = 100 + 88 * second;
     const PW::RoundReport died = report(PW::RoundResult::Failed, 100 + 90 * second);
     CHECK_MESSAGE(died == (PW::RoundReport{PW::RoundCause::Died, 88, 3, tally.carriedAtDeath}), "[pvp-result-report-died] " << died.seconds);
+    // Dead in the step after its round was over, before the frame settled it: too late, not dead.
+    combat.lifeTick = 100 + 90 * second + 1;
+    CHECK_MESSAGE(report(PW::RoundResult::Failed, 100 + 90 * second) == late, "[pvp-result-report] a death after the end is not the round's");
     // Before the match starts nothing is played.
     info.phase = PW::MatchPhase::Waiting;
     CHECK_MESSAGE(report(PW::RoundResult::Extracted, 100 + 90 * second).seconds == 0U, "[pvp-result-report]");

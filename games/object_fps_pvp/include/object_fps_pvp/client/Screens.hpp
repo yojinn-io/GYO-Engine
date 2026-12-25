@@ -95,7 +95,7 @@ struct RoundItem final {
 // What a round came to (pvp-result-page declaration), for the page the game shows once the player is back on a leg: how
 // it ended, in the player's words for a status line and as its cause; how long it was played and whom it killed; what
 // was taken out, or when it failed what is gone (packs' contents too, a kind once); the round's deaths; whether the save
-// was written, or why not; whether a failed round left the player what it set out with; and the player's name (empty: none).
+// was written, or why not; and whether a failed round left the player what it set out with.
 struct RoundSummary final {
     std::string title;
     world::RoundCause cause = world::RoundCause::Extracted;
@@ -106,7 +106,6 @@ struct RoundSummary final {
     std::string record{};
     bool recorded = false;
     bool kept = false;
-    std::string player{};
 };
 
 // A screen to go to and what it needs.
