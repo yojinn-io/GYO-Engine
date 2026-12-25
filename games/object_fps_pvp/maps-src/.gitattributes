@@ -1,0 +1,4 @@
+# Navigation data names the SHA-256 of the settings and of the body table it was baked from (navigation.zh-Hant.md), so
+# keep their bytes as committed on every platform (no line-ending conversion).
+*.nav.json -text
+nav_bodies.json -text

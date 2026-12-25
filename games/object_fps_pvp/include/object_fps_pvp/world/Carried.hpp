@@ -211,7 +211,7 @@ template <class Held, class Items, class States>
                                                  const K::EntityId holder) {
     const Item* self = items.template Get<Item>(holder);
     const std::span<const sim::EquipmentSlot> slots = self != nullptr ? std::span<const sim::EquipmentSlot>(rules.items[self->definition].container)
-                                                                      : std::span<const sim::EquipmentSlot>(rules.slots);
+                                                                      : std::span<const sim::EquipmentSlot>(rules.characters.Player().equipmentSlots);
     return detail::CarriedIn(rules, held, items, states, holder, slots, 1);
 }
 

@@ -207,6 +207,20 @@ class ReuseTests(WorkspaceTest):
         second = self.ws.commit("docs")
         self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
 
+    def test_a_tree_differing_only_in_a_data_file_reuses_the_build(self):
+        first = self.ws.repository.tree()
+        self.passed(first)
+        self.ws.write("tests/common/mutation/history/snapshot.jsonl", "{}\n")
+        self.ws.write("docs/a.md", "b\n")
+        second = self.ws.commit("snapshot")
+        self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
+
+    def test_a_check_without_the_mac_is_not_reused(self):
+        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": "card", "passed": False,
+                                           "build": local_check.LINUX_ONLY})
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, self.ws.repository.tree(), "card",
+                                                     self.ws.records))
+
     def test_a_build_whose_documents_failed_is_reused_once_they_are_fixed(self):
         first = self.ws.repository.tree()
         self.ws.records.append("records", {"tree": first, "branch": "card", "passed": False, "build": "passed"})
@@ -270,6 +284,114 @@ class CheckTests(WorkspaceTest):
         self.assertEqual(entry["build"], "exempt")
         self.assertTrue(entry["passed"])
         mac.assert_not_called()
+
+    def test_a_data_file_builds_nothing_and_one_beside_it_does(self):
+        for path, build in (("tests/common/mutation/history/snapshot.jsonl", "exempt"), ("tools/milestones.json", "exempt"),
+                            ("README.zh-Hant.md", "exempt"), ("tests/common/mutation/history/x_mutations.json", "passed"),
+                            ("tools/README.md", "passed")):
+            with self.subTest(path):
+                self.ws.write(path, "{}\n")
+                self.ws.commit("data")
+                entry, _, _ = self.run_check({"result": "passed"}, {"result": "passed"})
+                self.assertEqual(entry["build"], build)
+
+    def run_without_the_mac(self, linux):
+        with mock.patch.object(local_check, "mac_segment") as mac, \
+             mock.patch.object(local_check, "linux_segment", return_value=linux), \
+             mock.patch.object(local_check, "Repository", return_value=self.ws.repository), \
+             mock.patch.object(local_check, "Records", return_value=self.ws.records), \
+             mock.patch.object(local_check.signal, "signal"), mock.patch("sys.stdout", io.StringIO()):
+            status = local_check.main(["run", "--only", "linux"])
+        mac.assert_not_called()
+        return status, self.ws.records.read("records")[-1]
+
+    def test_a_check_without_the_mac_is_no_passed_one(self):
+        self.code_change()
+        status, entry = self.run_without_the_mac({"result": "passed"})
+        self.assertEqual((status, entry["passed"], entry["mac"]), (3, False, {"result": "not run"}))
+        self.assertEqual(self.ws.records.passed(), [])
+
+    def test_a_check_without_the_mac_fails_when_the_linux_segment_gave_no_pass(self):
+        self.code_change()
+        for result in ("failed", "degraded"):
+            with self.subTest(result):
+                status, entry = self.run_without_the_mac({"result": result})
+                self.assertEqual((status, entry["build"], entry["passed"]), (1, "failed", False))
+
+    def test_a_check_without_the_mac_runs_the_linux_segment_a_degraded_one_left_out(self):
+        self.code_change()
+        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": self.ws.repository.branch(),
+                                           "passed": True, "build": "degraded"})
+        status, entry = self.run_without_the_mac({"result": "passed"})
+        self.assertEqual((status, entry["build"]), (3, local_check.LINUX_ONLY))
+
+    def test_a_linux_segment_that_fails_later_takes_back_the_degraded_pass(self):
+        self.code_change()
+        branch = self.ws.repository.branch()
+        for later, stands in (("degraded", True), ("failed", False)):
+            for documents_after in (False, True):
+                with self.subTest(later=later, documents_after=documents_after):
+                    self.ws.write("engine/a.cpp", f"int {later}{documents_after};\n")
+                    self.ws.commit("code")
+                    self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": branch,
+                                                       "passed": True, "build": "degraded"})
+                    if documents_after:
+                        self.ws.write("docs/a.md", f"{later}\n")
+                        self.ws.commit("docs")
+                    tree = self.ws.repository.tree()
+                    self.run_without_the_mac({"result": later})
+                    reused = local_check.build_reusable(self.ws.repository, tree, branch, self.ws.records)
+                    self.assertEqual(reused is not None, stands)
+                    if not documents_after:
+                        self.assertEqual(tree in {entry["tree"] for entry in self.ws.records.passed()}, stands)
+                    # Checked again and passed, it stands again.
+                    self.ws.records.append("records", {"tree": tree, "branch": branch, "passed": True,
+                                                       "build": "passed"})
+                    self.assertEqual(local_check.build_reusable(self.ws.repository, tree, branch,
+                                                                self.ws.records)["build"], "passed")
+                    self.assertIn(tree, {entry["tree"] for entry in self.ws.records.passed()})
+
+    def test_a_host_out_of_reach_does_not_take_back_its_last_failure(self):
+        self.code_change()
+        for documents_after in (False, True):
+            with self.subTest(documents_after=documents_after):
+                if documents_after:
+                    self.ws.write("docs/a.md", "after\n")
+                    self.ws.commit("docs")
+                if not documents_after:
+                    self.run_check({"result": "passed"}, {"result": "failed"})
+                entry, _, _ = self.run_check({"result": "passed"}, {"result": "degraded"})
+                self.assertEqual((entry["build"], entry["passed"]), ("failed", False))
+        entry, _, _ = self.run_check({"result": "passed"}, {"result": "passed"})
+        self.assertTrue(entry["passed"])
+
+    def test_a_degraded_check_that_ends_beside_another_is_no_failure(self):
+        self.code_change()
+        beside = {"tree": self.ws.repository.tree(), "branch": self.ws.repository.branch(), "passed": True,
+                  "build": "degraded", "linux": {"result": "degraded"}}
+
+        def linux_segment(*_):
+            self.ws.records.append("records", beside)
+            return {"result": "degraded"}
+        with mock.patch.object(local_check, "mac_segment", return_value={"result": "passed"}), \
+             mock.patch.object(local_check, "linux_segment", side_effect=linux_segment):
+            entry = local_check.check(self.ws.repository, None, self.ws.records)
+        self.assertEqual((entry["build"], entry["passed"]), ("degraded", True))
+
+    def test_a_failure_on_another_branch_takes_back_the_degraded_pass(self):
+        self.code_change()
+        tree, branch = self.ws.repository.tree(), self.ws.repository.branch()
+        self.ws.records.append("records", {"tree": tree, "branch": branch, "passed": True, "build": "degraded"})
+        self.ws.records.append("records", {"tree": tree, "branch": "other", "passed": False, "build": "failed",
+                                           "linux": {"result": "failed"}})
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, tree, branch, self.ws.records))
+
+    def test_a_check_without_the_mac_fails_on_its_documents(self):
+        self.code_change()
+        self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
+        self.ws.commit("docs")
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"blocking": True}):
+            self.assertEqual(self.run_without_the_mac({"result": "passed"})[0], 1)
 
     def test_document_findings_are_reported_without_failing(self):
         self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
@@ -594,10 +716,11 @@ class LinuxSegmentTests(unittest.TestCase):
 
 class MacSegmentTests(WorkspaceTest):
     def run_mac(self, failing):
-        commands = []
+        commands, self.environments = [], []
 
         def run(args, **options):
             commands.append(args)
+            self.environments.append(options.get("env"))
             step = "configure" if "--preset" in args else "build" if "--build" in args else "warnings"
             return subprocess.CompletedProcess(args, 1 if step == failing else 0, b"", b"")
 
@@ -620,6 +743,23 @@ class MacSegmentTests(WorkspaceTest):
             arguments, environment = local_check.compiler_cache(self.ws.repository)
         self.assertEqual(arguments, [f"-DCMAKE_C_COMPILER_LAUNCHER={program}", f"-DCMAKE_CXX_COMPILER_LAUNCHER={program}"])
         self.assertEqual((environment["CCACHE_BASEDIR"], environment["CCACHE_NOHASHDIR"]), (str(self.ws.repo), "true"))
+
+    def test_the_sub_builds_take_the_segment_s_jobs_or_the_caller_s_when_fewer(self):
+        # Without the variable a sub-build (the shader tools' DXC) takes every core, whatever the outer --parallel says.
+        for program in ("cache", "absent"):
+            (self.ws.root / "cache").write_text("")
+            for asked, jobs in ((None, "6"), ("2", "2"), ("12", "6"), ("", "6"), ("0", "6")):
+                caller = {} if asked is None else {"CMAKE_BUILD_PARALLEL_LEVEL": asked}
+                with self.subTest(asked=asked, program=program), \
+                     mock.patch.dict(local_check.SETTINGS["mac"], {"parallel": 6, "compiler_cache": {
+                         "program": str(self.ws.root / program), "languages": [], "environment": {}}}), \
+                     mock.patch.dict(local_check.os.environ, caller):
+                    if asked is None:
+                        local_check.os.environ.pop("CMAKE_BUILD_PARALLEL_LEVEL", None)
+                    _, commands = self.run_mac(None)
+                self.assertEqual(commands[1][-2:], ["--parallel", jobs])
+                self.assertEqual([e["CMAKE_BUILD_PARALLEL_LEVEL"] for e in self.environments[:2]], [jobs, jobs])
+                self.assertIn("PATH", self.environments[1])
 
     def test_a_missing_compiler_cache_builds_without_it(self):
         cache = {"program": str(self.ws.root / "absent"), "languages": ["C"], "environment": {}}

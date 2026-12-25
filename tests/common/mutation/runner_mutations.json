@@ -973,8 +973,8 @@
       "what": "the summaries of earlier runs, which hold most of the times, are not read",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "root.glob(\"*/summary.json\")",
-      "replace": "()",
+      "find": "for path in root.glob(\"*/summary.json\"):",
+      "replace": "for path in ():",
       "expect": "(?:FAIL|ERROR): test_the_plan_says_how_long_each_mutant_is_expected_to_take",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -983,8 +983,8 @@
       "what": "the summaries' median stands over the newest ledger line, though the runner got faster",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "for key, record in ledger.latest(records).items()}",
-      "replace": "for key, record in ledger.latest(records).items() if key not in seen}",
+      "find": "for key, record in newest.items()}\n    return seconds",
+      "replace": "for key, record in newest.items() if key not in seen}\n    return seconds",
       "expect": "(?:FAIL|ERROR): test_the_newest_ledger_line_wins_over_the_summaries_median",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -3460,6 +3460,7 @@
     {"id": "sel-target-suite-as-probe", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/selection.py", "what": "a suite with a main of its own comes after a test that includes the file from afar", "find": "probe = not cases and sum(p.endswith(CXX) for p in model.targets[test].sources) == 1", "replace": "probe = not cases", "expect": "(?:FAIL|ERROR): test_a_suite_with_a_main_of_its_own_is_no_probe", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "ml-unclean-kill-settles", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a mutant only runs not known clean killed counts as settled", "find": "record[\"outcome\"] == \"killed\" and is_clean(record)", "replace": "record[\"outcome\"] == \"killed\"", "expect": "(?:FAIL|ERROR): test_a_mutant_only_unclean_runs_killed_has_no_verdict", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
     {"id": "ml-unclean-kill-hides", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a kill not known clean hides the survivor before it, for an older clean kill of the mutant", "find": "for among in (clean, telling, unverified):", "replace": "for among in (clean, records):", "expect": "(?:FAIL|ERROR): test_a_kill_not_known_clean_hides_no_later_survivor_of_an_older_clean_kill", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "ml-unclean-kill-hides-unclean", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a kill not known clean hides the survivor before it where no result is clean", "find": "for among in (clean, telling, unverified):", "replace": "for among in (clean, unverified if len(unverified) else telling):", "expect": "(?:FAIL|ERROR): test_a_kill_not_known_clean_hides_no_survivor_where_no_result_is_clean", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]}
+    {"id": "ml-unclean-kill-hides-unclean", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a kill not known clean hides the survivor before it where no result is clean", "find": "for among in (clean, telling, unverified):", "replace": "for among in (clean, unverified if len(unverified) else telling):", "expect": "(?:FAIL|ERROR): test_a_kill_not_known_clean_hides_no_survivor_where_no_result_is_clean", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
+    {"id": "cr-auto-not-timed", "what": "the ledger's times of the generated mutants are looked up under a name the plan does not use", "guards": ["harness-mutation-tool-2-declaration 1(1)"], "file": "tests/common/mutation/container_run.py", "find": "GENERATED if catalog == ledger.AUTO else catalog, identifier", "replace": "catalog, identifier", "expect": "(?:FAIL|ERROR): test_a_generated_mutant_takes_the_time_the_ledger_has_of_it", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]}
   ]
 }

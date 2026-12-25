@@ -1,156 +1,155 @@
 # Creating and copying games
 
-Games are source projects inside the engine repository. Build them through the repository root; no external SDK or separate engine installation is required. `games/<name>` owns game code, `assets/<name>` owns its prepared runtime content, and `config/games.csv` controls integration. Tests and release support live outside both directories.
+A game is a source project inside this repository, built from the repository root. There is no engine SDK to install.
+This page covers the files and the build. How to write the `main`, the World and the Systems is in the
+[developer handbook, chapter 2](handbook/02-author-guide.ja.md) (Japanese).
 
-## Minimal game project
+## Files of a game
 
-Use a lowercase name matching `[a-z][a-z0-9_]*`. The names `common` and `toolchain` are reserved for shared test/product ownership. Registered game and tool owners must not collide; concrete tool names are read from the tool registry rather than hardcoded in the game parser. A small game needs:
+Use a lowercase name matching `[a-z][a-z0-9_]*`. `common` and `toolchain` are reserved, and a game and a tool cannot
+share a name.
 
 ```text
+config/games.csv                 one row for the game
 games/my_game/
-  CMakeLists.txt
+  CMakeLists.txt                 targets and links only
   project.json
-  main.cpp
-  include/ and src/              when the game needs them
-assets/my_game/                  when the game has runtime content
+  src/, include/
+assets/my_game/                  only when the game has content
   content.json
   asset_catalog.json
-  ...prepared runtime files...
+  ...the files the catalog lists
 ```
 
-For an SDL renderer game, `project.json` declares the optional engine components:
+`project.json`:
 
 ```json
 {
   "version": 1,
   "display_name": "My Game",
-  "components": ["SDL_RENDERER"]
+  "components": []
 }
 ```
 
-The root reads metadata before composing the engine. Keep the game CMake file limited to targets and links:
+Keep `components` empty. It selected the SDL and other backends before GYO2; those are Plugins now, and linking a
+component stops the configuration.
+
+`CMakeLists.txt`:
 
 ```cmake
 gyo_game_project()
-gyo_game_add_executable(main MAIN OUT_TARGET game
-    SOURCES main.cpp
-    LIBRARIES GYO::Engine
-    COMPONENTS SDL_RENDERER SDL_PLATFORM)
+
+gyo_game_add_executable(main MAIN OUT_TARGET my_game_main
+    LIBRARIES GYO::Kernel GYO::Orchestration GYO::WorldTime
+    SOURCES src/main.cpp)
+
+gyo_product_units(${my_game_main} MODULES render_world PLUGINS sdl_window sdl_gpu)
 ```
 
-Larger games can use `gyo_game_add_library` for game-owned source groups and an explicit `sources.cmake`. Use returned target variables rather than hard-coded target names. An SDL renderer component implies SDL platform availability; other optional adapters must be declared in metadata. `SDL_AUDIO` provides `GYO::AudioBackendSDL`, the SDL output of the audio mixer; it needs SDL but no window, so it does not imply the SDL platform. `GYO::Engine`, `GYO::Base`, `GYO::Math`, `GYO::EntityStore`, `GYO::Time`, `GYO::Threads`, `GYO::Audio`, `GYO::Net`, `GYO::Model`, `GYO::Collision`, `GYO::Input`, `GYO::Render`, `GYO::Text` and `GYO::Ui` remain public engine target names.
+- `gyo_game_project()` comes first. It generates `gyo/GameConfig.hpp`, with `GYO_GAME_ID`, `GYO_GAME_DISPLAY_NAME`,
+  `GYO_GAME_ASSETS` and `GYO_GAME_CONTENT_MANIFEST`.
+- `MAIN` marks the game's program, whose target is `gyo_my_game`. `gyo_game_add_library` makes the game's own libraries.
+  Use the variable `OUT_TARGET` returns, not a written target name.
+- `LIBRARIES` takes the names in the `target` column of `config/modules.csv`, and those of `engine/core`, `engine/ecs`
+  and `engine/orchestration` (`GYO::OS`, `GYO::Kernel`, `GYO::Orchestration` and so on).
+- `gyo_product_units` says which units go into the program's Worlds, and generates `MakeRegisteredUnits()`, which `main`
+  passes to `Product::Build`. Modules with `default=yes` need not be written; `DISABLE_MODULES` leaves one out.
 
-A game that ships its own Go service keeps a `go.mod` in `games/<game>/` and declares each service in the game CMake file. The game must be enabled on Linux, and `PLATFORMS` must be a subset of the game's enabled platforms; configuration fails otherwise. Normal native builds never need Go; CI checks the module and cross-builds the declared platforms. Reusable Go mechanisms belong to the engine-owned `services/gyo_gateway` module, not to a game.
+Do not write asset copying, install rules, tests or CI steps in this file. The shared build does them. A complete small
+game to read is `games/object_connect`.
 
-```cmake
-gyo_game_add_go_service(gateway PACKAGE ./gateway/cmd PLATFORMS linux-x64 windows-x64)
-```
+## Register and build
 
-Service archives and release handling are described in the release procedure, section 10.7 ([日本語](releasing.ja.md), [繁體中文](releasing.zh-Hant.md)).
-
-Do not add asset copy commands, install recipes, CI callbacks, tests, diagnostic compilation or requirement-discovery guards to the game CMake file. Shared build helpers provide the ordinary runtime assembly and native dependency deployment.
-
-## Select and build
-
-Add the game to `config/games.csv`:
+Add a row to `config/games.csv`:
 
 ```csv
 name,description,version,enabled,windows,linux,macos
-my_game,My game,,1,1,1,1
+my_game,My game,0.1.0,1,1,1,1
 ```
 
-`description` and `version` are notes. Only `enabled` and the target platform flag select a game. `AUTO` selects all enabled games for the target; a supplied list selects a permitted subset. Unknown, disabled or platform-disabled names are errors. A directory alone never opts a game into CI.
+Only `enabled` and the OS flags select a game. A directory without a row is never built.
 
 ```sh
 cmake --preset dev -DGYO_GAMES=my_game -DGYO_TOOLS=
 cmake --build --preset dev --target gyo_my_game
 ```
 
-The generated build tree is `build/target/_build/dev`. The runnable product is `build/target/my_game/bin`, including required native libraries and `assets/my_game`. On Windows the executable has an `.exe` suffix. It can start from any working directory; runtime content resolution is relative to the executable.
+The runnable game is `build/target/my_game/bin/gyo_my_game` (with `.exe` on Windows, beside the runtime DLLs), next
+to `assets/my_game`. It can be started from any working directory. Use separate build trees and output roots
+(`GYO_OUTPUT_ROOT`) for two configurations of the same game at once.
 
-A normal game build does not require CI, tests or design tools. Enable tests separately with the `test` preset. Use separate build trees/output roots for simultaneous configurations of the same product so their generated content does not overwrite each other.
+## Content
 
-## Prepare assets, then let the build assemble them
-
-Authors manually prepare engine-ready content from source art or editor exports and register each file in the catalog. Keep vendor archives and working DCC files outside game code and deployed runtime roots. The UI editor exports to a working location; authors explicitly copy the chosen document into the game assets and update the catalog.
-
-`assets/my_game/content.json` is the deployment declaration. A game with catalogs only can use:
+`assets/my_game/content.json` lists the catalogs:
 
 ```json
 {
   "version": 1,
-  "catalogs": ["asset_catalog.json"],
-  "shader_bundles": []
+  "catalogs": ["asset_catalog.json"]
 }
 ```
 
-An SDL_GPU game additionally lists its compiled bundles. Include a `game` bundle only when the game actually uses custom shaders; `object_fps_pvp` currently needs only `builtin`. A game with custom shaders can use:
+A catalog lists the assets:
 
 ```json
 {
   "version": 1,
-  "catalogs": ["asset_catalog.json"],
-  "shader_bundles": [
-    {
-      "name": "builtin",
-      "source": "../../engine/render/shaders/builtin/bundle.json",
-      "path": "shaders/builtin"
-    },
-    {
-      "name": "game",
-      "source": "shaders/source/bundle.json",
-      "path": "shaders/game"
-    }
+  "assets": [
+    { "id": "my_game.title", "type": "image", "path": "textures/title.png" }
   ]
 }
 ```
 
-Sources are relative to the source content manifest. Shader bundle specs retain their own relative source/include paths. The build compiles requested formats and assembles catalogs, content and compiled shaders automatically. Deployed metadata omits build-only `source` paths. Nothing in the game CMake file enumerates individual assets or shader files.
+- `id`, `type` and `path` are nonempty strings. An id appears once in all of the game's catalogs. A path is relative to
+  `assets/my_game`, normalized, and uses `/`. `format` is optional; without it the format is the file's extension.
+- An entry of a type and format with a registered processor is converted during the build. The game's HLSL shaders are
+  such entries (`type` `shader`, processed by `sdl_gpu`). The product must carry the Module or Plugin that registers the
+  processor.
+- No asset directory means no content. A directory without `content.json` is an error.
+- The build puts the result in `bin/assets/my_game/`, and removes files there that are no longer listed. The game reads
+  only that directory; content shared between games is copied into each.
 
-The runtime root is exclusively `bin/assets/<game>/`, with the declared compiled shaders underneath. A game that needs reusable content owns its deployed copy; it does not mount `assets/common` beside its private root. Asset IDs remain logical content identifiers, so a texture can retain `common.texture.white` while being stored in the game's own catalog/root.
+The full rules are the asset Module's Data Contract ([asset](architecture/target/v2/asset.zh-Hant.md)).
 
-Each catalog must contain integer `version: 1` and an `assets` array. Entries are objects with nonempty string `id`, `type` and `path`; IDs cannot repeat within or across catalogs. Paths must be normalized relative deployment paths and cannot collide with metadata or declared shader directories. Custom types, additional fields and two IDs sharing one file are allowed. Assembly, package validation and native runtime parsing enforce these same rules.
-
-No asset directory means empty content. Incremental builds detect asset-root or descriptor additions/removals, and build/install synchronization removes only that game's obsolete deployed content. If the directory exists but `content.json` is missing or invalid, the operation fails and preserves the last successful content. Keep `build/content_contract.py` with `build/assemble_runtime.py` when making a minimal source copy; ordinary builds do not require the CI directory.
-
-## Reproduce assembly by hand, then use the script
-
-The order is manual operation, script, tool, then platform when the workflow is mature. Asset creation and export remain author-controlled. To understand the existing assembly operation, start with a compiled Windows game and a prepared catalog whose only asset is `marker.txt`. Use a separate generated directory:
-
-```powershell
-$stage = "build/target/manual/my_game"
-New-Item -ItemType Directory -Force "$stage/bin/assets/my_game" | Out-Null
-Copy-Item "build/target/my_game/bin/gyo_my_game.exe" "$stage/bin/"
-Copy-Item "build/target/my_game/bin/*.dll" "$stage/bin/"
-Copy-Item "assets/my_game/content.json", "assets/my_game/asset_catalog.json", "assets/my_game/marker.txt" "$stage/bin/assets/my_game/"
-```
-
-Copy the catalog-listed files only. If shader bundles are declared, also copy each compiled `manifest.json` and its referenced shader binaries into the declared bundle path; omit compiler depfiles. The deployed `content.json` retains `version`, `catalogs`, and each bundle's `name`/`path`; omit build-only `source`. Native libraries come from the selected build toolchain, with Unix libraries in `lib/`. Verify the result from an unrelated working directory before automating it.
-
-The equivalent content operation is already scripted:
+The build runs one script for this, which can also be run by hand:
 
 ```sh
-python build/assemble_runtime.py --kind game --product my_game --stage build/target/manual/my_game --assets assets/my_game --executable build/target/my_game/bin/gyo_my_game.exe
+python3 build/assemble_runtime.py --product my_game --stage build/target/manual/my_game --assets assets/my_game
 ```
 
-For shader-enabled content, supply the declared compiled bundles, for example `--shader builtin=build/target/_build/dev/games/my_game/shaders/builtin --shader game=build/target/_build/dev/games/my_game/shaders/game`. The helper validates sources, synchronizes catalog files and compiled objects, removes stale managed content and emits the runtime descriptor. Native-library scheduling and synchronization remain in the shared build helper. Ordinary builds and `cmake --install` already invoke these steps; games do not repeat this recipe in their own CMake files. A future editor should edit these same descriptors instead of generating a second assembly policy.
+Without `--processors` it converts nothing, so an entry that needs a processor is copied as it is.
+
+## Go services
+
+A game with its own server programs keeps a `go.mod` in `games/<game>/` and declares each service:
+
+```cmake
+gyo_game_add_go_service(services PACKAGE ./services/cmd/services PLATFORMS windows-x64 linux-x64)
+```
+
+The game must be enabled on Linux, because CI checks Go only there, and `PLATFORMS` must be among the platforms its row
+enables. An ordinary build of the game does not need Go. `games/object_fps_pvp` is the example.
 
 ## Manual copy
 
 <a id="manual-copy"></a>
 
-1. Copy an enabled game, currently `games/object_fps_pvp`, to `games/my_variant`. The former disabled games `object_fps` and `object_fps_v2` were removed on 2026-11-12 (`v8-arch-remove-object-fps`).
-2. Copy `assets/object_fps_pvp` to `assets/my_variant` so content changes are independent. If the game has a Go module, review the copied `go.mod` module path (`gyo.local/<game>`) and its imports.
-3. Change `display_name` in the new `project.json` if desired. Review copied component requirements and relative shader sources.
-4. Add and enable `my_variant` in `config/games.csv` for the intended platforms.
-5. Build with `-DGYO_GAMES=my_variant`; the product identity and runtime asset root derive from the new directory name.
+1. Copy an enabled game, for example `games/object_connect`, to `games/my_variant`, and `assets/object_connect` to
+   `assets/my_variant`.
+2. Change `display_name` in `project.json`. If the game has a Go module, change the module path in `go.mod`
+   (`gyo.local/<game>`) and its imports.
+3. Add a row for `my_variant` to `config/games.csv`.
+4. Build with `-DGYO_GAMES=my_variant`.
 
-Do not globally rename C++ namespaces, AssetIds, shader IDs, clip names or definition references merely to change deployment identity. They can remain the same until the variant's gameplay/content actually needs different values. The copied game does not carry tests, CI, acceptance scripts, source-art archives or editor tools.
+The target names, the game's identity and its asset directory follow the new directory name, so a
+game like `object_connect` needs no source change. `games/object_fps_pvp/CMakeLists.txt` names the game itself for its
+second program, `match` (`gyo_install_product_target` and the `add_dependencies` after it): change both lines in a copy.
+C++ namespaces and asset ids can stay as they are.
 
-To integrate variant-specific validation later, copy or add an outer adapter under `tests/my_variant` or `build/acceptance/my_variant`. This is optional for ordinary local builds. Use `GYO_CURRENT_GAME` and `gyo_use_game_config(target game)` to obtain that game's generated configuration privately, and `@CHECK_ROOT@` in acceptance commands to resolve the declaring owner's script directory. Python tests derive their acceptance owner from their own location. These support copies must keep working after the original support is removed. Generic product packaging remains engine-owned. New games do not require names to be added to workflow YAML.
+## Tests
 
-## Validation boundaries
-
-Engine tests belong to `tests/common`, game unit/component tests to `tests/<game>`, and separate acceptance executables to `build/acceptance/<game>`. Tests may link the game's reusable libraries. They must not inject testing sources or macros into the shipped game executable.
-
-Release includes the tools selected by `config/tools.csv` for each supported platform (currently UI Editor GUI), then adds CSV-selected games. A selected game or tool failing to configure, build or pass required validation fails the complete integration. With no selected games, the engine/toolchain release still succeeds. A new game without dedicated checks receives the common package/content/native checks; every release tool must provide executable acceptance. See [architecture](architecture.md) and [release procedure](releasing.zh-Hant.md).
+Tests of the game are optional and go in `tests/my_game/`; checks run on the packaged game go in
+`build/acceptance/my_game/`. With `BUILD_TESTING` on, the build adds `tests/my_game/` when it has a `CMakeLists.txt`.
+With packaging on, it reads `build/acceptance/my_game/checks.json`; that directory needs a `CMakeLists.txt` only when a
+check has its own program (a probe). Do not put test code in the game's own directory. A game without its own checks still gets the common package checks.
+Releases: [日本語](releasing.ja.md), [繁體中文](releasing.zh-Hant.md).

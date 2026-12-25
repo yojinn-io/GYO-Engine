@@ -74,7 +74,7 @@ K::SystemResult PoseDoors(K::Query<K::Read<DoorState>, K::Read<DoorShape>, K::Wr
 // the messages' order (two players at one door in one step turn it twice), unless the door's new pose would meet a
 // living player's standing body (as a spawn is free, SpawnFree).
 K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K::Write<DoorState>, K::Read<DoorShape>> doors,
-                             K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>> players, K::Res<GameRules> rules) {
+                             K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<CharacterKindId>> players, K::Res<GameRules> rules) {
     for (const Interacted* used : interacted.Read()) {
         if (!doors.Contains(used->target)) continue;
         auto state = doors.GetMut<DoorState>(used->target);
@@ -85,7 +85,8 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
         bool blocked = false;
         for (const K::EntityId id : players.Entities()) {
             if (players.Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
-            auto contact = P::FindContact(P::Shape{BodyCapsule(*rules, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
+            const sim::BodySize& size = KindOf(*rules, *players.Get<CharacterKindId>(id)).bodySize;
+            auto contact = P::FindContact(P::Shape{BodyCapsule(size, *players.Get<PlayerBody>(id))}, P::Pose{}, leaf,
                                           P::Pose{turned.translation, turned.rotation}, 0.0F);
             if (!contact) {
                 return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a door's turn failed: " + contact.error().message));
@@ -100,7 +101,7 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
 
 // A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
 // none: the interaction rules').
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     DoorShape shape;
     DoorState state;
     std::optional<InteractionReach> reach;
@@ -114,10 +115,7 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables
         shape.swing = data::Finite(data::Member(data, "swing"), "swing");
         if (shape.swing == 0.0F || std::abs(shape.swing) > std::numbers::pi_v<float>) throw std::runtime_error("swing is not 0 < |swing| <= pi");
         state.open = data::Boolean(data::Member(data, "open"), "open") ? 1 : 0;
-        shape.color = data::Vector3(data::Member(data, "color"), "color");
-        for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
-            if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-        }
+        shape.color = data::Color(data::Member(data, "color"), "color");
         if (data::HasMember(data, "reach")) reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     } catch (const std::runtime_error& failure) {
         error = failure.what();

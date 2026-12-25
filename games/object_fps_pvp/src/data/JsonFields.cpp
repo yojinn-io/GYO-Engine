@@ -1,6 +1,7 @@
 #include "data/JsonFields.hpp"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -65,6 +66,12 @@ std::uint64_t Unsigned(const Json::Value& value, const std::string_view what) {
     return number.value();
 }
 
+std::uint32_t Unsigned32(const Json::Value& value, const std::string_view what) {
+    const std::uint64_t number = Unsigned(value, what);
+    if (number > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(std::string{what} + " is too large");
+    return static_cast<std::uint32_t>(number);
+}
+
 std::string String(const Json::Value& value, const std::string_view what) {
     const auto text = value.AsString();
     if (!text) Fail(what, text.error());
@@ -90,6 +97,14 @@ GYO::Engine::Math::Vec3 Vector3(const Json::Value& value, const std::string_view
     std::size_t i = 0;
     for (const auto item : array.value()) v[i++] = Finite(item, what);
     return {v[0], v[1], v[2]};
+}
+
+GYO::Engine::Math::Vec3 Color(const Json::Value& value, const std::string_view what) {
+    const GYO::Engine::Math::Vec3 color = Vector3(value, what);
+    for (const float channel : {color.x, color.y, color.z}) {
+        if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a " + std::string{what} + " channel is not 0 to 1");
+    }
+    return color;
 }
 
 void OnlyMembers(const Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {

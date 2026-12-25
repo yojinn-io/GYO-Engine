@@ -34,15 +34,18 @@ namespace {
 // Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.
 K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, PW::Reaches reaches, K::Res<PW::GameRules> rules,
                                  K::Res<PW::LocalUser> user,
-                                 K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                                 K::Query<K::Read<PW::Owner>, K::Read<PW::CharacterKindId>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                                  K::ResMut<InteractionFocus> focus) {
     std::optional<K::EntityId> found;
     std::optional<PW::PlayerBody> own;
-    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
-        if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
+    PW::CharacterKindId kind;
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::CharacterKindId& its, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
+        if (owner.userId != user->userId || combat.life != sim::LifeState::Alive) return;
+        own = body;
+        kind = its;
     });
     if (own) {
-        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own);
+        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, kind, *own);
         if (!target) {
             return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
         }
@@ -78,7 +81,7 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
     return {};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a door, what the interaction key does to it (opens or
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a door, what the interaction key does to it (opens or
 // shuts it; nothing while the Match is not sending that door).
 K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
@@ -94,13 +97,12 @@ K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> li
     return {};
 }
 
-K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
+K::SystemOptions InFrameUpdate(std::string name) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
-    mount.after = std::move(after);
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -151,15 +153,26 @@ void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::
     if (card.Read().info != info) card->info = std::move(info);
 }
 
+K::SystemOptions FocusPrompt(std::string name) {
+    K::SystemOptions options = InFrameUpdate(std::move(name));
+    options.mounts.front().sets.push_back(FocusPromptSet{});
+    return options;
+}
+
 void BuildDoorView(O::WorldSetup& setup) {
+    setup.Registrar().Set({.name = std::string(FocusPromptSet::kName), .schedule = std::string(O::DefaultSchedules::frame)});
     setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate(std::string(ShowDoorsSystem::kName)));
-    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(std::string(PromptDoorsSystem::kName)));
+    setup.Registrar().AddSystem<&PromptDoors>(FocusPrompt("object_fps_pvp.PromptDoors"));
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
     // The focus: another target's card is not this one's.
     FocusCard& card = *world.ResourceMut<FocusCard>();
-    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};
+    if (card.target != snapshot.focus) {
+        card.target = snapshot.focus;
+        card.action.clear();
+        card.info.clear();
+    }
     ClientDoors& doors = *world.ResourceMut<ClientDoors>();
     std::set<K::EntityId> pictured;
     for (const DoorSnapshot& door : snapshot.doors) {

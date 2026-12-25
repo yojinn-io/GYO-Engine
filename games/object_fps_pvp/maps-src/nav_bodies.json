@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "bodies": [
+    { "name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5 }
+  ]
+}

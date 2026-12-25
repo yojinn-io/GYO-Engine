@@ -187,6 +187,22 @@ TEST_CASE("A text field raises an older document's version, as the codec needs")
     CHECK(editor.Document().version == 1);
 }
 
+TEST_CASE("The expand scale mode raises an older document's version and is saved") {
+    const auto folder = WorkDirectory("expand");
+    const auto document = folder / "v6.ui_source.json";
+    WriteText(document, SourceNaming("ui.ttf", "logo.png", "icon.png"));
+    Editor editor;
+    REQUIRE(editor.Open(Utf8(document)));
+    REQUIRE(editor.Document().version == 6);
+    REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": "expand"}})"));
+    CHECK_MESSAGE(editor.Document().version == 7, "[ui-editor-expand] " << editor.Document().version);
+    REQUIRE(editor.Save());
+    Editor again;
+    REQUIRE(again.Open(Utf8(document)));
+    CHECK_MESSAGE(again.Document().designCanvas.scaleMode == Ui::UiScaleMode::Expand, "[ui-editor-expand] not saved");
+    CHECK(again.Document().version == 7);
+}
+
 TEST_CASE("A removed element takes everything below it, and their ids leave the focus order") {
     Editor editor = Chosen();
     auto panel = editor.AddElement("main", std::nullopt, "panel");

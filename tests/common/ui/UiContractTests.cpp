@@ -154,7 +154,8 @@ TEST_CASE("ui_contract: an interactive list template child is rejected") {
     UiElement& list = document.canvases[0].children[3];
     list.itemTemplate[0].type = UiElementType::Button;
     list.itemTemplate[0].action = "one";
-    list.itemTemplate[0].background = {.normal = "normal", .focused = "focused", .pressed = "pressed", .hovered = {}};
+    list.itemTemplate[0].background = {.normal = UiColorSource{.color = "normal"}, .focused = UiColorSource{.color = "focused"},
+                                       .pressed = UiColorSource{.color = "pressed"}, .hovered = {}};
     auto validation = UiDocumentCodec::Validate(document);
     REQUIRE_FALSE(validation);
     CHECK(validation.error().code == UiFailureCode::ValidationFailed);
@@ -196,8 +197,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 6 are supported; 0, 7 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 7", "\"version\": -1"}) {
+    // Versions 2 to 8 are supported; 0, 9 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 9", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -208,6 +209,9 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 3")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 4")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 5")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 6")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 7")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 8")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -261,7 +265,7 @@ TEST_CASE("ui_contract: references and list item fields are typed") {
     UiDocument document = ParseOrFail(Document());
 
     SUBCASE("a selection needs an enum or boolean binding") {
-        document.canvases[0].children[4].text.selectionBinding = "gamma";
+        document.canvases[0].children[4].text.selection.id = "gamma";
         auto validation = UiDocumentCodec::Validate(document);
         REQUIRE_FALSE(validation);
         CHECK(validation.error().code == UiFailureCode::BindingTypeMismatch);
@@ -509,18 +513,18 @@ TEST_CASE("ui_contract: version 2 reads, validates and writes text_field") {
     CHECK(field.action == "submit_address");
     CHECK(field.maxLength == 8U);
     CHECK(field.placeholder == "host:port");
-    CHECK(field.placeholderColor == "gray");
+    CHECK(field.placeholderColor == UiColorSource{.color = "gray"});
     CHECK_MESSAGE(field.textStyle.verticalAlign == UiVerticalAlign::Center, "a text field is centred by default");
     CHECK(field.textStyle.horizontalAlign == UiHorizontalAlign::Left);
-    CHECK(field.background.pressed == "editing");
+    CHECK(field.background.pressed == UiColorSource{.color = "editing"});
     CHECK(reparsed.actions[0].payload == UiActionPayloadType::String);
     CHECK_MESSAGE(SerializeOrFail(reparsed) == serialized, "the canonical form is stable");
 
     // The omitted background states default in turn: focused to normal, pressed to focused.
     const UiElement& go = reparsed.canvases[0].children[1];
-    CHECK(go.background.normal == "normal");
-    CHECK(go.background.focused == "normal");
-    CHECK(go.background.pressed == "normal");
+    CHECK(go.background.normal == UiColorSource{.color = "normal"});
+    CHECK(go.background.focused == UiColorSource{.color = "normal"});
+    CHECK(go.background.pressed == UiColorSource{.color = "normal"});
     CHECK(go.textStyle.horizontalAlign == UiHorizontalAlign::Center);
     CHECK(go.textStyle.verticalAlign == UiVerticalAlign::Center);
     CHECK(go.textStyle.pointSize == 16.0F);
@@ -730,10 +734,10 @@ TEST_CASE("ui_contract: the golden of version 6 (the pointer's fields)") {
     const UiElement& start = parsed.canvases[0].children[0];
     REQUIRE(start.activateOn.has_value());
     CHECK(*start.activateOn == UiActivateOn::Press);
-    CHECK(start.background.hovered == "hover");
+    CHECK(start.background.hovered == UiColorSource{.color = "hover"});
     const UiElement& quit = parsed.canvases[0].children[1];
     CHECK_FALSE(quit.activateOn.has_value());
-    CHECK(quit.background.hovered.empty());
+    CHECK_FALSE(quit.background.hovered.has_value());
 
     // [ui-v6-written-back] written: written back; none of the three, none written back.
     const std::string canonical = ReadContractFile("golden_v6_canonical.json");
@@ -748,6 +752,33 @@ TEST_CASE("ui_contract: the golden of version 6 (the pointer's fields)") {
     CHECK_MESSAGE(unwritten.find("activate_on") == std::string::npos, "[ui-v6-written-back]");
     CHECK_MESSAGE(unwritten.find("hovered") == std::string::npos, "[ui-v6-written-back]");
     CHECK_MESSAGE(unwritten.find("hover_moves_focus") == std::string::npos, "[ui-v6-written-back]");
+}
+
+TEST_CASE("ui_contract: the golden of version 7 (the expand scale mode), which an older version does not take") {
+    CheckGolden("golden_v7.json", "golden_v7_canonical.json");
+    const std::string golden = ReadContractFile("golden_v7.json");
+    const UiDocument parsed = ParseOrFail(golden, "golden_v7");
+    CHECK(parsed.version == 7U);
+    CHECK_MESSAGE(parsed.designCanvas.scaleMode == UiScaleMode::Expand, "[ui-v7-read]");
+    CHECK_MESSAGE(SerializeOrFail(parsed).find(R"("scale_mode": "expand")") != std::string::npos, "[ui-v7-written-back]");
+
+    // Version 7 takes fit too, written back as it is.
+    const std::string fit = Replace(golden, R"("scale_mode": "expand")", R"("scale_mode": "fit")");
+    CHECK_MESSAGE(ParseOrFail(fit).designCanvas.scaleMode == UiScaleMode::Fit, "[ui-v7-read]");
+    CHECK_MESSAGE(SerializeParsed(fit).find(R"("scale_mode": "fit")") != std::string::npos, "[ui-v7-written-back]");
+
+    auto older = UiDocumentCodec::Parse(Replace(golden, "\"version\": 7", "\"version\": 6"), "v6");
+    REQUIRE_FALSE_MESSAGE(older, "[ui-v7-version] version 6 read expand");
+    CHECK_MESSAGE(older.error().code == UiFailureCode::UnsupportedVersion, "[ui-v7-version]");
+    CHECK(older.error().jsonPointer == "/design_canvas/scale_mode");
+    CHECK(older.error().message == "the expand scale mode needs gyo.ui version 7");
+
+    // A mode that does not exist: the message gives those that do.
+    auto unknown = UiDocumentCodec::Parse(Replace(golden, R"("scale_mode": "expand")", R"("scale_mode": "fill")"), "fill");
+    REQUIRE_FALSE_MESSAGE(unknown, "[ui-v7-unknown-mode]");
+    CHECK(unknown.error().code == UiFailureCode::ValidationFailed);
+    CHECK(unknown.error().jsonPointer == "/design_canvas/scale_mode");
+    CHECK_MESSAGE(unknown.error().message == R"(scale_mode must be "fit" or "expand", not "fill")", "[ui-v7-unknown-mode]");
 }
 
 TEST_CASE("ui_contract: the pointer's fields need version 6, a known activate_on on a button, a known colour") {

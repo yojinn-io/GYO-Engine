@@ -17,7 +17,8 @@
 
 namespace object_fps_pvp::world {
 
-// What a player starts from: where it stands, its life, whose it is and what it holds in hand. The rest starts empty.
+// What a player starts from: where it stands, its life, whose it is and what it holds in hand. Its kind is the players'
+// (PlayerKind); the rest starts empty.
 struct PlayerStart final {
     PlayerBody body;
     PlayerCombat combat;
@@ -28,7 +29,7 @@ struct PlayerStart final {
 // A player's components. A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no
 // item. It carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
 using PlayerBundle = K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitLog, PickupRecord, Owner, PlayerInput, PlayerMotion,
-                               ActiveItem, WeaponTiming, Searching, Revealed>;
+                               ActiveItem, WeaponTiming, Searching, Revealed, CharacterKindId>;
 
 namespace detail {
 template <class Bundle>
@@ -40,16 +41,18 @@ struct PartsOf<K::Bundle<C...>> {
 } // namespace detail
 
 // A player's components with their first values, in PlayerBundle's order.
-[[nodiscard]] inline detail::PartsOf<PlayerBundle>::Type PlayerParts(const PlayerStart& start) {
+[[nodiscard]] inline detail::PartsOf<PlayerBundle>::Type PlayerParts(const PlayerStart& start, const CharacterKindId kind) {
     return {start.body,    start.combat,   ShotRecord{}, HitLog{},       PickupRecord{}, Owner{start.user},
-            PlayerInput{}, PlayerMotion{}, start.active, WeaponTiming{}, Searching{},    Revealed{}};
+            PlayerInput{}, PlayerMotion{}, start.active, WeaponTiming{}, Searching{},    Revealed{}, kind};
 }
 
 // Puts a player's components on an id the caller chose: what the entry spawns, for a test or a script that puts its
 // players in itself (its items: PutCarried, world/Carried.hpp).
 inline void PutPlayer(K::World& world, const K::EntityId id, const PlayerStart& start) {
-    std::apply([&](auto&&... parts) { (world.Insert(id, std::move(parts)), ...); }, PlayerParts(start));
-    if (std::optional<PartHealth> whole = WholePartHealth(*world.Resource<GameRules>(), id)) world.Insert(id, std::move(*whole));
+    const GameRules& rules = *world.Resource<GameRules>();
+    const CharacterKindId kind = PlayerKind(rules);
+    std::apply([&](auto&&... parts) { (world.Insert(id, std::move(parts)), ...); }, PlayerParts(start, kind));
+    if (std::optional<PartHealth> whole = WholePartHealth(rules, id, kind)) world.Insert(id, std::move(*whole));
 }
 
 } // namespace object_fps_pvp::world

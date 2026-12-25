@@ -8,7 +8,7 @@
 
 - 只適用 `assets/object_fps_pvp/`。舊的 `object_fps`、`object_fps_v2` 已移除（2026-11-12，`v8-arch-remove-object-fps`）。
 - 標準只寫在本文件與 PvP 自己的測試裡。Engine、共通層、工具不知道這些路徑（AGENTS §1-6、§1-8），刪 PvP 時一起刪。
-- 素材根的位置（`assets/<id>`）、`content.json`、打包契約是 Engine 的契約，不在本文件的範圍，見 [creating_apps.md](../creating_apps.md)。
+- 素材根的位置（`assets/<id>`）、`content.json`、打包契約是 Engine 的契約，不在本文件的範圍，見 [creating_games.md](../creating_games.md)。
 - pack 清單與授權記錄見[附錄 A](#附錄-a素材包清單與授權記錄)。原本記在描述 `object_fps`（v1）的 `docs/architecture/3d-assets.md`，該產品已移除（2026-11-12，`v8-arch-remove-object-fps`），授權段移入本文件、原文件刪除。
 
 ## 2. 結構
@@ -55,10 +55,13 @@ assets/object_fps_pvp/
 ├── ui/                                     gyo.ui 文件、HUD 參數
 │   └── textures/                           ［v8］UI 圖片
 ├── audio/[<group>/]<name>.wav, audio/sfx.json
-├── controls/controls.json                  Client 的操作設定（version 1：長按 F 收槍的秒數 holster_hold_seconds）
+├── controls/controls.json                  Client 的操作設定（version 2：長按 F 收槍的秒數；長按 E 撿起地上背包的秒數、過多久才畫圈、等 Match 回覆多久、結果顯示多久）
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
+├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
+│                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、
+│                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
 ├── rules/                                  共通規則：rules.json（種類→檔案）與各種類的表 <topic>.json（movement_rules.json：世界的重力與 hold_jump、
 │                                           damage_rules.json、death_rules.json、death_training.json〔訓練圖的死亡規則〕、
 │                                           death_raid.json〔出擊的死亡規則：結束這一局〕、time_limit_raid.json〔出擊的期限〕、interaction_rules.json、ground_item_rules.json）
@@ -77,6 +80,7 @@ assets/object_fps_pvp/
 | Manifest | 根目錄，固定 | `content.json`、`asset_catalog.json` |
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
 | 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
+| 戰利品表 | `loot/<table>.json`；`loot/loot.json` 依序列出它們，一張表只能引用排在它前面的表 | 檔名和表的 `id` 相同，小寫 snake_case |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import tarfile
 import tempfile
 import types
 import unittest
@@ -134,6 +135,18 @@ class ExpectedSeconds(unittest.TestCase):
         ledger = [self.record("m1", 4.0), self.record("m2", 99.0, platform="macos-x64"),
                   self.record("m3", None, None, outcome="skipped"), self.record("w1", 0.0, 0.0, outcome="stale")]
         self.assertEqual(self.expected(ledger=ledger)["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 5.0))
+
+    def test_a_generated_mutant_takes_the_time_the_ledger_has_of_it(self):
+        self.head = {**self.head, container_run.GENERATED: [mutant("auto:a.cpp:1:relational"),
+                                                            mutant("auto:a.cpp:2:relational")]}
+        ledger = [{**self.record("auto:a.cpp:1:relational", 40.0), "catalog": "auto", "file": "a.cpp"},
+                  {**self.record("auto:a.cpp:gone:return", 50.0), "catalog": "auto", "file": "a.cpp"},
+                  {**self.record("auto:b.cpp:gone:return", 7.0), "catalog": "auto", "file": "b.cpp"}]
+        seconds = self.expected(ledger=ledger)
+        self.assertEqual(seconds[container_run.GENERATED],
+                         {"auto:a.cpp:1:relational": 41.0, "auto:a.cpp:2:relational": 46.0})
+        # One no longer there still says how long its file takes, the catalogs' mutants included.
+        self.assertEqual((seconds["c.json"]["m1"], seconds["c.json"]["n1"]), (46.0, 8.0))
 
     def test_with_nothing_timed_all_take_the_same(self):
         self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
@@ -643,6 +656,107 @@ class MakeAPlan(unittest.TestCase):
             plan = state.load("plan.json")
         self.assertEqual(plan["selection"], {container_run.GENERATED: ["g1"]})
         self.assertEqual(plan["generated"], generated)
+
+
+class PlanInAContainer(unittest.TestCase):
+    """plan --in-container: the pushed head is planned on the Docker host from this machine's earlier runs."""
+
+    def plan(self, plan, *arguments, branch="claude/b"):
+        """What the command line, given on `branch`, gave to the one `docker run`, and the plan.json it left."""
+        real = container_run.git
+
+        def git(*command):
+            return branch if command == ("rev-parse", "--abbrev-ref", "HEAD") else real(*command)
+
+        calls = []
+
+        class Planning(RecordingDocker):
+            def run(self, *command, **options):
+                calls.append((command, options))
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(plan).encode())
+
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "Docker", Planning), mock.patch.object(container_run, "git", git):
+            evidence = Path(root)
+            for path in ("mutation-history/claude/b/r.jsonl", "before/summary.json", "before/seg0/out/big.log"):
+                (evidence / path).parent.mkdir(parents=True, exist_ok=True)
+                (evidence / path).write_text("{}\n")
+            (evidence / "ids").write_text("c.json m1\n")
+            with mock.patch("sys.argv", ["container_run.py", "--evidence", root, "plan", "--name", "n", "--head", "HEAD",
+                                         "--base", "HEAD", "--in-container",
+                                         *(a.replace("ROOT", root) for a in arguments)]):
+                self.assertEqual(container_run.main(), 0)
+            return calls, container_run.State(root, "n").load("plan.json")
+
+    def test_the_head_is_planned_there_and_the_plan_comes_back(self):
+        calls, saved = self.plan({"name": "n", "head": "h"}, "--clause", "x 1", "--only-file", "ROOT/ids")
+        self.assertEqual(saved, {"name": "n", "head": "h"})
+        (command, options), = calls
+        head = container_run.git("rev-parse", "HEAD")
+        self.assertEqual(command[command.index("sh") + 4:],
+                         ("--name", "n", "--head", head, "--base", head, "--scope", "change", "--clause", "x 1",
+                          "--only-file", "/work/evidence/only.txt"))
+        self.assertIn(f"HEAD={head}", command)
+        # `collect` files the run's ledger under the plan's branch.
+        self.assertIn("BRANCH=claude/b", command)
+        self.assertIn("BRANCH=", self.plan({}, branch="HEAD")[0][0][0])
+        self.assertIn(f"REPOSITORY={container_run.REPOSITORY_URL}", command)
+        self.assertIsNone(option(command, "--network"))  # it clones
+        self.assertEqual((option(command, "--cpus"), option(command, "--memory")), ("2.0", "4g"))
+        self.assertIn("--rm", command)
+        self.assertFalse([part for part in command if "\\work" in part])  # the container's paths, on Windows too
+        with tarfile.open(fileobj=io.BytesIO(options["input"])) as sent:
+            self.assertEqual(sorted(sent.getnames()),
+                             ["before/summary.json", "mutation-history/claude/b/r.jsonl", "only.txt"])
+
+    @unittest.skipIf(os.name == "nt", "the script runs in a Linux container")
+    def test_the_script_plans_the_head_on_its_branch_and_prints_only_the_plan(self):
+        def git(*arguments):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments], cwd=remote,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        def run(work, configures, branch):
+            (root / "bin/cmake").write_text(f"#!/bin/sh\necho configured\nexit {configures}\n")
+            environment = dict(os.environ, PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", HOME=str(work / "home"),
+                               REPOSITORY=str(remote), HEAD=head, NAME="n", BRANCH=branch)
+            return subprocess.run(["sh", "-c", container_run.PLAN_SCRIPT.replace(container_run.AT, str(work)), "sh",
+                                   "--name", "n", "--clause", "x 1(4)"], env=environment, capture_output=True,
+                                  input=container_run.earlier_runs(root))
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            remote, tool = root / "remote", root / "remote/tests/common/mutation/container_run.py"
+            tool.parent.mkdir(parents=True)
+            (root / "bin").mkdir()
+            (root / "bin/cmake").write_text("")
+            (root / "bin/cmake").chmod(0o755)
+            (root / "before").mkdir()
+            (root / "before/summary.json").write_text("{}")
+            tool.write_text(
+                "import json, pathlib, subprocess, sys\n"
+                "evidence = pathlib.Path(sys.argv[2])\n"
+                "git = lambda *a: subprocess.run(['git', *a], capture_output=True, text=True).stdout.strip()\n"
+                "print('selected')\n"
+                "(evidence / 'n').mkdir()\n"
+                "(evidence / 'n/plan.json').write_text(json.dumps([git('rev-parse', 'HEAD'),\n"
+                "    git('rev-parse', '--abbrev-ref', 'HEAD'), sys.argv[3:], (evidence / 'before/summary.json').exists()]))\n")
+            git("init", "--quiet")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "head")
+            head = git("rev-parse", "HEAD")
+            tool.write_text("raise SystemExit('not the head')\n")
+            git("commit", "--quiet", "-am", "later")
+            for branch, checked_out in (("claude/b", "claude/b"), ("", "HEAD")):
+                done = run(root / f"work-{checked_out[-1]}", 0, branch)
+                self.assertEqual(json.loads(done.stdout), [head, checked_out, ["plan", "--name", "n", "--clause", "x 1(4)"],
+                                                           True])
+            failed = run(root / "work-failed", 1, "")
+            self.assertEqual((failed.returncode, failed.stdout), (5, b""))
+            self.assertIn(b"configured", failed.stderr)
+
+    def test_only_the_change_scope_goes_there(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.plan({}, "--scope", "all")
 
 
 class SeedWritesTheGeneratedCatalog(unittest.TestCase):

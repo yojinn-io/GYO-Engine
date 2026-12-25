@@ -154,6 +154,7 @@ TEST_CASE("M: a valid index reads every field") {
     CHECK(map.regions[0].file == "regions/r_-1_-1.json");
     CHECK(map.regions[0].sha256 == Sha(kRegionText));
     CHECK(map.regions[1].at == VoxelRegionKey{1, 1});
+    CHECK(map.textSha256 == Sha(ValidMap().Text()));
 }
 
 TEST_CASE("M1: one object with exactly the contract's fields, no repeated key, JSON") {

@@ -1,7 +1,7 @@
 // The third person's poses as they are before the animation profile line (animation-profile declaration, batch M0
 // anim-baseline): a matrix of situations x holdings x moments against the recorded file data/animation_baseline.json.
 // Each case keeps the clips it samples (part, clip, time, wrap, weight, added or mixed), every node's model-space
-// position and rotation, and the seven hit shapes in the world. ComposeBody recorded it; the animation profile is held
+// position and rotation, and the hit shapes in the world. ComposeBody recorded it; the animation profile is held
 // to it (declaration section 8: PlanSamples from the playback plan, the pose ResolveBody and PoseBody make): the same
 // samples, and the poses within kPositionTolerance and kAngleTolerance (the float differences between platforms; Q5:
 // the profile's poses differ from ComposeBody's by less than the file's rounding, so they hold them too).
@@ -11,6 +11,8 @@
 // the declaration's checks of a changed judgement.
 #include <doctest/doctest.h>
 
+#include "JsonTestSupport.hpp"
+#include "PoseCases.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -53,146 +55,6 @@ constexpr double kAngleTolerance = 0.01 * 3.14159265358979323846 / 180.0;
 // A local scale (no unit): its float noise. The file keeps no scale; the shipped clips do not scale, so every node keeps
 // its rest's but for noise. Times a bone of up to half a metre: under kPositionTolerance.
 constexpr double kScaleTolerance = 1e-5;
-// What a player holds, by sim::AnimationInput::holding (the case names keep the sets' names they were recorded with):
-// no weapon, then the weapon table's order (weapons/weapons.json).
-constexpr const char* kSetNames[] = {"character", "nailer_v2", "patchwood_ak", "fists"};
-
-struct Case {
-    std::string name;
-    std::uint32_t set = 0;
-    sim::Locomotion locomotion;
-    sim::AnimationInput input;
-};
-
-// The shipped presentation's jump start (an airborne body left the ground this long before it was airborne).
-double JumpStartSeconds() {
-    return ShippedContent()->character->rules.jumpStartSeconds;
-}
-
-// One situation at a moment (variant 0 or 1 moves the clocks, the phase and the amounts).
-Case Situation(const std::string& situation, const std::uint32_t set, const int variant) {
-    Case c;
-    c.name = situation + "/" + kSetNames[set] + "/" + std::to_string(variant);
-    c.set = set;
-    const double v = variant;
-    const double now = 10.0 + 0.37 * v;
-    sim::Locomotion& l = c.locomotion;
-    l.started = true;
-    l.seconds = now;
-    l.cycles = 3.3 + 0.41 * v;
-    l.grounded = true;
-    sim::AnimationInput& in = c.input;
-    in.seconds = now;
-    in.lifeSeconds = 2.0;
-    in.holding = set;
-
-    if (situation == "idle") {
-    } else if (situation == "walk") {
-        l.moveWeight = 1.0;
-    } else if (situation == "jog") {
-        l.moveWeight = 1.0;
-        l.jogWeight = 1.0;
-    } else if (situation == "walk_jog") {
-        l.moveWeight = 1.0;
-        l.jogWeight = 0.35 + 0.3 * v;
-    } else if (situation == "easing_in") {
-        l.moveWeight = 0.4 + 0.2 * v;
-        l.jogWeight = 0.2;
-    } else if (situation == "crouch_idle") {
-        in.crouched = true;
-    } else if (situation == "crouch_move") {
-        in.crouched = true;
-        l.moveWeight = 0.7 + 0.3 * v;
-    } else if (situation == "jump_start") {
-        l.jump = sim::JumpPhase::Start;
-        l.leftGround = now - 0.04 - 0.03 * v;
-        l.grounded = false;
-        in.grounded = false;
-    } else if (situation == "jump_airborne") {
-        l.jump = sim::JumpPhase::Airborne;
-        l.leftGround = now - 0.5 - 0.2 * v - JumpStartSeconds();
-        l.grounded = false;
-        in.grounded = false;
-    } else if (situation == "jump_land") {
-        l.jump = sim::JumpPhase::Land;
-        l.landed = now - 0.06 + 0.03 * v;
-    } else if (situation == "death") {
-        in.dead = true;
-        in.lifeSeconds = now - 0.6 - 0.5 * v;
-    } else if (situation == "aim_up") {
-        in.pitch = static_cast<float>(-1.0 - 0.6 * v);
-    } else if (situation == "aim_down") {
-        in.pitch = static_cast<float>(0.5 + 0.8 * v);
-    } else if (situation == "hide") {
-        in.hideStart = now - 0.1 - 0.15 * v;
-        in.hideEnd = in.hideStart.value() + 0.4;
-    } else if (situation == "draw") {
-        in.drawStart = now - 0.45 + 0.2 * v;
-        in.drawEnd = in.drawStart.value() + 0.6;
-    } else if (situation == "shoot") {
-        in.shotSeconds = now - 0.05 - 0.04 * v;
-        in.shotClip = static_cast<std::uint32_t>(variant);
-    } else if (situation == "reload") {
-        in.reloadStart = now - 0.8 - 0.6 * v;
-        in.reloadEnd = in.reloadStart.value() + 2.0;
-    } else if (situation == "hit_body") {
-        in.hitSeconds = now - 0.1 - 0.1 * v;
-        in.hitPart = PartNamed("body");
-    } else if (situation == "hit_head") {
-        in.hitSeconds = now - 0.1 - 0.1 * v;
-        in.hitPart = PartNamed("head");
-    } else if (situation == "hit_over_reload") {
-        in.hitSeconds = now - 0.05 - 0.1 * v;
-        in.hitPart = PartNamed("body");
-        in.reloadStart = now - 0.5;
-        in.reloadEnd = now + 1.5;
-    } else if (situation == "reload_over_shot") {
-        in.reloadStart = now - 0.5 - 0.3 * v;
-        in.reloadEnd = now + 1.5;
-        in.shotSeconds = now - 0.05;
-    } else if (situation == "shoot_while_hide") {
-        in.shotSeconds = now - 0.06;
-        in.hideStart = now - 0.2 + 0.1 * v;
-        in.hideEnd = in.hideStart.value() + 0.4;
-    } else if (situation == "walk_shoot_aim") {
-        l.moveWeight = 1.0;
-        l.jogWeight = 0.5 * v;
-        in.shotSeconds = now - 0.03 - 0.05 * v;
-        in.pitch = static_cast<float>(-0.6 + 1.0 * v);
-    } else if (situation == "airborne_reload") {
-        l.jump = sim::JumpPhase::Airborne;
-        l.leftGround = now - 0.3 - JumpStartSeconds();
-        l.grounded = false;
-        in.grounded = false;
-        in.reloadStart = now - 0.4 - 0.5 * v;
-        in.reloadEnd = in.reloadStart.value() + 2.0;
-    } else {
-        FAIL("no situation " << situation);
-    }
-    return c;
-}
-
-std::vector<Case> Cases() {
-    const char* situations[] = {"idle",          "walk",          "jog",         "walk_jog",        "easing_in",       "crouch_idle",
-                                "crouch_move",   "jump_start",    "jump_airborne", "jump_land",     "death",           "aim_up",
-                                "aim_down",      "hide",          "draw",        "shoot",           "reload",          "hit_body",
-                                "hit_head",      "hit_over_reload", "reload_over_shot", "shoot_while_hide", "walk_shoot_aim", "airborne_reload"};
-    std::vector<Case> cases;
-    for (const char* situation : situations) {
-        for (std::uint32_t set = 0; set < std::size(kSetNames); ++set) {
-            // Only what a match can reach: the fists have no magazine and never reload (PvpWorld.cpp UseWeapons: "a
-            // weapon without a magazine fires on its cooldown alone and does not reload"), and a change of weapons
-            // stops the reload of the one put away (Wielding.hpp BeginChange, StopReload), so no reload carries over.
-            if (std::string_view(kSetNames[set]) == "fists" && std::string_view(situation).find("reload") != std::string_view::npos) continue;
-            // A second moment where it moves more than the clocks (the file stays under 1 MB: declaration M0).
-            const std::string_view name = situation;
-            const bool clocksOnly = name == "crouch_idle" || name == "jump_land" || name == "death" || name == "hide" || name == "draw";
-            for (int variant = 0; variant < (clocksOnly ? 1 : 2); ++variant) cases.push_back(Situation(situation, set, variant));
-        }
-    }
-    return cases;
-}
-
 // One clip a case samples, in a shape a playback plan can be checked against (declaration section 6.1): which part of
 // the body it poses, the clip, the time it is sampled at, how the time wraps, its weight in the mix (what it
 // contributes, after the blends it is nested in), and whether it is added as motion (relative to the same clip at
@@ -334,7 +196,7 @@ std::vector<Sample> PlanSamples(const C::CharacterRig& rig, const Anim::Playback
 }
 
 // A case's samples and pose as the profile makes them (ResolveBody, PoseBody).
-Record Pose(const C::CharacterRig& rig, const Case& c) {
+Record Pose(const C::CharacterRig& rig, const PoseCase& c) {
     Record record;
     std::vector<Math::Matrix4> modelSpace;
     C::BodyPoser poser = C::MakeBodyPoser(rig);
@@ -346,7 +208,7 @@ Record Pose(const C::CharacterRig& rig, const Case& c) {
         const Math::Quaternion q = RotationOf(m);
         record.rotations.insert(record.rotations.end(), {q.x, q.y, q.z, q.w});
     }
-    for (const C::HitShape& shape : C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F)) {
+    for (const C::HitShape& shape : ShapesOn(rig, modelSpace)) {
         record.shapes.insert(record.shapes.end(), {shape.a.x, shape.a.y, shape.a.z, shape.b.x, shape.b.y, shape.b.z});
     }
     return record;
@@ -371,7 +233,7 @@ std::string Numbers(const std::vector<double>& values, const int decimals) {
     return out + "]";
 }
 
-std::string Write(const C::CharacterRig& rig, const std::vector<Case>& cases) {
+std::string Write(const C::CharacterRig& rig, const std::vector<PoseCase>& cases) {
     std::ostringstream out;
     out << "{\n  \"version\": " << kBaselineVersion << ",\n  \"nodes\": " << rig.body->nodes.size() << ",\n  \"cases\": [\n";
     for (std::size_t i = 0; i < cases.size(); ++i) {
@@ -389,35 +251,6 @@ std::string Write(const C::CharacterRig& rig, const std::vector<Case>& cases) {
     }
     out << "  ]\n}\n";
     return out.str();
-}
-
-std::optional<std::string> ReadText(const char* path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return std::nullopt;
-    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-}
-
-J::Value Field(const J::ObjectView& object, const std::string_view key) {
-    const auto found = object.Find(key);
-    REQUIRE_MESSAGE(found.has_value(), "the baseline has no " << key);
-    return *found;
-}
-double AsNumber(const J::Value& value) {
-    const auto number = value.AsDouble();
-    REQUIRE(number.has_value());
-    return *number;
-}
-std::string AsText(const J::Value& value) {
-    const auto text = value.AsString();
-    REQUIRE(text.has_value());
-    return std::string(*text);
-}
-std::vector<double> AsNumbers(const J::Value& value) {
-    const auto array = value.AsArray();
-    REQUIRE(array.has_value());
-    std::vector<double> out;
-    for (const J::Value element : *array) out.push_back(AsNumber(element));
-    return out;
 }
 
 // The angle between two rotations given by x, y, z, w, from the chord between the unit quaternions:
@@ -443,7 +276,7 @@ double Angle(const double* a, const double* b) {
 } // namespace
 
 TEST_CASE("world: write the third person's pose baseline" * doctest::skip()) {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
     std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, Cases());
     MESSAGE("wrote " << std::string(kBaselinePath));
@@ -465,7 +298,7 @@ std::vector<Sample> Sorted(std::vector<Sample> samples) {
 // The profile held to the baseline: its samples as the same set (the plan's order of a blend's two clips is not
 // ComposeBody's), its poses within the tolerances.
 void CheckAgainstBaseline(const C::CharacterRig& rig) {
-    const std::vector<Case> cases = Cases();
+    const std::vector<PoseCase> cases = Cases();
 
     const auto text = ReadText(kBaselinePath);
     REQUIRE_MESSAGE(text.has_value(), "no baseline at " << kBaselinePath);
@@ -482,7 +315,7 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
     double worstPosition = 0, worstAngle = 0, worstShape = 0;
     std::size_t index = 0;
     for (const J::Value entry : *recorded) {
-        const Case& c = cases[index++];
+        const PoseCase& c = cases[index++];
         const auto object = entry.AsObject();
         REQUIRE(object.has_value());
         INFO(c.name);
@@ -547,17 +380,17 @@ void CheckAgainstBaseline(const C::CharacterRig& rig) {
 } // namespace
 
 TEST_CASE("world: the animation profile plays the baseline's clips at its times, its poses within the platforms' tolerances (pvp-profile)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
     CheckAgainstBaseline(rig);
 }
 
 TEST_CASE("world: the animation profile keeps every node's local scale at its rest's (pvp-profile)") {
     // What the file does not keep (declaration section 8): the scale, which an additive layer moves by its motion's.
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     double worst = 0;
     std::string worstAt;
-    for (const Case& c : Cases()) {
+    for (const PoseCase& c : Cases()) {
         C::BodyPoser poser = C::MakeBodyPoser(rig);
         Anim::LayerFades fades;
         C::ResolveBody(rig, c.locomotion, c.input, fades, poser);
@@ -578,10 +411,10 @@ TEST_CASE("world: the animation profile keeps every node's local scale at its re
 TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-baseline)") {
     // The situations reach every rule of the shipped profile, so the baseline covers each of its picks (the playback
     // plan's rule ids, declaration section 8), and the parameters' far ends.
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     std::vector<bool> picked(rig.profile.rules.size(), false);
     bool lowered = false, aimUp = false, aimDown = false, secondPunch = false;
-    for (const Case& c : Cases()) {
+    for (const PoseCase& c : Cases()) {
         C::BodyPoser poser = C::MakeBodyPoser(rig);
         Anim::LayerFades fades;
         C::ResolveBody(rig, c.locomotion, c.input, fades, poser);

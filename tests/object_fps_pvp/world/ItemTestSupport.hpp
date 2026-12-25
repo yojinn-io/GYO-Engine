@@ -12,7 +12,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -35,7 +37,8 @@ inline std::uint32_t AddPouch(K::World& world) {
 struct ItemMatch : PlayedMatch {
     std::uint64_t number = 100;
 
-    ItemMatch() : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver) { Run(3); }
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent())
+        : PlayedMatch(std::move(content), Survival(), 0, &WithItemDriver) { Run(3); }
 
     // A player at feet facing yaw, carrying the list.
     K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {
@@ -95,14 +98,21 @@ struct ItemMatch : PlayedMatch {
     PW::PlayerInput LookAtPoint(const K::EntityId player, const Math::Vec3 centre) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::PlayerBody& body = *World().Get<PW::PlayerBody>(player);
-        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, centre);
+        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F}, centre);
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
     void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }
-    // E for one step looking that way, then with E let go (the commands applied).
-    void UseLooking(const K::EntityId player, const PW::PlayerInput& look) {
+    // E held at an item on the ground, as its Client asks for it: a pickup, for one step.
+    void PickUp(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item), PW::kPressPickUp); }
+    // An item on the ground taken as its Client asks for it: a container by a pickup, any other by E.
+    void Take(const K::EntityId player, const K::EntityId item) {
+        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
+        PW::SearchableItem(rules, World().Get<PW::Item>(item)->definition) ? PickUp(player, item) : Use(player, item);
+    }
+    // E (or another press) for one step looking that way, then with it let go (the commands applied).
+    void UseLooking(const K::EntityId player, const PW::PlayerInput& look, const PW::PressKey key = PW::kPressInteract) {
         PW::PlayerInput press = look;
-        press.Press(PW::kPressInteract, true);
+        press.Press(key, true);
         Steer(player, press);
         const std::uint64_t tick = TickOf(World());
         while (TickOf(World()) == tick) Run(1);

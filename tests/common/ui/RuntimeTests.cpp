@@ -509,8 +509,8 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
                   "[ui-rect-default-fills] in part");
     CHECK_FALSE(children[0].color.has_value());
     CHECK_FALSE(children[2].textStyle.color.has_value());
-    CHECK(children[3].background.normal.empty());
-    CHECK(children[5].placeholderColor.empty());
+    CHECK_FALSE(children[3].background.normal.has_value());
+    CHECK_FALSE(children[5].placeholderColor.has_value());
 
     UiWorld ui(std::make_shared<const UiDocument>(document), "main", {100.0F, 100.0F},
                GYO::Test::UiSupport::TextWithFont());
@@ -559,7 +559,7 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     REQUIRE_FALSE(refused);
     CHECK(refused.error().code == UiFailureCode::MissingReference);
     CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
-    // A colour name written empty is refused: the empty name is the model's "not written", not a name.
+    // A colour name written empty is refused: colors has no empty name, so validation refuses it like any name not there.
     for (const auto& [from, to, pointer] :
          {std::tuple{R"("background": { "normal": "normal" })", R"("background": { "normal": "" })",
                      "/canvases/0/children/5/background/normal"},
@@ -580,8 +580,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     // Built by a program: button_one (the default focus) has its normal colour only.
     UiElement& one = built.canvases[0].children[0].children[0];
     REQUIRE(one.id == "button_one");
-    one.background.focused.clear();
-    one.background.pressed.clear();
+    one.background.focused.reset();
+    one.background.pressed.reset();
     const UiColor normal = built.colors.at("normal");
     const auto normalFills = [&](const UiDocument& document) {
         UiWorld ui(std::make_shared<const UiDocument>(document), "screen", {100.0F, 100.0F}, UiText{});
@@ -595,8 +595,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     };
     // The same button with its focused and pressed colours written as its normal one.
     UiDocument written = built;
-    written.canvases[0].children[0].children[0].background.focused = "normal";
-    written.canvases[0].children[0].children[0].background.pressed = "normal";
+    written.canvases[0].children[0].children[0].background.focused = UiColorSource{.color = "normal"};
+    written.canvases[0].children[0].children[0].background.pressed = UiColorSource{.color = "normal"};
     const std::size_t expected = normalFills(written);
     // button_one has the focus: not written, its focused colour is its normal one.
     CHECK_MESSAGE(normalFills(built) == expected, "[ui-state-color-falls-back] focused, not written: the normal colour");
@@ -628,15 +628,143 @@ TEST_CASE("ui_runtime: from an element the focus order does not list, the next i
     }
 }
 
+TEST_CASE("ui_runtime: an expanded canvas has fit's scale and reaches the viewport's edges") {
+    const UiDesignCanvas fitted{.size = {1280.0F, 720.0F}, .scaleMode = UiScaleMode::Fit};
+    const UiDesignCanvas expanded{.size = {1280.0F, 720.0F}, .scaleMode = UiScaleMode::Expand};
+    struct Case final {
+        const char* shape;
+        UiViewport viewport;
+        Math::Vec2 size;
+    };
+    // The axis that sets the scale is the design size, exactly; the other is longer.
+    for (const Case& each : {Case{"16:10", {3072.0F, 1920.0F}, {1280.0F, 800.0F}},
+                             Case{"21:9", {3440.0F, 1440.0F}, {1720.0F, 720.0F}},
+                             Case{"portrait", {1080.0F, 1920.0F}, {1280.0F, 1920.0F * 1280.0F / 1080.0F}}}) {
+        INFO(each.shape);
+        const UiCanvasFit fit = FitDesignCanvas(expanded, each.viewport);
+        CHECK_MESSAGE(fit.scale == FitDesignCanvas(fitted, each.viewport).scale, "[ui-expand-fit] the scale is fit's");
+        CHECK_MESSAGE((fit.offset.x == 0.0F && fit.offset.y == 0.0F), "[ui-expand-fit] no empty bar");
+        CHECK_MESSAGE(fit.size.x == doctest::Approx(each.size.x), "[ui-expand-fit] " << fit.size.x);
+        CHECK_MESSAGE(fit.size.y == doctest::Approx(each.size.y), "[ui-expand-fit] " << fit.size.y);
+        CHECK_MESSAGE((fit.size.x == 1280.0F || fit.size.y == 720.0F), "[ui-expand-fit] the tight axis is the design's");
+    }
+    // A viewport of the design's shape: the two modes are the same fit.
+    for (const UiViewport viewport : {UiViewport{1280.0F, 720.0F}, UiViewport{1600.0F, 900.0F}, UiViewport{1920.0F, 1080.0F},
+                                      UiViewport{2560.0F, 1440.0F}}) {
+        INFO(viewport.width);
+        const UiCanvasFit fit = FitDesignCanvas(fitted, viewport);
+        const UiCanvasFit expand = FitDesignCanvas(expanded, viewport);
+        CHECK_MESSAGE(expand.scale == fit.scale, "[ui-expand-fit] of the design's shape");
+        CHECK_MESSAGE((expand.offset.x == fit.offset.x && expand.offset.y == fit.offset.y), "[ui-expand-fit] of the design's shape");
+        CHECK_MESSAGE((expand.size.x == fit.size.x && expand.size.y == fit.size.y), "[ui-expand-fit] of the design's shape");
+    }
+}
+
+TEST_CASE("ui_runtime: on an expanded canvas anchors reach the viewport's edges, and a full rect fills it") {
+    // 10 x 10 panels in the four corners and one over the whole canvas.
+    const std::string expand = R"json({
+  "schema": "gyo.ui", "version": 7,
+  "design_canvas": {"size": [200, 100], "scale_mode": "expand"},
+  "fonts": {"ui": "test.font"}, "default_font": "ui", "colors": {"bg": "#00000000", "n": "#202020FF"},
+  "actions": [], "bindings": [],
+  "canvases": [{
+    "id": "main", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "panel", "id": "all", "color": {"color": "n"}},
+      {"type": "panel", "id": "top_left", "color": {"color": "n"},
+       "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [10, 10]}},
+      {"type": "panel", "id": "top_right", "color": {"color": "n"},
+       "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [0, 0], "size_delta": [10, 10]}},
+      {"type": "panel", "id": "bottom_left", "color": {"color": "n"},
+       "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [0, 0], "size_delta": [10, 10]}},
+      {"type": "panel", "id": "bottom_right", "color": {"color": "n"},
+       "rect": {"anchor_min": [1, 1], "anchor_max": [1, 1], "pivot": [1, 1], "position": [0, 0], "size_delta": [10, 10]}}
+    ]
+  }]
+})json";
+    struct Placed final {
+        const char* id;
+        Math::Rect bounds;
+    };
+    const auto check = [](const std::string& json, const std::vector<Placed>& expected) {
+        UiWorld ui(json, "main", {400.0F, 300.0F}, GYO::Test::UiSupport::TextWithFont());
+        auto layout = ui.EvaluateLayout({});
+        REQUIRE(layout);
+        REQUIRE(layout.value().elements.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const UiEvaluatedElement& element = layout.value().elements[i];
+            const Math::Rect& bounds = expected[i].bounds;
+            REQUIRE(element.id == expected[i].id);
+            const auto same = [&bounds](const Math::Rect& rect) {
+                return rect.x == bounds.x && rect.y == bounds.y && rect.width == bounds.width && rect.height == bounds.height;
+            };
+            // Whole: no edge of the canvas cuts it.
+            CHECK_MESSAGE(same(element.boundsPixels), "[ui-expand-anchors] " << element.id << " at " << element.boundsPixels.x
+                                                                             << "," << element.boundsPixels.y);
+            CHECK_MESSAGE(same(element.clipPixels), "[ui-expand-anchors] " << element.id << " is clipped");
+        }
+    };
+    // 400 x 300 at scale 2: the canvas is 200 x 150.
+    check(expand, {{"all", {0.0F, 0.0F, 400.0F, 300.0F}},
+                   {"top_left", {0.0F, 0.0F, 20.0F, 20.0F}},
+                   {"top_right", {380.0F, 0.0F, 20.0F, 20.0F}},
+                   {"bottom_left", {0.0F, 280.0F, 20.0F, 20.0F}},
+                   {"bottom_right", {380.0F, 280.0F, 20.0F, 20.0F}}});
+    // The same document fitted stops at the design's shape, 50 pixels from the top and the bottom.
+    check(Replace(expand, R"("scale_mode": "expand")", R"("scale_mode": "fit")"),
+          {{"all", {0.0F, 50.0F, 400.0F, 200.0F}},
+           {"top_left", {0.0F, 50.0F, 20.0F, 20.0F}},
+           {"top_right", {380.0F, 50.0F, 20.0F, 20.0F}},
+           {"bottom_left", {0.0F, 230.0F, 20.0F, 20.0F}},
+           {"bottom_right", {380.0F, 230.0F, 20.0F, 20.0F}}});
+}
+
+TEST_CASE("ui_runtime: ToCanvasPoint takes a pointer's logical pixels to the design units of its root's canvas") {
+    auto document = std::make_shared<UiDocument>();
+    document->designCanvas = {.size = {1280.0F, 720.0F}, .scaleMode = UiScaleMode::Fit};
+    UiRootState state;
+    state.scaleFactor = 2.0F;
+    state.viewport = {2560.0F, 1080.0F};
+    CHECK_MESSAGE(!CanvasFitOf(state).has_value(), "[ui-canvas-point] no document");
+    CHECK_MESSAGE(!ToCanvasPoint(state, {}).has_value(), "[ui-canvas-point] no document");
+    state.spawnedDocument = document;
+
+    const auto check = [&state](const Math::Vec2 logical, const Math::Vec2 expected) {
+        const std::optional<Math::Vec2> point = ToCanvasPoint(state, logical);
+        REQUIRE(point.has_value());
+        CHECK_MESSAGE(point->x == doctest::Approx(expected.x), "[ui-canvas-point] x " << point->x);
+        CHECK_MESSAGE(point->y == doctest::Approx(expected.y), "[ui-canvas-point] y " << point->y);
+    };
+    // Twice the logical pixels; the canvas at 1.5, 320 pixels in from the left.
+    check({160.0F, 0.0F}, {0.0F, 0.0F});
+    check({640.0F, 270.0F}, {640.0F, 360.0F});
+    // The viewport's own place on the target is taken off.
+    state.viewportPosition = {100.0F, 60.0F};
+    check({210.0F, 30.0F}, {0.0F, 0.0F});
+
+    // Expanded: the canvas starts at the viewport's corner and is as wide as it.
+    document->designCanvas.scaleMode = UiScaleMode::Expand;
+    check({50.0F, 30.0F}, {0.0F, 0.0F});
+    check({1330.0F, 570.0F}, {2560.0F / 1.5F, 720.0F});
+    const std::optional<UiCanvasFit> fit = CanvasFitOf(state);
+    REQUIRE(fit.has_value());
+    CHECK_MESSAGE(fit->size.x == doctest::Approx(2560.0F / 1.5F), "[ui-canvas-point] " << fit->size.x);
+
+    state.viewport = {};
+    CHECK_MESSAGE(!CanvasFitOf(state).has_value(), "[ui-canvas-point] no viewport");
+    CHECK_MESSAGE(!ToCanvasPoint(state, {}).has_value(), "[ui-canvas-point] no viewport");
+}
+
 } // namespace GYO::Test::Ui
 
 TEST_CASE("ui_runtime: shared UI layout rules: canvas fit, half-open containment and text alignment") {
     using namespace GYO::Engine::Ui;
     // Pillarbox: the height limits the scale and the canvas is centred.
-    const UiCanvasFit fit = FitDesignCanvas({1920.0F, 1080.0F}, {1000.0F, 1000.0F});
+    const UiCanvasFit fit = FitDesignCanvas({.size = {1920.0F, 1080.0F}}, {1000.0F, 1000.0F});
     CHECK(fit.scale == 1000.0F / 1920.0F);
     CHECK(fit.offset.x == (1000.0F - 1920.0F * fit.scale) * 0.5F);
     CHECK(fit.offset.y == (1000.0F - 1080.0F * fit.scale) * 0.5F);
+    CHECK_MESSAGE((fit.size.x == 1920.0F && fit.size.y == 1080.0F), "[ui-expand-fit] fitted, the canvas is the design size");
 
     const GYO::Engine::Math::Rect rect{10.0F, 20.0F, 30.0F, 40.0F};
     CHECK(ContainsUiPoint(rect, {10.0F, 20.0F}));

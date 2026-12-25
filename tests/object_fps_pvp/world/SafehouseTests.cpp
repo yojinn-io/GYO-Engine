@@ -39,7 +39,7 @@ namespace T = GYO::Engine::Transform;
 constexpr K::EntityId kMerchant = PW::SceneEntity(301);
 constexpr K::EntityId kStash = PW::SceneEntity(401);
 
-std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
+std::uint32_t MaximumHp() { return ShippedContent()->characters.Player().stats.maximumHp; }
 
 
 // The rules a Match plays with a content's survival on a stage.

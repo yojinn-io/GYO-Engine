@@ -170,7 +170,7 @@ TEST_CASE("ui_text_field: gyo.ui version 2 reads, validates and writes text_fiel
     CHECK(field.type == UiElementType::TextField);
     CHECK(field.maxLength == 8U);
     CHECK(field.placeholder == "host:port");
-    CHECK(field.placeholderColor == "gray");
+    CHECK(field.placeholderColor == UiColorSource{.color = "gray"});
     CHECK(field.textStyle.verticalAlign == UiVerticalAlign::Center);
     CHECK(reparsed.value().actions[0].payload == UiActionPayloadType::String);
     auto again = UiDocumentCodec::Serialize(reparsed.value());

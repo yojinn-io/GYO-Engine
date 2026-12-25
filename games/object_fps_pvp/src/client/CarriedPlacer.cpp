@@ -11,7 +11,7 @@ namespace object_fps_pvp::client {
 namespace PW = object_fps_pvp::world;
 
 CarriedPlacer::CarriedPlacer(const PW::GameRules& rules, const std::span<const PW::CarriedItem> carried)
-    : rules_(rules), carried_(carried.begin(), carried.end()), tree_(rules, kRoot, rules.slots, 0, {}) {
+    : rules_(rules), carried_(carried.begin(), carried.end()), tree_(rules, kRoot, rules.characters.Player().equipmentSlots, 0, {}) {
     Index();
 }
 
@@ -43,8 +43,8 @@ void CarriedPlacer::Index() {
             path.pop_back();
         }
     };
-    walk(walk, carried_, rules_.slots, kRoot);
-    tree_ = PW::ItemTree(rules_, kRoot, rules_.slots, 0, std::move(held));
+    walk(walk, carried_, rules_.characters.Player().equipmentSlots, kRoot);
+    tree_ = PW::ItemTree(rules_, kRoot, rules_.characters.Player().equipmentSlots, 0, std::move(held));
 }
 
 std::span<const std::size_t> CarriedPlacer::PathOf(const GYO::Kernel::EntityId id) const noexcept {

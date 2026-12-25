@@ -8,8 +8,8 @@ add_library(gyo_sdl_unattended_assertions OBJECT adapters/sdl/UnattendedAssertio
 target_include_directories(gyo_sdl_unattended_assertions PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(gyo_sdl_unattended_assertions PRIVATE SDL3::SDL3-static)
 target_compile_features(gyo_sdl_unattended_assertions PRIVATE cxx_std_20)
-add_executable(gyo_sdl_tests TestMain.cpp ClockPairTests.cpp adapters/sdl/SDLBuildTests.cpp)
-target_link_libraries(gyo_sdl_tests PRIVATE GYO::SDL SDL3::SDL3-static gyo_sdl_unattended_assertions doctest::doctest)
+add_executable(gyo_sdl_tests TestMain.cpp ClockPairTests.cpp adapters/sdl/SDLBuildTests.cpp adapters/sdl/LogTests.cpp)
+target_link_libraries(gyo_sdl_tests PRIVATE GYO::SDL GYO::SDLLog GYO::Base SDL3::SDL3-static gyo_sdl_unattended_assertions doctest::doctest)
 if(MSVC)
     target_compile_options(gyo_sdl_tests PRIVATE /W4 /permissive-)
 else()
@@ -21,6 +21,17 @@ set_tests_properties(sdl.build PROPERTIES LABELS "cpu" TIMEOUT 60
 add_test(NAME sdl.clock COMMAND gyo_sdl_tests "--test-case=clock:*")
 set_tests_properties(sdl.clock PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# SDL's log written through Base::Log. The assertion's case runs with SDL's own handler, in a process of its own.
+add_test(NAME sdl.log COMMAND gyo_sdl_tests "--test-case=log:*")
+add_test(NAME sdl.log_assertion COMMAND gyo_sdl_tests --no-skip "--test-case=log_assertion:*")
+set_tests_properties(sdl.log sdl.log_assertion PROPERTIES LABELS "cpu" TIMEOUT 60
+    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# The judge of the Windows GPU tests reads the lines in this form too.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME sdl.log_judge
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/d3d12_judge_check.py" "$<TARGET_FILE:gyo_sdl_tests>"
+            "${GYO_REPOSITORY_ROOT}/build/ci/windows/d3d12_messages.py")
+set_tests_properties(sdl.log_judge PROPERTIES LABELS "cpu" TIMEOUT 60)
 # A forced SDL assertion ends the process through the unattended handler, with no dialog (the case is skipped in
 # other runs; it sets SDL's hint to abort too, so a missing handler also ends without a dialog, and fails on the text).
 add_test(NAME sdl.unattended_assertion

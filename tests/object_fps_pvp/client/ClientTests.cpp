@@ -4,6 +4,7 @@
 // Messages are written by a test System where sdl_window writes them.
 #include <doctest/doctest.h>
 
+#include "../world/ChestTestSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -614,14 +615,14 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
                   "[pvp-frame-default-fonts] the Frame World's UiText has the engine's fallback fonts");
     // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
     CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
-    CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),
+    CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->characters.Player().rig->body->meshes.size(),
                   "the arena, the other player's body and the first-person weapon are drawn: " << lastPicture.draws3d);
     CHECK_MESSAGE(lastPicture.passes2d >= 1, "the HUD camera draws a 2D pass");
     CHECK_MESSAGE(lastPicture.draws2d >= 1, "the HUD draws");
     CHECK_MESSAGE(TextPictures(setup.Client()) >= 2, "the HUD shows HP and ammo as text pictures");
     const K::EntityId rival = PlayerOf(setup.Client(), 2);
     REQUIRE(rival != 0);
-    const std::size_t bodyMeshes = ShippedContent()->character->body->meshes.size();
+    const std::size_t bodyMeshes = ShippedContent()->characters.Player().rig->body->meshes.size();
     CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == bodyMeshes,
                   "the other player's body (every mesh of the model) where it stands");
     // Its body and the weapon in its hand are drawn with their materials' textures (the model files name them), each
@@ -635,13 +636,13 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
         const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image);
         if (model == nullptr || image == nullptr) continue;
         CHECK((mesh->color.r == 255 && mesh->color.g == 255 && mesh->color.b == 255 && mesh->color.a == 255));
-        if (model->Id().Text() == ShippedContent()->character->bodyAssetId) bodyImages.insert(image->Id().Text());
+        if (model->Id().Text() == ShippedContent()->characters.Player().rig->bodyAssetId) bodyImages.insert(image->Id().Text());
         if (model->Id().Text() == "object_fps_pvp.model.weapon.nailer_v2.world" && image->Id().Text() == "object_fps_pvp.texture.weapon.nailer_v2.world") {
             ++heldTextured;
         }
     }
     std::set<std::uint32_t> bodyMaterials;  // the materials the body's meshes use (each has its swatch)
-    for (const auto& mesh : ShippedContent()->character->body->meshes) bodyMaterials.insert(mesh.material);
+    for (const auto& mesh : ShippedContent()->characters.Player().rig->body->meshes) bodyMaterials.insert(mesh.material);
     CHECK_MESSAGE(bodyImages.size() == bodyMaterials.size(), "[pvp-body-textures] the body's textures: " << bodyImages.size());
     CHECK_MESSAGE(heldTextured >= 1, "[pvp-held-textured] the weapon in its hand, with its texture");
     CHECK_MESSAGE(lastPicture.passes3d >= 2, "the world camera and the viewmodel camera each draw a 3D pass");
@@ -1859,7 +1860,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     // Something else in front of the door (any collider the view meets first, as at the Match): not the door's prompt.
     {
         constexpr K::EntityId screen = 6'000'002;
-        const float eye = object_fps_pvp::sim::EyeHeight(setup.Sim().Resource<PW::GameRules>()->body, false);
+        const float eye = object_fps_pvp::sim::EyeHeight(setup.Sim().Resource<PW::GameRules>()->characters.Player().bodySize, false);
         setup.Sim().Insert(screen, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{GYO::Engine::Physics3d::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         setup.Sim().Insert(screen, T::Transform{GYO::Engine::Math::Vec3{14.5F, eye, 4.0F - 0.25F}});
         CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-first-hit] the view meets another collider first");
@@ -2002,93 +2003,244 @@ TEST_CASE("client: without the interface's texts the focus card says nothing; wi
     }
 }
 
-// A pack on the ground (inventory-i4-search declaration 4.8): E searches it; while the own player searches it, E picks
-// it up whole, so the prompt says so.
-TEST_CASE("client: a pack on the ground is prompted to search; while searching it, to pick it up") {
+namespace {
+
+// The keys and pages the inventory's cases use (below).
+bool CanvasShown(Setup& setup, std::string_view canvas);
+void TapTab(Setup& setup);
+void TapE(Setup& setup);
+
+} // namespace
+
+namespace {
+
+// A pack with nails in it 1 m before the own player, which looks at its middle (another pack worn, its pockets free): the
+// box at x = 7 made one (a Match-made item: its id the Match's). Its prompt's lines.
+constexpr const char* kPackPrompt = "[E] 調べる　長押し 拾う";
+constexpr const char* kPackFullPrompt = "[E] 調べる　持ちきれない";
+struct PackBefore final {
+    K::EntityId own = 0;
+    K::EntityId pack = 0;
+    K::EntityId nails = 7'400'001;
+    K::EntityId worn = 7'400'002;
+};
+PackBefore LookAtPack(Setup& setup) {
+    PackBefore at;
+    K::World& match = GameWorld(*setup.match);
+    at.own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(at.own != 0);
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) at.pack = id;
+    }
+    REQUIRE(at.pack != 0);
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const PW::OnGround lying = *match.Get<PW::OnGround>(at.pack);
+    match.Remove<PW::Stack>(at.pack);
+    match.Insert(at.pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(at.pack, lying);
+    match.Insert(at.nails, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(at.nails, PW::ItemIn{at.pack, 1});
+    match.Insert(at.nails, PW::Stack{25});
+    const auto wear = std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin() + 1;
+    match.Insert(at.worn, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(at.worn, PW::ItemIn{at.own, static_cast<std::uint32_t>(wear)});
+    REQUIRE(TurnTo(setup, match, at.own, 0.0F));
+    match.GetMut<PW::PlayerBody>(at.own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
+    // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - 0.25F, 1.0F) / 0.0025F}, {}});
+    setup.Frame();
+    return at;
+}
+// The character's slots nails go in, all full or free again.
+void FillPockets(Setup& setup, const K::EntityId own, const bool full) {
+    K::World& match = GameWorld(*setup.match);
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    for (std::uint32_t slot = 1; slot <= rules.characters.Player().equipmentSlots.size(); ++slot) {
+        if (!object_fps_pvp::sim::GoesIn(rules.items[*PW::FindItem(rules, "nail_ammo")], rules.characters.Player().equipmentSlots[slot - 1])) continue;
+        const K::EntityId id = 7'400'100 + slot;
+        if (!full && match.Alive(id)) match.Despawn(id);
+        if (!full || PW::ItemInSlot(match, own, slot) != 0) continue;
+        match.Insert(id, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+        match.Insert(id, PW::ItemIn{own, slot});
+        match.Insert(id, PW::Stack{60});
+    }
+}
+void ELet(Setup& setup, const bool down) {
+    setup.Next().keys.push_back(Key(I::KeyCode::E, down ? I::ButtonState::Pressed : I::ButtonState::Released));
+    setup.Frame();
+}
+// The frames of a step each that a length of seconds lasts (a frame and a step are one in these cases).
+constexpr int FramesOf(const double seconds) {
+    const double frames = seconds * 1e9 / static_cast<double>(kStep);
+    const int whole = static_cast<int>(frames);
+    return whole < frames ? whole + 1 : whole;
+}
+const PC::FocusCard& CardOf(Setup& setup) { return *setup.Client().Resource<PC::FocusCard>(); }
+// How much of the hold's ring is drawn as done (0: no ring): the share of its strokes that are opaque.
+float RingDone(Setup& setup) {
+    std::size_t all = 0;
+    std::size_t done = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* shape = setup.Client().Get<GYO::Engine::Render::Shape2d>(id);
+        if (shape == nullptr || shape->vertices.size() < 48U * 4U) continue;
+        for (const auto& vertex : shape->vertices) {
+            // On the ring (ui/focus_card.json: 28 across, 6 thick).
+            const float from = std::hypot(vertex.position.x, vertex.position.y);
+            if (from < 24.0F || from > 32.0F) return 0.0F;
+            ++all;
+            if (vertex.color.a == 255) ++done;
+        }
+    }
+    return all == 0 ? 0.0F : static_cast<float>(done) / static_cast<float>(all);
+}
+
+} // namespace
+
+// A pack on the ground (the user's 2026-12-24): tapped, E opens and searches it; held, it is picked up whole. The card says
+// both, whether it is searched or not.
+TEST_CASE("client: a pack on the ground: the card says both; tapped, E searches it and opens the inventory, however often; held, it is picked up") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
-    const K::EntityId own = PW::OwnPlayer(setup.Sim());
-    REQUIRE(own != 0);
-    K::EntityId box = 0;
-    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
-        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
-    }
-    REQUIRE(box != 0);
-    // The box's place holds a pack instead (a Match-made item: its id the Match's).
-    const PW::OnGround lying = *match.Get<PW::OnGround>(box);
-    const K::EntityId pack = box;
-    match.Remove<PW::Stack>(pack);
-    match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
-    match.Insert(pack, lying);
-    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
-    const auto putNails = [&](const K::EntityId id) {
-        match.Insert(id, PW::Item{*PW::FindItem(rules, "nail_ammo")});
-        match.Insert(id, PW::ItemIn{pack, 1});
-        match.Insert(id, PW::Stack{25});
-    };
-    const K::EntityId nails = 7'400'001;
-    const K::EntityId worn = 7'400'002;
-    putNails(nails);
-    const auto wear = std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin() + 1;
-    match.Insert(worn, PW::Item{*PW::FindItem(rules, "pack_basic")});
-    match.Insert(worn, PW::ItemIn{own, static_cast<std::uint32_t>(wear)});
-    REQUIRE(TurnTo(setup, match, own, 0.0F));
-    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
-    // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
-    const float down = std::atan2(1.6F - 0.25F, 1.0F);
-    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
-    setup.Frame();
-    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
-    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    const PackBefore at = LookAtPack(setup);
+    const auto prompt = [&] { return CardOf(setup).action; };
     // The card (focus-card declaration 3.8): the action from its line, the pack's name under it.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-i4s-prompt] not searching it: " << prompt());
-    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
-    setup.Next().keys.push_back(Key(I::KeyCode::E));
-    setup.Frame();
-    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }), "the Match: the own player searches it");
-    CHECK_MESSAGE(match.Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] still on the ground");
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() != "[E] 調べる"; }), "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
-    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
-    // One worn already, and nails in this one: into a pocket (the user's 2026-12-24), as an empty one.
-    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(pack, nails); }, 400));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == kPackPrompt; }), "[pvp-open-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(CardOf(setup).info == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
+    ELet(setup, true);
+    setup.Frames(3);
+    CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-open-tap] not at the press");
+    CHECK_FALSE(CanvasShown(setup, "inventory"));
+    ELet(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(at.own)->holder == at.pack; }), "[pvp-open-tap] the Match: the own player searches it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-open-ground-opens] and the inventory opens");
+    // One worn already, and nails in this one, as its Client knows once they are found: into a pocket all the same.
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(at.own)->Has(at.pack, at.nails); }, 400));
     setup.Frames(20);
-    CHECK_MESSAGE(prompt() == "[E] 拾う", "[pvp-pack-full-prompt] nails in it: " << prompt());
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    CHECK_MESSAGE(prompt() == kPackPrompt, "[pvp-open-prompt] [pvp-pack-full-prompt] while it is searched too: " << prompt());
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-open-ground-opens] again: open again");
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-open-e-never-picks] it still lies there");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+
     // The pockets full: not into the one worn; none worn, it is put on.
-    const auto fill = [&](const bool full) {
-        for (std::uint32_t slot = 1; slot <= rules.slots.size(); ++slot) {
-            if (!object_fps_pvp::sim::GoesIn(rules.items[*PW::FindItem(rules, "nail_ammo")], rules.slots[slot - 1])) continue;
-            const K::EntityId id = 7'400'100 + slot;
-            if (!full && match.Alive(id)) match.Despawn(id);
-            if (!full || PW::ItemInSlot(match, own, slot) != 0) continue;
-            match.Insert(id, PW::Item{*PW::FindItem(rules, "nail_ammo")});
-            match.Insert(id, PW::ItemIn{own, slot});
-            match.Insert(id, PW::Stack{60});
-        }
-    };
-    fill(true);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-pack-full-prompt] [pvp-pack-not-nested] room only in the one worn: " << prompt());
-    const PW::ItemIn on = *match.Get<PW::ItemIn>(worn);
-    REQUIRE(match.Despawn(worn));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pvp-i4s-prompt] [pvp-pack-full-prompt] none worn: " << prompt());
-    match.Insert(worn, PW::Item{*PW::FindItem(rules, "pack_basic")});
-    match.Insert(worn, on);
-    REQUIRE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }));
-    fill(false);
-    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }));
-    setup.Next().keys.push_back(Key(I::KeyCode::E));
-    setup.Frame();
-    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(pack) != nullptr; }), "[pvp-pack-full-pocket] picked up");
-    CHECK_MESSAGE((match.Get<PW::ItemIn>(pack)->holder == own && match.Get<PW::ItemIn>(pack)->slot != on.slot && *match.Get<PW::ItemIn>(nails) == PW::ItemIn{pack, 1}),
+    FillPockets(setup, at.own, true);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == kPackFullPrompt; }), "[pvp-pack-full-prompt] [pvp-pack-not-nested] room only in the one worn: " << prompt());
+    const PW::ItemIn on = *match.Get<PW::ItemIn>(at.worn);
+    REQUIRE(match.Despawn(at.worn));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == kPackPrompt; }), "[pvp-i4s-prompt] [pvp-pack-full-prompt] none worn: " << prompt());
+    match.Insert(at.worn, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(at.worn, on);
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == kPackFullPrompt; }));
+    // Held where it does not fit: no ring, no pickup; let go, it opens.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.8));
+    CHECK_MESSAGE(RingDone(setup) == 0.0F, "[pvp-open-no-room] no ring");
+    CHECK_FALSE(CanvasShown(setup, "inventory"));
+    ELet(setup, false);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-open-no-room] let go: it opens");
+    CHECK(match.Get<PW::OnGround>(at.pack) != nullptr);
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+
+    FillPockets(setup, at.own, false);
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == kPackPrompt; }));
+    // Held: the ring fills, then it is picked up; let go after it, nothing opens.
+    ELet(setup, true);
+    setup.Frames(2);
+    CHECK_MESSAGE(RingDone(setup) == 0.0F, "[pvp-open-ring] a tap shows none");
+    setup.Frames(FramesOf(0.2));
+    const float half = RingDone(setup);
+    CHECK_MESSAGE((half > 0.4F && half < 0.75F), "[pvp-open-ring] about half of it: " << half);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(at.pack) != nullptr; }), "[pvp-pack-full-pocket] picked up");
+    CHECK_MESSAGE((match.Get<PW::ItemIn>(at.pack)->holder == at.own && match.Get<PW::ItemIn>(at.pack)->slot != on.slot && *match.Get<PW::ItemIn>(at.nails) == PW::ItemIn{at.pack, 1}),
                   "[pvp-pack-full-pocket] into a pocket, the nails in it");
+    ELet(setup, false);
+    setup.Frames(FramesOf(1.2));
+    CHECK_MESSAGE(RingDone(setup) == 0.0F, "[pvp-open-ring] gone");
+    CHECK_MESSAGE(CardOf(setup).notice.empty(), "[pvp-open-failed] it came: " << CardOf(setup).notice);
+    CHECK_FALSE_MESSAGE(CanvasShown(setup, "inventory"), "[pvp-open-once]");
 }
 
-// A corpse in focus (inventory-i4-corpse-search declaration 4.5): not searching it, the card says E searches it; searching
-// it, that it is being searched (the line has no key: E does nothing then); no info line. A lines file without the
-// searching line leaves the card's action empty while searching (focus-card declaration 3.3).
-TEST_CASE("client: a corpse is prompted to search; while searching it, that it is searched; its line left out, nothing") {
+// A hold that comes to nothing says so and does nothing: not picked up, not opened.
+TEST_CASE("client: a hold at a pack ended by another focus, by a page or by another's taking it says so, and neither picks up nor opens it") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    const auto prompted = [&] { return FramesUntil(setup, [&] { return CardOf(setup).action == kPackPrompt; }); };
+    REQUIRE_MESSAGE(prompted(), CardOf(setup).action);
+    const auto nothingCame = [&](const std::string& what) {
+        CAPTURE(what);
+        CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-open-ends] not searched");
+        CHECK_MESSAGE(RingDone(setup) == 0.0F, "[pvp-open-ends] no ring");
+    };
+    SUBCASE("looked away") {
+        ELet(setup, true);
+        setup.Frames(FramesOf(0.2));
+        REQUIRE(RingDone(setup) > 0.0F);
+        setup.Next().motions.push_back(I::MouseMotion{{0.0F, -1.2F / 0.0025F}, {}});
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return CardOf(setup).notice == "拾うのをやめた"; }, 10), "[pvp-open-says] " << CardOf(setup).notice);
+        setup.Frames(FramesOf(0.6));
+        ELet(setup, false);
+        setup.Frames(20);
+        nothingCame("looked away");
+        CHECK(match.Get<PW::OnGround>(at.pack) != nullptr);
+        CHECK_FALSE(CanvasShown(setup, "inventory"));
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return CardOf(setup).notice.empty(); }, FramesOf(1.1)), "[pvp-open-says] then no more");
+    }
+    SUBCASE("the inventory opened") {
+        ELet(setup, true);
+        setup.Frames(FramesOf(0.2));
+        TapTab(setup);
+        setup.Frames(FramesOf(0.6));
+        ELet(setup, false);
+        setup.Frames(20);
+        CHECK(CanvasShown(setup, "inventory"));
+        nothingCame("a page");
+        CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-open-ends] under a page nothing is picked up");
+    }
+    SUBCASE("another took it") {
+        ELet(setup, true);
+        setup.Frames(FramesOf(0.1));
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.Remove<PW::OnGround>(at.pack);
+        match.Insert(at.pack, PW::ItemIn{rival, 8});
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return !CardOf(setup).notice.empty(); }, FramesOf(0.3)), "[pvp-open-says]");
+        CHECK_MESSAGE(CardOf(setup).notice == "その物はもうない", "[pvp-open-says] " << CardOf(setup).notice);
+        ELet(setup, false);
+        setup.Frames(20);
+        nothingCame("taken");
+        CHECK(match.Get<PW::ItemIn>(at.pack)->holder == rival);
+    }
+}
+
+// The round trip (100 ms each way): E tapped again before the first one is answered asks to search again, not to pick up (the
+// Match's second-E rule of before took it as a pickup).
+TEST_CASE("client: with a slow link, E tapped again and again at a pack only opens it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CardOf(setup).action == kPackPrompt; }), CardOf(setup).action);
+    for (int tap = 0; tap < 3; ++tap) TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(at.own)->holder == at.pack; }));
+    setup.Frames(60);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-open-e-never-picks] it lies there");
+    CHECK_MESSAGE(CanvasShown(setup, "inventory"), "[pvp-open-ground-opens]");
+}
+
+// A corpse in focus (inventory-i4-corpse-search declaration 4.5): the card says E searches it; no info line. E searches it
+// and opens the inventory (v8-product-pvp-corpse-open, the user's A); closed (nothing in it: all found), the card says the same
+// and E opens it again. A lines file without the search's line leaves the card's action empty (focus-card declaration 3.3).
+TEST_CASE("client: a corpse is prompted to search; E searches it and opens the inventory; closed, E opens it again; its line left out, nothing") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
@@ -2123,10 +2275,21 @@ TEST_CASE("client: a corpse is prompted to search; while searching it, that it i
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }), "the Match: the own player searches it");
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "調べている"; }), "[pvp-i4cs-searching-key] searching it: " << prompt());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-corpse-opens] the same press opens the inventory");
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400), "Tab closes it");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "closed, a search done stays");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-corpse-prompt] while it is searched too: " << prompt());
     CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
-    // Without the searching line: nothing to say while searching it.
-    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Searching)].reset();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "the game has the pointer again");
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-corpse-opens] E again: open again");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == corpse, "still searched");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }));
+    // Without the search's line: nothing to say.
+    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Search)].reset();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-i4cs-prompt] the line left out: " << prompt());
     CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{corpse}, "the corpse is still the focus");
 }
@@ -3151,7 +3314,7 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const auto rig = ShippedContent()->character;
+    const auto rig = ShippedContent()->characters.Player().rig;
     REQUIRE(rig != nullptr);
     const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
     REQUIRE(hand.has_value());
@@ -3254,7 +3417,7 @@ TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in 
     CHECK_MESSAGE(status.playing, "[pvp-grip-socket-optional] the game goes on");
     const K::EntityId rival = PlayerOf(setup.Client(), 2);
     REQUIRE(rival != 0);
-    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->character->body->meshes.size(),
+    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->characters.Player().rig->body->meshes.size(),
                   "the other player's body is drawn");
     // The third-person models of the weapons, from the content the Client plays.
     std::set<std::string> heldModels;
@@ -5234,8 +5397,9 @@ GYO::Engine::Math::Vec2 RowCentre(Setup& setup, const std::string_view id, const
 std::array<long, 2> FirstCellAt(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
     REQUIRE(state != nullptr);
-    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, {1920.0F, 1080.0F}, RowCentre(setup, id, 0));
-    return {std::lround(at.x), std::lround(at.y)};
+    const std::optional<GYO::Engine::Math::Vec2> at = GYO::Engine::Ui::ToCanvasPoint(*state, RowCentre(setup, id, 0));
+    REQUIRE(at.has_value());
+    return {std::lround(at->x), std::lround(at->y)};
 }
 // The first cells of the pockets and of the pack worn: whatever is opened; nothing opened (pvp-pack-rules declaration 7).
 constexpr std::array<long, 2> kPocketOpened{168, 264};
@@ -5417,15 +5581,25 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     setup.Frames(3);
     CHECK_MESSAGE(refused() == "枠の上で離してください", "[pvp-stash-missed] " << refused());
     // Dragged off the page: dropped.
+    setup.holdMatch = true;
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
-    // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted).
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PocketWaits(setup, 0) || boxesHeld() == 3U; }), "[pvp-i4u-predict] asked");
+    // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted). The mark
+    // comes in the frame it is asked, before the page's lists are made again: looked at some frames later.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PocketWaits(setup, 0); }), "[pvp-i4u-predict] asked");
+    setup.Frames(5);
     CHECK_MESSAGE((PocketWaits(setup, 0) && row(0) == "釘 ×60"), "[pvp-i4u-predict] still in its slot, marked: " << OwnRowsOf(setup));
+    setup.holdMatch = false;
     CHECK_MESSAGE(FramesUntil(setup, [&] { return boxesHeld() == 3U; }), "[pvp-i4u-drop] the Match dropped it: " << boxesHeld());
     CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0).empty(); }), "[pvp-i4u-drop] the page follows: " << OwnRowsOf(setup));
+    const auto noted = [&](const std::string_view end) {
+        const std::lock_guard lock(ItemNotes::mutex);
+        return std::ranges::any_of(notes.lines, [&](const std::string& line) { return line.ends_with(end); });
+    };
+    CHECK_MESSAGE(noted(" asked: nail_ammo from pocket_1 to the ground"), "[pvp-stash-noted] " << notes.Last());
     // Pocket 2's box onto pocket 1: moved there.
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0) == "釘 ×60" && row(1).empty(); }), "[pvp-i4u-move] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(noted(" asked: nail_ammo from pocket_2 to pocket_1"), "[pvp-stash-noted] " << notes.Last());
     // Dragged past the drag's threshold and released on its own slot: nothing moves.
     const GYO::Engine::Math::Vec2 own1 = RowCentre(setup, "inv_pocket_cell", 0);
     DragFromTo(setup, {own1.x - 12.0F, own1.y - 12.0F}, {own1.x + 12.0F, own1.y + 12.0F});
@@ -5687,9 +5861,10 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     CHECK_MESSAGE(text.starts_with("ネイラー（12）"), "[pvp-i4u-tip-content] " << text);
     // Right of and below the pointer (the canvas fits the window: the same pixels here).
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, state->spawnedDocument->designCanvas.size, nailer);
-    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at.x, "[pvp-i4u-tip-place]");
-    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at.y, "[pvp-i4u-tip-place]");
+    const std::optional<GYO::Engine::Math::Vec2> at = GYO::Engine::Ui::ToCanvasPoint(*state, nailer);
+    REQUIRE(at.has_value());
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at->x, "[pvp-i4u-tip-place]");
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at->y, "[pvp-i4u-tip-place]");
     // Off the items (onto the title): gone.
     setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, "inv_right_title"), {}});
     setup.Frames(2);
@@ -5730,7 +5905,7 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
 
 // The search's column (inventory-i4-ui declaration 7.1, the search's part): searching a pack on the ground, the page's
 // right column is that pack, only what was revealed; an item dragged from the own column onto its free slot is a Move
-// into the pack searched; the search stopped, the column goes.
+// into the pack searched; the pack out of reach, the page closes, and Tab's has no such column.
 TEST_CASE("client: inventory: the search's column shows what was revealed; an item dragged onto it moves into the pack searched") {
     Setup setup;
     setup.Shown();
@@ -5764,14 +5939,13 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
     setup.Frame();
     const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
-    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }));
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == kPackPrompt; }));
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
     REQUIRE(!match.Get<PW::Revealed>(own)->Has(pack, second));
-    TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-column] shown while searching");
@@ -5791,12 +5965,17 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_opened_cell", 2));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(pocket1)->holder == pack; }),
                   "[pvp-i4u-search-move] into the pack searched: " << match.Get<PW::ItemIn>(pocket1)->holder << " " << RowsOf(setup, "inv_opened"));
-    // The search stopped (the player steps away): the column goes, though the items are still known. The pockets go right.
+    // The player steps away: the page closes (the user's J1), with the column to its last frame. Tab: none, though the items
+    // are still known, and the pockets go right.
     CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketOpened, "[pvp-pack-still] a pack on the ground");
     match.GetMut<PW::PlayerBody>(own)->feet = {0.0F, 0.0F, 0.0F};
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_opened_shown") == false; }, 400),
-                  "[pvp-i4u-search-column] gone once the search stops");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory") || PageBinding<bool>(setup, "inv_opened_shown") == false; }, 400), "[pvp-opened-gone]");
+    REQUIRE_MESSAGE(!CanvasShown(setup, "inventory"), "[pvp-opened-gone] it closes, and shows nothing else before it does");
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == false, "[pvp-i4u-search-column] none once the search stopped");
     CHECK_MESSAGE(FirstCellAt(setup, "inv_pocket_cell") == kPocketAlone, "[pvp-pack-still] nothing opened");
 }
 
@@ -5841,7 +6020,6 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
-    TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
@@ -5854,7 +6032,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_corpse_shown") == true && PageBinding<bool>(setup, "inv_wear_shown") == true), "[pvp-corpse-parts] a corpse's titles");
     // The corpse wears a pack with nails in it; the player none (the user's 2026-12-23, pvp-pack-rules declaration 8).
-    const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.slots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.slots.begin()) + 1;
+    const auto wear = static_cast<std::uint32_t>(std::ranges::find_if(rules.characters.Player().equipmentSlots, &object_fps_pvp::sim::EquipmentSlot::wear) - rules.characters.Player().equipmentSlots.begin()) + 1;
     const auto putOn = [&](const K::EntityId pack, const std::uint32_t count) {
         match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
         match.Insert(pack, PW::ItemIn{corpse, wear});
@@ -6674,7 +6852,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
     const std::uint64_t dropAt = written.front() + 1;
     const Math::Vec3 drop = Math::Normalize(headAt(dropAt, 1) - headAt(dropAt, 0));
     // The loop of the idle the held set plays under the legs (the profile's first layer, standing still).
-    const C::CharacterRig& character = *ShippedContent()->character;
+    const C::CharacterRig& character = *ShippedContent()->characters.Player().rig;
     C::BodyPoser poser = C::MakeBodyPoser(character);
     GYO::Engine::Animation::LayerFades fades;
     sim::AnimationInput still;
@@ -7682,15 +7860,20 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     const std::string before = FileText(path);
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
-    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
-                                         [stage = *training](PW::WorldOptions& options) {
-                                             HandInMatch()(options);
-                                             options.stage = stage;
-                                         });
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
-    CHECK_MESSAGE(!WearSaid([&] { setup->Frames(64 * 2); }), "[pvp-wear-not-said] nor said to be worn");
+    std::unique_ptr<Setup> setup;
+    // From the game's first frame on.
+    const bool said = WearSaid([&] {
+        setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                        [stage = *training](PW::WorldOptions& options) {
+                                            HandInMatch()(options);
+                                            options.stage = stage;
+                                        });
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+        setup->Frames(64 * 2);
+    });
+    CHECK_MESSAGE(!said, "[pvp-wear-not-said] nor said to be worn");
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
@@ -8670,13 +8853,6 @@ void OtherUsesGate(Setup& setup, const PW::PlayerInput& look) {
     setup.otherInput = look;
 }
 
-// The frames of a step each that a length of seconds lasts (a frame and a step are one in these cases).
-constexpr int FramesOf(const double seconds) {
-    const double frames = seconds * 1e9 / static_cast<double>(kStep);
-    const int whole = static_cast<int>(frames);
-    return whole < frames ? whole + 1 : whole;
-}
-
 // The frames the gate's cutscene lasts, read from the timeline the Client loaded with the game: the one the gate's
 // DeployCutscene names in the World that plays (the Sim World, or the single player's Solo World).
 int GateCutsceneFrames(Setup& setup, K::World& playing) {
@@ -8783,7 +8959,7 @@ struct TestCutscene final {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::ItemTables{copy->weapons, copy->items}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
@@ -9888,8 +10064,17 @@ TEST_CASE("client: worn save: a save that does not read: the player comes in emp
         broken << "{ not a save";
     }
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
-    SoloSafehouse(setup);
-    setup.Frames(30);
+    const bool said = WearSaid([&] {
+        SoloSafehouse(setup);
+        setup.Frames(30);
+    });
+    CHECK_MESSAGE(!said, "[pvp-wear-unreadable] no list to say");
+    // It was read as the player came in, and why it does not read was logged then: not again every frame.
+    {
+        const LogNotes notes("the save was not written (the items worn)");
+        setup.Frames(10);
+        CHECK_MESSAGE(notes.Last().empty(), "[pvp-wear-unreadable] read once: " << notes.Last());
+    }
     CHECK_MESSAGE(PW::CarriedOf(setup.Solo(), PW::OwnPlayer(setup.Solo())).empty(), "[pvp-wear-unreadable] empty-handed");
     CHECK_MESSAGE(FileText(path) == "{ not a save", "[pvp-wear-unreadable] not written");
 }
@@ -10016,12 +10201,11 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     const float down = std::atan2(1.6F - 0.25F, 1.0F) - solo.Get<PW::PlayerBody>(own)->pitch;
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
     setup.Frame();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kPackPrompt; }), Prompt(setup));
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }));
     REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
     REQUIRE(!solo.Get<PW::Revealed>(own)->Has(pack, second));
-    TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
     const std::string searched = RowsOf(setup, "inv_opened");
@@ -10031,6 +10215,480 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     const std::uint64_t tick = solo.Resource<WT::Tick>()->value;
     setup.Frames(30);
     CHECK_MESSAGE(solo.Resource<WT::Tick>()->value > tick, "[pvp-i4u-solo-not-paused] " << tick);
+}
+
+// A loot chest (loot-tables declaration, section 0): E at it begins its search and opens the inventory; what the
+// search reveals shows there. The page closed, E opens it again and searches anew; a chest is never picked up.
+TEST_CASE("client: a loot chest: it is drawn and prompted; E opens the inventory and searches it, its items showing as they are revealed; closed, E opens it again") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE_MESSAGE(setup.Sim().Get<PW::LootChest>(kChest) != nullptr, "the scene's chest at the Client");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(kChest) != nullptr; }), "[pvp-chest-drawn] its box is drawn");
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // Down at the middle of its box (eye 1.6 m, middle 0.3 m, 1 m ahead).
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - 0.3F, 1.0F) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[pvp-chest-prompt] " << Prompt(setup));
+    CHECK(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{kChest});
+    CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->info.empty(), "[pvp-chest-prompt] no info line");
+
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E opens the inventory");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == kChest; }), "[pvp-chest-opens] and the same press searches it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("chest"); }), "[pvp-chest-title] its page says so");
+    // Its second item (25 nails) shows once it is revealed, its third (35) not yet.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
+                    "[pvp-chest-opens] what is revealed shows: " << RowsOf(setup, "inv_opened"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened").find("釘 ×35") == std::string::npos, "[pvp-chest-opens] not what is not revealed");
+
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 400), "Tab closes it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0; }), "[pvp-stop-sent] closed before all was revealed: the search ends");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[pvp-chest-prompt] " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "the game has the pointer again");
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-chest-opens] E again: open again");
+    CHECK_MESSAGE(match.Get<PW::Searching>(own)->holder == kChest, "searched again");
+}
+
+namespace {
+
+// The inventory page's layouts (inv_page) over the next frames, each named once as it changes; a frame without the page
+// is none.
+void PagesOver(Setup& setup, const int frames, std::vector<std::string>& pages) {
+    for (int i = 0; i < frames; ++i) {
+        setup.Frame();
+        if (PageOf(setup) != "inventory") continue;
+        const std::string page = PageBinding<std::string>(setup, "inv_page").value_or("?");
+        if (pages.empty() || pages.back() != page) pages.push_back(page);
+    }
+}
+// A key tapped, then frames more: from the very frame of the press.
+std::vector<std::string> PagesAfter(Setup& setup, const I::KeyCode key, const int frames) {
+    std::vector<std::string> pages;
+    setup.Next().keys.push_back(Key(key));
+    PagesOver(setup, 1, pages);
+    setup.Next().keys.push_back(Key(key, I::ButtonState::Released));
+    PagesOver(setup, frames, pages);
+    return pages;
+}
+std::vector<std::string> PagesAfterE(Setup& setup, const int frames) { return PagesAfter(setup, I::KeyCode::E, frames); }
+// The own player 1 m before (7, 0, 5), looking down at height, ahead of it.
+void LookDownAt(Setup& setup, const K::EntityId own, const float height, const float ahead = 1.0F) {
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, std::atan2(1.6F - height, ahead) / 0.0025F}, {}});
+    setup.Frame();
+}
+bool FocusOn(Setup& setup, const K::EntityId id) {
+    return FramesUntil(setup, [&] { return setup.Client().Resource<PC::FocusCard>()->target == std::optional(id); });
+}
+
+// Nails more in a pack.
+void PutMore(K::World& match, const K::EntityId pack, const K::EntityId id = 7'400'003, const std::uint32_t slot = 2) {
+    match.Insert(id, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+    match.Insert(id, PW::ItemIn{pack, slot});
+    match.Insert(id, PW::Stack{35});
+}
+
+} // namespace
+
+// The user's 2026-12-24 (a corpse's page flashed as it opened): the first frame the page is there it is laid out for what
+// E was pressed at, and stays so. The Client knows that it searches only once the Match has said so.
+TEST_CASE("client: E at a pack, a corpse or a loot chest: the inventory's first frame is laid out for it, and stays so, whatever the latency") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        SUBCASE("a pack") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            const PackBefore at = LookAtPack(setup);
+            REQUIRE(FocusOn(setup, at.pack));
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"ground"}, "[pvp-open-one-layout]");
+        }
+        SUBCASE("a chest") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+            setup.Shown();
+            LookDownAt(setup, PW::OwnPlayer(setup.Sim()), 0.3F);
+            REQUIRE(FocusOn(setup, kChest));
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"chest"}, "[pvp-open-one-layout]");
+        }
+        SUBCASE("a corpse, a pack beside it being searched") {
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            // Nothing else in front: the items on the ground at x = 7 go. The pack lies to the side, in reach.
+            std::vector<K::EntityId> lying;
+            for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+                if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+            }
+            REQUIRE(!lying.empty());
+            PW::OnGround aside = *match.Get<PW::OnGround>(lying.front());
+            for (const K::EntityId id : lying) match.Despawn(id);
+            aside.position = {7.9F, aside.position.y, 4.5F};
+            const K::EntityId corpse = 7'300'001;
+            const K::EntityId pack = 7'300'002;
+            match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+            match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+            match.Insert(pack, aside);
+            REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }));
+            const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+            LookDownAt(setup, own, middle.y, middle.z - 4.0F);
+            REQUIRE(FocusOn(setup, corpse));
+            *match.GetMut<PW::Searching>(own) = PW::Searching{pack, 0};
+            REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->holder == pack; }), "the premise: the pack is searched");
+            CHECK_MESSAGE(PagesAfterE(setup, 200) == std::vector<std::string>{"corpse"}, "[pvp-open-one-layout] not the pack's before it");
+        }
+    }
+}
+
+// The search the Match does not begin (the player is no longer there as it takes the E) opens nothing; Tab then opens the
+// own page as ever.
+TEST_CASE("client: E at a pack the Match does not let search: no page at any frame; Tab then opens the own page") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    match.GetMut<PW::PlayerBody>(at.own)->feet.z -= 6.0F;
+    CHECK_MESSAGE(PagesAfterE(setup, 200).empty(), "[pvp-open-refused] no page");
+    REQUIRE_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "the premise: not searched");
+    std::vector<std::string> pages;
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+    PagesOver(setup, 60, pages);
+    CHECK_MESSAGE(pages == std::vector<std::string>{"worn"}, "[pvp-open-refused] Tab");
+}
+
+// The game was left for a page before the Match answered: the answer opens none over the game played on.
+TEST_CASE("client: E at a pack, and the inventory or the pause opened and closed before the Match's answer: the answer opens none") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8);
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    CHECK(PagesAfterE(setup, 1).empty());
+    const auto searching = [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder; };
+    std::vector<std::string> pages;
+    SUBCASE("the inventory: its search ends too") {
+        TapTab(setup);
+        TapTab(setup);
+        REQUIRE_MESSAGE((!CanvasShown(setup, "inventory") && searching() == 0U), "the premise: closed, not answered");
+        bool answered = false;
+        for (int i = 0; i < 100; ++i) {
+            PagesOver(setup, 1, pages);
+            answered = answered || searching() == at.pack;
+        }
+        REQUIRE_MESSAGE(answered, "the premise: answered");
+        CHECK_MESSAGE(searching() == 0U, "[pvp-stop-sent]");
+        // The Match goes on with it, as if the press had been lost: it is asked again.
+        K::World& match = GameWorld(*setup.match);
+        *match.GetMut<PW::Searching>(at.own) = PW::Searching{at.pack, TickOf(match) + 60};
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(at.own)->holder == 0U; }, 50), "[pvp-stop-asked-again]");
+        PagesOver(setup, 20, pages);
+    }
+    SUBCASE("the pause") {
+        setup.Press(I::KeyCode::Escape);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        setup.Frames(2);
+        REQUIRE_MESSAGE((PageOf(setup) == "pause" && searching() == 0U), "the premise: paused, not answered");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return searching() == at.pack; }), "the premise: answered");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return searching() == 0U; }, 40), "[pvp-stop-sent] no page shows it: it ends, the pause still there");
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+        ClickAt(setup, ElementCentre(setup, "resume"));
+        PagesOver(setup, 100, pages);
+        CHECK_MESSAGE(PageOf(setup) != "pause", "the premise: the game again");
+    }
+    CHECK_MESSAGE(pages.empty(), "[pvp-open-left]");
+}
+
+// The user's 2026-12-24: "調査中斷". Closed before all was revealed, E begins anew; after, all is there at once. E comes
+// before the Match has answered the stop (at the latency): what the Client still has of the old search is not shown.
+TEST_CASE("client: the inventory closed on a search not done: E again, or Tab, never shows the old one; done, Tab shows the own page and E all of it at once; the focus lost closes nothing") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        for (const I::KeyCode closes : {I::KeyCode::Tab, I::KeyCode::Escape}) {
+            CAPTURE(delay);
+            CAPTURE(closes == I::KeyCode::Tab);
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const PackBefore at = LookAtPack(setup);
+            PutMore(match, at.pack);
+            const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
+            // Pressed for one frame, let go in the next.
+            const auto tap = [&](const I::KeyCode key) {
+                setup.Next().keys.push_back(Key(key));
+                setup.Frame();
+                setup.Next().keys.push_back(Key(key, I::ButtonState::Released));
+            };
+            const auto close = [&] {
+                tap(closes);
+                REQUIRE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20));
+            };
+            // To the first frame of the page: its layout.
+            const auto open = [&](const I::KeyCode key) {
+                tap(key);
+                REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 200));
+                return PageBinding<std::string>(setup, "inv_page").value_or("?");
+            };
+            REQUIRE(FocusOn(setup, at.pack));
+            CHECK(open(I::KeyCode::E) == "ground");
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
+            REQUIRE(!found("釘 ×35"));
+
+            // The focus lost: the page stays, and so does the search.
+            setup.Client().ResourceMut<W::WindowState>()->known = true;
+            setup.Client().ResourceMut<W::WindowState>()->focused = false;
+            setup.Frames(2);
+            CHECK_MESSAGE((PageOf(setup) == "inventory" && match.Get<PW::Searching>(at.own)->holder == at.pack), "[pvp-stop-focus]");
+            setup.Client().ResourceMut<W::WindowState>()->focused = true;
+            setup.Frames(2);
+
+            close();
+            CHECK_MESSAGE((delay == 0U || match.Get<PW::Searching>(at.own)->holder == at.pack), "the premise: the Match has not heard of it");
+            // Tab: the own page, without the search that ends.
+            CHECK_MESSAGE(open(I::KeyCode::Tab) == "worn", "[pvp-stop-unanswered] Tab");
+            close();
+            CHECK_MESSAGE((delay == 0U || setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack), "the premise: the Client has no answer yet");
+            CHECK(open(I::KeyCode::E) == "ground");
+            CHECK_MESSAGE(!found("釘 ×25"), "[pvp-stop-unanswered] E: nothing of the old search");
+            CHECK_MESSAGE(match.Get<PW::Revealed>(at.own)->items.empty(), "[pvp-stop-sent] anew at the Match too");
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25") && found("釘 ×35"); }, 400));
+            REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(at.own)->next == 0U; }));
+
+            close();
+            CHECK_MESSAGE(open(I::KeyCode::Tab) == "worn", "[pvp-opened-tab] all found, still in reach and looked at: Tab");
+            close();
+            CHECK(open(I::KeyCode::E) == "ground");
+            CHECK_MESSAGE((found("釘 ×25") && found("釘 ×35")), "[pvp-stop-done] all of it, at once");
+        }
+    }
+}
+
+namespace {
+
+// Tab closes the page; the game has the pointer again.
+void ClosePage(Setup& setup) {
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-opened-closed]");
+}
+// E opens the pack, all in it is found, Tab closes it: the Match has it searched still.
+void FoundAndClosed(Setup& setup, const PackBefore& at) {
+    REQUIRE(FocusOn(setup, at.pack));
+    REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"ground"});
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos && setup.Sim().Get<PW::Searching>(at.own)->next == 0U; }, 600));
+    ClosePage(setup);
+    setup.Frames(30);
+    REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: searched still");
+}
+
+} // namespace
+
+// The user's 寶箱-3 (2026-12-25): a chest all found and closed, the aim elsewhere, still in its reach: Tab opened it
+// again. Tab is one's own page, whatever was opened before; E at the chest opens it.
+TEST_CASE("client: opened: a chest all found and closed, the aim gone elsewhere: Tab opens the own page; E at it again, the chest") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        LookDownAt(setup, own, 0.3F);
+        REQUIRE(FocusOn(setup, kChest));
+        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"chest"});
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(own)->next == 0U; }, 900));
+        setup.Frames(3);
+        const std::string all = RowsOf(setup, "inv_opened");
+        ClosePage(setup);
+        REQUIRE(TurnTo(setup, match, own, 1.6F));
+        REQUIRE(FramesUntil(setup, [&] { return setup.Client().Resource<PC::FocusCard>()->target != std::optional(kChest); }));
+        REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(own)->holder == kChest, "the premise: in reach");
+        CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 40) == std::vector<std::string>{"worn"}, "[pvp-opened-tab]");
+        ClosePage(setup);
+        REQUIRE(TurnTo(setup, match, own, 0.0F));
+        REQUIRE(FocusOn(setup, kChest));
+        CHECK_MESSAGE(PagesAfterE(setup, 2) == std::vector<std::string>{"chest"}, "[pvp-opened-again] without a round trip");
+        CHECK_MESSAGE(RowsOf(setup, "inv_opened") == all, "[pvp-opened-again] all of it at once");
+    }
+}
+
+// Something put into it since is searched for, no page asked: the own page stays as it is.
+TEST_CASE("client: opened: a pack all found and closed, an item put into it since: Tab opens the own page, and it stays") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const PackBefore at = LookAtPack(setup);
+        FoundAndClosed(setup, at);
+        PutMore(match, at.pack);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(at.own)->next != 0U; }));
+        CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 60) == std::vector<std::string>{"worn"}, "[pvp-opened-tab] while it is searched for");
+    }
+}
+
+// Whichever frame it comes in, to the one the page does: Tab is the own page, no other after it, and the search ends.
+TEST_CASE("client: opened: E at a pack, then Tab at any frame before the Match's answer: the own page, and it stays; the search ends") {
+    bool opened = false;
+    for (int wait = 0; wait < 60 && !opened; ++wait) {
+        CAPTURE(wait);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 2);
+        setup.Shown();
+        const PackBefore at = LookAtPack(setup);
+        PutMore(GameWorld(*setup.match), at.pack);
+        REQUIRE(FocusOn(setup, at.pack));
+        opened = !PagesAfterE(setup, wait).empty();
+        if (opened) {
+            CHECK_MESSAGE(wait > 1, "the premise: some frames before it opened");
+            continue;
+        }
+        const std::vector<std::string> pages = PagesAfter(setup, I::KeyCode::Tab, 60);
+        // The page came in this very frame: Tab closed it (to the pause: any page closed in the frame it comes in is).
+        if (pages == std::vector<std::string>{"ground"} && PageOf(setup) == "pause") continue;
+        CHECK_MESSAGE(pages == std::vector<std::string>{"worn"}, "[pvp-opened-before-answer]");
+        CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::Searching>(at.own)->holder == 0U, "[pvp-opened-unseen-ends] under the own page");
+    }
+    CHECK_MESSAGE(opened, "the premise: it opened at last");
+}
+
+// The user's J1 (2026-12-25, 「J1 照預設」): what was opened gone, the page closes, never one's own in its place.
+TEST_CASE("client: opened: the pack opened is taken by another, or left behind: the page closes, and shows nothing else before it does") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        for (const bool taken : {false, true}) {
+            CAPTURE(delay);
+            CAPTURE(taken);
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const PackBefore at = LookAtPack(setup);
+            REQUIRE(FocusOn(setup, at.pack));
+            REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"ground"});
+            if (taken) {
+                match.Remove<PW::OnGround>(at.pack);
+                match.Insert(at.pack, PW::ItemIn{PlayerOf(match, 2), 8});
+            } else {
+                match.GetMut<PW::PlayerBody>(at.own)->feet.z -= 6.0F;
+            }
+            std::vector<std::string> pages;
+            PagesOver(setup, 60, pages);
+            CHECK_MESSAGE(pages == std::vector<std::string>{"ground"}, "[pvp-opened-gone] as it was until it closes");
+            CHECK_MESSAGE(PageOf(setup).empty(), "[pvp-opened-gone] the game again");
+        }
+    }
+}
+
+// Over latency the Client first hears that the search ended as it stepped away, then that it began again: the page, open
+// at once for all was found, waits for that answer.
+TEST_CASE("client: opened: a pack all found, left and come back to, E before the Client hears of it: the page opens at once and stays") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    FoundAndClosed(setup, at);
+    // The Match's search ended by a step away and back, as its Client does not know yet.
+    *match.GetMut<PW::Searching>(at.own) = PW::Searching{};
+    REQUIRE(FocusOn(setup, at.pack));
+    std::vector<std::string> pages = PagesAfterE(setup, 0);
+    REQUIRE_MESSAGE(setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack, "the premise: not heard of at the press");
+    REQUIRE(FramesUntil(setup, [&] { PagesOver(setup, 1, pages); return setup.Sim().Get<PW::Searching>(at.own)->holder == 0U; }));
+    PagesOver(setup, 60, pages);
+    CHECK_MESSAGE((pages == std::vector<std::string>{"ground"} && PageOf(setup) == "inventory"), "[pvp-opened-waits-answer]");
+}
+
+// The holder E was pressed at is taken by another in that very step, another container behind it: the Match searches that
+// one. No page opens at it, and its search ends.
+TEST_CASE("client: opened: E at a pack taken by another as the Match hears it, another behind: no page, and that search ends") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    const K::EntityId behind = 7'400'010;
+    match.Insert(behind, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(behind, *match.Get<PW::OnGround>(at.pack));
+    for (const std::uint32_t slot : {2U, 3U}) {
+        PutMore(match, at.pack, 7'400'020 + slot, slot);
+        PutMore(match, behind, 7'400'030 + slot, slot);
+    }
+    REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::OnGround>(behind) != nullptr; }));
+    setup.Frames(3);
+    const K::EntityId aimed = setup.Client().Resource<PC::FocusCard>()->target.value_or(0);
+    REQUIRE((aimed == at.pack || aimed == behind));
+    const K::EntityId other = aimed == at.pack ? behind : at.pack;
+    // Taken as the press is on its way: its Client sees it lie there still.
+    const PW::OnGround lying = *match.Get<PW::OnGround>(aimed);
+    match.Remove<PW::OnGround>(aimed);
+    match.Insert(aimed, PW::ItemIn{PlayerOf(match, 2), 8});
+    std::vector<std::string> pages = PagesAfterE(setup, 0);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { PagesOver(setup, 1, pages); return match.Get<PW::Searching>(at.own)->holder == other; }, 40), "the premise: the Match took the other");
+    PagesOver(setup, 60, pages);
+    CHECK_MESSAGE(pages.empty(), "[pvp-opened-other]");
+    CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-opened-unseen-ends]");
+    // Refused is refused: back there and searched, it opens nothing by itself.
+    match.Remove<PW::ItemIn>(aimed);
+    match.Insert(aimed, lying);
+    *match.GetMut<PW::Searching>(at.own) = PW::Searching{aimed, 0};
+    REQUIRE(FramesUntil(setup, [&] { PagesOver(setup, 1, pages); return setup.Sim().Get<PW::Searching>(at.own)->holder == aimed; }));
+    PagesOver(setup, 20, pages);
+    CHECK_MESSAGE(pages.empty(), "[pvp-opened-forgotten]");
+}
+
+// The stop names no holder: while an E is not answered none is asked, or one a step after it ends the search it began. The
+// pack beside is searched without a page, as if the press that stops it had been lost.
+TEST_CASE("client: opened: E at a chest while a pack beside it is searched still: the chest opens, and its search goes on") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 6, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    LookDownAt(setup, own, 0.3F);
+    const K::EntityId pack = 7'300'002;
+    match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(pack, PW::OnGround{{7.9F, 0.0F, 4.5F}, 0.0F});
+    PutMore(match, pack, pack + 1, 1);
+    PutMore(match, pack, pack + 2, 2);
+    REQUIRE(FocusOn(setup, kChest));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::OnGround>(pack) != nullptr; }));
+    // Begun at the Match as E is pressed: its Client hears of it before the answer.
+    *match.GetMut<PW::Searching>(own) = PW::Searching{pack, TickOf(match) + 60, 0, 2};
+    std::vector<std::string> pages = PagesAfterE(setup, 0);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { PagesOver(setup, 1, pages); return setup.Sim().Get<PW::Searching>(own)->holder == pack; }, 40), "the premise: heard of");
+    REQUIRE(FramesUntil(setup, [&] { PagesOver(setup, 1, pages); return match.Get<PW::Searching>(own)->holder == kChest; }, 40));
+    bool goesOn = true;
+    for (int i = 0; i < 40; ++i) {
+        PagesOver(setup, 1, pages);
+        goesOn = goesOn && match.Get<PW::Searching>(own)->holder == kChest;
+    }
+    CHECK_MESSAGE((goesOn && pages == std::vector<std::string>{"chest"}), "[pvp-opened-not-stopped]");
+}
+
+// Dead with it open, the page closes and it is forgotten: in the next life the Match searching it again (as if E had been
+// pressed) opens nothing by itself, and Tab opens the own page.
+TEST_CASE("client: opened: the own player's death with a pack open closes it; respawned, nothing opens by itself and Tab opens the own page") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const PackBefore at = LookAtPack(setup);
+        REQUIRE(FocusOn(setup, at.pack));
+        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"ground"});
+        KillAt(match, at.own, 60);
+        std::vector<std::string> pages;
+        PagesOver(setup, 40, pages);
+        CHECK_MESSAGE((pages == std::vector<std::string>{"ground"} && PageOf(setup) != "inventory"), "[pvp-opened-death]");
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::PlayerCombat>(at.own)->life == sim::LifeState::Alive && PC::StatusOf(setup.Client()).captured; }));
+        match.GetMut<PW::PlayerBody>(at.own)->feet = {7.0F, 0.0F, 4.0F};
+        *match.GetMut<PW::Searching>(at.own) = PW::Searching{at.pack, 0};
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack; }));
+        pages.clear();
+        PagesOver(setup, 20, pages);
+        CHECK_MESSAGE(pages.empty(), "[pvp-opened-death] nothing by itself");
+        CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 40) == std::vector<std::string>{"worn"}, "[pvp-opened-death] Tab");
+    }
 }
 
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
@@ -10379,6 +11037,16 @@ TEST_CASE("client: stash: a pack of two pages opens at its first and turns; a mo
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 1), RowCentre(setup, "inv_pack_cell", 2));
     REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[2], "item") == "釘 ×40"; }));
     CHECK_MESSAGE(text("inv_detail_name").empty(), "[pvp-invui-select] moved: its place may name another now: " << text("inv_detail_name"));
+    // In Tab, where 装備 is offered for the gun selected: turning the page is not 装備.
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    OpenInventoryPage(setup);
+    ClickAt(setup, RowCentre(setup, "inv_pack_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }));
+    const std::string before = FileText(stage.path);
+    ClickAt(setup, ElementCentre(setup, "inv_pack_next"));
+    REQUIRE(FramesUntil(setup, [&] { return text("inv_pack_page") == "2 / 2"; }, 20));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-wear-tab] a page turned moves nothing");
 }
 
 TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {
@@ -10750,6 +11418,7 @@ TEST_CASE("client: worn save: X in the safehouse's Tab puts the item selected in
     drag("inv_gear_cell", 0, "inv_pocket_cell", 1, "pocket_2");
     CHECK_MESSAGE((PageBinding<bool>(setup, "inv_no_pack") == true && RowsOf(setup, "inv_pack").empty()), "[pvp-pack-closed] " << RowsOf(setup, "inv_pack"));
     stage.CheckWorn("the pack in a pocket");
+    CHECK_MESSAGE(tip("inv_pocket_cell", 1) == "バックパック", "[pvp-pack-holds-said] not of an empty one in a pocket, others beside it");
     drag("inv_pocket_cell", 1, "inv_gear_cell", 0, "backpack");
     CHECK_MESSAGE(RowsOf(setup, "inv_pack") == PackRows("", ""), "[pvp-pack-pocket] worn again");
     put();
@@ -11009,7 +11678,7 @@ namespace {
 
 // The character body parts in the Frame World (the body model's meshes, not a first-person part): where each stands.
 std::vector<GYO::Engine::Math::Vec3> BodyParts(Setup& setup) {
-    const std::string body = GameWorld(*setup.match).Resource<PW::GameRules>()->character->bodyAssetId;
+    const std::string body = GameWorld(*setup.match).Resource<PW::GameRules>()->characters.Player().rig->bodyAssetId;
     std::vector<GYO::Engine::Math::Vec3> at;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
@@ -11044,7 +11713,7 @@ TEST_CASE("client: corpses: the other player that leaves the match: its corpse i
     const PW::Corpse& corpse = *match.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
     const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
     REQUIRE_MESSAGE(parts.size() == meshes, "[pvp-i4death-corpse-left] the corpse alone: " << parts.size());
-    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->characters.Player().rig, corpse.at, corpse.yaw);
     const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
     for (const GYO::Engine::Math::Vec3 at : parts) CHECK_MESSAGE(GYO::Engine::Math::Length(at - expected) < 1e-3F, "[pvp-i4death-corpse-left] where it stood");
 }
@@ -11083,7 +11752,7 @@ TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, 
     const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
     CHECK_MESSAGE(parts.size() == 2 * meshes, "[pvp-i4death-corpse-drawn] the player and the corpse: " << parts.size());
     const PW::Corpse& corpse = *client.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
-    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->characters.Player().rig, corpse.at, corpse.yaw);
     const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
     const auto lying = std::count_if(parts.begin(), parts.end(), [&](const GYO::Engine::Math::Vec3 at) { return GYO::Engine::Math::Length(at - expected) < 1e-3F; });
     CHECK_MESSAGE(static_cast<std::size_t>(lying) == meshes, "[pvp-i4death-corpse-drawn] where the corpse lies: " << lying);
@@ -11330,4 +11999,230 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
+}
+
+// Before a Client leaves a Match of other content it may be told a kind of character its own content does not have: that
+// one is not drawn and has no name, and the Client runs on.
+TEST_CASE("client: kinds: a player of a kind the content does not have is not shown, and stops nothing") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    REQUIRE(setup.Client().Get<PC::Overhead>(rival) != nullptr);
+    REQUIRE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) != 0);
+    GameWorld(*setup.match).GetMut<PW::CharacterKindId>(rival)->value = 200;
+    setup.Frames(60);
+    const PW::CharacterKindId* known = setup.Client().Get<PW::CharacterKindId>(rival);
+    REQUIRE_MESSAGE(known != nullptr, "[mb-kind-frame-world]");
+    CHECK_MESSAGE(known->value == 200, "[mb-kind-frame-world] the kind reaches the Frame World");
+    CHECK_MESSAGE(setup.Client().Get<PC::Overhead>(rival) == nullptr, "[mb-kind-unknown-client]");
+    // Nor anywhere else: a part of a body that was not posed would lie at the origin.
+    for (int i = 0; i < 4; ++i) {
+        CHECK_MESSAGE(BodyParts(setup).empty(), "[mb-kind-unknown-body] frame " << i);
+        setup.Frames(1);
+    }
+}
+
+// ---- The inventory page over a window of any shape (pvp-inventory-fullscreen declaration).
+namespace {
+
+// Windows of the design's shape, of a higher one (16:10) and of a wider one: one canvas unit is as many pixels in each.
+constexpr std::array<std::array<int, 2>, 3> kWindows{{{1280, 720}, {1280, 800}, {1720, 720}}};
+constexpr float kUnit = 1280.0F / 1920.0F;
+
+void ResizeTo(Setup& setup, const std::array<int, 2> size) {
+    setup.Next().sizes.push_back(W::WindowResized{{size[0], size[1]}, 1.0F, {}});
+    setup.Frames(3);
+}
+
+// Where an element (a list's: of that row) is laid out, in the window's pixels.
+GYO::Engine::Math::Rect PixelsOf(Setup& setup, const std::string_view id, const std::optional<std::size_t> row = std::nullopt) {
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node != nullptr && computed != nullptr && node->root == setup.Root() && computed->shown && node->element->id == id && node->listItem == row) {
+            return computed->boundsPixels;
+        }
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+bool Near(const float a, const float b) { return std::abs(a - b) < 0.02F; }
+
+// The open inventory page in each window, compared with itself in one of the design's shape.
+void CheckInEachWindow(Setup& setup) {
+    using GYO::Engine::Math::Rect;
+    using GYO::Engine::Math::Vec2;
+    // What stands on the panels: the first cell of each list there is, and the search's bar.
+    std::vector<std::pair<std::string, std::optional<std::size_t>>> standing;
+    for (const auto& [list, cell] : {std::pair{"inv_pocket", "inv_pocket_cell"}, std::pair{"inv_pack", "inv_pack_cell"}, std::pair{"inv_opened", "inv_opened_cell"}}) {
+        if (const auto* rows = ListBinding(setup, list); rows != nullptr && !rows->items.empty()) standing.emplace_back(cell, 0);
+    }
+    const bool searching = PageBinding<bool>(setup, "inv_search_running") == true;
+    if (searching) standing.emplace_back("inv_search_track", std::nullopt);
+    std::optional<std::vector<Vec2>> first;
+    for (const std::array<int, 2> window : kWindows) {
+        CAPTURE(window[0]);
+        CAPTURE(window[1]);
+        ResizeTo(setup, window);
+        const auto width = static_cast<float>(window[0]);
+        const auto height = static_cast<float>(window[1]);
+        const Rect back = PixelsOf(setup, "inv_back");
+        const Rect bar = PixelsOf(setup, "inv_bar");
+        CHECK_MESSAGE((Near(back.x, 0.0F) && Near(back.y, 0.0F) && Near(back.width, width)), "[pvp-full-edges] the light part: " << back.x << ", " << back.y << ", " << back.width);
+        CHECK_MESSAGE((Near(bar.x, 0.0F) && Near(bar.width, width) && Near(bar.y + bar.height, height)), "[pvp-full-edges] the bar: " << bar.x << ", " << bar.y << ", " << bar.width);
+        CHECK_MESSAGE(Near(back.y + back.height, bar.y), "[pvp-full-edges] they meet");
+        CHECK_MESSAGE(Near(bar.height, 80.0F * kUnit), "[pvp-full-bar] " << bar.height);
+        const Rect left = PixelsOf(setup, "inv_left_edge");
+        const Rect right = PixelsOf(setup, "inv_right_edge");
+        CHECK_MESSAGE(Near(left.x, width - (right.x + right.width)), "[pvp-full-panels] as far from either side: " << left.x);
+        CHECK_MESSAGE((Near(left.y, 32.0F * kUnit) && Near(bar.y - (left.y + left.height), 24.0F * kUnit)),
+                      "[pvp-full-panels] from the top and to the bar: " << left.y << ", " << bar.y - (left.y + left.height));
+        // What they stand in clips them: as wide as the design.
+        const Rect stage = PixelsOf(setup, "inv_stage");
+        CHECK_MESSAGE((Near(stage.width, 1920.0F * kUnit) && Near(stage.x, (width - stage.width) * 0.5F)), "[pvp-full-panels] the stage: " << stage.x << ", " << stage.width);
+        // Each distance that is the same in every window.
+        std::vector<Vec2> distances;
+        for (const char* id : {"inv_left_edge", "inv_left", "inv_right_edge", "inv_right"}) {
+            const Rect panel = PixelsOf(setup, id);
+            distances.push_back({panel.y, bar.y - (panel.y + panel.height)});
+            distances.push_back({panel.x - left.x, panel.width});
+        }
+        for (const auto& [id, row] : standing) {
+            const Rect at = PixelsOf(setup, id, row);
+            distances.push_back({at.x - left.x, at.y - left.y});
+        }
+        const Rect key = PixelsOf(setup, "inv_close_key_edge");
+        distances.push_back({key.x - left.x, key.y - bar.y});
+        if (!first) first = distances;
+        REQUIRE(distances.size() == first->size());
+        for (std::size_t i = 0; i < distances.size(); ++i) {
+            CAPTURE(i);
+            CHECK_MESSAGE((Near(distances[i].x, (*first)[i].x) && Near(distances[i].y, (*first)[i].y)),
+                          "[pvp-full-panels] " << distances[i].x << ", " << distances[i].y << " not " << (*first)[i].x << ", " << (*first)[i].y);
+        }
+    }
+    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_search_running") == true) == searching, "the premise: searched at the end as at the start");
+}
+
+} // namespace
+
+TEST_CASE("client: inventory: in a window of any shape the page is over all of it: the bar at its bottom as high as ever, the panels down to the bar and in the middle") {
+    SUBCASE("nothing opened") {
+        Setup setup;
+        setup.Shown();
+        TapTab(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        setup.Frames(3);
+        CheckInEachWindow(setup);
+    }
+    SUBCASE("a corpse, being searched") {
+        Setup setup;
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        // Nothing else in front: the items on the ground at x = 7 go.
+        std::vector<K::EntityId> lying;
+        for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+            if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+        }
+        for (const K::EntityId id : lying) match.Despawn(id);
+        const K::EntityId corpse = 7'300'001;
+        match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = 0});
+        // A box in each of its pockets: the search outlasts the windows.
+        for (std::uint32_t slot = 3; slot <= 6; ++slot) {
+            const K::EntityId box = corpse + slot;
+            match.Insert(box, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+            match.Insert(box, PW::ItemIn{corpse, slot});
+            match.Insert(box, PW::Stack{25});
+        }
+        REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }));
+        const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+        LookDownAt(setup, own, middle.y, middle.z - 4.0F);
+        REQUIRE(FocusOn(setup, corpse));
+        TapE(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+        setup.Frames(3);
+        REQUIRE(PageBinding<std::string>(setup, "inv_page") == std::optional<std::string>("corpse"));
+        REQUIRE(PageBinding<bool>(setup, "inv_search_running") == true);
+        CheckInEachWindow(setup);
+    }
+    SUBCASE("the stash, a pack worn") {
+        const StashPageStage stage(PackedStart());
+        stage.setup->Frames(3);
+        CheckInEachWindow(*stage.setup);
+    }
+}
+
+TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragged item are by the pointer, the count box in the middle; only the bar at the bottom drops") {
+    using GYO::Engine::Math::Rect;
+    using GYO::Engine::Math::Vec2;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    const auto item = [&](const std::size_t row) { return ItemField(ListBinding(setup, "inv_pocket")->items[row], "item"); };
+    REQUIRE((item(0) == "釘 ×60" && item(3) == "釘 ×60" && item(4).empty()));
+    const auto tooltip = *setup.presentation->inventory.tooltip;
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
+    for (const std::array<int, 2> window : kWindows) {
+        CAPTURE(window[0]);
+        CAPTURE(window[1]);
+        ResizeTo(setup, window);
+        const auto width = static_cast<float>(window[0]);
+        // The fourth pocket: in the wide window its tooltip fits beside it, past where the design's own width ends.
+        const Vec2 at = RowCentre(setup, "inv_pocket_cell", 3);
+        setup.Next().moves.push_back(I::CursorMoved{at, {}});
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_tip_shown") == true; }), "[pvp-full-pointer]");
+        setup.Frames(3);
+        const Rect tip = PixelsOf(setup, "inv_tip");
+        const float beside = tooltip.offsetPixels[0] * kUnit;
+        const bool fits = at.x + beside + tip.width <= width;
+        CHECK_MESSAGE((fits || width < 1720.0F), "the premise: in the wide window it fits");
+        CHECK_MESSAGE(Near(tip.x, fits ? at.x + beside : at.x - beside - tip.width), "[pvp-full-pointer] the tooltip: " << tip.x << ", the pointer " << at.x);
+        CHECK_MESSAGE(Near(tip.y, at.y + tooltip.offsetPixels[1] * kUnit), "[pvp-full-pointer] the tooltip: " << tip.y << ", the pointer " << at.y);
+        // Dragged along, let go on the page's title.
+        const Vec2 title = ElementCentre(setup, "inv_right_title");
+        const Vec2 from = RowCentre(setup, "inv_pocket_cell", 0);
+        setup.Next().moves.push_back(I::CursorMoved{from, {}});
+        setup.Frame();
+        button.state = I::ButtonState::Pressed;
+        button.position = from;
+        setup.Next().buttons.push_back(button);
+        setup.Frame();
+        for (const float t : {0.3F, 0.6F, 1.0F}) {
+            setup.Next().moves.push_back(I::CursorMoved{{from.x + (title.x - from.x) * t, from.y + (title.y - from.y) * t}, {}});
+            setup.Frame();
+        }
+        setup.Frames(3);
+        REQUIRE(PageBinding<bool>(setup, "inv_dragging") == true);
+        const Rect drag = PixelsOf(setup, "inv_drag");
+        const Vec2 away{drag.x - title.x, drag.y - title.y};
+        CHECK_MESSAGE((Near(away.x, 0.0F) && Near(away.y, 0.0F)), "[pvp-full-pointer] the dragged item: " << away.x << ", " << away.y);
+        button.state = I::ButtonState::Released;
+        button.position = title;
+        setup.Next().buttons.push_back(button);
+        setup.Frames(3);
+        // The count box.
+        DragFromTo(setup, from, RowCentre(setup, "inv_pocket_cell", 4), true);
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+        setup.Frames(3);
+        const Rect box = PixelsOf(setup, "inv_split");
+        CHECK_MESSAGE((Near(box.x + box.width * 0.5F, width * 0.5F) && Near(box.y + box.height * 0.5F, static_cast<float>(window[1]) * 0.5F)),
+                      "[pvp-full-split] " << box.x << ", " << box.y);
+        setup.Press(I::KeyCode::Escape);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        setup.Frames(3);
+        REQUIRE(PageBinding<bool>(setup, "inv_split_open") == false);
+    }
+    // The higher window: its top is the page (a strip beside it once, where a release dropped), its bottom the bar.
+    ResizeTo(setup, kWindows[1]);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 4.0F});
+    setup.Frames(20);
+    CHECK_MESSAGE(item(0) == "釘 ×60", "[pvp-full-drop] at the top: " << OwnRowsOf(setup));
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("枠の上で離してください"), "[pvp-full-drop] at the top");
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
 }

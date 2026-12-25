@@ -4,8 +4,6 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 
-#include "engine/ui/UiLayout.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -42,15 +40,14 @@ std::vector<std::string> LeftOutSlotLines(const PW::GameContent& game, const pre
             if (std::find(slots.begin(), slots.end(), slot.name) == slots.end()) slots.push_back(slot.name);
         }
     };
-    if (game.character) add(game.character->equipmentSlots);
+    add(game.characters.Player().equipmentSlots);
     for (const sim::ItemDefinition& item : game.items) add(item.container);
     return present::LeftOutSlots(lines, slots);
 }
 
 std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout) {
     std::vector<std::string> problems;
-    if (!game.character) return problems;
-    const std::vector<sim::EquipmentSlot>& slots = game.character->equipmentSlots;
+    const std::vector<sim::EquipmentSlot>& slots = game.characters.Player().equipmentSlots;
     for (const present::SlotPlace& place : layout.places) {
         const bool known = std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& slot) { return slot.name == place.slot; });
         if (!known) problems.push_back("places " + place.slot + ", which is no slot of the character");
@@ -121,6 +118,9 @@ InventoryCells CellsOf(const InventorySnapshot& inventory, const present::UiLine
         item.fields["filled"] = in.has_value();
         item.fields["selected"] = selected;
         item.fields["waiting"] = in && in->waiting;
+        // While the search has something left, a slot of what is searched that shows nothing is not known to be free: the
+        // Client is not told which of them holds something.
+        if (to == InventoryList::Opened) item.fields["unknown"] = !in && !inventory.stash && inventory.searching.left != 0;
         list.list.items.push_back(std::move(item));
         list.rows.push_back(InventoryRow{slot.holder, slot.slot, in});
     };
@@ -188,7 +188,7 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
     for (const InventorySlotSnapshot& slot : inventory.own->slots) {
         if (!PW::CanWield(rules, slot.slot)) continue;
         if (selected->holder == slot.holder && selected->slot == slot.slot) return {};
-        if (!sim::GoesIn(rules.items[*definition], rules.slots[slot.slot - 1])) continue;
+        if (!sim::GoesIn(rules.items[*definition], rules.characters.Player().equipmentSlots[slot.slot - 1])) continue;
         equip.offered = true;
         if (!equip.to && !slot.item) equip.to = InventoryRow{slot.holder, slot.slot, std::nullopt};
     }
@@ -196,9 +196,10 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
 }
 
 std::optional<double> SearchProgress(const PW::Searching& searching, const std::uint64_t per, const double t) {
-    if (searching.holder == 0 || searching.next == 0 || per == 0) return std::nullopt;
+    if (searching.holder == 0 || searching.next == 0 || searching.left == 0 || per == 0) return std::nullopt;
     const double start = static_cast<double>(searching.next) - static_cast<double>(per);
-    return std::clamp((t - start) / static_cast<double>(per), 0.0, 1.0);
+    const double next = std::clamp((t - start) / static_cast<double>(per), 0.0, 1.0);
+    return (searching.found + next) / (searching.found + searching.left);
 }
 
 double SearchClock(const ClientView& view) {
@@ -258,7 +259,7 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    bindings.Set("inv_page", std::string(stash ? "stash" : inventory.corpse ? "corpse" : something ? "ground" : "worn"));
+    bindings.Set("inv_page", std::string(stash ? "stash" : inventory.corpse ? "corpse" : inventory.chest ? "chest" : something ? "ground" : "worn"));
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_wear_shown", cells.wear);
     bindings.Set("inv_corpse_shown", inventory.corpse);
@@ -282,7 +283,12 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);
     bindings.Set("inv_search_running", progress.has_value());
-    bindings.Set("inv_search_percent", static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0)));
+    const auto percent = static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0));
+    bindings.Set("inv_search_percent", percent);
+    // A canvas binds no element's size: the bar is as many parts as percents, set side by side by the canvas.
+    Ui::UiList bar;
+    for (std::int64_t part = 0; part < percent; ++part) bar.items.push_back({{{"part", part}}});
+    bindings.Set("inv_search_bar", std::move(bar));
     // What was done; a refusal is the gestures' to say (inv_refused).
     bindings.Set("inv_result", inventory.last && inventory.last->refused ? std::string() : ResultText(inventory.last, lines));
     return bindings;
@@ -368,15 +374,6 @@ double FractionOf(const SplitCount& split, const std::uint32_t count) noexcept {
     if (split.maximum <= 1) return 0.0;
     const std::uint32_t within = std::clamp<std::uint32_t>(count, 1, split.maximum);
     return static_cast<double>(within - 1) / static_cast<double>(split.maximum - 1);
-}
-
-GYO::Engine::Math::Vec2 CanvasPoint(const Ui::UiRootState& state, const GYO::Engine::Math::Vec2 designSize,
-                                    const GYO::Engine::Math::Vec2 logical) noexcept {
-    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(designSize, state.viewport);
-    const float pixelX = logical.x * state.scaleFactor - state.viewportPosition.x;
-    const float pixelY = logical.y * state.scaleFactor - state.viewportPosition.y;
-    const float scale = fit.scale > 0.0F ? fit.scale : 1.0F;
-    return {(pixelX - fit.offset.x) / scale, (pixelY - fit.offset.y) / scale};
 }
 
 } // namespace object_fps_pvp::client

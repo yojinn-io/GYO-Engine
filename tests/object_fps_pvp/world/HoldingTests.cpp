@@ -42,7 +42,7 @@ Pose Compose(const C::CharacterRig& rig, const sim::AnimationInput& input) {
     Pose pose;
     C::PoseBody(rig, poser, pose.modelSpace);
     pose.local = poser.local;
-    pose.shapes = C::PlaceHitShapes(rig, pose.modelSpace, {0, 0, 0}, 0.0F);
+    pose.shapes = ShapesOn(rig, pose.modelSpace);
     return pose;
 }
 // Holding a weapon (sim::AnimationInput::holding: 0 none, w + 1 weapon w) at 10 s, of a life that began lifeSeconds before (0: the idle at its first frame).
@@ -101,7 +101,7 @@ struct CharacterFolder {
         std::random_device random;
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_character_" + std::to_string(random()));
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        for (const char* file : {"asset_catalog.json", "characters/player/character.json", "characters/player/presentation.json",
+        for (const char* file : {"asset_catalog.json", "characters/characters.json", "characters/player/character.json", "characters/player/presentation.json",
                                  "characters/player/hitbox.json", "characters/player/animation_profile.json",
                                  "characters/player/bone_masks.json", "characters/player/models/Player_V20.fbx",
                                  "characters/player/animations/boxing_guard.fbx", "animations/ual_mannequin/UAL1_Standard.fbx"}) {
@@ -174,6 +174,12 @@ sim::WeaponDefinition Weapon(std::optional<sim::ThirdPersonHold> hold, const std
 sim::ThirdPersonHold Hold(const std::string& hold, std::optional<double> shotSeconds = std::nullopt) {
     return sim::ThirdPersonHold{hold, std::nullopt, shotSeconds};
 }
+// The players' model of the content under a root, as the game loads it with a weapon table.
+std::optional<C::CharacterRig> LoadPlayerRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
+    const auto characters = C::LoadCharacters(root, weapons, error);
+    if (!characters) return std::nullopt;
+    return *characters->Player().rig;
+}
 // The name of the value a dimension of the profile takes for each holding.
 std::vector<std::string> ValueNames(const C::CharacterRig& rig, const C::ProfileSlots::Dimension& dimension) {
     std::vector<std::string> names;
@@ -200,7 +206,7 @@ bool IdleLike(const C::CharacterRig& rig, const sim::AnimationInput& acting) {
 
 TEST_CASE("world: the shipped weapons hold as their files say; no weapon in hand holds none; one pool, each clip once (pvp-hold)") {
     const PW::GameContent& content = *ShippedContent();
-    const C::CharacterRig& rig = *content.character;
+    const C::CharacterRig& rig = *content.characters.Player().rig;
     REQUIRE(content.weapons.size() == 3U);
     // By holding: no weapon, the Nailer, the AK, the fists (the weapon table's order).
     CHECK_MESSAGE(ValueNames(rig, rig.slots.equipment) == (std::vector<std::string>{"none", "pistol", "rifle", "unarmed"}),
@@ -219,7 +225,7 @@ TEST_CASE("world: the shipped weapons hold as their files say; no weapon in hand
 }
 
 TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a shot without a clip; the legs stay the gait's") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
+    const C::CharacterRig& rig = *ShippedContent()->characters.Player().rig;
     const Pose own = Compose(rig, Holding(0));
     const Pose nailer = Compose(rig, Holding(1));
     // The head of the guard and of the pistol aim: more than 1 cm apart (the hold is used).
@@ -265,7 +271,7 @@ TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a 
 
 TEST_CASE("world: a shot plays the hold's shot clip the shot names, modulo their count; what a hold has no rule for is the character's") {
     // A copy of the shipped character whose pistol shoots two clips: its shoot and its reload.
-    C::CharacterRig rig = *ShippedContent()->character;
+    C::CharacterRig rig = *ShippedContent()->characters.Player().rig;
     const auto shootRule = Anim::FindRule(rig.profile, "action.pistol_shoot");
     const auto reloadRule = Anim::FindRule(rig.profile, "action.pistol_reload");
     REQUIRE(shootRule.has_value());
@@ -300,10 +306,10 @@ TEST_CASE("world: a shot plays the hold's shot clip the shot names, modulo their
 TEST_CASE("world: a weapon's hold is an equipment of the profile; without third_person it holds none; its shot span (pvp-hold)") {
     const std::string root(PVP_CONTENT_ROOT);
     std::string error;
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(root, {Weapon(Hold("bow"))}, error).has_value(), "[pvp-equipment-unknown]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(root, {Weapon(Hold("bow"))}, error).has_value(), "[pvp-equipment-unknown]");
     CHECK_MESSAGE(error.find("weapons/test/weapon.json: third_person hold 'bow' is no equipment of animation_profile.json") != std::string::npos,
                   "[pvp-equipment-unknown] names the weapon and the hold: " << error);
-    const auto rig = C::LoadCharacterRig(
+    const auto rig = LoadPlayerRig(
         root, {Weapon(std::nullopt, "test/none.json"), Weapon(Hold("pistol", 0.5), "test/pistol.json"), Weapon(Hold("unarmed"), "test/fists.json")},
         error);
     REQUIRE_MESSAGE(rig.has_value(), error);
@@ -334,7 +340,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
                                 error);
     REQUIRE_MESSAGE(bow.has_value(), error);
     bow->path = "test/bow.json";
-    const auto rig = C::LoadCharacterRig(folder.root.string(),
+    const auto rig = LoadPlayerRig(folder.root.string(),
                                          {*bow, Weapon(Hold("pistol"), "test/pistol.json"), Weapon(Hold("bow"), "test/plain_bow.json")}, error);
     REQUIRE_MESSAGE(rig.has_value(), "[pvp-equipment-own-rules] " << error);
     CHECK_MESSAGE(ValueNames(*rig, rig->slots.equipment) == (std::vector<std::string>{"none", "bow", "pistol", "bow"}),
@@ -354,7 +360,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
     CHECK(RuleOf(*rig, Holding(0), "aim") == "aim.default");
     // A weapon of a hold the profile has rules for, with rules of its own: its own over the hold's, the hold's for the
     // rest; another weapon of that hold plays the hold's.
-    const auto ownPistol = C::LoadCharacterRig(
+    const auto ownPistol = LoadPlayerRig(
         folder.root.string(),
         {Weapon(sim::ThirdPersonHold{"pistol", "test.bow_rules", std::nullopt}, "test/own_pistol.json"), Weapon(Hold("pistol"), "test/pistol.json")},
         error);
@@ -370,20 +376,20 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
     // A hold the profile itself gains, with no rules of the weapon's: the profile's defaults.
     CharacterFolder plain;
     plain.Profile(R"("pistol", "rifle"])", R"("pistol", "rifle", "bow"])");
-    const auto known = C::LoadCharacterRig(plain.root.string(), {Weapon(Hold("bow"), "test/bow.json")}, error);
+    const auto known = LoadPlayerRig(plain.root.string(), {Weapon(Hold("bow"), "test/bow.json")}, error);
     REQUIRE_MESSAGE(known.has_value(), "[pvp-equipment-new-value] " << error);
     CHECK_MESSAGE(ValueNames(*known, known->slots.equipment) == (std::vector<std::string>{"none", "bow"}), "[pvp-equipment-new-value]");
     CHECK(RuleOf(*known, Holding(1), "aim") == "aim.default");
     // Its rules not in the catalog, or not a rules document: the load stops, naming the weapon.
     sim::WeaponDefinition missing = *bow;
     missing.thirdPerson->rules = "no.such.rules";
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {missing}, error).has_value(), "[pvp-equipment-rules-refused]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {missing}, error).has_value(), "[pvp-equipment-rules-refused]");
     CHECK_MESSAGE(error.find("weapons/test/bow.json: third_person rules 'no.such.rules': asset_catalog.json has no 'no.such.rules'") != std::string::npos,
                   "[pvp-equipment-rules-refused] " << error);
     folder.Rules("test.broken_rules", R"({"schema": "gyo.animation_profile", "version": 1, "rules": []})");
     sim::WeaponDefinition broken = *bow;
     broken.thirdPerson->rules = "test.broken_rules";
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {broken}, error).has_value(), "[pvp-equipment-rules-refused]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {broken}, error).has_value(), "[pvp-equipment-rules-refused]");
     CHECK_MESSAGE(error.find("weapons/test/bow.json: third_person rules 'test.broken_rules': BadVersion") != std::string::npos,
                   "[pvp-equipment-rules-refused] " << error);
     // A clip of a library the catalog does not name, though another library's clip of that name is in the pool already
@@ -393,7 +399,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
          "source": {"clip": {"library": "no.such.model", "clip": "Armature|Walk_Loop"}, "time": {"mode": "still", "at": 0}}}]})");
     sim::WeaponDefinition stray = *bow;
     stray.thirdPerson->rules = "test.stray_rules";
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {stray}, error).has_value(), "[tp-pool-key]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {stray}, error).has_value(), "[tp-pool-key]");
     CHECK_MESSAGE((error.find("weapons/test/bow.json: third_person rules 'test.stray_rules': ") != std::string::npos &&
                    error.find("asset_catalog.json has no 'no.such.model'") != std::string::npos),
                   "[tp-pool-key] names the weapon and the library: " << error);
@@ -403,7 +409,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
          "source": {"clip": {"library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|No_Such_Clip"}, "time": {"mode": "still", "at": 0}}}]})");
     sim::WeaponDefinition clipless = *bow;
     clipless.thirdPerson->rules = "test.clipless_rules";
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {clipless}, error).has_value(), "[pvp-equipment-clip-unnamed]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {clipless}, error).has_value(), "[pvp-equipment-clip-unnamed]");
     CHECK_MESSAGE((error.find("weapons/test/bow.json: third_person rules 'test.clipless_rules': ") != std::string::npos &&
                    error.find("has no clip 'Armature|No_Such_Clip'") != std::string::npos),
                   "[pvp-equipment-clip-unnamed] names the weapon and the clip: " << error);
@@ -412,12 +418,12 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
 TEST_CASE("world: the presentation's gait clips set the cycle distances; one the models lack or another version stops the load") {
     std::string error;
     CharacterFolder plain;
-    const auto shipped = C::LoadCharacterRig(plain.root.string(), {}, error);
+    const auto shipped = LoadPlayerRig(plain.root.string(), {}, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     // The walk's clip the jog's: the walk's cycle is the jog's clip at the walk's speed.
     CharacterFolder jogging;
     jogging.Replace("characters/player/presentation.json", "Armature|Walk_Loop", "Armature|Jog_Fwd_Loop");
-    const auto walkAsJog = C::LoadCharacterRig(jogging.root.string(), {}, error);
+    const auto walkAsJog = LoadPlayerRig(jogging.root.string(), {}, error);
     REQUIRE_MESSAGE(walkAsJog.has_value(), error);
     CHECK_MESSAGE(walkAsJog->rules.walkCycleDistance != doctest::Approx(shipped->rules.walkCycleDistance), "[pvp-presentation-gait-clip]");
     CHECK_MESSAGE(walkAsJog->rules.walkCycleDistance ==
@@ -425,20 +431,20 @@ TEST_CASE("world: the presentation's gait clips set the cycle distances; one the
                   "[pvp-presentation-gait-clip] the clip's length at the walk's speed");
     CharacterFolder missing;
     missing.Replace("characters/player/presentation.json", "Armature|Walk_Loop", "Armature|No_Such_Walk");
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(missing.root.string(), {}, error).has_value(), "[pvp-presentation-gait-missing]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(missing.root.string(), {}, error).has_value(), "[pvp-presentation-gait-missing]");
     CHECK_MESSAGE((error.find("presentation.json: locomotion.walk: ") != std::string::npos &&
                    error.find("has no clip 'Armature|No_Such_Walk'") != std::string::npos),
                   "[pvp-presentation-gait-missing] " << error);
     CharacterFolder old;
     old.Replace("characters/player/presentation.json", R"("version": 2)", R"("version": 1)");
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(old.root.string(), {}, error).has_value(), "[pvp-presentation-version]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(old.root.string(), {}, error).has_value(), "[pvp-presentation-version]");
     CHECK_MESSAGE(error.find("presentation.json: unsupported version") != std::string::npos, "[pvp-presentation-version] " << error);
 }
 
 TEST_CASE("world: the character digest does not follow a model in the catalog that nothing names") {
     std::string error;
     CharacterFolder plain;
-    const auto before = C::LoadCharacterRig(plain.root.string(), {}, error);
+    const auto before = C::LoadCharacters(plain.root.string(), {}, error);
     REQUIRE_MESSAGE(before.has_value(), error);
     CharacterFolder more;
     const std::filesystem::path catalog = more.root / "asset_catalog.json";
@@ -452,7 +458,7 @@ TEST_CASE("world: the character digest does not follow a model in the catalog th
     REQUIRE(at != std::string::npos);
     text.insert(at + list.size(), R"({"id": "test.unused", "type": "model", "path": "characters/player/animations/boxing_guard.fbx", "settings": {"meshes": false, "textures": false}},)");
     std::ofstream(catalog, std::ios::binary | std::ios::trunc) << text;
-    const auto after = C::LoadCharacterRig(more.root.string(), {}, error);
+    const auto after = C::LoadCharacters(more.root.string(), {}, error);
     REQUIRE_MESSAGE(after.has_value(), error);
     CHECK_MESSAGE(PW::CharacterDigest(*after) == PW::CharacterDigest(*before), "[tp-digest-unused] a model nothing names");
 }
@@ -460,10 +466,10 @@ TEST_CASE("world: the character digest does not follow a model in the catalog th
 TEST_CASE("world: a library that leaves a body node unanimated that the character does not name stops the load, naming it (scene 7, pvp-profile)") {
     std::string error;
     CharacterFolder folder;
-    REQUIRE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), error);
+    REQUIRE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), error);
     // The mesh's node declared, the face's left out: the face's nodes are named, the mesh's not.
     folder.Unanimated(R"(["Player_LowPoly"])");
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-coverage]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-coverage]");
     CHECK_MESSAGE(error.find("IncompatibleSkeleton") != std::string::npos, "[pvp-profile-coverage] " << error);
     CHECK_MESSAGE(error.find("Face brow L") != std::string::npos, "[pvp-profile-coverage] names the node: " << error);
     CHECK_MESSAGE(error.find("Player_LowPoly") == std::string::npos, "[pvp-profile-coverage] not a declared one: " << error);
@@ -474,7 +480,7 @@ TEST_CASE("world: a profile that declares what the game does not give stops the 
     CharacterFolder folder;
     // A clock more: it would stay at 0, so the load stops.
     folder.Profile(R"("shot"],)", R"("shot", "extra"],)");
-    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");
+    CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");
     CHECK_MESSAGE(error.find("clock 'extra' the game does not give") != std::string::npos, "[pvp-profile-slots] " << error);
 }
 
@@ -485,7 +491,7 @@ TEST_CASE("world: a character whose parts and profile disagree on a name does no
         CharacterFolder folder;
         folder.Profile(R"("values": ["none", "any", "head"])", R"("values": ["none", "any", "haed"])");
         folder.Profile(R"("when": { "hit": "head" })", R"("when": { "hit": "haed" })");
-        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
         CHECK_MESSAGE(error.find("hit 'haed' the game does not give") != std::string::npos, "[lt-hit-value] " << error);
     }
     {
@@ -493,7 +499,7 @@ TEST_CASE("world: a character whose parts and profile disagree on a name does no
         CharacterFolder folder;
         folder.Replace("characters/player/character.json", R"({ "name": "leg", )", R"({ "name": "none", "permille": 1 }, { "name": "leg", )");
         folder.Replace("characters/player/hitbox.json", R"("shapes": [)", R"("shapes": [{"part": "none", "kind": "sphere", "offset": [0, 0, 0], "radius": 1}, )");
-        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_FALSE_MESSAGE(LoadPlayerRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
         CHECK_MESSAGE(error.find("a part is named 'none'") != std::string::npos, "[lt-hit-value] " << error);
     }
 }

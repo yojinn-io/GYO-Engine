@@ -51,6 +51,7 @@
 | `image` | — | no | 画像（RGBA8、最上段が先）と png の loader | [image](../architecture/target/v2/image.zh-Hant.md) |
 | `model` | — | no | モデルの CPU データ（節点、材質、skin mesh、clip）、姿勢の sample・blend・retarget、fbx の loader | [model](../architecture/target/v2/model.zh-Hant.md) |
 | `voxel_map` | — | no | ツールが焼いた分割 voxel 地図の読み込み、検証、展開 | [voxel-map](../architecture/target/v2/voxel-map.zh-Hant.md) |
+| `navigation` | — | no | ツールが焼いた歩ける面の読み込みと検証、最も近い歩ける点、経路の探索 | [navigation](../architecture/target/v2/navigation.zh-Hant.md) |
 
 `world_asset` を使う製品は、`WA::AssetOptions`（`contentRoot` と `executor`）を `description.options` に入れる
 （`games/object_connect/src/main.cpp:192`）。
@@ -124,6 +125,7 @@
 | `sdl_audio` | ○ | 音の出力：mixer を作る、音の loader を登録、既定の再生装置を開く | [sdl](../architecture/target/v2/sdl.zh-Hant.md) |
 | `sdl_gpu` | ○ | `RenderCommands` を SDL_GPU で窓に描く（device、swapchain、texture、shader） | [sdl](../architecture/target/v2/sdl.zh-Hant.md) |
 | `cvtt` | ○ | 圧縮 texture と mip：ビルド時に png を ktx2（BC7／BC5）にする、ktx2 の loader | [cvtt](../architecture/target/v2/cvtt.zh-Hant.md) |
+| `recast` | — | 体が歩ける面を箱から作る（Recast）。`voxel_map_editor` だけが link する | [navigation](../architecture/target/v2/navigation.zh-Hant.md) |
 | `ink` | — | ink の物語（inkcpp）：台詞、選択肢、命令、外からの seed、セーブ | [ink](../architecture/target/v2/ink.zh-Hant.md) |
 | `imgui` | — | ツール用の Dear ImGui（CJK 字体入り） | — |
 | `world_imgui` | ○ | source World の Dear ImGui：context、入力と窓の供給、描画データの写し | — |

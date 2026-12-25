@@ -5,20 +5,19 @@
 // (world/PvpWorld.hpp); the Client predicts the movement and the weapon of its own player and takes the rest from
 // the Match.
 
+#include "object_fps_pvp/character/CharacterDefinition.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
-#include "object_fps_pvp/sim/BodySize.hpp"
-#include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
-#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -32,10 +31,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace object_fps_pvp::character {
-struct CharacterRig;
-}
 
 namespace object_fps_pvp::world {
 
@@ -172,6 +167,14 @@ struct Owner final {
     friend bool operator==(const Owner&, const Owner&) = default;
 };
 
+// Which kind of character an entity is: its place in the table of kinds (GameRules::characters, KindOf). Every
+// character has it from its spawn, and it never changes. Decision data the authority writes, replicated to everyone.
+struct CharacterKindId final {
+    std::uint8_t value = 0;
+    friend bool operator==(const CharacterKindId&, const CharacterKindId&) = default;
+};
+void HashValue(K::Hasher& h, const CharacterKindId& v);
+
 // The name a player signed in with (display-name declaration 5.1; empty: none, a display shows PlayerLabel's
 // fallback). The Match gives it (NamePlayers) and every Client receives it; no rule reads it, so it is not decision
 // data. At most kMaxBytes bytes: what the wire carries (NamePlayers cuts a longer one, its codec refuses one).
@@ -190,6 +193,11 @@ enum class PressKey : std::uint8_t {
     Reload = 1U << 2U,
     // The interaction key (E): the Match casts the step's view to find what it is used on (JudgeInteractions).
     Interact = 1U << 3U,
+    // E held to the Client's settings at a container lying on the ground: it is picked up, not searched (JudgeInteractions,
+    // the same view). A press of its own: E alone says "search", so a tap repeated within the round trip picks nothing up.
+    PickUp = 1U << 4U,
+    // The Client shows its search no more (the page closed): one not done begins anew (StopSearches). The Match cannot see that.
+    StopSearch = 1U << 5U,
 };
 enum class HoldKey : std::uint8_t {
     Crouch = 1U << 0U,
@@ -207,6 +215,8 @@ inline constexpr PressKey kPressJump = PressKey::Jump;
 inline constexpr PressKey kPressFire = PressKey::Fire;
 inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
+inline constexpr PressKey kPressPickUp = PressKey::PickUp;
+inline constexpr PressKey kPressStopSearch = PressKey::StopSearch;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;
@@ -358,7 +368,7 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // A dead character's items, left where it fell (inventory-i4-integration S13; inventory-i4-death declaration 4.2): a new
 // entity the authority spawns when a death or a departure leaves the items (the death rules' items), holding what the
 // dead held itself -- each such item's ItemIn names the corpse with the slot it had, and what is inside a container
-// stays in it. character: the dead's character, whose equipment slots are the corpse's (0: the players'); user: the dead
+// stays in it. character: the dead's kind (CharacterKindId), whose equipment slots are the corpse's; user: the dead
 // player's user (0: not a player), so a Client draws no corpse while that player still lies dead; at: on the floor
 // under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts. Decision data,
 // written once, never rolled back, replicated to everyone (what is on it is hidden: ShowPlayers).
@@ -385,8 +395,8 @@ struct PartHealth final {
 void HashValue(K::Hasher& h, const PartHealth& v);
 
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
-// its character's body, the same at the Match and every Client (a Client World plays only the Match World of its own
-// leg: WorldLeg). The simulation reads the body here; the character carries the pose and the hit shapes.
+// the kinds of character, the same at the Match and every Client (a Client World plays only the Match World of its own
+// leg: WorldLeg).
 struct GameRules final {
     static constexpr bool kInSummary = false;
     sim::ArenaContent arena;
@@ -395,25 +405,33 @@ struct GameRules final {
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, movement ability, base values, equipment slots (character->bodySize, movementAbility,
-    // stats, equipmentSlots: one source, copied with the rules) and default weapon (GameContent::defaultWeapon, an
-    // index into weapons: what ActiveItem 0 holds, FinalWeaponRules). A player moves with FinalMovement.
-    sim::BodySize body;
-    sim::MovementAbility movementAbility;
-    sim::CharacterStats stats;
-    std::vector<sim::EquipmentSlot> slots;
+    // The game's loot tables (world/Loot.hpp), the same everywhere too: a Client has the chances, never what was rolled.
+    std::vector<LootTable> loot;
+    // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
+    // is one, or only of a player, of the players' (characters.Player()).
+    character::CharacterTable characters;
+    // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
+    // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
-    // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
+    // The characters' (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
     // them with the Match's (MatchInfo).
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
     // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
-    // The character whose bones carry the hit shapes (LoadGameContent always gives one).
-    std::shared_ptr<const character::CharacterRig> character;
 };
+
+// The kind of character of a number: an entity's kind is looked up through KindOf alone (CharacterTable::Of).
+[[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const CharacterKindId kind) {
+    return rules.characters.Of(kind.value);
+}
+// A corpse's: the kind of the one that died.
+[[nodiscard]] inline const character::CharacterDefinition& KindOf(const GameRules& rules, const Corpse& corpse) {
+    return rules.characters.Of(corpse.character);
+}
+[[nodiscard]] inline CharacterKindId PlayerKind(const GameRules& rules) { return CharacterKindId{rules.characters.player}; }
 
 // The weapon and item tables of the rules (ItemTables.hpp).
 [[nodiscard]] inline ItemTables TablesOf(const GameRules& rules) { return ItemTables{rules.weapons, rules.items}; }

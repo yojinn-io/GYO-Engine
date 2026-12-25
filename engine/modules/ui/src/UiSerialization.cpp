@@ -137,8 +137,7 @@ void WriteTextSource(Json::Writer& writer, const UiTextSource& source) {
     case UiTextSourceKind::Select:
         writer.Key("select");
         writer.BeginObject();
-        writer.Key("binding");
-        writer.String(source.selectionBinding);
+        WriteValueReference(writer, source.selection);
         writer.Key("cases");
         WriteStringMap(writer, source.cases);
         writer.EndObject();
@@ -147,19 +146,29 @@ void WriteTextSource(Json::Writer& writer, const UiTextSource& source) {
     writer.EndObject();
 }
 
-void WriteColorSource(Json::Writer& writer, const UiColorSource& source) {
+// A colour as its source; a name is {"color": name}, or a bare name where asName (a colour written so from version 1).
+void WriteColorSource(Json::Writer& writer, const UiColorSource& source, const bool asName) {
+    if (source.kind == UiColorSourceKind::Color && asName) {
+        writer.String(source.color);
+        return;
+    }
     writer.BeginObject();
-    if (source.kind == UiColorSourceKind::Color) {
+    switch (source.kind) {
+    case UiColorSourceKind::Color:
         writer.Key("color");
         writer.String(source.color);
-    } else {
+        break;
+    case UiColorSourceKind::Select:
         writer.Key("select");
         writer.BeginObject();
-        writer.Key("binding");
-        writer.String(source.selectionBinding);
+        WriteValueReference(writer, source.selection);
         writer.Key("cases");
         WriteStringMap(writer, source.cases);
         writer.EndObject();
+        break;
+    case UiColorSourceKind::Value:
+        WriteValueReference(writer, source.value);
+        break;
     }
     writer.EndObject();
 }
@@ -168,14 +177,14 @@ void WriteColorSource(Json::Writer& writer, const UiColorSource& source) {
 void WriteColorIfWritten(Json::Writer& writer, const std::string_view key, const std::optional<UiColorSource>& source) {
     if (!source) return;
     writer.Key(key);
-    WriteColorSource(writer, *source);
+    WriteColorSource(writer, *source, false);
 }
 
-// An empty colour name is a colour not written: writing it back would name a colour the document does not have.
-void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const std::string& name) {
-    if (name.empty()) return;
+// The same for a colour written as a name from version 1: a name stays a bare name.
+void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const std::optional<UiColorSource>& source) {
+    if (!source) return;
     writer.Key(key);
-    writer.String(name);
+    WriteColorSource(writer, *source, true);
 }
 
 [[nodiscard]] std::string_view TextOverflowName(const UiTextOverflow value) noexcept {
@@ -226,6 +235,14 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     return "container";
 }
 
+[[nodiscard]] std::string_view ScaleModeName(const UiScaleMode value) noexcept {
+    switch (value) {
+    case UiScaleMode::Fit: return "fit";
+    case UiScaleMode::Expand: return "expand";
+    }
+    return "fit";
+}
+
 [[nodiscard]] std::string_view PayloadName(const UiActionPayloadType value) noexcept {
     switch (value) {
     case UiActionPayloadType::None: return "none";
@@ -243,6 +260,7 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     case UiBindingType::Boolean: return "boolean";
     case UiBindingType::Enum: return "enum";
     case UiBindingType::List: return "list<object>";
+    case UiBindingType::Color: return "color";
     }
     return "string";
 }
@@ -254,6 +272,7 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     case UiScalarType::Number: return "number";
     case UiScalarType::Boolean: return "boolean";
     case UiScalarType::Enum: return "enum";
+    case UiScalarType::Color: return "color";
     }
     return "string";
 }
@@ -287,7 +306,7 @@ void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
 }
 
 void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
-    if (colors.normal.empty() && colors.focused.empty() && colors.pressed.empty() && colors.hovered.empty()) return;
+    if (!colors.normal && !colors.focused && !colors.pressed && !colors.hovered) return;
     writer.Key("background");
     writer.BeginObject();
     WriteNameIfWritten(writer, "normal", colors.normal);
@@ -405,7 +424,8 @@ void WriteElements(Json::Writer& writer, const std::vector<UiElement>& elements)
     writer.EndArray();
 }
 
-// One scalar of a preview: strings, integers, numbers and booleans keep their JSON kinds.
+// One scalar of a preview: strings, integers, numbers and booleans keep their JSON kinds; a colour is sRGB hex, as in
+// colors.
 template <class Value>
 void WriteScalar(Json::Writer& writer, const Value& value) {
     using T = std::decay_t<Value>;
@@ -415,6 +435,8 @@ void WriteScalar(Json::Writer& writer, const Value& value) {
         writer.Int(value);
     } else if constexpr (std::is_same_v<T, double>) {
         writer.Double(value);
+    } else if constexpr (std::is_same_v<T, UiColor>) {
+        writer.String(EncodeSrgbHexColor(value));
     } else {
         static_assert(std::is_same_v<T, bool>);
         writer.Bool(value);
@@ -455,7 +477,7 @@ void WriteDocument(Json::Writer& writer, const UiDocument& document) {
     writer.Key("size");
     WriteFloat2(writer, document.designCanvas.size);
     writer.Key("scale_mode");
-    writer.String("fit");
+    writer.String(ScaleModeName(document.designCanvas.scaleMode));
     writer.EndObject();
 
     writer.Key("fonts");

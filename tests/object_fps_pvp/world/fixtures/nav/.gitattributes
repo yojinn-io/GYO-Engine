@@ -1,0 +1,3 @@
+# The navigation index binds its tile by SHA-256 (navigation.zh-Hant.md), so keep the bytes as committed (no line-ending
+# conversion).
+* -text

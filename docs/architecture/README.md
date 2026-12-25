@@ -7,7 +7,8 @@ section names below, so they do not change.
 
 The docs librarian owns this file, its place and its format. Which authority document and section each entry links to is
 the architect's decision; the batch that moves back or creates an authority document updates the link in the same change.
-Updated 2026-11-13; 2026-11-22 (Design Invariants: the authority and rollback Module pages); 2026-12-20 (broken references).
+Updated 2026-11-13; 2026-11-22 (Design Invariants: the authority and rollback Module pages); 2026-12-20 (broken references);
+2026-12-23 (the units of `engine/modules/` and `plugins/` are read from the registers).
 
 ## Design Invariants
 
@@ -47,8 +48,8 @@ column (`modules/<name>`), not guessed from its name:
 | `engine/core/` | capabilities internalized into the Engine, long-lived and rarely changed; know nothing of ECS | base, math, os, io, time, threads |
 | `engine/ecs/` | the ECS (Kernel) and its storage | kernel, entity_store |
 | `engine/orchestration/` | the orchestration layer (one unit) | orchestration |
-| `engine/modules/` | Modules: maintained by us, our interface (an external library behind it included), may grow | json, logging, audio, world_time, world_logging, entity_ids, save_version |
-| `plugins/` (top level, outside the Engine) | Plugins: third-party, officially maintained (SDL family, ImGui) | none yet |
+| `engine/modules/` | Modules: maintained by us, our interface (an external library behind it included), may grow | the rows of `config/modules.csv` |
+| `plugins/` (top level, outside the Engine) | Plugins: third-party, officially maintained (SDL family, ImGui) | the rows of `config/plugins.csv` |
 
 Dependencies point down only: a Module may depend on core, ecs and orchestration; core depends on no Module. Include paths
 keep the form `engine/<unit>/<header>` whatever the layer.
@@ -76,6 +77,8 @@ What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-H
 
 ## Other entries
 
+- What the repository is made of and how it is built: [`docs/architecture.md`](../architecture.md).
+- How to use the engine: the [developer handbook](../handbook/README.ja.md) (Japanese).
 - Target architecture documents and their status: [`target/README.md`](target/README.md).
 - Limits accepted on purpose and the conditions for lifting them: [`target/limits.zh-Hant.md`](target/limits.zh-Hant.md).
 - The kernel rework plan (reference, finished; not a rule): moved to the cold store;

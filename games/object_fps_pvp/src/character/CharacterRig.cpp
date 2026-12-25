@@ -1,7 +1,6 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
 #include "data/JsonFields.hpp"
-#include "sim/EquipmentSlotsJson.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/base/Assert.hpp"
@@ -24,7 +23,6 @@ namespace object_fps_pvp::character {
 
 namespace A = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
-namespace Json = GYO::Engine::Json;
 namespace IO = GYO::Engine::IO;
 
 namespace {
@@ -316,110 +314,19 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
     }
 }
 
-// One shape of hitbox.json.
-HitShapeDefinition ReadHitShape(const Json::Value& value, const sim::BodyParts& parts,
-                                const std::function<std::optional<std::uint32_t>(std::string_view)>& node) {
-    const auto json = data::AsObject(value, "a hit shape");
-    const auto bone = [&](const std::string_view key) {
-        const std::string name = data::String(data::Member(json, key), key);
-        const std::optional<std::uint32_t> found = node(name);
-        if (!found) throw std::runtime_error("the body has no node '" + name + "'");
-        return *found;
-    };
-    HitShapeDefinition shape;
-    const std::string part = data::String(data::Member(json, "part"), "part");
-    shape.part = parts.Named(part);
-    if (shape.part == sim::HitPart::None) throw std::runtime_error("the character has no part '" + part + "'");
-    const std::string kind = data::String(data::Member(json, "kind"), "kind");
-    if (kind == "sphere") {
-        data::OnlyMembers(json, {"part", "kind", "bone", "offset", "radius"}, "a sphere");
-        shape.kind = HitShapeDefinition::Kind::Ball;
-        if (data::HasMember(json, "bone")) shape.bones = HitShapeDefinition::Bones{bone("bone"), 0};
-        shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
-        shape.radius = data::Positive(data::Member(json, "radius"), "radius");
-    } else if (kind == "capsule") {
-        shape.kind = HitShapeDefinition::Kind::Capsule;
-        if (data::HasMember(json, "from") || data::HasMember(json, "to")) {
-            data::OnlyMembers(json, {"part", "kind", "from", "to", "radius"}, "a capsule between bones");
-            shape.bones = HitShapeDefinition::Bones{bone("from"), bone("to")};
-        } else {
-            data::OnlyMembers(json, {"part", "kind", "offset", "offset_to", "radius"}, "a capsule on the entity");
-            shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
-            shape.offsetTo = data::Vector3(data::Member(json, "offset_to"), "offset_to");
-        }
-        shape.radius = data::Positive(data::Member(json, "radius"), "radius");
-    } else if (kind == "box") {
-        data::OnlyMembers(json, {"part", "kind", "offset", "half"}, "a box");
-        shape.kind = HitShapeDefinition::Kind::Box;
-        shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
-        shape.half = data::Vector3(data::Member(json, "half"), "half");
-        if (!(shape.half.x > 0 && shape.half.y > 0 && shape.half.z > 0)) throw std::runtime_error("a half extent is not positive");
-    } else {
-        throw std::runtime_error("unknown kind '" + kind + "'");
-    }
-    return shape;
-}
-
 } // namespace
 
-std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::BodyParts& parts,
-                                        const std::function<std::optional<std::uint32_t>(std::string_view)>& node, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the hit shapes");
-        data::OnlyMembers(json, {"version", "character_asset_id", "shapes", "label_part"}, "the file");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
-        const auto list = data::Member(json, "shapes").AsArray();
-        if (!list) throw std::runtime_error("shapes is not an array");
-        HitShapes hits;
-        for (const auto item : list.value()) hits.shapes.push_back(ReadHitShape(item, parts, node));
-        // The first shape of a part.
-        const auto first = [&hits](const sim::HitPart part) -> std::optional<std::size_t> {
-            for (std::size_t i = 0; i < hits.shapes.size(); ++i) {
-                if (hits.shapes[i].part == part) return i;
-            }
-            return std::nullopt;
-        };
-        for (const sim::BodyPart& part : parts.list) {
-            if (!first(parts.Named(part.name))) throw std::runtime_error("no shape is of the part '" + part.name + "'");
-        }
-        if (data::HasMember(json, "label_part")) {
-            const std::string label = data::String(data::Member(json, "label_part"), "label_part");
-            hits.label = first(parts.Named(label));
-            if (!hits.label) throw std::runtime_error("the character has no part '" + label + "' for its label");
-        }
-        return hits;
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
-}
-
-std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
+std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const CharacterDefinition& kind, const std::string_view characterText,
+                                             const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
     error.clear();
     try {
         IO::FS::NativeFileSystem fs;
-        const std::string dir = root + "/characters/player/";
+        const std::string dir = root + "/characters/" + kind.name + "/";
         CharacterRig rig;
         const std::map<std::string, CatalogEntry> catalog = ReadCatalog(fs, root);
         // character.json: the body model, and how the clips are carried over.
-        const std::string characterText = ReadText(fs, dir + "character.json");
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
-        if (data::Integer(data::Member(character, "version"), "version") != 8) throw std::runtime_error("character.json: unsupported version");
-        auto bodySize = sim::ParseBodySize(characterText, error);
-        if (!bodySize) throw std::runtime_error("character.json: " + error);
-        rig.bodySize = *bodySize;
-        auto movementAbility = sim::ParseMovementAbility(characterText, error);
-        if (!movementAbility) throw std::runtime_error("character.json: " + error);
-        rig.movementAbility = *movementAbility;
-        rig.equipmentSlots = sim::ReadEquipmentSlots(data::Member(character, "equipment_slots"), "character.json: equipment_slots");
-        auto health = sim::ParseHealth(characterText, error);
-        if (!health) throw std::runtime_error("character.json: " + error);
-        rig.stats = health->stats;
-        rig.parts = std::move(health->parts);
-        rig.defaultWeapon = data::ContentPath(data::Member(character, "default_weapon"), "character.json: default_weapon");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
         const auto binding = data::AsObject(data::Member(character, "animation_binding"), "animation_binding");
@@ -504,7 +411,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
                 }
             }
         }
-        rig.slots = FindSlots(rig.profile, rig.parts, equipmentValues, weaponValues);
+        rig.slots = FindSlots(rig.profile, kind.parts, equipmentValues, weaponValues);
         auto masks = AnimationModel::ParseBoneMasks(
             CatalogText(fs, root, catalog, data::String(data::Member(character, "bone_masks_asset_id"), "bone_masks_asset_id")));
         if (!masks) throw std::runtime_error("bone_masks.json: " + Base::Describe(masks.error()));
@@ -526,14 +433,8 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         float minimum = 0, maximum = 0;
         RestBounds(*body, minimum, maximum);
         if (!(maximum - minimum > 1e-3F)) throw std::runtime_error("the body model has no usable height");
-        rig.scale = rig.bodySize.height / (maximum - minimum);
+        rig.scale = kind.bodySize.height / (maximum - minimum);
         rig.anchor = {0.0F, minimum, 0.0F};
-        // hitbox.json: the shapes on the bones.
-        const std::string hitText = ReadText(fs, dir + "hitbox.json");
-        auto hits = ParseHitShapes(hitText, rig.parts, [&body](const std::string_view bone) { return body->FindNode(bone); }, error);
-        if (!hits) throw std::runtime_error("hitbox.json: " + error);
-        rig.hitShapes = std::move(hits->shapes);
-        rig.labelShape = hits->label;
         rig.body = std::move(body);
         return rig;
     } catch (const std::exception& exception) {
@@ -644,10 +545,10 @@ std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> s
     return placed;
 }
 
-std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
+std::vector<HitShape> PlaceHitShapes(const CharacterDefinition& kind, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
                                      const float yaw) {
-    const PosedBody posed{rig, modelSpace};
-    return PlaceHitShapes(rig.hitShapes, &posed, feet, yaw);
+    const PosedBody posed{*kind.rig, modelSpace};
+    return PlaceHitShapes(kind.hitShapes, &posed, feet, yaw);
 }
 
 std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, const std::string_view socket) {

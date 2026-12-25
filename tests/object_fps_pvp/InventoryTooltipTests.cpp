@@ -140,5 +140,10 @@ TEST_CASE("inventory settings: where the slots stand: a slot's list and places, 
         const std::string good = R"({"at": [7, 8], "at_opened": [9, 10]})";
         CHECK_MESSAGE(wrong(json.replace(json.find(good), good.size(), carried)), "[pvp-carried-place] " << carried);
     }
+    {
+        std::string json = text("", pocket);
+        const std::string good = R"("pack": [13, 14]})";
+        CHECK_MESSAGE(wrong(json.replace(json.find(good), good.size(), R"("pack": [13, 14], "weapon": [1, 2]})")), "[pvp-corpse-parts] a part a corpse's place has none of");
+    }
     CHECK(!wrong(text("", pocket)));
 }

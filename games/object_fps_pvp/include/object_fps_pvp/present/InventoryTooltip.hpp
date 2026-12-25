@@ -57,7 +57,7 @@ struct SlotPlace final {
     friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
 };
 struct CarriedPlace final {
-    std::array<float, 2> at{};        // in the canvas, nothing opened
+    std::array<float, 2> at{};        // in the page's inv_stage, nothing opened
     std::array<float, 2> atOpened{};  // whatever is opened: a holder searched or the stash
     friend bool operator==(const CarriedPlace&, const CarriedPlace&) = default;
 };

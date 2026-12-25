@@ -1,6 +1,6 @@
 # 資產（目標架構）
 
-> 已由 [`target/v2/asset.zh-Hant.md`](v2/asset.zh-Hant.md) 取代（2026-11-22，`v8-arch-gyo2-asset`）。以下保留作紀錄。
+> 已由 [`target/v2/asset.zh-Hant.md`](v2/asset.zh-Hant.md) 取代（2026-11-22，`v8-arch-gyo2-asset`）。11-11 的方向 2（資產放在使用它的 World）已推翻：資產管理在 World 外、Product 一份，World 只持 id（`v8-arch-gyo2-asset-outside-world`，使用者 2026-11-21）。「ready 前載完」改由作者決定。以下保留作紀錄，包括 Design Invariants。
 
 > Status: target, not implemented
 

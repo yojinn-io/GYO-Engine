@@ -1,0 +1,4 @@
+{ "version": 1, "id": "nailer_kit",
+  "pools": [
+    { "rolls": [1, 1], "entries": [ { "weight": 1, "item": "nailer_v2", "rounds": [4, 12] } ] },
+    { "rolls": [1, 1], "entries": [ { "weight": 1, "item": "nail_ammo", "count": [15, 45] } ] } ] }

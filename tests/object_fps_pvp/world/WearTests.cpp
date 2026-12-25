@@ -127,6 +127,18 @@ TEST_CASE("world: wear: what the list does not change stays as it is: a box boug
     CHECK_MESSAGE(match.Hand() == hand, "[pvp-wear-armed] another gun equipped: the hand as it was");
 }
 
+TEST_CASE("world: wear: two guns just alike, listed in another order with another item: each stays in its slot and the hand on its own") {
+    WearMatch match;
+    match.Wear({Entry("nailer_v2", "primary", 12, 0), Entry("nailer_v2", "secondary", 12, 0)});
+    REQUIRE(match.Hand().slot == kPrimary);
+    const PW::ActiveItem hand = match.Hand();
+    const K::EntityId first = match.At(kPrimary);
+    const K::EntityId second = match.At(kSecondary);
+    match.Wear({Entry("nailer_v2", "secondary", 12, 0), Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 40)});
+    CHECK_MESSAGE((match.At(kPrimary) == first && match.At(kSecondary) == second), "[pvp-wear-same] each gun in its slot");
+    CHECK_MESSAGE(match.Hand() == hand, "[pvp-wear-still] the hand as it was");
+}
+
 TEST_CASE("world: wear: two weapons change places: the hand goes with its weapon, two of a kind told apart by their rounds") {
     std::string other = "patchwood_ak";
     SUBCASE("two kinds") {}
@@ -270,7 +282,7 @@ TEST_CASE("world: wear: in the safehouse nothing on the ground is picked up; a r
         match.World().Insert(box, PW::Stack{10});
         match.Run(3);
         const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
-        const Math::Vec3 eye = match.Body(match.player).feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F};
+        const Math::Vec3 eye = match.Body(match.player).feet + Math::Vec3{0.0F, sim::EyeHeight(rules.characters.Player().bodySize, false), 0.0F};
         PW::PlayerInput press = LookFrom(eye, match.World().Get<PW::OnGround>(box)->position + Math::Vec3{0.0F, 0.5F * rules.items[*rifle].ground.size.y, 0.0F});
         press.Press(PW::kPressInteract, true);
         match.Steer(match.player, press);
