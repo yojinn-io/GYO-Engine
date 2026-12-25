@@ -34,6 +34,7 @@ struct GameOrigin final {
     bool wearsCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::size_t leg = 0;     // single player: the leg of that expedition (ScreenChange::leg)
+    bool afterMulti = false;  // single player: come from a multiplayer game (ScreenChange::afterMulti)
     // Whether the arena's scene has an extraction point: a single player who leaves by the pause then takes nothing out
     // (without one, the pause is the only way out, and does).
     bool extraction = false;
@@ -47,5 +48,11 @@ struct GameOrigin final {
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
 };
+
+// Where the game was entered from, and a single player's way out leads: the lobby (a multiplayer game, or a single player's
+// after one), or the single player's room.
+[[nodiscard]] inline Screen EntranceOf(const GameOrigin& origin) {
+    return origin.screen == Screen::MultiGame || origin.afterMulti ? Screen::Lobby : Screen::SoloRoom;
+}
 
 } // namespace object_fps_pvp::client

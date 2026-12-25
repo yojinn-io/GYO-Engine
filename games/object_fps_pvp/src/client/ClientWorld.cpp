@@ -3155,6 +3155,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
+    origin.afterMulti = change.afterMulti;
     origin.extraction = HasExtraction(*options.content->game, played);
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
@@ -3239,7 +3240,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
-                                                       .nextDocument = std::string(solo ? SoloRoomDocument() : LobbyDocument()),
+                                                       .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
