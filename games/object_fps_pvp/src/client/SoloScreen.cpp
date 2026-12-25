@@ -3,11 +3,12 @@
 // at once: no one else to be ready), the map chosen here among every installed expedition, the solo team rule (the single
 // player does not choose it); the save's record (Save.hpp) shown.
 //
-//   Main/Update  SoloRoomActions  pvp.map and pvp.map_prev, or the keys right and left (the next installed expedition, the
+//   Main/Update  SoloRoomActions  pvp.map_next and pvp.map_prev, or the keys right and left (the next installed expedition, the
 //                                 one before), pvp.start or the key Space -> the save read: the game (SoloGame,
 //                                 its first leg) entered with its carried list, or, when it does not read, the room stays
 //                                 and says why (save-loadout declaration 6.1, 6.2); pvp.back -> the menu
 
+#include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/ScreenFigures.hpp"
@@ -54,14 +55,13 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
     // What the player asked this frame, by the page's buttons and the room's own keys.
     std::vector<std::string> asked;
     for (const Ui::UiAction* action : actions.Read()) asked.push_back(action->action);
-    if (keys->JustPressed(I::KeyCode::ArrowRight)) asked.emplace_back("pvp.map");
+    if (keys->JustPressed(I::KeyCode::ArrowRight)) asked.emplace_back("pvp.map_next");
     if (keys->JustPressed(I::KeyCode::ArrowLeft)) asked.emplace_back("pvp.map_prev");
     if (keys->JustPressed(I::KeyCode::Space)) asked.emplace_back("pvp.start");
     for (const std::string& ask : asked) {
         SoloRoomState& room = *state;
-        if (ask == "pvp.map" || ask == "pvp.map_prev") {
-            const std::size_t count = room.expeditions.size();
-            room.map = (room.map + (ask == "pvp.map" ? 1 : count - 1)) % count;
+        if (ask == "pvp.map_next" || ask == "pvp.map_prev") {
+            room.map = Turned(room.map, room.expeditions.size(), ask == "pvp.map_next");
             if (auto root = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowChosen(room, *root);
         } else if (ask == "pvp.start") {
             const ExpeditionChoice& chosen = room.expeditions[room.map];
@@ -79,17 +79,7 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::Res<I
     return {};
 }
 
-std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
-    if (!read) return SaveText(read.error());
-    if (read->record.games == 0) return "記録はまだありません";
-    return "出撃 " + std::to_string(read->record.games) + " 回・死亡 " + std::to_string(read->record.deaths) + " 回";
-}
-
 } // namespace
-
-bool SoloTakesCarried(const world::GameContent& game, const std::size_t stage) {
-    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.Takes();
-}
 
 Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const bool takesCarried, const std::string& savePath) {
     if (!takesCarried) return game;

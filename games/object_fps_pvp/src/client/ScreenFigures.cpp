@@ -2,19 +2,22 @@
 
 #include "client/ModelDraw.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "gyo/GameConfig.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include "engine/asset/AssetStore.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/math/scalar/Constants.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
+#include "engine/ui/UiRoot.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
-#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace object_fps_pvp::client {
@@ -34,7 +37,6 @@ namespace {
 // The figures' world is the layout: one unit is one unit of the design canvas at z = 0, where they stand, x to the right
 // and y up from the middle of the window. The camera looks along +Z from kDistance, so that the canvas' 1080 fill a small
 // angle: figures at the sides are hardly seen from the side.
-constexpr float kDesignWidth = 1920.0F;
 constexpr float kDesignHeight = 1080.0F;
 constexpr float kDesignFov = Math::Pi * 25.0F / 180.0F;
 const float kDistance = kDesignHeight / 2.0F / std::tan(kDesignFov / 2.0F);
@@ -50,6 +52,8 @@ struct FigureModel final {
     float metres = 1.0F;
     A::Handle<GYO::Engine::Model::ModelData> body;
     character::KeptPoser poser;
+    // Told once: the model is not the rig's.
+    bool refused = false;
     // One for each place.
     std::vector<world::PlayerMotion> motions;
 };
@@ -61,17 +65,12 @@ struct FigurePart final {
     std::uint32_t mesh = 0;
 };
 
-// The angle that shows as much of the canvas as the pages' layout does ("expand": the whole design canvas, and more of
-// the side the window has more of).
-float FovFor(const Math::Vec2i window) {
-    const float shown = std::max(kDesignHeight, kDesignWidth * static_cast<float>(window.y) / static_cast<float>(window.x));
-    return 2.0F * std::atan(shown / 2.0F / kDistance);
-}
-
-K::SystemResult FitFigureCamera(K::Query<K::Read<C::ComputedCamera>> computed, K::Query<K::Write<C::Projection>> projections) {
-    const auto* camera = computed.Get<C::ComputedCamera>(kFigureCamera);
-    if (camera == nullptr || !camera->valid) return {};
-    const float fov = FovFor(camera->viewport.size);
+// The camera shows as much of the canvas as the pages' layout does: the backdrop's, laid out in the same window.
+K::SystemResult FitFigureCamera(K::Query<K::Read<Ui::UiRootState>> roots, K::Query<K::Write<C::Projection>> projections) {
+    const auto* backdrop = roots.Get<Ui::UiRootState>(kBackdropRoot);
+    const auto canvas = backdrop != nullptr ? Ui::CanvasFitOf(*backdrop) : std::nullopt;
+    if (!canvas) return {};
+    const float fov = 2.0F * std::atan(canvas->size.y / 2.0F / kDistance);
     auto projection = projections.GetMut<C::Projection>(kFigureCamera);
     if (!projection) return {};
     if (std::get<C::PerspectiveProjection>(projection.Read()).verticalFov == fov) return {};
@@ -97,23 +96,31 @@ K::SystemResult StandFigures(K::Res<WT::RealTime> time, K::Res<ScreenFigures> fi
     const character::CharacterRig& rig = *shown.rig;
     const GYO::Engine::Model::ModelData* body = view->Get(shown.body);
     // The poses are the rig's, read from the same file: another model's nodes cannot take them (nobody stands there).
-    if (body == nullptr || body->nodes.size() != rig.body->nodes.size()) return {};
-    const std::vector<FigurePlace>& places = figures->places;
+    if (body == nullptr) return {};
+    if (body->nodes.size() != rig.body->nodes.size()) {
+        if (!std::exchange(shown.refused, true)) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
+                      "figures: " + rig.bodyAssetId + " is not the model its rig was read from: nobody stands on the screen");
+        }
+        return {};
+    }
+    const std::vector<std::optional<FigurePlace>>& places = figures->places;
     shown.motions.resize(places.size());
-    std::vector<T::Transform> at;
+    std::vector<T::Transform> at(places.size());
     std::vector<std::vector<Math::Matrix4>> nodes(places.size());
     character::BodyPoser& poser = character::PoserFor(shown.poser, shown.rig);
     for (std::size_t i = 0; i < places.size(); ++i) {
+        if (!places[i]) continue;
         sim::AnimationInput idle;
         idle.seconds = static_cast<double>(time->elapsed) / 1e9 + static_cast<double>(i) * kIdleApart;
         character::AnimateBody(rig, shown.motions[i].locomotion, shown.motions[i].fades, idle, poser);
         character::PoseBody(rig, poser, nodes[i]);
-        at.push_back(PlaceOf(shown, places[i]));
+        at[i] = PlaceOf(shown, *places[i]);
     }
     std::vector<bool> standing(places.size(), false);
     for (const K::EntityId id : parts.Entities()) {
         const FigurePart& part = *parts.Get<FigurePart>(id);
-        if (part.figure >= places.size()) {
+        if (part.figure >= places.size() || !places[part.figure]) {
             despawn.Entity(id);
             continue;
         }
@@ -122,7 +129,7 @@ K::SystemResult StandFigures(K::Res<WT::RealTime> time, K::Res<ScreenFigures> fi
         if (auto pose = poses.GetMut<R::SkinPose>(id)) pose->nodes = nodes[part.figure];
     }
     for (std::size_t i = 0; i < places.size(); ++i) {
-        for (std::uint32_t m = 0; !standing[i] && m < body->meshes.size(); ++m) {
+        for (std::uint32_t m = 0; places[i] && !standing[i] && m < body->meshes.size(); ++m) {
             auto spawned = spawn.New(MeshOf(shown.body, *body, m, *requests), at[i], T::GlobalTransform{}, R::SkinPose{nodes[i]}, FigurePart{i, m});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
@@ -140,7 +147,7 @@ void PutCamera(K::World& world, const K::EntityId id, const std::int32_t order, 
 
 } // namespace
 
-void BuildScreenFigures(O::WorldSetup& setup, const character::CharacterDefinition& player, std::vector<FigurePlace> places) {
+void BuildScreenFigures(O::WorldSetup& setup, const character::CharacterDefinition& player, std::vector<std::optional<FigurePlace>> places) {
     K::Registrar& r = setup.Registrar();
     r.Component<FigurePart>({.name = "object_fps_pvp.FigurePart"});
     r.Resource<ScreenFigures>({.name = "object_fps_pvp.ScreenFigures"});

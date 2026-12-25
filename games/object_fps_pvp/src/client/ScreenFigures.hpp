@@ -16,6 +16,7 @@
 
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -29,15 +30,17 @@ struct FigurePlace final {
     friend bool operator==(const FigurePlace&, const FigurePlace&) = default;
 };
 
-// The places taken now; a screen writes it as its players come and go.
+// The screen's places, each taken or not; a screen writes it as its players come and go. A figure is its place's (the index):
+// one that comes or goes leaves the others as they stand.
 struct ScreenFigures final {
     static constexpr bool kInSummary = false;
-    std::vector<FigurePlace> places;
+    std::vector<std::optional<FigurePlace>> places;
 };
 
 // The screen's figures: its cameras, its backdrop and the first places. After the screen's document is placed
 // (PlaceScreenCamera: its camera is made the last of the three). player: the players' kind of character (one without a model: nobody
 // stands there).
-void BuildScreenFigures(GYO::Engine::Orchestration::WorldSetup& setup, const character::CharacterDefinition& player, std::vector<FigurePlace> places);
+void BuildScreenFigures(GYO::Engine::Orchestration::WorldSetup& setup, const character::CharacterDefinition& player,
+                        std::vector<std::optional<FigurePlace>> places);
 
 } // namespace object_fps_pvp::client

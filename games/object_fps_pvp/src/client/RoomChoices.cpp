@@ -1,0 +1,45 @@
+#include "client/RoomChoices.hpp"
+
+#include "object_fps_pvp/world/Fixtures.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <utility>
+
+namespace object_fps_pvp::client {
+
+bool HasExtraction(const world::GameContent& game, const std::size_t arena) {
+    // (an arena without a scene file has no scene here)
+    return arena < game.scenes.size() && std::ranges::any_of(game.scenes[arena].objects, [](const world::SceneObject& object) {
+        return object.kind == world::kExtractsKind;
+    });
+}
+
+RoomChoices RoomChoicesOf(const world::GameContent& game) {
+    RoomChoices choices;
+    for (const world::TeamRulesContent& installed : game.rules.teamRules) choices.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
+    for (const world::ExpeditionContent& expedition : game.expeditions) {
+        const world::ExpeditionContent::Leg& first = expedition.legs.front();
+        ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
+                                SoloTakesCarried(game, first.stage)};
+        for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
+            // The time limit and the entry are the stage's, whichever team rule plays it.
+            const world::RuleTables tables = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables;
+            const std::optional<double> seconds = tables.timeLimit.seconds;
+            if (seconds && !choice.timeLimitSeconds) choice.timeLimitSeconds = static_cast<std::uint32_t>(*seconds);
+            choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);
+            choice.bringsCarried = choice.bringsCarried || tables.entry.Takes() || tables.entry.Wears();
+        }
+        choices.expeditions.push_back(std::move(choice));
+    }
+    choices.soloTeamRules = game.rules.solo;
+    return choices;
+}
+
+bool SoloTakesCarried(const world::GameContent& game, const std::size_t stage) {
+    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.Takes();
+}
+
+std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }
+
+} // namespace object_fps_pvp::client

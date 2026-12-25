@@ -9,6 +9,7 @@
 //                LobbyGateway  the calls: the list, the room picked, the join or the creation (-> the room's screen)
 //                ShowLobby     what the pages read (UiBindings), when it changed
 
+#include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"
 
@@ -131,8 +132,6 @@ void SearchFor(LobbyState& lobby, const std::string& digits) {
     lobby.search = digits;
     if (!FollowPick(lobby)) Pick(lobby, FirstShown(lobby));
 }
-// The next index of count, or the one before, round.
-std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }
 void TurnPage(LobbyState& lobby, const bool next) {
     lobby.page = Turned(lobby.page, PageCount(Found(lobby).size()), next);
     PickRow(lobby, 0);
@@ -230,12 +229,6 @@ void ShowState(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("record", lobby.record);
     bindings.Set("status", lobby.status);
     bindings.Set("notice", lobby.notice);
-}
-
-std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
-    if (!read) return SaveText(read.error());
-    if (read->record.games == 0) return "戦績：まだありません";
-    return "戦績：出撃 " + std::to_string(read->record.games) + " 回・死亡 " + std::to_string(read->record.deaths) + " 回";
 }
 
 // The page "create" over the lobby's, which stays as it is under it (its focus, its search) and takes no input meanwhile.

@@ -1,48 +1,16 @@
 #include "client/RoomWords.hpp"
 
-#include "client/ScreenBuilds.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
-#include "object_fps_pvp/world/Fixtures.hpp"
 
 #include <algorithm>
-#include <optional>
-#include <utility>
 
 namespace object_fps_pvp::client {
 
 namespace Base = GYO::Engine::Base;
 
-bool HasExtraction(const world::GameContent& game, const std::size_t arena) {
-    // (an arena without a scene file has no scene here)
-    return arena < game.scenes.size() && std::ranges::any_of(game.scenes[arena].objects, [](const world::SceneObject& object) {
-        return object.kind == world::kExtractsKind;
-    });
-}
-
-RoomChoices RoomChoicesOf(const world::GameContent& game) {
-    RoomChoices choices;
-    for (const world::TeamRulesContent& installed : game.rules.teamRules) choices.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
-    for (const world::ExpeditionContent& expedition : game.expeditions) {
-        const world::ExpeditionContent::Leg& first = expedition.legs.front();
-        ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
-                                SoloTakesCarried(game, first.stage)};
-        for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
-            // The time limit and the entry are the stage's, whichever team rule plays it.
-            const world::RuleTables tables = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables;
-            const std::optional<double> seconds = tables.timeLimit.seconds;
-            if (seconds && !choice.timeLimitSeconds) choice.timeLimitSeconds = static_cast<std::uint32_t>(*seconds);
-            choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);
-            choice.bringsCarried = choice.bringsCarried || tables.entry.Takes() || tables.entry.Wears();
-        }
-        choices.expeditions.push_back(std::move(choice));
-    }
-    choices.soloTeamRules = game.rules.solo;
-    return choices;
-}
-
 std::string MinutesText(const std::uint32_t seconds) {
-    const std::uint32_t rest = seconds % 60;
-    return std::to_string(seconds / 60) + (rest != 0 ? "." + std::to_string(rest / 6) : std::string());
+    const std::uint32_t tenths = seconds % 60 / 6;
+    return std::to_string(seconds / 60) + (tenths != 0 ? "." + std::to_string(tenths) : std::string());
 }
 
 std::string MapAimText(const ExpeditionChoice& map) {
@@ -68,6 +36,12 @@ GearText GearOf(const Base::Result<PlayerSave, SaveFailure>& save, const world::
     return gear;
 }
 
+std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& save) {
+    if (!save) return SaveText(save.error());
+    if (save->record.games == 0) return "戦績：まだありません";
+    return "戦績：出撃 " + std::to_string(save->record.games) + " 回・死亡 " + std::to_string(save->record.deaths) + " 回";
+}
+
 void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings) {
     const std::string notTaken = "持ち込めません";
     bindings.Set("map", map.name);
@@ -77,6 +51,7 @@ void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui:
 }
 
 void ShowGameAhead(const ExpeditionChoice& map, const bool solo, GYO::Engine::Ui::UiBindings& bindings) {
+    bindings.Set("has_map", !map.name.empty());
     bindings.Set("map", map.name);
     bindings.Set("mode", std::string(solo ? "シングルプレイ" : "マルチプレイ") +
                              (map.timeLimitSeconds ? "・制限時間 " + MinutesText(*map.timeLimitSeconds) + " 分" : std::string()));

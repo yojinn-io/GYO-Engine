@@ -2273,7 +2273,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            room.map = (room.map + (ask == \"pvp.map\" ? 1 : count - 1)) % count;\n",
+   "find": "            room.map = Turned(room.map, room.expeditions.size(), ask == \"pvp.map_next\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2607,7 +2607,7 @@
   },
   {
    "id": "pvp-room-connect-problem-hidden",
-   "what": "a connect that cannot be read does not show while the player's word on its start is there",
+   "what": "a connect that cannot be read does not show while the word on the player's last action is there",
    "guards": [
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
@@ -2615,7 +2615,7 @@
    "find": "connect.server;\n        room.said.reset();\n",
    "replace": "connect.server;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: a member who pressed start*",
+   "cases": "client: gateway: a member whose room started with a connect*",
    "expect": "pvp-room-member-connect-unreadable"
   },
   {
@@ -7246,8 +7246,8 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "    if (read->record.games == 0) return \"戦績：まだありません\";\n",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (save->record.games == 0) return \"戦績：まだありません\";\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
@@ -7259,9 +7259,9 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "\" 回・死亡 \" + std::to_string(read->record.deaths)",
-   "replace": "\" 回・死亡 \" + std::to_string(read->record.games)",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "\" 回・死亡 \" + std::to_string(save->record.deaths)",
+   "replace": "\" 回・死亡 \" + std::to_string(save->record.games)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-shown"
@@ -7272,9 +7272,9 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "    if (!read) return SaveText(read.error());\n",
-   "replace": "    if (!read) return \"戦績：まだありません\";\n",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (!save) return SaveText(save.error());\n",
+   "replace": "    if (!save) return \"戦績：まだありません\";\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-unreadable"
@@ -20824,7 +20824,7 @@
   },
   {
    "id": "pvp-figure-screen-clears",
-   "what": "the page clears the figures under it",
+   "what": "the page is drawn under the figures",
    "guards": [
     "pvp-lobby-screens-declaration 2.3"
    ],
@@ -20855,7 +20855,7 @@
     "pvp-lobby-screens-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "        if (standing[place] != nullptr) places.push_back(kPlaces[place]);\n",
+   "find": "        if (standing[place] != nullptr) places[place] = kPlaces[place];\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: a figure and a plate*",
@@ -20932,7 +20932,7 @@
    "guards": [
     "pvp-lobby-screens-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
    "find": "            if (seconds && !choice.timeLimitSeconds) choice",
    "replace": "            if (seconds && &leg == &first) choice",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -20945,7 +20945,7 @@
    "guards": [
     "pvp-lobby-screens-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
    "find": "            choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -20959,8 +20959,8 @@
     "pvp-lobby-screens-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "(ask == \"pvp.map\" ? 1 : count - 1)",
-   "replace": "(ask == \"pvp.map\" ? 1 : 0)",
+   "find": "room.expeditions.size(), ask == \"pvp.map_next\")",
+   "replace": "room.expeditions.size(), true)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the page says what there is to do*",
    "expect": "pvp\\-solo\\-arrows"
@@ -21014,7 +21014,7 @@
    "find": "    bindings.Set(\"has_time_limit\", !text.empty());\n",
    "replace": "    bindings.Set(\"has_time_limit\", false);\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: the loading page says which map*",
+   "cases": "client: rooms: the pause says*",
    "expect": "pvp\\-pause\\-time"
   },
   {
@@ -21027,8 +21027,99 @@
    "find": "\"default_focus\": \"resume\"",
    "replace": "\"default_focus\": \"evacuate\"",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: the loading page says which map*",
+   "cases": "client: rooms: the pause says*",
    "expect": "pvp\\-pause\\-focus\\-resume"
+  },
+  {
+   "id": "pvp-figure-follows-the-list",
+   "what": "a figure is its number among those there, not its place",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (figures.Read().places != places) figures->places",
+   "replace": "    std::erase(places, std::nullopt);\n    if (figures.Read().places != places) figures->places",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-kept"
+  },
+  {
+   "id": "pvp-figure-beside-its-plate",
+   "what": "the own figure stands beside its plate",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "{90.0F, 363.0F, 590.0F}",
+   "replace": "{89.0F, 363.0F, 590.0F}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-over\\-plate"
+  },
+  {
+   "id": "pvp-room-said-stays-on",
+   "what": "the word on the last action hides that all are ready",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "WaitingText(room, self) != waited) room.said.reset();",
+   "replace": "false) room.said.reset();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-said\\-gives\\-way"
+  },
+  {
+   "id": "pvp-room-start-shown-to-members",
+   "what": "a member has the owner's start button",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_room.json",
+   "find": "                    \"size_delta\": [\n                      456,\n                      90\n                    ]\n                  },\n                  \"visible\": {\n                    \"binding\": \"owner\"\n                  },\n",
+   "replace": "                    \"size_delta\": [\n                      456,\n                      90\n                    ]\n                  },\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a listed room is joined*",
+   "expect": "pvp\\-room\\-start\\-hidden"
+  },
+  {
+   "id": "pvp-room-save-trouble-hidden",
+   "what": "a room does not say that the save does not read",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (!save) told +=",
+   "replace": "        if (false) told +=",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a room says why*",
+   "expect": "pvp\\-room\\-save\\-unreadable"
+  },
+  {
+   "id": "pvp-pause-time-twice",
+   "what": "the HUD's time shows over the pause's",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim)",
+   "replace": "RoundTimeText(*sim)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause says*",
+   "expect": "pvp\\-pause\\-time\\-once"
+  },
+  {
+   "id": "pvp-resume-map-not-told",
+   "what": "the way back to a game does not say its map",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    game.expedition = room->map;",
+   "replace": "    // game.expedition = room->map;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry*",
+   "expect": "ks\\-resume\\-map\\-told"
   }
  ]
 }

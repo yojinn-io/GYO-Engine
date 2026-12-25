@@ -22,6 +22,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
+#include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/RoundPage.hpp"
 #include "client/ScreenBuilds.hpp"
@@ -1423,8 +1424,9 @@ std::string RoundTimeText(const ClientView& sim) {
     const std::uint64_t steps = *sim.limitTick > sim.tick ? *sim.limitTick - sim.tick : 0;
     return present::TimeLeftText(std::chrono::nanoseconds(steps * sim.stepNanoseconds));
 }
-K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
-    const std::string text = RoundTimeText(*sim);
+K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::Res<GamePageState> page, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
+    // (the pause says it itself)
+    const std::string text = page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim);
     auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
     if (!sprite) return {};
     if (const auto image = HudImage(hud.Get(), kRoundTimeText, text, 28.0F)) {

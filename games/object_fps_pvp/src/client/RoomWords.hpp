@@ -10,16 +10,10 @@
 #include "engine/base/Result.hpp"
 #include "engine/ui/UiRoot.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <string>
 
 namespace object_fps_pvp::client {
-
-// What a room can be made with: the installed team rules and expeditions (each with its first leg's arena and stage).
-[[nodiscard]] RoomChoices RoomChoicesOf(const world::GameContent& game);
-// Whether an arena (an index into the installed ones) has a place to evacuate from.
-[[nodiscard]] bool HasExtraction(const world::GameContent& game, std::size_t arena);
 
 // "15"; "1.5" for a limit that is not of whole minutes.
 [[nodiscard]] std::string MinutesText(std::uint32_t seconds);
@@ -34,10 +28,14 @@ struct GearText final {
 };
 [[nodiscard]] GearText GearOf(const GYO::Engine::Base::Result<PlayerSave, SaveFailure>& save, const world::GameContent& game);
 
+// The save's record in a line (one that does not read: why).
+[[nodiscard]] std::string RecordText(const GYO::Engine::Base::Result<PlayerSave, SaveFailure>& save);
+
 // A room page's map and what the player brings there ("map", "aim", "weapon", "pack").
 void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui::UiBindings& bindings);
 
-// What a loading page says of the game ahead ("map", "mode", "has_extraction").
+// What a loading page says of the game ahead ("map", "mode", "has_extraction"; "has_map": whether the map is known -- not
+// after a direct connect, which the Match tells the map).
 void ShowGameAhead(const ExpeditionChoice& map, bool solo, GYO::Engine::Ui::UiBindings& bindings);
 
 } // namespace object_fps_pvp::client

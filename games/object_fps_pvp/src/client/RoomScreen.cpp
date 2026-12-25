@@ -1,8 +1,9 @@
 // A room of the Gateway (Screen::Room; assets/object_fps_pvp/ui/pvp_room.json, canvas "room"; game-flow declaration
 // 3.4; pvp-lobby-screens declaration 2.3): its members standing side by side (ScreenFigures.hpp), who is ready under each
-// name, polled every 0.75 s. The player gets ready (or not); the owner starts it once everyone is. When the room has started and gives this player's connect, the game follows, connected to the Match
-// (the token is good for two minutes and comes fresh with each read). A room this player is no longer in (gone, its
-// match ended, or left elsewhere) sends it back to the lobby.
+// name, polled every 0.75 s. The player gets ready (or not); the owner starts it once everyone is. When the room has
+// started and gives this player's connect, the game follows, connected to the Match (the token is good for two minutes
+// and comes fresh with each read). A room this player is no longer in (gone, its match ended, or left elsewhere) sends it
+// back to the lobby.
 //
 // While the room starts (start-to-loading declaration 3.2), the room's page gives way to a loading page: the game's
 // loading document (assets/object_fps_pvp/ui/pvp_game.json, canvas "starting": its loading without a way out), put
@@ -38,6 +39,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,9 +68,9 @@ constexpr std::int64_t kPollEvery = 750'000'000;
 // How long the loading page waits on reads of the room that go wrong in a row before it gives the room's page back (a
 // Gateway gone: the page has no way out of its own).
 constexpr std::int64_t kReadsGiveUp = 30'000'000'000;
-// The places a member stands in, from the left (pvp_room.json: the list "members" is the plates over them, its max_items
-// their number), and which of them each takes: this player the second, in front, then the others as they are listed.
-constexpr std::array<FigurePlace, 4> kPlaces{{{-250.0F, 296.0F, 472.0F}, {89.0F, 363.0F, 590.0F}, {429.0F, 296.0F, 472.0F}, {769.0F, 296.0F, 472.0F}}};
+// The places a member stands in, from the left (pvp_room.json: the list "members" is the plates under them, each in its
+// place's middle, its max_items their number), and which of them each takes: this player the second, in front, then the others as they are listed.
+constexpr std::array<FigurePlace, 4> kPlaces{{{-250.0F, 296.0F, 472.0F}, {90.0F, 363.0F, 590.0F}, {430.0F, 296.0F, 472.0F}, {770.0F, 296.0F, 472.0F}}};
 constexpr std::size_t kOwnPlace = 1;
 constexpr std::array<std::size_t, 3> kOthersPlaces{2, 0, 3};
 
@@ -86,8 +88,8 @@ struct RoomState final {
     RoomChoices choices;  // the installed team rules and expeditions (the room's team rule and map are shown by their names)
     GearText gear;  // what the save's player carries
     // The status line: the newest word -- on the player's last action (a refusal stays to be read: a read that goes
-    // well does not clear it), or on a read that went wrong (it takes the line, and goes with the next good read);
-    // with neither, the invitation.
+    // well does not clear it, unless what the room waits for has changed since), or on a read that went wrong (it takes
+    // the line, and goes with the next good read); with neither, what the room waits for.
     std::optional<std::string> said;
     std::string problem;
     // The loading page: since when it is up (RealTime; none: the room's page), whether this player's start is not
@@ -109,7 +111,7 @@ bool ReadyOf(const RoomState& state, const std::uint64_t self) {
     return false;
 }
 
-// Whether this player owns the room (as far as it is known: before the first read, it may).
+// Whether this player owns the room (as far as it is known: before the first read, it does not).
 bool OwnerOf(const RoomState& state, const std::uint64_t self) { return state.room && state.room->owner == self; }
 
 // Whether the last read has every member ready (what the Gateway asks of a start).
@@ -237,7 +239,6 @@ Ui::UiBindings LoadingBindings(const RoomState& state, const std::int64_t now) {
     Ui::UiBindings bindings;
     bindings.Set("loading", StartingText(state, now));
     bindings.Set("progress", 0.0);
-    bindings.Set("percent", std::string());  // (a server's start has no share done)
     ShowGameAhead(state.room ? ChoiceOf(state.choices.expeditions, state.room->map) : ExpeditionChoice{}, false, bindings);
     return bindings;
 }
@@ -440,16 +441,20 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
         if (result->tag == "leave") request->next = ScreenChange{.screen = Screen::Lobby};
         return {};
     }
+    const bool known = room.room.has_value();
+    const std::string waited = WaitingText(room, self);
     if (Judge(room, *result, self, now, request.Get(), roots) || room.starting) return {};
+    // Someone got ready, or came: the word on the player's last action gives way to what the room waits for now.
+    if (known && result->tag == "room" && WaitingText(room, self) != waited) room.said.reset();
     if (auto shown = bindings.GetMut<Ui::UiBindings>(kScreenRoot)) ShowRoom(room, self, *shown);
     return {};
 }
 
 K::SystemResult StandMembers(K::Res<RoomState> room, K::Res<GatewayClient> gateway, K::ResMut<ScreenFigures> figures) {
-    std::vector<FigurePlace> places;
+    std::vector<std::optional<FigurePlace>> places(kPlaces.size());
     const auto standing = Standing(*room, SelfOf(*gateway));
     for (std::size_t place = 0; place < standing.size(); ++place) {
-        if (standing[place] != nullptr) places.push_back(kPlaces[place]);
+        if (standing[place] != nullptr) places[place] = kPlaces[place];
     }
     if (figures.Read().places != places) figures->places = std::move(places);
     return {};
@@ -471,8 +476,11 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         state.id = change.room;
         state.gateway = context.gateway.ToString();
         state.choices = context.choices;
-        state.gear = GearOf(ReadSave(SavePath(context.dataDirectory)), *game);
-        if (!change.status.empty()) state.said = change.status;
+        const auto save = ReadSave(SavePath(context.dataDirectory));
+        state.gear = GearOf(save, *game);
+        std::string told = change.status;
+        if (!save) told += (told.empty() ? "" : "　") + SaveText(save.error());  // (why the page cannot say the gear)
+        if (!told.empty()) state.said = std::move(told);
         const auto* gateway = w.Resource<GatewayClient>();
         state.roomDocument = PlaceScreenDocument(w, RoomDocument(), "room", RoomBindings(state, gateway != nullptr ? SelfOf(*gateway) : 0), {});
         // The loading page's document, asked for now: the page goes up at once when the room starts.
