@@ -53,7 +53,7 @@ Engine 機制
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
-├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 高度圖，第 2 輪之後、第 3 輪之前（`v8-research-genre-feature-gap-q1-q3`）；光合併後先試作外觀；轉換歸工具，格式與碰撞歸 Engine，材質與移動歸遊戲（宣告時確認）
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
 ├─ gyo.ui 框的繪製：9-slice（優先）、邊框與圓角（程式畫）、陰影與漸層（裝飾）；對照 Bevy UI 的 `border`／`border_radius`／`BoxShadow`／`NodeImageMode::Sliced` ···· 未排：第一個需要有質感的 UI 框（不是純色）的產品，或搬 master 之後排機制；動工前查 Bevy 源碼
 └─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
@@ -73,7 +73,7 @@ Engine 機制
 | Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
 | 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
-| 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
+| 地圖 mesh 轉化（平滑地面） | — | 已排（`v8-research-genre-feature-gap-q1-q3`）：高度圖，第 2 輪之後、第 3 輪之前；歸屬的建議見 `genre-feature-gap-research.zh-Hant.md` 第 2.4 節，宣告時確認 | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 | 紙娃娃（換裝） | — | 未排；**還不是決定**（side chat 的討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：第 1 層硬件掛點做得到但在遊戲層（`games/object_fps_pvp/src/character/CharacterRig.cpp:602-616` 自定 socket；Engine 只有 `FindNode`、`SkinPose`、`ChildOf`）；第 2 層換材質已有（`Material3d`／`MeshMaterial3d`）；**第 3 層共用骨架的蒙皮零件沒有機制**：`SkinPose`（`engine/modules/render/include/engine/render/Drawables.hpp:648`）每實體一份、節點數等於自己模型，零件不能引用別人的姿勢，硬做＝每幀複製姿勢（膠水）。比過：A 照 Bevy 骨頭是實體（掛點與紙娃娃同一套、可查骨頭；實體數與傳播成本高，骨頭 `Transform` 進回滾會讓回滾與網路狀態暴增）；B Unreal Leader Pose（改動小、姿勢算一次、不碰回滾；只解第 3 層，零件自帶骨頭〔物理裙擺〕時變複雜）；C 合併網格（建在 A／B 上的最佳化）。side chat 傾向 B＋Engine 掛點元件把第 1 層收進 Engine。Bevy 那邊是憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
 | gyo.ui 框的繪製（9-slice、邊框、圓角、陰影、漸層） | — | 未排；**還不是決定**（side chat 討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：繪製指令只有 `UiQuadDraw`（純色矩形）、`UiImageDraw`（圖的區域，`sourceUv`、`tint`）、`UiGlyphDraw`（`engine/modules/ui/include/engine/ui/UiTypes.hpp:197-225`）；元素種類見 `UiDocument.hpp:176-185`；遊戲 UI（含 `assets/object_fps_pvp/ui/inventory.json`）只用 panel 與文字。沒有 9-slice、邊框、圓角、陰影、漸層，連資料欄位都沒有：框線只能疊兩層 panel，有質感的框只能用固定尺寸整張圖、格子一變就拉伸。扁平風格（深色格子、細框線、物品圖示）現有機制就夠，唯一必備素材是物品圖示圖集（`sourceUv`），稀有度用同一張白框＋`tint`。缺的機制依序：(1) 9-slice（一張框圖套任何大小）；(2) 邊框與圓角（不需素材）；(3) 陰影、漸層。Bevy 那邊憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
 
@@ -132,7 +132,7 @@ Engine 機制
 - **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
 - **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。**2026-12-08 改**：不另開，由動畫 Profile 線（#460 研究）的 M4 吸收，具名持握＝Profile 狀態維度 equipment 的值（`-animation-profile-q1-q5` Q4）。
 - 新功能、未開卡：Boss。任務白板與解謎 2026-12-26 研究完成、五題已定（`v8-product-pvp-quest-puzzle-q1-q5`），分批見 `feature-lines.zh-Hant.md`〈遊戲流程線〉；寶箱已做（#606、#615）。
-- 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉，歸屬未判）。
+- 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉）。
 
 ## 後續小事（卡片交來、還沒排）
 
@@ -322,6 +322,9 @@ Engine 機制
 | **重連每 15 秒重試時，開著的離開確認框會消失**：`GameEnd.cpp:560-565` 的 `LeaveOnEnd` 換頁時不看確認框，也不看是否已按離開。確認框開著時先不換頁，已按離開就直接完成離開；`ResumeScreen.cpp` 的 `confirming` 已是這種做法 | 大廳卡走整合版時看到、讀 `892d59f95` 的程式判斷，沒有重現（`v8-product-pvp-one-integrated-look`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：撤離卡的小修 PR（和上一列同一個） |
 | **對戰收下東西、但 Client 沒收到回覆就放棄那一局時，同一批東西變成兩份**：存檔留著東西，對戰裡也有一份，別的玩家可能撿走；正常寫入 `AbandonEntry` 也一樣。和 QB1 修的「回安全屋後動倉庫」是不同的路徑。先確認 QB1 合併後還成不成立，再寫會失敗的測試〔會動到：`games/object_fps_pvp/src/client/Save.cpp`〕 | 大廳卡走整合版時看到、讀 `892d59f95` 的程式判斷，沒有重現（`v8-product-pvp-one-integrated-look`，2026-12-26） | `v8-product-pvp-quest-core` 合併後：撤離卡確認 |
 | **沒有時限的地圖，所有人都直接關視窗時，對戰程式不會結束**：保留的座位也算有人（`match_main.cpp:441-448` 的 `Taken()`），`--idle-seconds` 沒有作用；規則資料也沒設 `hold_seconds`。做法是「沒有任何連線超過 N 秒就結束」，不影響還有人在場時的座位保留。N 要使用者定 | 大廳卡走整合版時看到、讀 `892d59f95` 的程式判斷，沒有重現（`v8-product-pvp-one-integrated-look`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：問使用者要留多久給人重連，再由撤離卡修 |
+| **平滑地面的外觀試作**：先拿一塊後山，用高度圖轉成平滑的面給使用者看外觀，不接碰撞、尋路與正式格式（`v8-research-genre-feature-gap-q1-q3` Q2-A）。這張卡只回答「好不好看、接縫怎麼處理」 | 功能缺口研究（#631，2026-12-26）第 2 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併後：開卡 |
+| **開槍與命中的畫面效果**：槍口火光、曳光、彈孔、火花；只動遊戲層，Engine 的粒子、拖尾、貼花都有（`v8-research-genre-feature-gap-q1-q3` Q3-A）。看得到的畫面，合併前給使用者看 | 功能缺口研究（#631，2026-12-26）第 3.3 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併後：開卡，和怪物並行 |
+| **室內和室外一樣亮**：光做完之後，天空的光不看陰影，走進旅館不會變暗；開陰影也解決不了。三種解法在研究第 3.2 節，傾向由地圖工具算好每個面看得到多少天空，和平滑地面的格式一起改 | 功能缺口研究（#631，2026-12-26）第 3.2 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併、使用者看過後：請使用者選解法 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
