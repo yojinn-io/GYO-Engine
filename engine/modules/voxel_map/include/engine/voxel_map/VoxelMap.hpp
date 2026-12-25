@@ -164,6 +164,9 @@ struct VoxelMapDocument final {
     std::vector<VoxelPaletteEntry> palette;
     // Nonempty, in key order.
     std::vector<VoxelMapRegion> regions;
+    // Of the text it was read from. The text names every region's, so it is the whole map's: what is made from a map names
+    // the map it is of by it.
+    std::string textSha256;
 
     friend bool operator==(const VoxelMapDocument&, const VoxelMapDocument&) = default;
 };

@@ -193,6 +193,27 @@ check(0 verify_nav_second_way verify-nav ${nav_inputs} "${WORK}/nav-second")
 expect_output(verify_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer; bake-nav says why")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
 
+# Two bodies: a folder each, and one is enough to be out of date.
+string(REPLACE "\"human\"" "\"human\", \"wide\"" two_bodies "${nav_settings}")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${two_bodies}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}, {\"name\": \"wide\", \"radius\": 0.5, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+check(0 bake_nav_two bake-nav ${nav_inputs} "${WORK}/nav-two")
+expect_output(bake_nav_two "baked [^\n]*nav-two/human: 1 tiles.*baked [^\n]*nav-two/wide: 1 tiles")
+check(0 verify_nav_two verify-nav ${nav_inputs} "${WORK}/nav-two")
+file(READ "${WORK}/nav-two/human/nav.json" human_index)
+file(WRITE "${WORK}/nav-two/wide/nav.json" "${human_index}")
+file(GLOB human_tiles "${WORK}/nav-two/human/tiles/*.json")
+file(COPY ${human_tiles} DESTINATION "${WORK}/nav-two/wide/tiles")
+check(4 verify_nav_one_of_two verify-nav ${nav_inputs} "${WORK}/nav-two")
+expect_output(verify_nav_one_of_two "up to date: [^\n]*nav-two/human.*out of date: [^\n]*nav-two/wide")
+# Where one can stand nowhere, nothing is saved of the other either.
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}, {\"name\": \"wide\", \"radius\": 5, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+check(1 bake_nav_one_nowhere bake-nav ${nav_inputs} "${WORK}/nav-none")
+expect_output(bake_nav_one_nowhere "body 'wide'")
+expect_missing(bake_nav_one_nowhere "${WORK}/nav-none")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+
 # Another map in the same place.
 check(0 nav_other_map build-map "${WORK}/imported.voxel_grid.json" "${WORK}/nav-map")
 check(4 verify_nav_map verify-nav ${nav_inputs} "${WORK}/nav")
