@@ -103,16 +103,22 @@
 | `show_value` | `horizontal_slider` | `false`：不畫數值，標籤可用整行 | 畫 |
 
 - **邊框畫在元素的框裡面**，不改變大小、不推開子元素、不算進 `fit_content`。GYO 的版面是錨點，不是 CSS 的盒子；推開子元素的話，加一條框線，裡面的東西就全部移位。
-- 只有邊框、不寫 `color` 的 panel 可以：畫出空心的框。分隔線也能寫成只有一邊的邊框（`"width": [0, 0, 0, 1]`），在小視窗就不會消失。
-- **寫回**：四個值相同寫成一個數，不同寫成陣列；沒寫的不寫回。
+- 只有邊框、不寫 `color` 的 panel 可以：畫出空心的框。分隔線也能寫成只有一邊的邊框（`"width": [0, 0, 0, 1]`）；元素本身縮小後要至少有 1 px 高，線才一定在（高度寫 2，在 1280×720 就夠）。
+- **寫回**：四個值相同寫成一個數，不同寫成陣列；沒寫的不寫回。`border.colors` 沒寫的狀態讀檔時**不補**，畫的時候才由 `StateColor` 退回（`UiCompose.cpp:153-162`）。這和 `background` 不同：它讀檔時就把 `focused`、`pressed` 補滿，寫回會多出欄位（`UiDocumentCodec.cpp:474-477`）；`background` 的行為不動。
+- `show_value: false` 時 `value_format` 仍必填，和現在一樣。
 - **驗證**：數字要有限、不是負的，`slice.scale` 要大於 0；不對回 `ValidationFailed`，指到那個欄位。v1～v8 寫了任何一個新欄位回 `UnsupportedVersion`。用在不收它的元素上，照現有規則是不認得的欄位。
 - **舊文件**：v1～v8 讀出、寫回、畫出的結果都不變。沒寫 `radius` 與 `border` 的元素，v9 裡也走原本的 `UiQuadDraw`，頂點逐值相同。
 
 ### 4.2 放不下時
 
-- 圓角加起來超過邊長、或左右邊框加起來超過寬：照同一個比例縮小（同 Godot 的 `adapt_values`，`style_box_flat.cpp:439-445`）。寫很大的 `radius` 就得到膠囊形。
+順序固定：外邊取整 → 邊框寬度取整 → 放不下就縮 → 圓角。
+
+- 元素取整後寬或高是 0 px：什麼都不畫。
+- 左右（或上下）邊框加起來超過元素：照比例縮，結果仍是整數、加起來剛好等於元素的大小；這時其中一邊可以是 0。
+- 圓角：四條邊各算「邊長 ÷ 兩端半徑的和」，取最小的一個（不超過 1）乘到四個角，也就是 CSS 的規則。寫很大的 `radius` 就得到膠囊形；只圓上面兩個角時，角可以大到整個高度。Bevy 把每個角夾在短邊的一半，做不出後者；Godot 是逐邊縮（`style_box_flat.cpp:439-445`），四個角的比例會跑掉。
+- 內圈的角：水平半徑＝外圈減左（右）邊框，垂直半徑＝外圈減上（下）邊框，四邊寬度不同時是橢圓弧（同 Bevy `ui.wesl:123-139`）；任一個減到 0 以下就是直角。
 - 9-slice 的角加起來比元素大：四個角照同一個比例縮到剛好放得下。Bevy 也是四個角一起縮，但條件不同：元素比**整張圖**小就開始縮（`ui_texture_slice_pipeline.rs:789-791`）。這裡等角真的放不下才縮，框的粗細不會在元素變小時跟著變。
-- `insets` 比圖還大：讀文件時不知道圖有多大，所以在 `ui_render` 照比例縮進圖裡，不當成錯誤。
+- `insets` 比圖還大：讀文件時不知道圖有多大，所以在 `ui_render` 照比例縮進圖裡，不當成錯誤；畫出來的角用縮過的切線算，角不會被拉伸。
 
 ### 4.3 像素對齊（小視窗、不同 DPI）
 
@@ -121,7 +127,7 @@
 1. 元素的四個外邊取到整數像素，規則是 `ceil(邊 − 0.5)`：和 GPU 填一般矩形、和裁切取整（`Render.cpp:242-247`）是同一條。所以外框蓋到的像素，和同位置的普通 panel 完全相同，和旁邊沒有框的元素之間不會多縫或重疊。
 2. 邊框寬度 × 倍率後四捨五入，大於 0 的至少 1 px（Q3）。四邊寫同一個數，畫出來就一樣粗。
 3. 圓角半徑不取整，弧線靠反鋸齒。
-4. 9-slice 的外邊與四條切線也取整數，角才不會糊。
+4. 9-slice 的外邊與四條切線也取整數，寫了大於 0 的切邊至少 1 px，框圖的邊才不會消失。放不下時照第 4.2 節。
 
 〔算〕寬 1／2／3 畫出來的像素：1280×720 是 1／1／2，1600×900 是 1／2／2 或 3，1920×1080 是 1／2／3，2560×1440 是 1／3／4，4K 是 2／4／6。（1600×900 的寬 3 剛好是 2.5，取哪邊看浮點數，但四邊用同一個結果。）
 
@@ -141,14 +147,32 @@ struct UiBoxDraw final {
     std::array<float, 4> radius{};        // top left, top right, bottom right, bottom left
     Math::Rect clip{kNoClip};
 };
-// UiImageDraw gains std::optional<UiImageSlice> slice: the insets in the picture's pixels and as drawn.
+// UiImageDraw gains std::optional<UiImageSlice> slice. ui does not know the picture's size, so ui_render turns
+// the insets into pixels (clamping, rounding).
+struct UiImageSlice final {
+    std::array<float, 4> insets{};        // left, top, right, bottom, in the picture's pixels
+    float scale{1.0F};                    // screen pixels per picture pixel
+};
 using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw, UiBoxDraw>;
 ```
 
+改到的公開型別（全部；多出這張表就是第 6.4 節第 3 條）：
+
+| 型別 | 加什麼 |
+|---|---|
+| `UiElement` 與文件型別（`UiDocument.hpp`） | 圓角、邊框（寬、顏色來源）、切邊、`showValue` |
+| `UiDrawCommand`、`UiImageDraw`（`UiTypes.hpp`） | `UiBoxDraw`、`UiImageSlice` |
+| `UiNodeReads`（`UiLayout.hpp:126-139`） | 解析好的邊框顏色（四個狀態） |
+| `UiComputedNode`、`UiEvaluatedElement`、`UiLaidOutElement` | 縮好的四個半徑（像素） |
+| `ui` 的命中函式（`ContainsUiPoint` 旁邊） | 一個「點在圓角矩形裡」的函式 |
+| `ExtractedUiRoot::images`、`AppendUiDrawList`（`ui_render`） | `TextureId` 改成「`TextureId`＋圖的大小」 |
+
+半徑**只在 layout 算一次**，繪製與命中都讀那份結果，兩邊不會分岔。`world_ui` 比較「排版有沒有變」的 `SameComputed`（`WorldUiModule.cpp:609-612`）要加上半徑，否則只改半徑時命中會用舊值。
+
 - **直角**：底一個矩形、邊框四條，不需要反鋸齒。
-- **圓角**：每個角切成幾段直線，外圈與內圈各加 1 px 由實到透明的過渡（Godot 的做法）。段數由半徑算，誤差不超過 0.1 px：半徑 8 是 5 段，24 是 9 段。直邊落在整數像素，過渡帶不會讓它變糊。
+- **圓角**：每個角切成幾段直線，外圈與內圈各有 1 px 由實到透明的過渡，**以邊為中心，內外各 0.5 px**（Godot 的做法，`style_box_flat.cpp:565-620`）。段數由半徑算，誤差不超過 0.1 px：半徑 8 是 5 段，24 是 9 段。直邊落在整數像素，像素中心不是全實就是全透明，所以不會變糊。
 - **底與邊框之間**：直邊落在整數像素，底剛好接到邊框內緣，不重疊。圓角處的底延伸到邊框底下半個像素，接縫才不會透出後面的東西；邊框是半透明色時，角上會有一條約半個像素的較深色，接受。
-- **9-slice**：九個矩形。圖的大小在 `ExtractUi` 已經拿得到（`UiRenderModule.cpp:103-105`），跟著那張圖一起抽出來。
+- **9-slice**：九個矩形。圖的大小在 `ExtractUi` 已經拿得到（`UiRenderModule.cpp:103-105`），現在沒有留下來，改成跟著貼圖一起抽出來。
 
 | 做法 | 好處 | 代價 | 判斷 |
 |---|---|---|---|
@@ -160,7 +184,7 @@ using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw, UiBoxDr
 ### 4.5 裁切與點擊
 
 - **裁切維持矩形**：圓角的父元素不會把子元素的角切圓。Bevy 也是（`layout/clipping.rs:136-142` 只推矩形）。子元素貼到圓角上時，作者把子元素也設圓角，或往內縮。
-- **點擊跟著圓角**（Q4）：圓角外側的空白點不到。公式照 Bevy 的 `contains_point`（`ui_node.rs:214-237`）。`UiComputedNode` 與 `UiEvaluatedElement` 多一個欄位：畫出來的四個半徑（像素）。9-slice 的圖仍用矩形，因為不知道圖哪裡是透明的。
+- **點擊跟著圓角**（Q4）：圓角外側的空白點不到。逐個角判斷：點落在某個角的方塊（邊長＝半徑）裡，而且離圓心比半徑遠，就是外面。不照抄 Bevy 的 `contains_point`（`ui_node.rs:214-237`）：它用「點在中心的哪一側」挑角，前提是半徑不超過短邊的一半；只圓上面兩個角、半徑大於半高時會判錯〔算：160×40、上面兩角 40，錯 70 個像素〕。9-slice 的圖仍用矩形，因為不知道圖哪裡是透明的。
 - 編輯器裡點選元素仍用矩形，圓角外側也選得到，方便編輯。
 
 ### 4.6 滑軌的 `show_value`
@@ -181,7 +205,7 @@ using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw, UiBoxDr
 | Bevy `bevy_ui/src/layout/convert.rs:69-87` | 邊框不到 1 px 進位成 1，超過的**捨去**小數（CSS 的規則） | 「至少 1 px、整數像素」。偏離：改用四捨五入 |
 | Bevy `bevy_ui_render/src/ui.wesl:102-267`、`lib.rs:2137-2154` | shader 算到圓角矩形的距離；每個頂點帶半徑、邊框、大小 | 不取，理由在第 4.4 節 |
 | Bevy `bevy_sprite/src/texture_slice/slicer.rs:14-23`、`bevy_ui/src/widget/image.rs:215-233` | `Sliced`：切線是圖的像素；中央與邊可拉伸或重複；`max_corner_scale` | 切線的單位、拉伸。重複先不做 |
-| **Godot** `94fc09c` `scene/resources/style_box_flat.cpp:316-400`、`:459-640` | CPU 算頂點，外圈加一條透明的過渡帶；只在有圓角時開反鋸齒（`:471-474`） | 整套畫法 |
+| **Godot** `94fc09c` `scene/resources/style_box_flat.cpp:316-400`、`:459-640` | CPU 算頂點，外圈加一條透明的過渡帶；只在有圓角時開反鋸齒（`:471-474`） | 畫法（圓角的縮法除外，第 4.2 節） |
 | Godot `scene/resources/style_box_texture.cpp:166-185` | 9-slice：切線＋來源區域＋是否畫中央 | 切線從來源區域算起 |
 | Godot `scene/resources/style_box.cpp:109-113`、`scene/gui/base_button.cpp:431-439` | 點擊預設是整個矩形，作者可以覆寫 | 對照用，Q4 的 B |
 
@@ -205,22 +229,23 @@ Unity uGUI 本機沒有原始碼，沒有核對，不當根據。
 
 | 標記 | 性質 | 位置 |
 |---|---|---|
-| `[ui-v9-*]` | 新欄位讀、寫回、再讀相同；一個數與陣列兩種寫法；v8 寫每一個新欄位都被拒並指到它；負數、非有限值、`scale` 為 0、缺 `width` 或顏色被拒；`golden_v9` 逐位元組 | `UiContractTests.cpp`、`UiValidationRuleTests.cpp` |
+| `[ui-v9-*]` | 新欄位讀、寫回、再讀相同；一個數與陣列兩種寫法；v8 寫每一個新欄位都被拒並指到它；負數、非有限值、`scale` 為 0、缺 `width` 或顏色被拒；`border.colors` 只寫 `normal` 時寫回仍只有 `normal`；`golden_v9` 逐位元組 | `UiContractTests.cpp`、`UiValidationRuleTests.cpp` |
 | `[ui-frame-old]` | 沒寫新欄位的元素仍是 `UiQuadDraw`，值不變；v1～v8 的 golden 不動 | `RuntimeTests.cpp` |
 | `[ui-frame-thin]` | **先重現**：1280×720 下疊兩層、寬 1 的框，有一邊蓋到 0 個像素中心；同一個框改用 `border`，四邊各蓋 1 個。位置掃過一輪小數 | `RuntimeTests.cpp` |
 | `[ui-frame-snap]` | 外邊和同位置的普通矩形蓋到相同的像素；倍率 0.667、0.833、1、1.333、2 的寬度 | `RuntimeTests.cpp` |
 | `[ui-frame-state]` | 邊框顏色照狀態換，沒寫的狀態照 `background` 的順序退回；binding 與清單欄位的顏色 | `ColorSourceTests.cpp` |
-| `[ui-frame-shape]` | 三角形蓋住的範圍：角的外側是空的、邊框與底之間沒有縫、內圈半徑＝外圈減邊框、放不下時照比例縮 | `UiPassTests.cpp` |
+| `[ui-frame-shape]` | 三角形蓋住的範圍：角的外側是空的、邊框與底之間沒有縫、四邊寬度不同時的內圈、放不下時照第 4.2 節縮、元素 0 px 時不畫 | `UiPassTests.cpp` |
 | `[ui-slice]` | 九塊的位置與 uv；`source_uv` 選一塊時切線從那塊算起；元素比角小時縮；圖沒載入時略過 | `UiPassTests.cpp` |
-| `[ui-frame-pick]` | 圓角外側點不到、內側點得到；沒圓角的元素不變 | `UiPickingTests.cpp` |
+| `[ui-frame-pick]` | 圓角外側點不到、內側點得到；單邊圓角、半徑大於半高；只改半徑時命中跟著變；沒圓角的元素不變 | `UiPickingTests.cpp` |
 | `[ui-slider-value]` | `show_value: false` 不畫數值、標籤用整行；不寫時不變 | `RuntimeTests.cpp` |
 | 編輯器 | 第 4.7 節的三件 | `tests/ui_editor/EditingTests.cpp`、`GuiTests.cpp` |
 
-像素：`sdl_gpu` 的測試（Linux、Lavapipe）加一例，把一個圓角框畫到貼圖上讀回，核對四邊各 1 px、角的外側是背景色。
+像素：`sdl_gpu` 的測試（Linux、Lavapipe）加一例，把一個圓角框經 `AppendUiDrawList` 畫到貼圖上讀回，核對四邊各 1 px、角的外側是背景色，也核對邊剛好落在 .5 時 GPU 的取法。`gyo_sdl_gpu_tests` 要多連 `GYO::Ui` 與 `GYO::UiRender`（`plugins/sdl_gpu/tests/CMakeLists.txt:67`），只動測試的 CMake。
 
 ### 6.2 改到的判定
 
-- 「比最新版更新的版本要拒絕」的測試由 9 改成 10。守的性質不變；放寬的是 9 可讀（升版本身），沒有收緊；由同一條測試繼續守。確切位置動工時列出。
+- 「比最新版更新的版本要拒絕」的測試由 9 改成 10。守的性質不變；放寬的是 9 可讀（升版本身），沒有收緊；由同一條測試繼續守（`UiContractTests.cpp:201`；`UiValidationRuleTests.cpp:95` 用常數加 1，不用改）。
+- `UiPassTests.cpp` 傳給 `AppendUiDrawList` 的圖要改成新型別，只改寫法，不改期望值。
 - 其他測試的期望值都不改；要改就是第 6.4 節的停止條件。
 
 ### 6.3 突變
@@ -259,12 +284,12 @@ Unity uGUI 本機沒有原始碼，沒有核對，不當根據。
 
 ## 8. 範圍、分批、模型、先後
 
-- **做**：第 4 節；`ui.zh-Hant.md`（第 4.1、4.5、4.7 節、一條新的 Design Invariant、測試表）；編輯器 README；測試與突變。
+- **做**：第 4 節；`plugins/sdl_gpu/tests`（測試與它的 CMake）；`ui.zh-Hant.md`（第 4.1、4.5、4.7 節、一條新的 Design Invariant、測試表）；編輯器 README；測試與突變。
 - **不碰**：`games/`、`assets/` 的任何檔（大廳、設定、結算頁的分支正在等合併）；`render`、shader、`sdl_gpu` 的產品程式；`gyo.ui_appearance`（框沒有預設外觀，不寫就不畫）；效能 HUD 的文件；陰影、漸層、9-slice 的重複、`image` 的圓角、滑軌軌道與把手的形狀。
 
 新的 Design Invariant（草稿，合併前定稿）：
 
-> **UI-18**：v9 的框（`radius`、`border`）與 `slice` 畫在元素的矩形裡，不影響排版；外邊與邊框寬度是整數像素，寫了大於 0 的邊框在任何倍率下至少 1 px、同寬的邊畫出來同寬；沒寫的元素畫法不變。命中照畫出來的圓角，裁切仍是矩形。
+> **UI-18**：v9 的框（`radius`、`border`）與 `slice` 畫在元素的矩形裡，不影響排版；外邊與邊框寬度是整數像素，寫了大於 0 的邊框，元素放得下時在任何倍率下至少 1 px、同寬的邊畫出來同寬；沒寫的元素畫法不變。命中照畫出來的圓角，裁切仍是矩形。
 
 **一個 PR**，三個 commit 段。估計（不含本頁）：
 
@@ -376,4 +401,21 @@ Unity uGUI 本機沒有原始碼，沒有核對，不當根據。
 
 - 判定提到的檔都在第 8 節的「做」裡；`sdl_gpu` 只加測試。
 - 沒有搬檔，沒有守衛的掃描範圍會變。
+- 第 4 節的公開型別表和第 6.4 節第 3 條對得上。
 - 沒有執行過的：所有畫面與數字都是讀碼與計算。第 3 節的表是照錨點排出來的，沒有算 `fit_content` 與 binding 的位置（當成 0）。
+
+## 13. 設計審查（2026-12-26，Opus／high，唯讀）
+
+結論：修正後可以交使用者核准。0 條 blocker、4 條 should、5 條 minor，**全部採用**。審查者另外重算了第 3 節的表，每一格相同。
+
+| 發現 | 處置 |
+|---|---|
+| S1 圓角縮法與命中公式的前提不合，單邊大圓角會判錯 | 縮法改用 CSS 的規則，命中改逐角判斷（第 4.2、4.5 節），加測試 |
+| S2 公開型別沒列全，會撞上自己的停止條件；`SameComputed` 漏比半徑 | 第 4.4 節列成表；半徑只在 layout 算一次 |
+| S3 「至少 1 px」在元素太小時不成立，和「照比例縮」矛盾 | 定出順序（第 4.2 節）；分隔線與 UI-18 補條件 |
+| S4 `border.colors` 若沿用 `background` 的讀法，沒寫的會被寫回 | 讀檔時不補（第 4.1 節），加測試 |
+| M1 過渡帶的位置沒寫 | 以邊為中心，內外各 0.5 px（第 4.4 節） |
+| M2 四邊寬度不同時內圈的角沒定義 | 橢圓弧，減到 0 以下是直角（第 4.2 節） |
+| M3 9-slice 的角可能取整成 0；兩處縮的比例可能不同 | 至少 1 px；只在 `ui_render` 一處算（第 4.2～4.4 節） |
+| M4 `sdl_gpu` 像素測試的連結沒寫 | 寫明並列進範圍（第 6.1、8 節） |
+| M5 `value_format` 是否仍必填 | 仍必填（第 4.1 節） |
