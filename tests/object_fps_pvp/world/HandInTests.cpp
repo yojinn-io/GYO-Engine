@@ -892,7 +892,6 @@ TEST_CASE("world: keep seat: a player that extracts in the very frame its connec
     CHECK_MESSAGE(PlayerOf(match, 1) == 0, "[pvp-extract-line-dropped] nothing seated again");
 }
 
-// The first connection's Peer is among the Match's first entities: a settlement addressed to a wrong Peer would be that one's.
 TEST_CASE("world: keep seat: a player that extracts in the very frame its connection ends is settled for its own user only: the other plays on") {
     HandInSession session(2);
     const K::EntityId stays = SeatUser(session, 0, 1, 185);
@@ -905,7 +904,10 @@ TEST_CASE("world: keep seat: a player that extracts in the very frame its connec
     session.Close(1);
     session.Frames(20);
     REQUIRE(!match.Alive(goes));
-    REQUIRE_MESSAGE(Seated(match).settled.at(2).at(186).result == PW::RoundResult::Extracted, "[pvp-extract-line-dropped-own] settled");
+    const PW::CarriedOut& kept = Seated(match).settled.at(2).at(186);
+    REQUIRE_MESSAGE(kept.result == PW::RoundResult::Extracted, "[pvp-extract-line-dropped-own] settled");
+    // By its address too: a wrong one is not always a connection's, and what nobody received shows nothing.
+    CHECK_MESSAGE(kept.peer == 0, "[pvp-extract-line-dropped-own] kept for its user, addressed to no connection");
     CHECK_MESSAGE(session.Driver(0).outs.empty(), "[pvp-extract-line-dropped-own] nobody else is told of the settlement");
     CHECK_MESSAGE(match.Alive(stays), "[pvp-extract-line-dropped-own]");
     REQUIRE_MESSAGE(Seated(match).byPeer.size() == 1U, "[pvp-extract-line-dropped-own] the other keeps its seat");
