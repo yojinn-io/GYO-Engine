@@ -287,6 +287,7 @@ v8-product-pvp-extraction-loop
 | # | 判定 | 測試 |
 |---|---|---|
 | J9 | 生存撤離：先寫檔，再要求 `leave`，再到本機安全屋（`leave` 在安全屋裡真的送出）；`leave` 失敗不影響存檔與換畫面 | `ClientTests`（`FakeGateway`） |
+| J9a | 背包頁和撤離互斥，E 開的三種畫面（寶箱、屍體、地上的背包）也一樣：畫面開著時按 E 不撤離；按了撤離、Match 還沒回答時不開任何畫面，之前那次還沒回答的 E 也作廢（2026-12-25 補，跟上 #617、#621） | `ClientTests` |
 | J10 | 生存死亡或到期：存檔的「身上」是空的、`entry` 清掉、彈框寫失敗 | `ClientTests` |
 | J11 | 本機安全屋出發是單機規則；「離開」回大廳 | `ClientTests` |
 | J12 | 兩人中一人撤離，另一人的 Match 不受影響；最後一人離開後 `Taken()` 歸零 | `HandInTests`（原寫 `ExtractionTests`；席位與連線的工具在前者） |

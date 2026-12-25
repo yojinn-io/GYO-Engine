@@ -16728,6 +16728,19 @@
    "expect": "pvp\\-extract\\-line\\-dropped"
   },
   {
+   "id": "pvp-extract-searched-kept",
+   "what": "E at a way out keeps the E at something to search before it: refused there, the page opens over the player who asked to leave",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9a"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
+   "replace": "        ++controls->exitsAsked;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: E at a chest, a corpse or a pack, then at a point the Match does not take*",
+   "expect": "pvp\\-extract\\-searched\\-forgotten"
+  },
+  {
    "id": "pvp-own-life-dead-steers",
    "what": "the controls of a dead player are sent as its life's: the next one takes them",
    "guards": [
@@ -17645,8 +17658,8 @@
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++",
-   "replace": "if (controls.Read().interactPressed && card->target) ++",
+   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {",
+   "replace": "if (controls.Read().interactPressed && card->target) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it over the game going on*",
    "expect": "pvp\\-invui\\-exit\\-only"

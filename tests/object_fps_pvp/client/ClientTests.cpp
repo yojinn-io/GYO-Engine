@@ -12149,6 +12149,150 @@ TEST_CASE("client: extraction: survival: with the inventory open E at a point do
     CHECK_MESSAGE(ReadBack(directory).carried == PlayerLoadout(), "[pvp-extract-multi-bag-asked] what it took out is written");
 }
 
+// The same rule where E opened the page (pvp-corpse-open, pvp-opened-target): a chest, a corpse and a pack on the ground,
+// each with an extraction point beside it, over a latency: the page comes some frames after its E, the aim gone on.
+namespace {
+
+enum class Searched : std::uint8_t { Chest, Corpse, Pack };
+
+class BesidePoint final {
+public:
+    // The own player handed in, before what is to be searched and looking down at it.
+    explicit BesidePoint(const Searched what) {
+        WriteStart(directory_, MultiSave());
+        const auto stage = ShippedContent()->FindStage("raid");
+        REQUIRE(stage.has_value());
+        PC::ScreenChange game = GameScreen();
+        game.room = 3;
+        game.expedition = "safehouse_team";
+        const std::string point = R"({"id": 502, "set": "extracts", "data": {"at": [5.4, 0.0, 4.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}})";
+        const std::string chest = what == Searched::Chest ? ChestObject(501, {7.0F, 0.0F, 5.0F}, "known_crate", 12) + ", " : std::string();
+        setup_ = std::make_unique<Setup>(1, 4, 0, game, directory_.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 8,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ChestContent(chest + point), 0, nullptr,
+                                         [stage](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = *stage;
+                                         });
+        REQUIRE(FramesUntil(*setup_, [&] { return Received(directory_); }, 2000));
+        setup_->Shown();
+        WithinRollback(*setup_);
+        K::World& match = Match();
+        own_ = PW::OwnPlayer(setup_->Sim());
+        REQUIRE(own_ != 0);
+        id_ = what == Searched::Chest ? kChest : K::EntityId{7'300'001};
+        layout_ = what == Searched::Chest ? "chest" : what == Searched::Corpse ? "corpse" : "ground";
+        float height = 0.3F;
+        float ahead = 1.0F;
+        if (what == Searched::Corpse) {
+            match.Insert(id_, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match)});
+            REQUIRE(FramesUntil(*setup_, [&] { return setup_->Sim().Get<GYO::Engine::Transform::Transform>(id_) != nullptr; }));
+            const GYO::Engine::Math::Vec3 middle = setup_->Sim().Get<GYO::Engine::Transform::Transform>(id_)->translation;
+            height = middle.y;
+            ahead = middle.z - 4.0F;
+        } else if (what == Searched::Pack) {
+            match.Insert(id_, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+            match.Insert(id_, PW::OnGround{.position = {7.0F, 0.25F, 5.0F}, .yaw = 0.0F});
+            PutMore(match, id_);
+        }
+        LookDownAt(*setup_, own_, height, ahead);
+        down_ = std::atan2(1.6F - height, ahead) / 0.0025F;
+        REQUIRE(FocusOn(*setup_, id_));
+    }
+
+    Setup& Game() { return *setup_; }
+    K::World& Match() { return GameWorld(*setup_->match); }
+    const TempDirectory& Directory() const { return directory_; }
+    const std::string& Layout() const { return layout_; }
+    bool InRaid() { return Match().Get<PW::PlayerBody>(own_) != nullptr; }
+
+    // E at it, and the aim at once onto the point: there before the Match's answer, no page yet.
+    void SearchThenAim() {
+        TapE(*setup_);
+        setup_->Next().motions.push_back(I::MouseMotion{{-1.5707963F / object_fps_pvp::present::MouseRadiansPerCount, -down_}, {}});
+        REQUIRE_MESSAGE(FramesUntil(*setup_, [&] { return Prompt(*setup_) == "[E] 撤離する"; }, 8), Prompt(*setup_));
+        REQUIRE_MESSAGE((PageOf(*setup_).empty() && setup_->Sim().Get<PW::Searching>(own_)->holder == 0U), "the premise: not answered");
+    }
+
+private:
+    TempDirectory directory_;
+    std::unique_ptr<Setup> setup_;
+    K::EntityId own_ = 0;
+    K::EntityId id_ = 0;
+    std::string layout_;
+    float down_ = 0.0F;
+};
+
+} // namespace
+
+TEST_CASE("client: extraction: survival: the page of a chest, a corpse or a pack open: E at a point does nothing") {
+    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
+        CAPTURE(static_cast<int>(what));
+        BesidePoint at(what);
+        Setup& setup = at.Game();
+        at.SearchThenAim();
+        REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 60));
+        const std::vector<std::string> pages = PagesAfterE(setup, 60);
+        CHECK_MESSAGE((pages == std::vector<std::string>{at.Layout()} && PageOf(setup) == "inventory"), "[pvp-extract-searched-open] the page stays");
+        CHECK_MESSAGE(at.InRaid(), "[pvp-extract-searched-open] still in the raid");
+    }
+}
+
+TEST_CASE("client: extraction: survival: E at a chest, a corpse or a pack, then at a point before the answer: out, and no page") {
+    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
+        CAPTURE(static_cast<int>(what));
+        BesidePoint at(what);
+        Setup& setup = at.Game();
+        at.SearchThenAim();
+        std::vector<std::string> pages = PagesAfterE(setup, 1);
+        for (int i = 0; i < 400 && !OnSafehouse(setup); ++i) PagesOver(setup, 1, pages);
+        CHECK_MESSAGE(pages.empty(), "[pvp-extract-searched-asked]");
+        HomeWithBox(setup);
+        CHECK_MESSAGE(ReadBack(at.Directory()).carried == PlayerLoadout(), "[pvp-extract-searched-asked] what it took out is written");
+    }
+}
+
+TEST_CASE("client: extraction: survival: E at a chest, a corpse or a pack, then at a point the Match does not take: no page; Tab then opens the own page") {
+    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
+        CAPTURE(static_cast<int>(what));
+        BesidePoint at(what);
+        Setup& setup = at.Game();
+        at.SearchThenAim();
+        at.Match().Despawn(PW::SceneEntity(502));
+        CHECK_MESSAGE(PagesAfterE(setup, 120).empty(), "[pvp-extract-searched-forgotten]");
+        REQUIRE_MESSAGE(at.InRaid(), "the premise: not taken");
+        CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 60) == std::vector<std::string>{"worn"}, "[pvp-extract-searched-forgotten] Tab");
+    }
+}
+
+// Whichever frame it comes in, about the one the page does: E at the point is the way out or nothing, never both.
+TEST_CASE("client: extraction: survival: E at a point at any frame about the one a chest's page opens in: out, or the page, never both") {
+    int opens = 0;
+    {
+        BesidePoint at(Searched::Chest);
+        at.SearchThenAim();
+        while (PageOf(at.Game()).empty() && opens < 60) {
+            at.Game().Frame();
+            ++opens;
+        }
+        REQUIRE_MESSAGE((opens > 2 && opens < 60), "the premise: some frames before it opened: " << opens);
+    }
+    bool out = false;
+    bool page = false;
+    for (int wait = opens - 2; wait <= opens + 1; ++wait) {
+        CAPTURE(wait);
+        BesidePoint at(Searched::Chest);
+        at.SearchThenAim();
+        std::vector<std::string> pages;
+        PagesOver(at.Game(), wait, pages);
+        const std::vector<std::string> after = PagesAfterE(at.Game(), 120);
+        const bool shown = !pages.empty() || !after.empty();
+        CHECK_MESSAGE(shown == at.InRaid(), "[pvp-extract-searched-either] page " << shown);
+        out = out || !shown;
+        page = page || shown;
+    }
+    CHECK_MESSAGE((out && page), "the premise: before it opened, and after");
+}
+
 TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
     TempDirectory directory;
     auto setup = RoomGame(directory);
