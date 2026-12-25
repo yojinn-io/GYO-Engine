@@ -4451,7 +4451,7 @@ std::vector<float> MiddlesOf(Setup& setup, const std::set<std::string>& ids) {
 }
 
 // The lobby's page "create", shown (N, let go again). Its focus is on 作成; Tab goes on to the map's ◀ and ▶, the rules'
-// ◀ and ▶, 戻る.
+// ◀ and ▶, 戻る, the bar's Esc.
 void OpenCreate(Setup& setup) {
     setup.Next().keys.push_back(Key(I::KeyCode::N));
     setup.Frames(1);
@@ -5636,6 +5636,17 @@ TEST_CASE("client: lobby: the page create's ◀ goes back, round; the page shows
     CHECK_MESSAGE(last != first, "[pvp-lobby-create-prev] " << last);
     click("map_next");
     CHECK_MESSAGE(shown() == first, "[pvp-lobby-create-prev] the last one's next is the first: " << shown());
+}
+
+TEST_CASE("client: lobby: the page create's Esc in the bar is clicked: the lobby again, nothing made") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup.Load();
+    OpenCreate(setup);
+    ClickAt(setup, ElementCentre(setup, "create_back_hint", PageShown(setup, "create")));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, "create") == 0; }), "[pvp-lobby-create-esc-click]");
+    CHECK(setup.Screen().screen == PC::Screen::Lobby);
 }
 
 TEST_CASE("client: lobby: R reads the list again at once") {

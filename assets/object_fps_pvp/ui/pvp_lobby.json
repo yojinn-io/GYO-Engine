@@ -3426,6 +3426,7 @@
         "team_rules_prev",
         "team_rules_next",
         "create_back",
+        "create_back_hint",
         "create"
       ],
       "children": [
@@ -4662,7 +4663,7 @@
           "rect": {
             "anchor_min": [
               0.5,
-              0
+              1
             ],
             "anchor_max": [
               0.5,
@@ -4670,7 +4671,7 @@
             ],
             "pivot": [
               0.5,
-              0.5
+              1
             ],
             "position": [
               0,
@@ -4678,14 +4679,13 @@
             ],
             "size_delta": [
               1920,
-              0
+              80
             ]
           },
-          "pickable": false,
           "children": [
             {
               "type": "panel",
-              "id": "create_esc_key_edge",
+              "id": "create_create_back_hint_key_edge",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4714,7 +4714,7 @@
             },
             {
               "type": "panel",
-              "id": "create_esc_key",
+              "id": "create_create_back_hint_key",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4743,7 +4743,7 @@
             },
             {
               "type": "text",
-              "id": "create_esc_key_text",
+              "id": "create_create_back_hint_key_text",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4778,7 +4778,7 @@
             },
             {
               "type": "text",
-              "id": "create_esc_text",
+              "id": "create_create_back_hint_text",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4810,6 +4810,48 @@
               },
               "horizontal_align": "left",
               "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "create_back_hint",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  -68
+                ],
+                "size_delta": [
+                  160,
+                  56
+                ]
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.close_create",
+              "background": {
+                "normal": "clear",
+                "focused": "lit",
+                "pressed": "lit",
+                "hovered": "lit"
+              }
             },
             {
               "type": "panel",

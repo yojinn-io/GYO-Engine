@@ -20856,11 +20856,24 @@
     "pvp-lobby-screens-declaration 2.2"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
-   "find": "\"pickable\": false",
-   "replace": "\"pickable\": true",
+   "find": "\"id\": \"create_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0.5,\n              1\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          ",
+   "replace": "\"id\": \"create_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0.5,\n              1\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              0\n            ]\n          },\n          ",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: lobby: the page create's*",
    "expect": "pvp\\-lobby\\-create\\-shown"
+  },
+  {
+   "id": "pvp-lobby-data-create-esc-unpickable",
+   "what": "the page create's Esc hint does not take the pointer's clicks: only the keyboard goes back by it",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"id\": \"create_stage\",",
+   "replace": "\"id\": \"create_stage\",\n          \"pickable\": false,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's Esc*",
+   "expect": "pvp\\-lobby\\-create\\-esc\\-click"
   },
   {
    "id": "pvp-gw-room-id-short",
