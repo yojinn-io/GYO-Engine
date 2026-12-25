@@ -193,11 +193,13 @@ TEST_CASE("ui_contract: a document built in code is held to version 9's rules as
     REQUIRE_FALSE(written);
     CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/color");
 
-    document = ParseOrFail(Document(9, Panel(kPanelBorder)), "frame");
-    document.canvases[0].children[0].border->colors.hovered = document.canvases[0].children[0].border->color;
-    written = UiDocumentCodec::Serialize(document);
-    REQUIRE_FALSE(written);
-    CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/colors");
+    for (const auto state : {&UiButtonColors::normal, &UiButtonColors::focused, &UiButtonColors::pressed, &UiButtonColors::hovered}) {
+        document = ParseOrFail(Document(9, Panel(kPanelBorder)), "frame");
+        document.canvases[0].children[0].border->colors.*state = document.canvases[0].children[0].border->color;
+        written = UiDocumentCodec::Serialize(document);
+        REQUIRE_FALSE(written);
+        CHECK(written.error().jsonPointer == "/canvases/0/children/0/border/colors");
+    }
 }
 
 } // namespace GYO::Test::Ui

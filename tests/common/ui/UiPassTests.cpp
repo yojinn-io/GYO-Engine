@@ -88,6 +88,12 @@ TEST_CASE("ui_render: rectangles with one texture and one clip share a draw; an 
     U::AppendUiRect(pass, {0, 0, 10, 10}, {0, 0, 1, 1}, {}, R::TextureId{}, {0, 0, 0, 5});
     U::AppendUiRect(pass, {0, 0, 0, 10}, {0, 0, 1, 1}, {}, R::TextureId{}, Ui::kNoClip);
     CHECK_MESSAGE(pass.vertices.size() == 12, "[ui-empty-skipped]");
+    // A clip that differs in one of its numbers is another draw.
+    for (const GYO::Engine::Math::Rect clip : {GYO::Engine::Math::Rect{1, 0, 5, 5}, {1, 1, 5, 5}, {1, 1, 6, 5}, {1, 1, 6, 6}}) {
+        const std::size_t before = pass.draws.size();
+        U::AppendUiRect(pass, {0, 0, 10, 10}, {0, 0, 1, 1}, {}, R::TextureId{}, clip);
+        CHECK_MESSAGE(pass.draws.size() == before + 1, "[ui-batch] " << clip.x << clip.y << clip.width << clip.height);
+    }
 }
 
 TEST_CASE("ui_render: an image whose picture is not loaded is skipped; nothing to draw is no pass") {

@@ -293,7 +293,7 @@ System（都在公開的 set `UiSet`）：
 | `ui.text_field` | 插入、退格、刪除、移動、全選、`max_length`、過濾函式、組字只畫不進、確定、送出、取消、binding 被改時丟棄、點擊放游標；動作帶元素實體；熱重載時焦點與編輯照 id 接回（binding 改了丟棄；`Update` 裡的 System 換文件時，排版前的那次同步也丟棄、這一幀不畫） |
 | `ui.layout` | anchor／pivot／`fit`、裁切、對齊、字形的精確位置（真的字型）；`UiText` 的 fallback 字型（`GyoTextTestLatin` 加 `GyoTextTestKana`、BIZ UDPGothic 子集：缺的字取第一個有它的 fallback、加了之後重排用到新的、先交出的排版不變）；`text_overflow` 的截斷、省略號與退路、每行各自截、重新排一次（BIZ UDPGothic 子集、`GyoTextTestKana`、`GyoTextTestLatin` 的字距、有 U+2026 的 `GyoTextTestEllipsis`）；換行、換行＋省略號、`fit_content` 與上下限、負寬與極大寬、倍率 1.01～3.99 下內容大小的框不誤截（`WrapBindingTests.cpp`） |
 | `ui.world` | `world_ui`：輸入 `Message` → `UiAction`；`TextInputRequest` 的開關與矩形；`expand` 的畫布跟著視窗改變形狀，編輯與輸入法的矩形接續；文件素材與字型經 `world_asset`；錯誤寫進 `UiRootState`、World 不壞 |
-| `ui.render` | `ui_render`：繪製清單 → `Pass2D`（頂點、顏色、裁切、貼圖）；圖集變更 → `RenderTextures`；多台相機、預設相機；圓角框的每個像素和理想形狀比（9 種邊框 × 11 種圓角）；9-slice 的位置與 uv；200 個圓角框的 CPU 時間（只印出） |
+| `ui.render` | `ui_render`：繪製清單 → `Pass2D`（頂點、顏色、裁切、貼圖）；圖集變更 → `RenderTextures`；多台相機、預設相機；圓角框的每個像素和理想形狀比（9 種邊框 × 12 種圓角）；9-slice 的位置與 uv；200 個圓角框的 CPU 時間（只印出） |
 | `ui.lobby` | 第 2.1 節 U8：大廳的整條路 |
 | `ui.appearance` | 外觀（第 4.8 節）：Engine 那份寫齊且等於搬之前的值、缺任一欄位被拒；作者那份只換寫了的欄位（直接讀與經 `world_asset`）；錯誤指到檔與欄位、經 World 時不畫也不退回；作者那份沒讀好前不畫、不排版、不收輸入；重載套用、重載失敗時留著舊的並回報、之後成功就清掉；字串的控制字元與不是 JSON（帶 parser 的 detail）被拒；執行中改 `UiAppearance` 下一幀生效；輸入與繪製同 stage 時這一幀的按下畫在這一幀（`ui_world:` 那一案）。省略號用外觀的那一案在 `ui.layout` |
 | `ui.nodes` | 元素實體：照文件順序掛在父下、清單容器在前、驗證不過不生成、列在尾端加減且第 i 列是同一個實體、列讀自己的項目、換文件／換畫布／不再是根時重生或消失、作者元件不留 |

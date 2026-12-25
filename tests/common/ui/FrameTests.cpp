@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -256,6 +257,9 @@ TEST_CASE("ui_runtime: a border and corners that do not fit are held in the elem
     const auto border = [](const std::string_view width) {
         return R"("border": {"color": {"color": "red"}, "width": )" + std::string(width) + "}";
     };
+    // The edges are whole pixels, those of the pixels whose centres the element covers.
+    const Math::Rect whole = box(border("1"), "[20.4, 10.7]").at(0).rect;
+    CHECK_MESSAGE((whole.x == 10.0F && whole.y == 10.0F && whole.width == 20.0F && whole.height == 11.0F), "[ui-frame-snap] whole edges");
     // Whole pixels that share the element in their proportion.
     CHECK_MESSAGE((box(border("[6, 0, 2, 0]"), "[4, 10]").at(0).border == Four{3.0F, 0.0F, 1.0F, 0.0F}), "[ui-frame-fit]");
     const Four narrow = box(border("1"), "[1, 10]").at(0).border;
@@ -276,6 +280,16 @@ TEST_CASE("ui_runtime: a border and corners that do not fit are held in the elem
     // A corner does not reach under the border of the side across from it.
     CHECK_MESSAGE((box(R"("radius": [20, 0, 0, 0], )" + border("[0, 0, 4, 6]"), "[20, 20]").at(0).radius == Four{14.0F, 0.0F, 0.0F, 0.0F}),
                   "[ui-frame-fit]");
+    // Each corner has the two sides across from it: in a tall element the ones left and right, in a wide one the others.
+    for (std::size_t corner = 0; corner < 4; ++corner) {
+        CAPTURE(corner);
+        std::array<int, 4> written{};
+        written[corner] = 100;
+        const std::string members = R"("radius": [)" + std::to_string(written[0]) + ", " + std::to_string(written[1]) + ", " +
+                                    std::to_string(written[2]) + ", " + std::to_string(written[3]) + "], " + border("[1, 2, 3, 4]");
+        CHECK_MESSAGE(box(members, "[20, 40]").at(0).radius[corner] == (corner == 0 || corner == 3 ? 17.0F : 19.0F), "[ui-frame-fit]");
+        CHECK_MESSAGE(box(members, "[40, 20]").at(0).radius[corner] == (corner < 2 ? 16.0F : 18.0F), "[ui-frame-fit]");
+    }
     // Only a border, and only corners.
     UiWorld ui(Document("[100, 100]", "", R"({"type": "panel", "id": "p", )" + border("1") + ", " + At("[10, 10]", "[20, 20]") + "}"), "main",
                {100.0F, 100.0F}, UiSupport::TextWithFont());
@@ -355,7 +369,7 @@ TEST_CASE("ui_render: a box's pixels are its shape's: no gap between fill and bo
     float worst = 0.0F;
     for (const Four& border : {Four{}, Four{1, 1, 1, 1}, Four{2, 2, 2, 2}, Four{5, 5, 5, 5}, Four{0, 0, 0, 1}, Four{0, 3, 0, 3},
                               Four{1, 4, 2, 0}, Four{6, 1, 1, 6}, Four{12, 12, 12, 12}}) {
-        for (const Four& radius : {Four{}, Four{0.3F, 0.3F, 0.3F, 0.3F}, Four{1, 1, 1, 1}, Four{2.6F, 2.6F, 2.6F, 2.6F}, Four{4, 4, 4, 4},
+        for (const Four& radius : {Four{}, Four{0.3F, 0.3F, 0.3F, 0.3F}, Four{1, 1, 1, 1}, Four{2.6F, 2.6F, 2.6F, 2.6F}, Four{4, 4, 4, 4}, Four{5, 5, 5, 5},
                                   Four{8.5F, 8.5F, 8.5F, 8.5F}, Four{12, 12, 12, 12}, Four{10, 0, 0, 0}, Four{0, 7, 0, 3}, Four{18, 18, 0, 0},
                                   Four{0, 0, 9.25F, 14.5F}}) {
             for (const bool filled : {true, false}) {
@@ -408,6 +422,14 @@ TEST_CASE("ui_render: a box is one draw with the white texture, clipped as the e
     CHECK(pass.draws[0].clip->width == 40.0F);
     CHECK(pass.draws[0].indexCount == pass.indices.size());
     MESSAGE("radius 8, border 2: " << pass.vertices.size() << " vertices, " << pass.indices.size() << " indices");
+    // A square one is rectangles: its four sides, and its inside when it is filled.
+    for (const bool filled : {false, true}) {
+        UiDrawList square;
+        square.commands.emplace_back(UiBoxDraw{{0, 0, 40, 20}, filled ? std::optional(kBlue) : std::nullopt, {2, 2, 2, 2}, kRed, {}, kNoClip});
+        pass = {};
+        U::AppendUiDrawList(square, {}, U::UiAtlasTextures{}, pass);
+        CHECK_MESSAGE(pass.vertices.size() == (filled ? 20U : 16U), "[ui-frame-shape] square");
+    }
     list.commands.emplace_back(UiBoxDraw{{0, 0, 40, 20}, kBlue, {}, {}, {}, {0, 0, 0, 20}});
     pass = {};
     U::AppendUiDrawList(list, {}, U::UiAtlasTextures{}, pass);
@@ -448,6 +470,14 @@ TEST_CASE("ui_render: an image in nine parts keeps its corners' shape") {
     const R::Pass2D past = parts({0, 0, 200, 50}, {0, 0, 1, 1}, {{128, 0, 64, 0}, 1.0F});
     CHECK_MESSAGE(past.vertices[2].uv.x == doctest::Approx(2.0F / 3.0F), "[ui-slice-fit]");
     CHECK_MESSAGE(past.vertices[2].position.x == 43.0F, "[ui-slice-fit]");
+    CHECK_MESSAGE(past.vertices.size() == 12, "[ui-slice-thin] an inset of nothing is no row of its own");
+
+    // Too low for its corners, whatever its width.
+    CHECK_MESSAGE(parts({0, 0, 100, 12}, {0, 0, 1, 1}, {{2, 16, 2, 8}, 1.0F}).vertices[2].position.y == 8.0F, "[ui-slice-fit]");
+
+    // Two of a pixel and a half in three: whole pixels, and not past each other.
+    const R::Pass2D rounded = parts({0, 0, 3, 50}, {0, 0, 1, 1}, {{3, 3, 3, 3}, 0.5F});
+    CHECK_MESSAGE((rounded.vertices[2].position.x == 2.0F && rounded.vertices[4].position.x == 2.0F), "[ui-slice-fit]");
 
     // A line of the picture is a pixel at least.
     CHECK_MESSAGE(parts({0, 0, 100, 50}, {0, 0, 1, 1}, {{1, 1, 1, 1}, 0.1F}).vertices[2].position.x == 1.0F, "[ui-slice-thin]");
@@ -495,6 +525,9 @@ TEST_CASE("ui_runtime: what a round corner leaves out is not in the element, eac
     CHECK_FALSE(ContainsUiPoint(rect, {0, 0, 20, 0}, {168.0F, 48.0F}));
     CHECK_FALSE(ContainsUiPoint(rect, {0, 0, 0, 20}, {12.0F, 48.0F}));
     CHECK(ContainsUiPoint(rect, {0, 0, 20, 0}, {12.0F, 48.0F}));
+    // Within the curve of a corner at the bottom.
+    CHECK_MESSAGE(ContainsUiPoint(rect, {0, 0, 20, 0}, {160.0F, 40.0F}), "[ui-frame-pick]");
+    CHECK_MESSAGE(ContainsUiPoint(rect, {0, 0, 0, 20}, {20.0F, 40.0F}), "[ui-frame-pick]");
     CHECK(ContainsUiPoint(rect, {0, 0, 0, 0}, {10.0F, 10.0F}));
     CHECK_FALSE(ContainsUiPoint(rect, {0, 0, 0, 0}, {170.0F, 20.0F}));
 }
