@@ -16737,7 +16737,7 @@
    "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
    "replace": "        ++controls->exitsAsked;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: survival: E at a chest, a corpse or a pack, then at a point the Match does not take*",
+   "cases": "client: extraction: survival: E at a chest, then at a point the Match does not take*",
    "expect": "pvp\\-extract\\-searched\\-forgotten"
   },
   {

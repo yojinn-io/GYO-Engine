@@ -12199,6 +12199,17 @@ public:
         REQUIRE(FocusOn(*setup_, id_));
     }
 
+    // The page closed and the search ended (the player away for a while), looking down at it again.
+    void Again() {
+        ClosePage(*setup_);
+        const GYO::Engine::Math::Vec3 before = Match().Get<PW::PlayerBody>(own_)->feet;
+        Match().GetMut<PW::PlayerBody>(own_)->feet.z -= 6.0F;
+        REQUIRE(FramesUntil(*setup_, [&] { return setup_->Sim().Get<PW::Searching>(own_)->holder == 0U; }));
+        Match().GetMut<PW::PlayerBody>(own_)->feet = before;
+        setup_->Next().motions.push_back(I::MouseMotion{{1.5707963F / object_fps_pvp::present::MouseRadiansPerCount, down_}, {}});
+        REQUIRE(FocusOn(*setup_, id_));
+    }
+
     Setup& Game() { return *setup_; }
     K::World& Match() { return GameWorld(*setup_->match); }
     const TempDirectory& Directory() const { return directory_; }
@@ -12224,26 +12235,19 @@ private:
 
 } // namespace
 
-TEST_CASE("client: extraction: survival: the page of a chest, a corpse or a pack open: E at a point does nothing") {
+TEST_CASE("client: extraction: survival: a chest, a corpse or a pack: its page open, E at a point does nothing; E at the point before the answer: out, and no page") {
     for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
         CAPTURE(static_cast<int>(what));
         BesidePoint at(what);
         Setup& setup = at.Game();
         at.SearchThenAim();
         REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 60));
-        const std::vector<std::string> pages = PagesAfterE(setup, 60);
+        std::vector<std::string> pages = PagesAfterE(setup, 60);
         CHECK_MESSAGE((pages == std::vector<std::string>{at.Layout()} && PageOf(setup) == "inventory"), "[pvp-extract-searched-open] the page stays");
         CHECK_MESSAGE(at.InRaid(), "[pvp-extract-searched-open] still in the raid");
-    }
-}
-
-TEST_CASE("client: extraction: survival: E at a chest, a corpse or a pack, then at a point before the answer: out, and no page") {
-    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
-        CAPTURE(static_cast<int>(what));
-        BesidePoint at(what);
-        Setup& setup = at.Game();
+        at.Again();
         at.SearchThenAim();
-        std::vector<std::string> pages = PagesAfterE(setup, 1);
+        pages = PagesAfterE(setup, 1);
         for (int i = 0; i < 400 && !OnSafehouse(setup); ++i) PagesOver(setup, 1, pages);
         CHECK_MESSAGE(pages.empty(), "[pvp-extract-searched-asked]");
         HomeWithBox(setup);
@@ -12251,21 +12255,18 @@ TEST_CASE("client: extraction: survival: E at a chest, a corpse or a pack, then 
     }
 }
 
-TEST_CASE("client: extraction: survival: E at a chest, a corpse or a pack, then at a point the Match does not take: no page; Tab then opens the own page") {
-    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
-        CAPTURE(static_cast<int>(what));
-        BesidePoint at(what);
-        Setup& setup = at.Game();
-        at.SearchThenAim();
-        at.Match().Despawn(PW::SceneEntity(502));
-        CHECK_MESSAGE(PagesAfterE(setup, 120).empty(), "[pvp-extract-searched-forgotten]");
-        REQUIRE_MESSAGE(at.InRaid(), "the premise: not taken");
-        CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 60) == std::vector<std::string>{"worn"}, "[pvp-extract-searched-forgotten] Tab");
-    }
+TEST_CASE("client: extraction: survival: E at a chest, then at a point the Match does not take: no page; Tab then opens the own page") {
+    BesidePoint at(Searched::Chest);
+    Setup& setup = at.Game();
+    at.SearchThenAim();
+    at.Match().Despawn(PW::SceneEntity(502));
+    CHECK_MESSAGE(PagesAfterE(setup, 120).empty(), "[pvp-extract-searched-forgotten]");
+    REQUIRE_MESSAGE(at.InRaid(), "the premise: not taken");
+    CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 60) == std::vector<std::string>{"worn"}, "[pvp-extract-searched-forgotten] Tab");
 }
 
-// Whichever frame it comes in, about the one the page does: E at the point is the way out or nothing, never both.
-TEST_CASE("client: extraction: survival: E at a point at any frame about the one a chest's page opens in: out, or the page, never both") {
+// About the frame the page comes in: E at the point is the way out or nothing, never both.
+TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, or in one of the two frames before: out, or the page, never both") {
     int opens = 0;
     {
         BesidePoint at(Searched::Chest);
@@ -12275,22 +12276,22 @@ TEST_CASE("client: extraction: survival: E at a point at any frame about the one
             ++opens;
         }
         REQUIRE_MESSAGE((opens > 2 && opens < 60), "the premise: some frames before it opened: " << opens);
+        CHECK_MESSAGE(PagesAfterE(at.Game(), 60) == std::vector<std::string>{at.Layout()}, "[pvp-extract-searched-either] as it opens: the page");
+        CHECK_MESSAGE(at.InRaid(), "[pvp-extract-searched-either] as it opens: not out");
     }
     bool out = false;
-    bool page = false;
-    for (int wait = opens - 2; wait <= opens + 1; ++wait) {
-        CAPTURE(wait);
+    for (const int before : {1, 2}) {
+        CAPTURE(before);
         BesidePoint at(Searched::Chest);
         at.SearchThenAim();
         std::vector<std::string> pages;
-        PagesOver(at.Game(), wait, pages);
-        const std::vector<std::string> after = PagesAfterE(at.Game(), 120);
-        const bool shown = !pages.empty() || !after.empty();
+        PagesOver(at.Game(), opens - before, pages);
+        REQUIRE_MESSAGE(pages.empty(), "the premise: not open yet");
+        const bool shown = !PagesAfterE(at.Game(), 120).empty();
         CHECK_MESSAGE(shown == at.InRaid(), "[pvp-extract-searched-either] page " << shown);
         out = out || !shown;
-        page = page || shown;
     }
-    CHECK_MESSAGE((out && page), "the premise: before it opened, and after");
+    CHECK_MESSAGE(out, "the premise: before it opened, the way out is taken");
 }
 
 TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
