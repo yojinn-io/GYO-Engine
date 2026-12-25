@@ -21083,6 +21083,32 @@
    "expect": "pvp\\-loading\\-percent"
   },
   {
+   "id": "pvp-loading-alone-waits",
+   "what": "a solo game says it waits for the other players",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "screen != Screen::MultiGame ? \"準備しています…\" : \"ほかのプレイヤーを待っています…\"",
+   "replace": "\"ほかのプレイヤーを待っています…\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-alone"
+  },
+  {
+   "id": "pvp-resume-reason-dropped",
+   "what": "the reconnect page does not say why the last attempt failed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "bindings.Set(\"reason\", flow.said);",
+   "replace": "bindings.Set(\"reason\", std::string());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: キャンセル asks once; 放棄する gives the game up (the entry cleared, a death); 待つ goes back",
+   "expect": "pvp\\-resume\\-reason"
+  },
+  {
    "id": "pvp-pause-time-not-said",
    "what": "the pause does not say how long is left",
    "guards": [

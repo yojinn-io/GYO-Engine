@@ -44,6 +44,11 @@
       "id": "status",
       "type": "string",
       "preview": "対戦に戻ろうとしています（1 回目）"
+    },
+    {
+      "id": "reason",
+      "type": "string",
+      "preview": "Gateway（127.0.0.1:7700）に接続できません"
     }
   ],
   "canvases": [
@@ -196,7 +201,7 @@
                 ],
                 "size_delta": [
                   800,
-                  100
+                  44
                 ]
               },
               "text": {
@@ -208,6 +213,42 @@
               },
               "horizontal_align": "center",
               "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "reason",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  168
+                ],
+                "size_delta": [
+                  800,
+                  44
+                ]
+              },
+              "text": {
+                "binding": "reason"
+              },
+              "point_size": 24,
+              "text_color": {
+                "color": "accent"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
             },
             {
               "type": "panel",

@@ -2106,7 +2106,7 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
     if (!readiness.warmed) return "描画の準備をしています…";
     if (!readiness.network) return screen != Screen::MultiGame ? "準備しています…" : resuming ? "再接続中…" : "対戦に接続しています…";
     if (!readiness.ready) return "最初の画面を描いています…";
-    if (!sim.started) return "ほかのプレイヤーを待っています…";
+    if (!sim.started) return screen != Screen::MultiGame ? "準備しています…" : "ほかのプレイヤーを待っています…";
     return {};
 }
 

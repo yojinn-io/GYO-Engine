@@ -13,6 +13,7 @@
   },
   "default_font": "ui",
   "colors": {
+    "clear": "#00000000",
     "shade": "#1A2B4299",
     "panel": "#FFFFFFFF",
     "edge": "#B9C9D8FF",
@@ -588,7 +589,7 @@
                   },
                   "point_size": 14,
                   "text_color": {
-                    "color": "bar_text"
+                    "color": "clear"
                   },
                   "horizontal_align": "left",
                   "vertical_align": "center",
@@ -1115,7 +1116,7 @@
                   },
                   "point_size": 14,
                   "text_color": {
-                    "color": "bar_text"
+                    "color": "clear"
                   },
                   "horizontal_align": "left",
                   "vertical_align": "center",
@@ -1535,7 +1536,7 @@
                   },
                   "point_size": 14,
                   "text_color": {
-                    "color": "bar_text"
+                    "color": "clear"
                   },
                   "horizontal_align": "left",
                   "vertical_align": "center",

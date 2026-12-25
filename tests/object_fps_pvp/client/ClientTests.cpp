@@ -8951,6 +8951,10 @@ TEST_CASE("client: resume: キャンセル asks once; 放棄する gives the gam
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     setup->Load();
     REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume");
+    // Its two lines: the attempts, and the reason on its own.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return !setup->Binding("reason").empty(); }, 400), "[pvp-resume-reason]");
+    CHECK_MESSAGE(setup->Binding("reason") == "Gateway（127.0.0.1:1）に接続できません", "[pvp-resume-reason] " << setup->Binding("reason"));
+    CHECK_MESSAGE(setup->Binding("status").ends_with(" 回目）"), "[pvp-resume-reason] " << setup->Binding("status"));
     setup->Press(I::KeyCode::Enter);
     setup->Load();
     REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume_cancel", "[ks-resume-cancel-asks]");
@@ -12616,6 +12620,7 @@ TEST_CASE("client: rooms: the loading page's words") {
     double last = 0.0;
     bool told = true;
     bool onwards = true;
+    bool alone = true;
     static_cast<void>(FramesUntil(setup, [&] {
         if (Canvas(setup) == "loading") {
             const double share = std::get<double>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("progress"));
@@ -12623,12 +12628,14 @@ TEST_CASE("client: rooms: the loading page's words") {
             onwards = onwards && share >= last;
             last = share;
             shares.insert(setup.Binding("percent"));
+            alone = alone && setup.Binding("loading") != "ほかのプレイヤーを待っています…";
         }
         return Canvas(setup).empty();
     }, 2000));
     CHECK_MESSAGE(shares.size() > 1, "[pvp-loading-percent] " << shares.size());
     CHECK_MESSAGE(told, "[pvp-loading-percent] the bar's own share");
     CHECK_MESSAGE(onwards, "[pvp-loading-percent] never back");
+    CHECK_MESSAGE(alone, "[pvp-loading-alone] a solo game waits for no other player");
 }
 
 TEST_CASE("client: rooms: a room says why the save does not read, where it cannot say what the player takes") {
