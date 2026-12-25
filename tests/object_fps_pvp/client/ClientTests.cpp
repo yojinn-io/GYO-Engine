@@ -12224,6 +12224,15 @@ public:
         REQUIRE_MESSAGE((PageOf(*setup_).empty() && setup_->Sim().Get<PW::Searching>(own_)->holder == 0U), "the premise: not answered");
     }
 
+    // To the frame the Match begins the search. Its answer is a fixed latency away from there; from the press it is not:
+    // how far the Client runs ahead of the Match differs from one game to the next.
+    void SearchBegins() {
+        const auto searched = [&] { return Match().Get<PW::Searching>(own_)->holder == id_; };
+        REQUIRE_MESSAGE(!searched(), "the premise: the Match has not heard of it");
+        REQUIRE(FramesUntil(*setup_, searched, 60));
+        REQUIRE_MESSAGE(PageOf(*setup_).empty(), "the premise: not open yet");
+    }
+
 private:
     TempDirectory directory_;
     std::unique_ptr<Setup> setup_;
@@ -12271,6 +12280,7 @@ TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, o
     {
         BesidePoint at(Searched::Chest);
         at.SearchThenAim();
+        at.SearchBegins();
         while (PageOf(at.Game()).empty() && opens < 60) {
             at.Game().Frame();
             ++opens;
@@ -12284,6 +12294,7 @@ TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, o
         CAPTURE(before);
         BesidePoint at(Searched::Chest);
         at.SearchThenAim();
+        at.SearchBegins();
         std::vector<std::string> pages;
         PagesOver(at.Game(), opens - before, pages);
         REQUIRE_MESSAGE(pages.empty(), "the premise: not open yet");
