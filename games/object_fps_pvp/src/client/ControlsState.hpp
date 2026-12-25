@@ -24,6 +24,8 @@ struct ClientControls final {
     bool interactPressed = false;
     bool escapePressed = false;
     bool tabPressed = false;
+    // This frame's press of the developer console's key (kConsoleKey, DeveloperConsole.hpp).
+    bool consolePressed = false;
     bool discardPressed = false;
     // How often E was pressed at a way out (a gate, an extraction point: the picture's focus at the press), this one too.
     std::uint32_t exitsAsked = 0;
