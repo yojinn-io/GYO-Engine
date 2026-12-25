@@ -133,7 +133,8 @@ struct UiTextSource final {
     UiNumberFormat format{};
     std::string composeFormat;
     std::map<std::string, UiTextPlaceholder, std::less<>> placeholders;
-    std::string selectionBinding;
+    // What selects: a boolean or enum binding, or from version 8 a boolean list item field (as a colour's selection).
+    UiValueReference selection;
     std::map<std::string, std::string, std::less<>> cases;
 };
 

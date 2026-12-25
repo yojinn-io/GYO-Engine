@@ -132,6 +132,9 @@ TEST_CASE("ui_contract: the golden of version 8 (colours read from a value sourc
     CHECK(label.textStyle.color->kind == UiColorSourceKind::Select);
     const UiValueReference selected{UiValueReferenceKind::ItemField, "selected"};
     CHECK_MESSAGE(label.textStyle.color->selection == selected, "[ui-v8-read]");
+    const UiElement& state = children[1].itemTemplate[2];
+    CHECK(state.text.kind == UiTextSourceKind::Select);
+    CHECK_MESSAGE(state.text.selection == selected, "[ui-v8-read] a text selected by a list item field");
     const UiButtonColors& background = children[2].background;
     REQUIRE(background.normal.has_value());
     CHECK(background.normal->kind == UiColorSourceKind::Select);
@@ -172,6 +175,8 @@ TEST_CASE("ui_contract: what version 8 adds is a version error at the member in 
         {"a text colour selected by an item field",
          Document(7, kOldRows, List(Text(R"({"literal": "A"})", R"("text_color": )" + Select(R"("item_field": "on")")))),
          UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/template/0/text_color/item_field", "[ui-v8-version]"},
+        {"a text selected by an item field", Document(7, kOldRows, List(Text(Select(R"("item_field": "on")")))),
+         UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/template/0/text/item_field", "[ui-v8-version]"},
         {"a background selected", Document(7, kFlag, Button(R"("normal": )" + Select(R"("binding": "flag")"))),
          UiFailureCode::UnsupportedVersion, "/canvases/0/children/0/background/normal", "[ui-v8-version]"},
         {"a hovered background read from a binding", Document(7, kNumber, Button(R"("hovered": {"binding": "amount"})")),
@@ -250,6 +255,14 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
          "[ui-v8-select-field-boolean]"},
         {"a selection by an item field outside a list", in(Panel(Select(R"("item_field": "on")"))),
          UiFailureCode::ValidationFailed, "/canvases/0/children/0/color/item_field", "[ui-v8-item-field-outside]"},
+        {"a text selected by a string item field", in(List(Text(Select(R"("item_field": "label")")))),
+         UiFailureCode::BindingTypeMismatch, "/canvases/0/children/0/template/0/text/item_field",
+         "[ui-v8-select-field-boolean]"},
+        {"a text selected by an item field not covering false and true",
+         in(List(Text(R"({"select": {"item_field": "on", "cases": {"true": "A"}}})"))), UiFailureCode::ValidationFailed,
+         "/canvases/0/children/0/template/0/text/cases", "[ui-v8-select-field-boolean]"},
+        {"a text selected by an item field outside a list", in(Text(Select(R"("item_field": "on")"))),
+         UiFailureCode::ValidationFailed, "/canvases/0/children/0/text/item_field", "[ui-v8-item-field-outside]"},
         {"a background written as {\"color\": name}", in(Button(R"("normal": {"color": "white"})")),
          UiFailureCode::ValidationFailed, "/canvases/0/children/0/background/normal/color", "[ui-v8-named-form]"},
         {"a colour preview that is not hex", Document(8, R"({"id": "tint", "type": "color", "preview": "red"})", ""),
@@ -270,6 +283,8 @@ TEST_CASE("ui_contract: a colour reads only a color, and a color is a value to s
         // A text shows a color as colors writes one.
         in(Text(R"({"binding": "tint"})")),
         in(List(Text(R"({"compose": {"format": "{c}", "placeholders": {"c": {"item_field": "tint"}}}})"))),
+        // A text selected by its row's boolean field, as a colour is.
+        in(List(Text(Select(R"("item_field": "on")")))),
     };
     for (const std::string& json : accepted) {
         auto parsed = UiDocumentCodec::Parse(json, "accepted");

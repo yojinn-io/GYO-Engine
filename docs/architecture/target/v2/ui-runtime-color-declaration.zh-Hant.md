@@ -605,6 +605,8 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 
   審查後拿掉 `ui-v8-text-reads-color`（卡片判 1 推翻，見「審查後的修正」）。
 
+  文字的 `select` 收 `item_field` 之後加 3 條（共 22 條）：`ui-v8-text-select-field-as-binding`、`ui-v8-text-select-not-per-row`、`ui-v8-text-select-field-written-as-binding`。文字與顏色的 `select` 從此寫成同一行 `SelectionKey(…, source.selection, item)`，`ui-v8-select-not-per-row` 的 `find` 補上前一行 `case UiColorSourceKind::Select: {` 才唯一（同一個突變、同一個 `expect`）。
+
   計畫裡的「`item_field` 在樣板外被拒」由 v4 起既有的 `ValidateValueReference` 守（它的突變已在清單），不另寫；「執行期給錯型別時略過」的唯一寫法是讓型別比對一律通過，接著 `std::get<UiColor>` 丟例外、程式結束，`expect` 對不到，不寫成條款突變，由測試 `[ui-v8-runtime-type]` 守。
 - **其餘**：照 card-flow 第 4.3 節的三種選取（改動行上的、本批新加或改過的、殺它的測試本批改過的），在上限內自動產生。被上限切掉的，逐條列在核准頁。
 
@@ -777,7 +779,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 | 項目 | 觸發 |
 |---|---|
 | 背包 tooltip 色塊接上（背包線） | `v8-arch-gyo2-ui-runtime-color` 合併後 |
-| 清單每一列各自 `select`（`select` 的鍵收 `item_field`） | `v8-arch-gyo2-ui-runtime-color` 合併後，FROSTLINE 大廳的卡（排序第 4）開卡時一併判，除非 Q2 核准時已併進 v8 |
+| 清單每一列各自 `select`（`select` 的鍵收 `item_field`） | 已併進 v8：顏色在動工前核准、文字在合併前核准頁之後（見「文字的 `select` 也收 `item_field`」）。不再開卡 |
 | 素材參照型別（貼圖、字型的值來源；`world_ui` 的請求與釋放） | FROSTLINE 結算頁的卡（`v8-product-pvp-extraction-loop` 之後）或大廳的卡開卡時，若使用者已提供物資圖示或地圖圖檔 |
 | 數值屬性、`backdrop_color` 收值來源（Q2 沒選 C 時） | 下一個里程碑：清點有沒有點名的用例 |
 

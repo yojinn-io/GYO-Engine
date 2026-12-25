@@ -176,7 +176,7 @@ namespace {
         return result;
     }
     case UiTextSourceKind::Select: {
-        auto key = SelectionKey(document, bindings, {UiValueReferenceKind::Binding, source.selectionBinding}, item);
+        auto key = SelectionKey(document, bindings, source.selection, item);
         if (!key) return Base::Err(std::move(key).error());
         const auto selected = source.cases.find(key.value());
         if (selected == source.cases.end()) {

@@ -2493,11 +2493,50 @@
         "UI-17"
       ],
       "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "auto key = SelectionKey(document, bindings, source.selection, item);",
-      "replace": "auto key = SelectionKey(document, bindings, source.selection, nullptr);",
+      "find": "    case UiColorSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, item);",
+      "replace": "    case UiColorSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, nullptr);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-v8\\-select\\-by\\-item\\-field\\]"
+    },
+    {
+      "id": "ui-v8-text-select-field-as-binding",
+      "what": "a text selection's key is always read as a binding",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "        return ValidateCases(source.selection, source.cases, context, listBinding, path, false);",
+      "replace": "        return ValidateCases({UiValueReferenceKind::Binding, source.selection.id}, source.cases, context, listBinding,\n                             path, false);",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-version\\]"
+    },
+    {
+      "id": "ui-v8-text-select-not-per-row",
+      "what": "a text selection does not read the row",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "    case UiTextSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, item);",
+      "replace": "    case UiTextSourceKind::Select: {\n        auto key = SelectionKey(document, bindings, source.selection, nullptr);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-v8\\-text\\-select\\-by\\-item\\-field\\]"
+    },
+    {
+      "id": "ui-v8-text-select-field-written-as-binding",
+      "what": "a text selected by a list item field is written back as a binding",
+      "guards": [
+        "UI-17"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    case UiTextSourceKind::Select:\n        writer.Key(\"select\");\n        writer.BeginObject();\n        WriteValueReference(writer, source.selection);",
+      "replace": "    case UiTextSourceKind::Select:\n        writer.Key(\"select\");\n        writer.BeginObject();\n        writer.Key(\"binding\");\n        writer.String(source.selection.id);",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v8\\-written\\-back\\]"
     },
     {
       "id": "ui-v8-button-background-not-resolved",

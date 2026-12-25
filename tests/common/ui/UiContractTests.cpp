@@ -265,7 +265,7 @@ TEST_CASE("ui_contract: references and list item fields are typed") {
     UiDocument document = ParseOrFail(Document());
 
     SUBCASE("a selection needs an enum or boolean binding") {
-        document.canvases[0].children[4].text.selectionBinding = "gamma";
+        document.canvases[0].children[4].text.selection.id = "gamma";
         auto validation = UiDocumentCodec::Validate(document);
         REQUIRE_FALSE(validation);
         CHECK(validation.error().code == UiFailureCode::BindingTypeMismatch);

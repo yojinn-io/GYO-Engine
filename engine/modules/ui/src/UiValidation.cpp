@@ -301,8 +301,7 @@ struct ValidationContext final {
         return {};
     }
     case UiTextSourceKind::Select:
-        return ValidateCases({UiValueReferenceKind::Binding, source.selectionBinding}, source.cases, context, listBinding,
-                             path, false);
+        return ValidateCases(source.selection, source.cases, context, listBinding, path, false);
     }
     return Invalid("unknown text source kind", path);
 }

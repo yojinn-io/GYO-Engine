@@ -251,7 +251,7 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          "/canvases/0/children/3/template/0/text"},
         {"compose without placeholders", [](UiDocument& d) { Template(d).text.placeholders.clear(); }, kInvalid,
          "/canvases/0/children/3/template/0/text"},
-        {"selection binding unknown", [](UiDocument& d) { Child(d, 4).text.selectionBinding = "nope"; }, kMissing,
+        {"selection binding unknown", [](UiDocument& d) { Child(d, 4).text.selection.id = "nope"; }, kMissing,
          "/canvases/0/children/4/text/binding"},
         {"selection cases too many", [](UiDocument& d) { Child(d, 4).text.cases["draw"] = "DRAW"; }, kInvalid,
          "/canvases/0/children/4/text/cases"},

@@ -1,6 +1,6 @@
 // Colours read at run time (docs/architecture/target/v2/ui.zh-Hant.md, section 4.5; UI-17): a colour an element names
-// read from a binding or its row's list item field, or selected by its row's boolean field, through world_ui's layout
-// System into the frame drawn. Tags "[ui-v8-...]" are the mutants' expectations.
+// read from a binding or its row's list item field, or selected by its row's boolean field (as a text is), through
+// world_ui's layout System into the frame drawn. Tags "[ui-v8-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -229,6 +229,47 @@ TEST_CASE("ui_runtime: each row of a list reads its own colour and is selected b
         CHECK_MESSAGE(QuadsAt(drawn.frame, drawn.Bounds("mark", item)) ==
                           std::vector<UiColor>{Named(on[item] ? "accent" : "white")},
                       "[ui-v8-select-by-item-field] row " << item);
+    }
+}
+
+TEST_CASE("ui_runtime: each row of a list selects its own text by its own field") {
+    constexpr std::string_view kRows = R"json({
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": { "size": [100, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF" },
+  "actions": [],
+  "bindings": [ { "id": "rows", "type": "list<object>", "item_fields": { "on": "boolean" } } ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "fixed_step_list", "id": "rows", "binding": "rows", "max_items": 3, "item_step": [0, 20],
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [100, 20] },
+          "template": [
+            {
+              "type": "text", "id": "state", "text": { "select": { "item_field": "on", "cases": { "false": "A", "true": "BB" } } },
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [100, 20] }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+})json";
+    UiWorld ui(kRows, "main", {100.0F, 100.0F}, GYO::Test::UiSupport::TextWithFont());
+    const auto row = [](const bool on) { return UiListItem{{{"on", UiScalarValue{on}}}}; };
+    const Drawn drawn = Draw(ui, {{"rows", UiList{{row(true), row(false), row(true)}}}});
+    CHECK(drawn.frame.skipped.empty());
+    const std::array<std::size_t, 3> glyphs{2U, 1U, 2U};
+    for (std::size_t item = 0; item < glyphs.size(); ++item) {
+        CHECK_MESSAGE(GlyphColorsIn(drawn.frame, drawn.Bounds("state", item)).size() == glyphs[item],
+                      "[ui-v8-text-select-by-item-field] row " << item);
     }
 }
 

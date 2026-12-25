@@ -374,9 +374,9 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
     if (const OptionalValue selection = Reader::Find(object, "select")) {
         static_cast<void>(reader.ObjectWithKeys(value, {"select"}, path));
         const std::string selectPath = path + "/select";
-        const OptionalObject selectObject = reader.ObjectWithKeys(selection, {"binding", "cases"}, selectPath);
+        const OptionalObject selectObject = reader.ObjectWithKeys(selection, {"binding", "item_field", "cases"}, selectPath);
         result.kind = UiTextSourceKind::Select;
-        result.selectionBinding = reader.String(reader.Required(selectObject, "binding", selectPath), selectPath + "/binding");
+        result.selection = ParseValueReference(reader, selection, selectPath);
         ParseCases(reader, selectObject, selectPath, result.cases);
         return result;
     }

@@ -221,6 +221,44 @@
               },
               "horizontal_align": "left",
               "vertical_align": "top"
+            },
+            {
+              "type": "text",
+              "id": "room_state",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  0.0,
+                  0.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  80.0,
+                  0.0
+                ],
+                "size_delta": [
+                  20.0,
+                  20.0
+                ]
+              },
+              "text": {
+                "select": {
+                  "item_field": "selected",
+                  "cases": {
+                    "false": "",
+                    "true": "*"
+                  }
+                }
+              },
+              "point_size": 16.0,
+              "horizontal_align": "left",
+              "vertical_align": "top"
             }
           ]
         },

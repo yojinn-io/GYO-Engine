@@ -137,8 +137,7 @@ void WriteTextSource(Json::Writer& writer, const UiTextSource& source) {
     case UiTextSourceKind::Select:
         writer.Key("select");
         writer.BeginObject();
-        writer.Key("binding");
-        writer.String(source.selectionBinding);
+        WriteValueReference(writer, source.selection);
         writer.Key("cases");
         WriteStringMap(writer, source.cases);
         writer.EndObject();

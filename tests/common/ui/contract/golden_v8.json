@@ -55,6 +55,12 @@
               "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [20, 0], "size_delta": [60, 20] },
               "text": { "item_field": "label", "format": { "decimals": 0, "show_plus": false } },
               "text_color": { "select": { "item_field": "selected", "cases": { "false": "white", "true": "accent" } } }
+            },
+            {
+              "type": "text",
+              "id": "room_state",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [80, 0], "size_delta": [20, 20] },
+              "text": { "select": { "item_field": "selected", "cases": { "false": "", "true": "*" } } }
             }
           ]
         },
