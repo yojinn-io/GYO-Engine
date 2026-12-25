@@ -311,6 +311,7 @@ Engine 機制
 | **`local_check.py` 送去 Linux 主機的 `refs/localcheck/head` 要能收非快進的 head**：推送時用 `+HEAD:…`；只影響本機檢查的 volume，不碰 origin | 屍體按 E（`v8-product-pvp-corpse-open`，#617 核准頁，2026-12-25） | `v8-product-pvp-opened-target` 合併後：下一個 harness 小修帶入 |
 | **「問了幾次、哪一步送出、回覆到了沒」的數法收成一個小型別，對象的規則集中到 `InventoryScreen.cpp`**：同樣的數法已有三份，規則分在 `InventoryScreen.cpp` 和 `ClientWorld.cpp`〔會動到：`games/object_fps_pvp/src/client/`〕 | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
 | **畫面打開的同一 frame 又關掉時，會跳到暫停畫面**（原本就有，每個畫面都一樣） | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-opened-target` 合併後：和 `v8-product-pvp-hurt-closes-inventory` 一起看 |
+| **尋路：編輯器只重烘一塊時，鄰塊的接縫也要重算**：要重寫接縫，得連鄰塊的格子一起算；現在一律整張重烘〔會動到：`tools/voxel_map_editor/src/NavBake.cpp`〕 | #623 核准頁（`v8-arch-gyo2-navigation-2`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：開編輯器小卡時帶入 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 

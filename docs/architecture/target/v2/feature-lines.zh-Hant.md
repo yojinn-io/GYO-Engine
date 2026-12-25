@@ -224,7 +224,7 @@
 │  └─ （無已開的卡）
 └─ 更後面
    ├─ M1｜角色表、怪物實體、生成點、被打與死亡（還不會動）；G6 的部位資料已於 #587 合併；**2026-12-23 開卡**（`local_f6654239`，`v8-product-pvp-monster-body`，寫宣告中）
-   ├─ N1 尋路｜工具烘 navmesh（Recast，只在工具）＋navigation Module；和 M1 並行；**2026-12-23 開卡**（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，**動工前核准** `-1223-navigation-approved`，三批） →〈機制層總覽〉
+   ├─ N1 尋路｜工具烘 navmesh（Recast，只在工具）＋navigation Module；和 M1 並行；**2026-12-23 開卡**（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，**動工前核准** `-1223-navigation-approved`，三批；第 1、2 批已合併〔#604、#618、#620、#623〕，第 3 批先寫宣告） →〈機制層總覽〉
    ├─ M2｜資料化階層狀態機＋效用選擇、感知、直線移動與近戰
    ├─ M3｜接尋路與門、睡著／錯開、相關性；Linux 量 N 隻
    ├─ M4 掉落｜屍體容器、掉落表、局種子擲骰（等 I4-death／I4-search、I7）
