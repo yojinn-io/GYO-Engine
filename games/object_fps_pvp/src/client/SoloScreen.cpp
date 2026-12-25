@@ -8,6 +8,7 @@
 //                                 its first leg) entered with its carried list, or, when it does not read, the room stays
 //                                 and says why (save-loadout declaration 6.1, 6.2); pvp.back -> the menu
 
+#include "client/ListRows.hpp"
 #include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/ScreenBuilds.hpp"

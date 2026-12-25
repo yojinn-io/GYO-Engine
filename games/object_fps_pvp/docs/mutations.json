@@ -21183,33 +21183,33 @@
    "find": "bindings.Set(\"reason\", flow.said);",
    "replace": "bindings.Set(\"reason\", std::string());",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: resume: キャンセル asks once; 放棄する gives the game up (the entry cleared, a death); 待つ goes back",
+   "cases": "client: resume: キャンセル asks once*",
    "expect": "pvp\\-resume\\-reason"
   },
   {
    "id": "pvp-pause-map-empty",
    "what": "the single player's pause leaves the line under its title empty",
    "guards": [
-    "pvp-lobby-screens-declaration 2.4"
+    "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "solo ? here : \"対戦は続いています\"",
    "replace": "solo ? std::string() : \"対戦は続いています\"",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room",
+   "cases": "client: extraction: a single player who gives the raid up on the pause*",
    "expect": "pvp\\-pause\\-map"
   },
   {
    "id": "pvp-pause-map-id",
    "what": "the pause shows the arena by its id, not by its name",
    "guards": [
-    "pvp-lobby-screens-declaration 2.4"
+    "pvp-lobby-screens-declaration 13.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": " here = choice.name;",
-   "replace": " here = choice.arena;",
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "        if (name.empty()) name = map.name;\n",
+   "replace": "        if (name.empty()) name = map.arena;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room",
+   "cases": "client: extraction: a single player who gives the raid up on the pause*",
    "expect": "pvp\\-pause\\-map"
   },
   {
@@ -21222,7 +21222,7 @@
    "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
    "replace": "    const bool lost = true;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: the leave's confirmation says the items are lost on the stages that take them, and only there",
+   "cases": "client: rooms: the leave's confirmation says*",
    "expect": "pvp\\-leave\\-words"
   },
   {
@@ -21248,7 +21248,7 @@
    "find": "        if (choice.name == choice.id) choice.name.clear();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is",
+   "cases": "client: rooms: the page says what there is to do*",
    "expect": "pvp\\-map\\-no\\-id"
   },
   {
@@ -21261,7 +21261,7 @@
    "find": "return maps[at].name.empty() ? ",
    "replace": "return false ? ",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is",
+   "cases": "client: rooms: the page says what there is to do*",
    "expect": "pvp\\-solo\\-arrows"
   },
   {
@@ -21274,7 +21274,7 @@
    "find": "plate.fields[\"untagged\"] = !owner && !own;",
    "replace": "plate.fields[\"untagged\"] = false;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: rooms: a figure and a plate for each member, the player's own in its place; who leaves goes",
+   "cases": "client: rooms: a figure and a plate for each member*",
    "expect": "pvp\\-room\\-name\\-whole"
   },
   {
@@ -21372,7 +21372,7 @@
    "id": "pvp-pause-time-twice",
    "what": "the HUD's time shows over the pause's",
    "guards": [
-    "pvp-lobby-screens-declaration 2.3"
+    "pvp-lobby-screens-declaration 14.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim)",
@@ -21744,6 +21744,58 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a split's count box shows*",
    "expect": "pvp\\-split\\-slider\\-number"
+  },
+  {
+   "id": "pvp-room-map-unknown-said",
+   "what": "a room on a map this Client does not have says it has no time limit and takes nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (map.arena.empty()) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp\\-room\\-map\\-unknown"
+  },
+  {
+   "id": "pvp-pause-map-of-another",
+   "what": "the pause names the arena as the first expedition that begins there, not the one played",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "        if (map.id == played) return map.name;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause names the arena*",
+   "expect": "pvp\\-pause\\-map\\-played"
+  },
+  {
+   "id": "pvp-lobby-row-map-unsaid",
+   "what": "the list never says a room's map",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "map.empty() ? std::string(\"—\") : map;",
+   "replace": "std::string(\"—\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp\\-lobby\\-row\\-map"
+  },
+  {
+   "id": "mc-shop-page-prev-next",
+   "what": "the shop's ◀ goes to the next page",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "pages, id == \"pvp.offer_next\")",
+   "replace": "pages, true)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "mc-shop-page-prev"
   }
  ]
 }

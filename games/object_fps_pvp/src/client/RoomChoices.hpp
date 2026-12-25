@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -23,7 +24,8 @@ namespace object_fps_pvp::client {
 // which is all that tells it from the others.
 [[nodiscard]] std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, std::size_t at);
 
-// The next index of count, or the one before, round.
-[[nodiscard]] std::size_t Turned(std::size_t at, std::size_t count, bool next);
+// An arena in the player's words: the name of the expedition played when it begins there, else that of the first one that
+// does; empty: no name for the player.
+[[nodiscard]] std::string ArenaName(const std::vector<ExpeditionChoice>& maps, std::string_view played, std::string_view arena);
 
 } // namespace object_fps_pvp::client

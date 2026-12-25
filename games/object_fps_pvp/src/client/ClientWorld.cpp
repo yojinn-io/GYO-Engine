@@ -3158,12 +3158,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     origin.extraction = HasExtraction(*options.content->game, played);
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
-    // The arena played, in the player's words: the name of the expedition on its first leg, further on that of the one that
-    // begins on it; none: no name for the player.
-    std::string here;
-    for (const ExpeditionChoice& choice : maps) {
-        if (!choice.name.empty() && choice.arena == options.content->game->arenas[played].id) here = choice.name;
-    }
+    const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
     setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);

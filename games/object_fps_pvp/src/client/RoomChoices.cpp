@@ -46,6 +46,14 @@ std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, const std::
     return maps[at].name.empty() ? std::to_string(at + 1) + " / " + std::to_string(maps.size()) : maps[at].name;
 }
 
-std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }
+std::string ArenaName(const std::vector<ExpeditionChoice>& maps, const std::string_view played, const std::string_view arena) {
+    std::string name;
+    for (const ExpeditionChoice& map : maps) {
+        if (map.arena != arena || map.name.empty()) continue;
+        if (map.id == played) return map.name;
+        if (name.empty()) name = map.name;
+    }
+    return name;
+}
 
 } // namespace object_fps_pvp::client

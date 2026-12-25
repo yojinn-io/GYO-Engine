@@ -5581,6 +5581,27 @@ TEST_CASE("client: lobby: the rooms are found by their number as it is typed; N 
     CHECK(setup->Screen().room == 481'940);
 }
 
+TEST_CASE("client: lobby: a room's map is named in the list and beside it; one this Client does not have is not, nor said what it is played with") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OfferRooms({{.id = 5, .map = "trip"}, {.id = 6, .map = "elsewhere"}});
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return ListLine(setup, 0, "rooms", "number") == "5"; }));
+    CHECK_MESSAGE(ListLine(setup, 0, "rooms", "map") == "旅", "[pvp-lobby-row-map] " << ListLine(setup, 0, "rooms", "map"));
+    CHECK_MESSAGE(ListLine(setup, 1, "rooms", "map") == "—", "[pvp-lobby-row-map] " << ListLine(setup, 1, "rooms", "map"));
+    CHECK_MESSAGE((setup.Binding("picked_map") == "旅" && PageBinding(setup, "lobby", "has_picked_map") == "true"), "[pvp-lobby-picked-map]");
+    setup.Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(PageBinding(setup, "lobby", "has_picked_map") == "false", "[pvp-lobby-picked-map] " << setup.Binding("picked_map"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Binding("aim").empty(); }));
+    for (const char* unknown : {"aim", "weapon", "pack"}) {
+        CHECK_MESSAGE(setup.Binding(unknown) == "—", "[pvp-room-map-unknown] " << unknown << ": " << setup.Binding(unknown));
+    }
+}
+
 TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked; Esc goes back to the menu") {
     TempDirectory directory;
     FakeGateway gateway;
@@ -10695,7 +10716,7 @@ TEST_CASE("client: merchant: one the data does not have says so in its talk; its
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
     CHECK_MESSAGE(OffersShown(setup).empty(), "[mc-shop-unknown-merchant] nothing listed: " << OffersShown(setup));
-    PressOn(setup, "shop");
+    ClickAt(setup, ElementCentre(setup, "offer"));
     CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
 }
 
@@ -10745,22 +10766,22 @@ TEST_CASE("client: merchant: a click on an offer picks it, and so do the arrows;
     CHECK_MESSAGE(OffersShown(setup) == "1, [2], 3", "[mc-shop-arrow] " << OffersShown(setup));
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(NailsCarried(stage.path) != "3", "[mc-shop-enter] Enter on an offer gives it");
+    CHECK_MESSAGE(NailsCarried(stage.path) == "5", "[mc-shop-enter] Enter on an offer gives it, onto the 3: " << NailsCarried(stage.path));
     setup.Press(I::KeyCode::ArrowUp);
     CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-arrow] " << OffersShown(setup));
 }
 
 TEST_CASE("client: merchant: more offers than a page's three are on the next page, whose offers are picked and given") {
     const auto game = ShippedContent();
-    MerchantShopStage stage(game, MerchantOf(*game, 5));
+    MerchantShopStage stage(game, MerchantOf(*game, 7));
     Setup& setup = *stage.setup;
     CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page] " << OffersShown(setup));
-    CHECK_MESSAGE(setup.Binding("offer_pages") == "1 / 2", "[mc-shop-page] " << setup.Binding("offer_pages"));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "1 / 3", "[mc-shop-page] " << setup.Binding("offer_pages"));
     ClickAt(setup, ElementCentre(setup, "offer_next"));
-    CHECK_MESSAGE(OffersShown(setup) == "[4], 5", "[mc-shop-page-next] " << OffersShown(setup));
-    CHECK_MESSAGE(setup.Binding("offer_pages") == "2 / 2", "[mc-shop-page-next] " << setup.Binding("offer_pages"));
+    CHECK_MESSAGE(OffersShown(setup) == "[4], 5, 6", "[mc-shop-page-next] " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "2 / 3", "[mc-shop-page-next] " << setup.Binding("offer_pages"));
     ClickAt(setup, ElementCentre(setup, "offer_row_1"));
-    CHECK_MESSAGE(OffersShown(setup) == "4, [5]", "[mc-shop-page-click] " << OffersShown(setup));
+    CHECK_MESSAGE(OffersShown(setup) == "4, [5], 6", "[mc-shop-page-click] " << OffersShown(setup));
     ClickAt(setup, ElementCentre(setup, "offer"));
     CHECK_MESSAGE(NailsCarried(stage.path) == "5", "[mc-shop-page-click] " << NailsCarried(stage.path));
     ClickAt(setup, ElementCentre(setup, "offer_prev"));
@@ -12890,6 +12911,24 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-home-leave]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-extract-home-leave] " << setup.Screen().status);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-extract-home-leave] the save untouched");
+}
+
+TEST_CASE("client: rooms: the pause names the arena as the expedition played does, not as another that begins there") {
+    auto content = std::make_shared<PW::GameContent>(*TwoExpeditions());
+    content->expeditions[1].legs = content->expeditions[0].legs;
+    for (const char* name : {"旅", "固定"}) {
+        TempDirectory directory;
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+        setup.Load();
+        for (int i = 0; i < 2 && setup.Binding("map") != name; ++i) ClickAt(setup, ElementCentre(setup, "map_next"));
+        REQUIRE(setup.Binding("map") == name);
+        ClickAt(setup, ElementCentre(setup, "start"));
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+        PlaySolo(setup);
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+        CHECK_MESSAGE(setup.Binding("note") == name, "[pvp-pause-map-played] " << setup.Binding("note"));
+    }
 }
 
 // ---- The rooms, the title, the loading page and the pause (pvp-lobby-screens declaration 2.3, 2.4)

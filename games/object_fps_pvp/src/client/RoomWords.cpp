@@ -47,6 +47,11 @@ void ShowMap(const ExpeditionChoice& map, const GearText& gear, GYO::Engine::Ui:
     bindings.Set("map", map.name);
     bindings.Set("has_map", !map.name.empty());
     bindings.Set("no_map", map.name.empty());
+    if (map.arena.empty()) {
+        // This Client does not have the map (ChoiceOf): what it is played for, and with, is not known.
+        for (const char* unknown : {"aim", "weapon", "pack"}) bindings.Set(unknown, std::string("—"));
+        return;
+    }
     bindings.Set("aim", MapAimText(map));
     bindings.Set("weapon", map.bringsCarried ? gear.weapon : notTaken);
     bindings.Set("pack", map.bringsCarried ? gear.pack : notTaken);

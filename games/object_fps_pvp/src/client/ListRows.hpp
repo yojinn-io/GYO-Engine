@@ -1,7 +1,7 @@
 #pragma once
 
 // A page's list shown some rows at a time, a button over each row (the lobby's rooms, a merchant's offers): the row a
-// node is the button of, and how many pages the list fills.
+// node is the button of, how many pages the list fills, and the turn from one to the next.
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/ui/UiRoot.hpp"
@@ -26,6 +26,11 @@ namespace object_fps_pvp::client {
 // At least one: an empty list is a page too.
 [[nodiscard]] constexpr std::size_t PageCount(const std::size_t items, const std::size_t rows) noexcept {
     return std::max<std::size_t>(1, (items + rows - 1) / rows);
+}
+
+// The next index of count, or the one before, round: a list's pages, and what ◀ and ▶ choose among.
+[[nodiscard]] constexpr std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) noexcept {
+    return (at + (next ? 1 : count - 1)) % count;
 }
 
 } // namespace object_fps_pvp::client
