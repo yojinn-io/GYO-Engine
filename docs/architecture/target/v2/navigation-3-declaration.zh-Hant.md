@@ -54,7 +54,7 @@
 
 - **前提**：「路要避開會開關的東西」只有 Engine 做得到，因為可走面是烘好的，作者拿到路之後沒辦法讓它改走別的地方。「誰會開門、多久」作者自己就能處理，所以不進 Engine。
 - **Engine 的詞彙只有「連接」**，沒有門、怪物。電梯口、會升降的橋、可以推倒的書櫃用同一個機制。
-- **不屬於這一批、M3 要決定的**：訓練場的靶子也有碰撞（`Targets.cpp:152`），Kiriyu 的箱子也是（`Fixtures.cpp:126`），尋路都不知道。不會動的可以寫進設定的 `solids`（第 1 批就有）；會消失再出現的可以寫成連接。
+- **不屬於這一批、M3 要決定的**：訓練場的靶子也有碰撞（`Targets.cpp:152`；打壞後碰撞還在，`:88`），Kiriyu 的箱子也是（`Fixtures.cpp:126`），尋路都不知道。它們不會動，寫進設定的 `solids` 就夠（第 1 批就有）。
 
 ## 4. 做法
 
@@ -161,7 +161,7 @@ std::optional<LinkId> NavMesh::FindLink(std::string_view name) const;
 | `plugins/recast/` | 每格可以帶一個標記；標記不同不同片；多邊形回報自己的標記 | 60 |
 | `engine/modules/navigation/` | v4 的讀取與驗證、`FindLink`、關著不走、額外代價、`crossings` | 380 |
 | `tools/voxel_map_editor/` | 設定的 `links`、標記、寫檔、提醒 | 240 |
-| `tests/common/navigation/`、`tests/voxel_map_editor/`、`tests/recast/` | 第 7.1 節 | 720 |
+| `tests/common/navigation/`、`tests/voxel_map_editor/`、`plugins/recast/tests/` | 第 7.1 節 | 720 |
 | `tests/object_fps_pvp/world/` | scene 的門和設定的比對；測試資料重烘 | 150 |
 | `games/object_fps_pvp/maps-src/pvp_arena.nav.json` | 訓練場的門 | 10 |
 | 突變清單、規格 `navigation.zh-Hant.md` | | 340 |
