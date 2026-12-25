@@ -3,6 +3,7 @@
 #include "engine/ui/UiRoot.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <cstddef>
@@ -15,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -290,12 +292,16 @@ namespace {
         }
         return {};
     };
+    const auto resolveStates = [&](const UiButtonColors& colors, UiStateColors& resolvedTo) -> UiResult<void> {
+        return resolveColors({{&colors.normal, &resolvedTo.normal},
+                              {&colors.focused, &resolvedTo.focused},
+                              {&colors.pressed, &resolvedTo.pressed},
+                              {&colors.hovered, &resolvedTo.hovered}});
+    };
     const auto resolveBackground = [&]() -> UiResult<void> {
-        const UiButtonColors& background = element.background;
-        return resolveColors({{&background.normal, &reads.background.normal},
-                              {&background.focused, &reads.background.focused},
-                              {&background.pressed, &reads.background.pressed},
-                              {&background.hovered, &reads.background.hovered}});
+        auto background = resolveStates(element.background, reads.background);
+        if (!background || !element.border) return background;
+        return resolveStates(element.border->colors, reads.border);
     };
     const auto resolveTextColor = [&]() -> UiResult<void> {
         auto color = resolveColor(element.textStyle.color);
@@ -324,6 +330,7 @@ namespace {
         auto color = resolveColor(element.color);
         if (!color) return Base::Err(std::move(color).error());
         reads.color = color.value();
+        if (element.border) resolved = resolveColors({{&element.border->color, &reads.border.normal}});
         break;
     }
     case UiElementType::Text:
@@ -600,19 +607,55 @@ void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& 
     ElementWalk<Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
 }
 
+// A border's widths on one axis in extent whole pixels. A width is at least one pixel and the same for the same number
+// written, whatever part of a pixel the element is at. Those that do not fit share extent in their proportion.
+void FitBorder(float& first, float& second, const float extent, const float scale) noexcept {
+    const auto whole = [scale](const float width) {
+        return width > 0.0F ? Math::Max(1.0F, std::round(width * scale)) : 0.0F;
+    };
+    first = whole(first);
+    second = whole(second);
+    if (first + second <= extent) return;
+    first = std::round(extent * (first / (first + second)));
+    second = extent - first;
+}
+
+// The corners' radii held in width by height: all four in one proportion so that two on an edge fit on it (CSS's
+// rule), then none reaches under the border of the side across from it (Godot's adapt_values has the same limit).
+[[nodiscard]] std::array<float, 4> FitRadius(const std::array<float, 4>& radius, const std::array<float, 4>& border,
+                                             const float width, const float height, const float scale) noexcept {
+    const auto [topLeft, topRight, bottomRight, bottomLeft] = radius;
+    // Double: the sum of two finite floats is finite.
+    double fit = static_cast<double>(scale);
+    for (const auto& [first, second, extent] :
+         {std::tuple{topLeft, topRight, width}, std::tuple{topRight, bottomRight, height},
+          std::tuple{bottomRight, bottomLeft, width}, std::tuple{bottomLeft, topLeft, height}}) {
+        const double sum = static_cast<double>(first) + static_cast<double>(second);
+        if (sum > 0.0) fit = Math::Min(fit, static_cast<double>(extent) / sum);
+    }
+    const auto [left, top, right, bottom] = border;
+    const auto held = [fit](const float written, const float across, const float down) {
+        return Math::Min(static_cast<float>(static_cast<double>(written) * fit), Math::Min(across, down));
+    };
+    return {held(topLeft, width - right, height - bottom), held(topRight, width - left, height - bottom),
+            held(bottomRight, width - left, height - top), held(bottomLeft, width - right, height - top)};
+}
+
 // What one element laid out at design, clipped to clip, adds to a layout (in pixels of fit's viewport).
 [[nodiscard]] UiEvaluatedElement Evaluated(const UiElement& element, const Math::Rect design, const Math::Rect clip,
                                            const UiCanvasFit fit, const std::size_t drawOrder,
                                            const ListPosition& position, const Kernel::EntityId node) {
+    const Math::Rect pixels = ToPixels(design, fit);
     return {
         element.id,
         element.type,
-        ToPixels(design, fit),
+        pixels,
         ToPixels(clip, fit),
         drawOrder,
         IsInteractive(element.type),
         position.index,
         node,
+        BoxShapeOf(element, SnapToPixels(pixels), fit.scale).radius,
     };
 }
 
@@ -747,6 +790,24 @@ namespace Detail {
     return element.textStyle.lineBreak.value_or(UiLineBreak::NoWrap) == UiLineBreak::WordBoundary;
 }
 
+[[nodiscard]] Math::Rect SnapToPixels(const Math::Rect pixels) noexcept {
+    const auto first = [](const float edge) { return std::ceil(edge - 0.5F); };
+    const float left = first(pixels.x);
+    const float top = first(pixels.y);
+    return {left, top, first(pixels.x + pixels.width) - left, first(pixels.y + pixels.height) - top};
+}
+
+[[nodiscard]] UiBoxShape BoxShapeOf(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
+    UiBoxShape shape;
+    if (element.border) {
+        shape.border = element.border->width;
+        FitBorder(shape.border[0], shape.border[2], rect.width, scale);
+        FitBorder(shape.border[1], shape.border[3], rect.height, scale);
+    }
+    if (element.radius) shape.radius = FitRadius(*element.radius, shape.border, rect.width, rect.height, scale);
+    return shape;
+}
+
 } // namespace Detail
 
 std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
@@ -811,6 +872,24 @@ UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) n
 bool ContainsUiPoint(Math::Rect rect, Math::Vec2 point) noexcept {
     return point.x >= rect.x && point.y >= rect.y &&
            point.x < rect.x + rect.width && point.y < rect.y + rect.height;
+}
+
+bool ContainsUiPoint(const Math::Rect rect, const std::array<float, 4>& radius, const Math::Vec2 point) noexcept {
+    if (!ContainsUiPoint(rect, point)) return false;
+    const float left = point.x - rect.x;
+    const float top = point.y - rect.y;
+    const float right = rect.x + rect.width - point.x;
+    const float bottom = rect.y + rect.height - point.y;
+    // Each corner on its own: the corner nearest the point need not be the one that cuts it off, as a radius may be
+    // longer than half a side (Bevy's contains_point takes the nearest, its radii being at most half).
+    const auto cutOff = [](const float r, const float across, const float down) {
+        if (across >= r || down >= r) return false;
+        const float x = r - across;
+        const float y = r - down;
+        return x * x + y * y > r * r;
+    };
+    return !cutOff(radius[0], left, top) && !cutOff(radius[1], right, top) && !cutOff(radius[2], right, bottom) &&
+           !cutOff(radius[3], left, bottom);
 }
 
 Math::Vec2 AlignUiText(

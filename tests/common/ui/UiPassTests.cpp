@@ -94,9 +94,9 @@ TEST_CASE("ui_render: an image whose picture is not loaded is skipped; nothing t
     U::ExtractedUiRoot root;
     root.camera = 1;
     root.drawList.commands.push_back(Ui::UiImageDraw{{0, 0, 10, 10}, {0, 0, 1, 1}, "pic", Ui::UiColor{}, Ui::kNoClip});
-    root.images.push_back(R::TextureId{});
+    root.images.push_back(U::UiPicture{});
     CHECK_MESSAGE(!U::QueueUi(CameraOn(1, 0, 0, 100, 100), {root}, OnePage()).has_value(), "[ui-image-wait]");
-    root.images[0] = R::TextureId{3};
+    root.images[0] = U::UiPicture{R::TextureId{3}, {8.0F, 8.0F}};
     const auto pass = U::QueueUi(CameraOn(1, 0, 0, 100, 100), {root}, OnePage());
     REQUIRE(pass);
     CHECK(pass->draws.size() == 1);
