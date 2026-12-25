@@ -1,9 +1,10 @@
 #pragma once
 
-// The own player's inventory page (inventory-i4-ui declaration 4): Tab while playing opens it (GamePage::Inventory), E at
-// a loot chest or a corpse too (loot-tables declaration, section 0: what lies in it shows as the search reveals it),
-// Tab or Esc closes it, and so do the own player's death and departure; the world goes on meanwhile (a single player's
-// too) and the page's box has the pointer, so no game input is read (the player stands still: Q3 B).
+// The own player's inventory page (inventory-i4-ui declaration 4): Tab while playing opens it (GamePage::Inventory) at
+// one's own alone, E at a loot chest, a corpse or a container on the ground at that too (loot-tables declaration, section
+// 0: what lies in it shows as the search reveals it), Tab or Esc closes it, and so do the own player's death and
+// departure and what was opened gone; the world goes on meanwhile (a single player's too) and the page's box has the
+// pointer, so no game input is read (the player stands still: Q3 B).
 //
 // The page shows the own player's tree as the Sim (or Solo) World has it (InventorySnapshot, in the picture): its own
 // slots, the containers it wears (each a region, as deep as its tree goes), and the holder it searches with what is
@@ -47,11 +48,31 @@ namespace object_fps_pvp::client {
 // World) shows those; a Client's Sim World has only what the Match sent it, which is what was revealed (or put in).
 [[nodiscard]] InventorySnapshot InventoryOf(K::World& world);
 
-// Frame World: the inventory as of the last picture (ApplySnapshot puts it).
+// Frame World: the inventory as of the last picture (ApplySnapshot puts it). gone: what was opened (Opened) is no longer
+// searched; the inventory is then the last one with it, so that the page never changes into another before it closes.
 struct ShownInventory final {
     static constexpr bool kInSummary = false;
     InventorySnapshot inventory;
+    bool gone = false;
 };
+
+// Frame World: what the player opened (0: the inventory page is one's own alone). E writes what it was pressed at, Tab 0,
+// and the page left forgets it. Not what the Match has searched: that stays after all is found (for what is dragged out of
+// it), so a holder closed long ago would open again.
+struct Opened final {
+    static constexpr bool kInSummary = false;
+    GYO::Kernel::EntityId target = 0;
+};
+// Whether the inventory has the target searched and what is in it.
+[[nodiscard]] inline bool Searches(const InventorySnapshot& inventory, const GYO::Kernel::EntityId target) noexcept {
+    return target != 0 && inventory.searching.holder == target && !inventory.searched.empty();
+}
+// The inventory without what is searched.
+inline void HideSearched(InventorySnapshot& inventory) {
+    inventory.searching = {};
+    inventory.searched.clear();
+    inventory.corpse = inventory.chest = false;
+}
 
 // Frame World: the types (in every screen, with the other Frame types) and the pages' Systems (the game screen).
 void RegisterInventoryTypes(O::WorldSetup& setup);
