@@ -4118,11 +4118,18 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         return seen_;
     }
-    // The open room of another user the lobby lists (and the user can join).
-    void OfferRoom(const std::uint64_t id) {
+    // An open room of another user (user 9, "KAI") the lobby lists and the user can join: its map and its players of 4.
+    struct Offered final {
+        std::uint64_t id = 0;
+        int players = 2;
+        std::string map = "pvp_corners_v1";
+    };
+    // The rooms of others, in the order listed.
+    void OfferRooms(std::vector<Offered> rooms) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        other_ = id;
+        offered_ = std::move(rooms);
     }
+    void OfferRoom(const std::uint64_t id) { OfferRooms({Offered{.id = id}}); }
     // Calls of method to target are held (not answered) until released: a call in flight while the player acts.
     // Held() counts the calls that came while held.
     void Hold(std::string method, std::string target) {
@@ -4183,11 +4190,12 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         owner_ = 9;
     }
-    [[nodiscard]] int StartsAsked() {
+    [[nodiscard]] int Asked(const std::string& method, const std::string& target) {
         int asked = 0;
-        for (const Seen& seen : Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/start" ? 1 : 0;
+        for (const Seen& seen : Requests()) asked += seen.method == method && seen.target == target ? 1 : 0;
         return asked;
     }
+    [[nodiscard]] int StartsAsked() { return Asked("POST", "/v1/rooms/3/start"); }
     // The next read of the rooms answers 401 session_expired (once).
     void ExpireSession() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -4209,6 +4217,11 @@ private:
         return "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
                "\r\n\r\n" + body;
     }
+    // The members a room of the list and a room read have in common.
+    static std::string OfferedJson(const Offered& room, const int players) {
+        return "\"id\":" + std::to_string(room.id) + ",\"team_rules\":\"survival\",\"map\":\"" + room.map + "\",\"players\":" + std::to_string(players) +
+               ",\"capacity\":4,\"state\":\"open\"";
+    }
     std::string RoomJson(const bool withConnect) const {
         const std::string other = owner_ == 7 ? std::string() : "{\"userId\":" + std::to_string(owner_) + ",\"ready\":true},";
         std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
@@ -4227,7 +4240,7 @@ private:
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
-            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
+            for (const Offered& room : offered_) rooms += (rooms.empty() ? "{" : ",{") + OfferedJson(room, room.players) + "}";
             return {200, "{\"rooms\":[" + rooms + "]}"};
         }
         if (method == "POST" && target == "/v1/rooms") {
@@ -4241,11 +4254,12 @@ private:
             map_ = field("map");
             return {200, RoomJson(false)};
         }
-        if (method == "POST" && target == "/v1/rooms/" + std::to_string(other_) + "/join" && other_ != 0) {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
-        }
-        if (target == "/v1/rooms/" + std::to_string(other_) && other_ != 0 && method == "GET") {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
+        for (const Offered& room : offered_) {
+            const std::string path = "/v1/rooms/" + std::to_string(room.id);
+            const bool join = method == "POST" && target == path + "/join";
+            if (!join && !(method == "GET" && target == path)) continue;
+            const std::string members = "{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":false}";
+            return {200, "{" + OfferedJson(room, room.players + 1) + ",\"owner\":9,\"members\":[" + (join ? std::string() : members) + "]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
             if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
@@ -4313,7 +4327,7 @@ private:
     std::thread thread_;
     std::mutex mutex_;
     std::vector<Seen> seen_;
-    std::uint64_t other_ = 0;
+    std::vector<Offered> offered_;
     bool expire_ = false;
     bool ended_ = false;
     int sessions_ = 0;
@@ -4329,6 +4343,15 @@ private:
     std::uint64_t owner_ = 7;
 };
 
+// The root whose canvas is shown, or 0.
+K::EntityId PageShown(Setup& setup, const std::string_view canvas) {
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
+        if (state != nullptr && state->shown && state->spawnedCanvas == canvas) return id;
+    }
+    return 0;
+}
+
 bool Asked(FakeGateway& gateway, const std::string& method, const std::string& target) {
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (seen.method == method && seen.target == target) return true;
@@ -4336,15 +4359,25 @@ bool Asked(FakeGateway& gateway, const std::string& method, const std::string& t
     return false;
 }
 
-std::string ListLine(Setup& setup, const std::size_t row, const std::string_view id = "rooms") {
+// A field of a list's row (a string; empty: no such row).
+std::string ListLine(Setup& setup, const std::size_t row, const std::string_view id, const std::string_view field = "line") {
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
     if (bindings == nullptr) return {};
     const auto* value = bindings->Find(id);
     const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
     if (list == nullptr || row >= list->items.size()) return {};
-    const auto found = list->items[row].fields.find("line");
+    const auto found = list->items[row].fields.find(field);
     const auto* text = found != list->items[row].fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
     return text != nullptr ? *text : std::string();
+}
+
+// The lobby's page "create", shown (N, let go again). Its focus is on 作成; Tab goes on to the map's ◀ and ▶, the rules'
+// ◀ and ▶, 戻る.
+void OpenCreate(Setup& setup) {
+    setup.Next().keys.push_back(Key(I::KeyCode::N));
+    setup.Frames(1);
+    setup.Next().keys.push_back(Key(I::KeyCode::N, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, "create") != 0; }), "[pvp-lobby-create-page]");
 }
 
 } // namespace
@@ -4454,8 +4487,8 @@ TEST_CASE("client: name: the lobby signs in with the start's name; the room show
     const FakeGateway::Seen first = gateway.Requests().front();
     REQUIRE(first.target == "/v1/session");
     CHECK_MESSAGE(first.body.find("\"name\":\"テスト 名前\"") != std::string::npos, "[pvp-gw-session-name] " << first.body);
-    // Make a room (the sixth of the focus order: join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    // Make a room.
+    OpenCreate(setup);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
     setup.Load();
@@ -4481,12 +4514,13 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
     CHECK((*device)->size() == 64);
-    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    // Make a room on the second map: the map's ▶.
+    OpenCreate(setup);
+    for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
-    REQUIRE(setup.Binding("map") == "マップ: " + picked.id);
-    setup.Press(I::KeyCode::Tab);
+    REQUIRE(setup.Binding("map") == picked.id);
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-create] " << setup.Binding("status"));
     CHECK(setup.Screen().room == 3);
@@ -4586,17 +4620,19 @@ TEST_CASE("client: the lobby's rules button goes round the installed team rules;
     FakeGateway gateway;
     Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeamRules());
     setup.Load();
-    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 生存"; }));
-    CHECK(setup.Binding("map") == "マップ: 旅");
-    // The rules button (the fourth of the focus order): the next team rule (team_rules.json's order), then the first again.
-    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "生存"; }));
+    CHECK(setup.Binding("map") == "旅");
+    // The rules' ▶ (Tab from 作成: the map's ◀ and ▶, the rules' ◀ and ▶): the next team rule (team_rules.json's order),
+    // then the first again.
+    OpenCreate(setup);
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(setup.Binding("map") == "旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
     setup.Press(I::KeyCode::Enter);
-    // The map (fifth), then create (sixth): the room is made with the team rule shown.
+    // 戻る, then 作成: the room is made with the team rule shown.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
@@ -4615,12 +4651,13 @@ TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by
     FakeGateway gateway;
     Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
     setup.Load();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
-    // The map (the fifth of the focus order), then create.
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    // The map's ▶, then 作成.
+    OpenCreate(setup);
+    for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(setup.Binding("map") == "固定", "[pvp-exp-name] " << setup.Binding("map"));
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
     bool made = false;
@@ -4649,7 +4686,7 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
         gateway.OfferRoom(5);
         Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
         setup.Load();
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0).find("#5") != std::string::npos; }), "[pvp-gw-list] " << setup.Binding("notice"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0, "rooms", "number") == "5"; }), "[pvp-gw-list] " << setup.Binding("notice"));
         gateway.ExpireSession();
         // Within a few lists the session is opened again (a second POST /v1/session) and the list goes on.
         REQUIRE_MESSAGE(FramesUntil(setup, [&] {
@@ -4663,7 +4700,7 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
                           return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer t2";
                       }),
                       "[pvp-gw-reopen] the list is asked again with the new token");
-        // Join: the first button.
+        // Join: Enter on the first row.
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-join] " << setup.Binding("status"));
         CHECK(setup.Screen().room == 5);
@@ -5303,6 +5340,217 @@ void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
 }
 
 } // namespace
+
+// ---- The lobby (pvp-lobby-screens declaration 2.1, 2.2, 6)
+
+namespace {
+
+using Offered = FakeGateway::Offered;
+
+// The lobby in front of a Gateway that lists these rooms, once it shows them.
+std::unique_ptr<Setup> LobbyWith(FakeGateway& gateway, const TempDirectory& directory, std::vector<Offered> rooms) {
+    const std::string first = PC::RoomNumberText(rooms.front().id);
+    gateway.OfferRooms(std::move(rooms));
+    auto setup = std::make_unique<Setup>(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup->Load();
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ListLine(*setup, 0, "rooms", "number") == first; }), setup->Binding("notice"));
+    return setup;
+}
+
+// The numbers of the rows shown, joined by ", ", the row picked in brackets.
+std::string RowsShown(Setup& setup) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    REQUIRE(bindings != nullptr);
+    std::string out;
+    for (const GYO::Engine::Ui::UiListItem& row : std::get<GYO::Engine::Ui::UiList>(*bindings->Find("rooms")).items) {
+        const std::string number = std::get<std::string>(row.fields.at("number"));
+        out += (out.empty() ? "" : ", ") + (std::get<bool>(row.fields.at("picked")) ? "[" + number + "]" : number);
+    }
+    return out;
+}
+
+void Type(Setup& setup, const std::string& text) {
+    setup.Next().committed.push_back({text, {}});
+    setup.Frames(1);
+}
+void Tap(Setup& setup, const I::KeyCode code) {
+    setup.Press(code);
+    setup.Next().keys.push_back(Key(code, I::ButtonState::Released));
+    setup.Frames(1);
+}
+
+const std::vector<Offered> kSevenRooms{{100'001}, {100'002}, {100'003}, {100'004}, {100'005}, {100'006}, {100'007}};
+
+} // namespace
+
+TEST_CASE("client: lobby: a room's number is read in two groups of three; one of another length as it is") {
+    CHECK_MESSAGE(PC::RoomNumberText(481'603) == "481 603", "[pvp-lobby-number]");
+    CHECK_MESSAGE(PC::RoomNumberText(5) == "5", "[pvp-lobby-number]");
+    CHECK_MESSAGE(PC::RoomNumberText(1'234'567) == "1234567", "[pvp-lobby-number]");
+}
+
+TEST_CASE("client: lobby: the arrows and a click pick a room, which stays picked as the list changes; the picked room's owner is shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{200'001}, {200'002}, {200'003}});
+    CHECK_MESSAGE(RowsShown(*setup) == "[200 001], 200 002, 200 003", "[pvp-lobby-pick-first] " << RowsShown(*setup));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Binding("picked_owner") == "KAI"; }), "[pvp-lobby-owner] " << setup->Binding("picked_owner"));
+    setup->Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(RowsShown(*setup) == "200 001, [200 002], 200 003", "[pvp-lobby-pick-arrow] " << RowsShown(*setup));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms/200002"); }), "[pvp-lobby-owner] the room picked is read");
+    ClickAt(*setup, ElementCentre(*setup, "row_2"));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 001, 200 002, [200 003]", "[pvp-lobby-pick-click] " << RowsShown(*setup));
+    CHECK_MESSAGE(gateway.Asked("POST", "/v1/rooms/200003/join") == 0, "[pvp-lobby-pick-click] a click only picks");
+    // A room gone and one made with a smaller number: the others keep their order, the new one is last, the pick stays.
+    gateway.OfferRooms({{100'009}, {200'002}, {200'003}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "200 002, [200 003], 100 009"; }), "[pvp-lobby-pick-kept] " << RowsShown(*setup));
+    // A click on the row that has the focus already (the third since the click above) picks the room it shows now.
+    ClickAt(*setup, ElementCentre(*setup, "row_2"));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 002, 200 003, [100 009]", "[pvp-lobby-pick-same-row] " << RowsShown(*setup));
+    // The picked one gone: the first of the page.
+    gateway.OfferRooms({{200'002}, {200'003}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "[200 002], 200 003"; }), "[pvp-lobby-pick-gone] " << RowsShown(*setup));
+}
+
+TEST_CASE("client: lobby: more rooms than a page's five are on the next page; the room picked is one shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, kSevenRooms);
+    CHECK_MESSAGE(RowsShown(*setup) == "[100 001], 100 002, 100 003, 100 004, 100 005", "[pvp-lobby-page] " << RowsShown(*setup));
+    CHECK_MESSAGE(setup->Binding("pages") == "1 / 2", "[pvp-lobby-page] " << setup->Binding("pages"));
+    ClickAt(*setup, ElementCentre(*setup, "page_next"));
+    CHECK_MESSAGE(RowsShown(*setup) == "[100 006], 100 007", "[pvp-lobby-page-next] " << RowsShown(*setup));
+    ClickAt(*setup, ElementCentre(*setup, "page_next"));
+    CHECK_MESSAGE(setup->Binding("pages") == "1 / 2", "[pvp-lobby-page-round] " << setup->Binding("pages"));
+    // The rooms of the second page gone: the page there is.
+    ClickAt(*setup, ElementCentre(*setup, "page_prev"));
+    REQUIRE(setup->Binding("pages") == "2 / 2");
+    gateway.OfferRooms({{100'001}, {100'002}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "[100 001], 100 002"; }), "[pvp-lobby-page-gone] " << RowsShown(*setup));
+}
+
+TEST_CASE("client: lobby: the rooms are found by their number as it is typed; R and N typed there are no commands; the page create gives the lobby back as it was") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{481'603}, {520'177}, {481'940}, {733'940}});
+    ClickAt(*setup, ElementCentre(*setup, "search"));
+    // An input method's full width digits and the space of a number copied are digits; a letter is not.
+    Type(*setup, "４８n");
+    CHECK_MESSAGE(RowsShown(*setup) == "[481 603], 481 940", "[pvp-lobby-search] " << RowsShown(*setup));
+    Tap(*setup, I::KeyCode::N);
+    CHECK_MESSAGE(PageShown(*setup, "create") == 0, "[pvp-lobby-keys-typing] N typed in the number opened the page create");
+    Type(*setup, "1 9");
+    CHECK_MESSAGE(RowsShown(*setup) == "[481 940]", "[pvp-lobby-search] " << RowsShown(*setup));
+    Type(*setup, "9");
+    CHECK_MESSAGE(RowsShown(*setup).empty(), "[pvp-lobby-search] " << RowsShown(*setup));
+    CHECK_MESSAGE(setup->Binding("empty") == "その番号の部屋はありません", "[pvp-lobby-search-none] " << setup->Binding("empty"));
+    setup->Press(I::KeyCode::Backspace);
+    setup->Press(I::KeyCode::Backspace);
+    // Left without Enter, the number typed stays; another room of it is picked.
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
+    setup->Frames(1);
+    CHECK_MESSAGE(setup->Binding("search") == "481", "[pvp-lobby-search-kept] " << setup->Binding("search"));
+    REQUIRE(RowsShown(*setup) == "481 603, [481 940]");
+    // The page create and back (Esc): the number and the room picked are as they were.
+    OpenCreate(*setup);
+    Tap(*setup, I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PageShown(*setup, "create") == 0; }), "[pvp-lobby-create-esc]");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    CHECK_MESSAGE(setup->Binding("search") == "481", "[pvp-lobby-create-back] " << setup->Binding("search"));
+    CHECK_MESSAGE(RowsShown(*setup) == "481 603, [481 940]", "[pvp-lobby-create-back] " << RowsShown(*setup));
+    // Its keys are the lobby's again: Enter on the row joins the room picked; Esc would leave.
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }), "[pvp-lobby-create-back] " << setup->Binding("status"));
+    CHECK(setup->Screen().room == 481'940);
+}
+
+TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked; Esc goes back to the menu") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
+    CHECK_MESSAGE(setup->Binding("counts") == "部屋 2・参加できる 1", "[pvp-lobby-counts] " << setup->Binding("counts"));
+    CHECK_MESSAGE(setup->Binding("picked_state") == "満員です", "[pvp-lobby-full] " << setup->Binding("picked_state"));
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup->Binding("status") == "部屋が満員です", "[pvp-lobby-full] " << setup->Binding("status"));
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    setup->Frames(30);
+    CHECK_MESSAGE(gateway.Asked("POST", "/v1/rooms/300001/join") == 0, "[pvp-lobby-full] the Gateway was asked");
+    Tap(*setup, I::KeyCode::Escape);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[pvp-lobby-esc]");
+}
+
+TEST_CASE("client: lobby: R reads the list again at once") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{400'001}});
+    // Just after a list was asked for, the next is a second (60 frames) away.
+    const int before = gateway.Asked("GET", "/v1/rooms");
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.Asked("GET", "/v1/rooms") > before; }));
+    const int asked = gateway.Asked("GET", "/v1/rooms");
+    setup->Press(I::KeyCode::R);
+    bool again = false;
+    for (int i = 0; i < 40 && !again; ++i) {
+        setup->Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        again = gateway.Asked("GET", "/v1/rooms") > asked;
+    }
+    CHECK_MESSAGE(again, "[pvp-lobby-refresh]");
+}
+
+TEST_CASE("client: lobby: on 16:9, 16:10 and 21:9 its ground and its bar reach the window's edges, its content is in the middle, its buttons are inside and apart") {
+    namespace Ui = GYO::Engine::Ui;
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, kSevenRooms);
+    // The elements a page lays out, by id, in the window's pixels.
+    const auto boxes = [&](const K::EntityId page) {
+        std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> out;
+        for (const K::EntityId entity : setup->Client().Entities()) {
+            const auto* node = setup->Client().Get<Ui::UiNode>(entity);
+            const auto* computed = setup->Client().Get<Ui::UiComputedNode>(entity);
+            if (node == nullptr || computed == nullptr || node->root != page || !computed->shown || node->listItem) continue;
+            const bool pressed = node->element->type == Ui::UiElementType::Button || node->element->type == Ui::UiElementType::TextField;
+            out[node->element->id] = {computed->boundsPixels, pressed};
+        }
+        return out;
+    };
+    const auto same = [](const float a, const float b) { return std::abs(a - b) < 1.0F; };
+    const auto check = [&](const std::string_view canvas, const std::string_view bar, const std::string_view content, const GYO::Engine::Math::Vec2 size) {
+        INFO(canvas << " at " << size.x << " x " << size.y);
+        const auto shown = boxes(PageShown(*setup, canvas));
+        const GYO::Engine::Math::Rect ground = shown.at(std::string(bar)).first;
+        CHECK_MESSAGE((same(ground.x, 0.0F) && same(ground.width, size.x) && same(ground.y + ground.height, size.y)), "[pvp-lobby-bar-edges]");
+        const GYO::Engine::Math::Rect middle = shown.at(std::string(content)).first;
+        CHECK_MESSAGE(same(middle.x + middle.width * 0.5F, size.x * 0.5F), "[pvp-lobby-middle]");
+        std::vector<std::pair<std::string, GYO::Engine::Math::Rect>> buttons;
+        for (const auto& [id, box] : shown) {
+            if (box.second) buttons.emplace_back(id, box.first);
+        }
+        for (std::size_t i = 0; i < buttons.size(); ++i) {
+            const auto& [id, a] = buttons[i];
+            CHECK_MESSAGE((a.x >= 0.0F && a.y >= 0.0F && a.x + a.width <= size.x && a.y + a.height <= size.y), "[pvp-lobby-inside] " << id);
+            for (std::size_t j = i + 1; j < buttons.size(); ++j) {
+                const auto& [other, b] = buttons[j];
+                const bool over = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+                CHECK_MESSAGE(!over, "[pvp-lobby-apart] " << id << " and " << other);
+            }
+        }
+    };
+    const std::array<GYO::Engine::Math::Vec2, 3> sizes{{{1280.0F, 720.0F}, {1280.0F, 800.0F}, {1720.0F, 720.0F}}};
+    const auto resize = [&](const GYO::Engine::Math::Vec2 size) {
+        setup->Next().sizes.push_back(W::WindowResized{{static_cast<int>(size.x), static_cast<int>(size.y)}, 1.0F, {}});
+        setup->Frames(3);
+    };
+    for (const GYO::Engine::Math::Vec2 size : sizes) {
+        resize(size);
+        check("lobby", "lobby_bar", "lobby_stage", size);
+    }
+    OpenCreate(*setup);
+    for (const GYO::Engine::Math::Vec2 size : sizes) {
+        resize(size);
+        check("create", "create_bar", "create_page", size);
+    }
+}
 
 TEST_CASE("client: the pause comes when the window loses its focus; its box keeps the pointer until 続ける, then Tab opens the inventory") {
     Setup setup;
@@ -7158,7 +7406,7 @@ struct NetworkClient final {
         }
         return {};
     }
-    std::vector<std::string> Lines(const std::string_view id) {
+    std::vector<std::string> Lines(const std::string_view id, const std::string_view field = "line") {
         std::vector<std::string> lines;
         for (const K::EntityId e : Frame().Entities()) {
             const auto* bindings = Frame().Get<GYO::Engine::Ui::UiBindings>(e);
@@ -7166,7 +7414,7 @@ struct NetworkClient final {
             const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
             if (list == nullptr) continue;
             for (const auto& item : list->items) {
-                const auto found = item.fields.find("line");
+                const auto found = item.fields.find(field);
                 const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
                 if (text != nullptr) lines.push_back(*text);
             }
@@ -7244,11 +7492,12 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
-    // safehouse phase 1 declaration, T); then create (the sixth).
-    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    // The page "create" (N; its focus is on 作成). The second map (the map's ▶, the second Tab): a field, whose game writes
+    // the save (the first, the training ground, does not: safehouse phase 1 declaration, T); then on to 作成.
+    Press(client, I::KeyCode::N);
+    for (int i = 0; i < 2; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
-    Press(client, I::KeyCode::Tab);
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
     REQUIRE(RunUntil(client, loaded, 20));
@@ -7322,12 +7571,12 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
                 .has_value());
-    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
+    // A makes a room (N: the page "create", its focus on 作成).
+    press(a, I::KeyCode::N);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));
-    // B joins it (the first button, the room picked: the only one).
-    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Binding("empty").empty() && !b.Lines("rooms").empty(); }, 20).has_value(), b.Binding("notice"));
+    // B joins it (Enter on the first row, the room picked: the only one).
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Binding("empty").empty() && !b.Lines("rooms", "number").empty(); }, 20).has_value(), b.Binding("notice"));
     press(b, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Screen().screen == PC::Screen::Room && b.Loaded(); }, 20).has_value(), b.Binding("status"));
     // A sees B: then A gets ready at once.

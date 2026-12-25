@@ -1935,7 +1935,7 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "                gateway->Ask(\"enter\", JoinRequest(lobby.picked, RandomHex(16)));",
+   "find": "    Enter(lobby, gateway, JoinRequest(room->id, RandomHex(16)));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room*",
@@ -3462,7 +3462,7 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "            lobby.teamRules = (lobby.teamRules + 1) % lobby.choices.teamRules.size();\n",
+   "find": "            lobby.teamRules = Turned(lobby.teamRules, lobby.choices.teamRules.size(), id == \"pvp.team_rules_next\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the lobby's rules button*",
@@ -7286,8 +7286,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "bindings.Set(\"record\", RecordText(ReadSave(savePath)));",
-   "replace": "bindings.Set(\"record\", RecordText(ReadSave(std::string())));",
+   "find": "state.record = RecordText(ReadSave(savePath));",
+   "replace": "state.record = RecordText(ReadSave(std::string()));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-shown"
@@ -7299,8 +7299,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "        gateway->Ask(\"list\", ListRoomsRequest());\n",
-   "replace": "        gateway->Ask(\"list\", ListRoomsRequest());\n        gateway->Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
+   "find": "        gateway.Ask(\"list\", ListRoomsRequest());\n",
+   "replace": "        gateway.Ask(\"list\", ListRoomsRequest());\n        gateway.Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-local"
@@ -8993,8 +8993,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].name);",
-   "replace": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].id);",
+   "find": "bindings.Set(\"map\", map.name);",
+   "replace": "bindings.Set(\"map\", map.id);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: a room's map*",
    "expect": "pvp-exp-name"
@@ -20289,6 +20289,226 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the hitbox coverage of a known surface*",
    "expect": "pvp\\-hitbox\\-measure"
+  },
+  {
+   "id": "pvp-lobby-pick-not-kept",
+   "what": "the room picked is not found again in a new list: the first of the page is picked",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (at != found.end()) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-kept"
+  },
+  {
+   "id": "pvp-lobby-rows-move",
+   "what": "the rooms are shown in the order of each new list: a row moves from under the pointer",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    std::ranges::stable_sort(listed, {}, placeBefore);\n",
+   "replace": "    static_cast<void>(placeBefore);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-kept"
+  },
+  {
+   "id": "pvp-lobby-arrow-ignored",
+   "what": "the room picked does not follow the focus",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (focusedRow && focusedRow != lobby.focusedRow) PickRow(lobby, *focusedRow);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-arrow"
+  },
+  {
+   "id": "pvp-lobby-click-ignored",
+   "what": "a click on the row that has the focus does not pick the room it shows",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            else if (const auto row = RowOf(*page, action->node)) PickRow(lobby, *row);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-same\\-row"
+  },
+  {
+   "id": "pvp-lobby-owner-not-shown",
+   "what": "the picked room's owner is not shown",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "lobby.detailOf == room->id ? lobby.owner : std::string(\"—\")",
+   "replace": "std::string(\"—\")",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-owner"
+  },
+  {
+   "id": "pvp-lobby-page-not-turned",
+   "what": "the pages' buttons do nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            TurnPage(lobby, id == \"pvp.page_next\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: more rooms than a page*",
+   "expect": "pvp\\-lobby\\-page\\-next"
+  },
+  {
+   "id": "pvp-lobby-search-on-enter",
+   "what": "the rooms are found only once Enter is pressed, not as the number is typed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        SearchFor(lobby, edit.text);\n",
+   "replace": "        static_cast<void>(edit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-search"
+  },
+  {
+   "id": "pvp-lobby-search-half-width",
+   "what": "the full width digits of an input method are dropped",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            if (digit >= 0 && digit <= 9) digits.push_back(static_cast<char>('0' + digit));\n",
+   "replace": "            static_cast<void>(digit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-search"
+  },
+  {
+   "id": "pvp-lobby-keys-while-typing",
+   "what": "R and N are commands while the number is typed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (!editing && !lobby.creating) {\n",
+   "replace": "    if (!lobby.creating) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-keys\\-typing"
+  },
+  {
+   "id": "pvp-lobby-create-keeps-input",
+   "what": "the lobby takes no input after the page create is closed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    page.acceptsInput = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-create\\-back"
+  },
+  {
+   "id": "pvp-lobby-full-asked",
+   "what": "a full room is asked for",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (Full(*room)) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a full room is not joined*",
+   "expect": "pvp\\-lobby\\-full"
+  },
+  {
+   "id": "pvp-lobby-refresh-ignored",
+   "what": "R does not read the list again",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        if (keys->JustPressed(I::KeyCode::R)) lobby.listed.reset();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: R reads the list again*",
+   "expect": "pvp\\-lobby\\-refresh"
+  },
+  {
+   "id": "pvp-lobby-data-esc",
+   "what": "Esc does not go back to the menu",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"cancel_action\": \"pvp.back\"",
+   "replace": "\"cancel_action\": \"pvp.refresh\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a full room is not joined*",
+   "expect": "pvp\\-lobby\\-esc"
+  },
+  {
+   "id": "pvp-lobby-data-stage-left",
+   "what": "on a wide window the lobby is at the left, not in the middle",
+   "guards": [
+    "pvp-lobby-screens-declaration 6"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"id\": \"lobby_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            ",
+   "replace": "\"id\": \"lobby_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: on 16:9*",
+   "expect": "pvp\\-lobby\\-middle"
+  },
+  {
+   "id": "pvp-gw-room-id-short",
+   "what": "a room's number can have fewer than six digits",
+   "guards": [
+    "pvp-lobby-screens-declaration 5 Q1-B"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "id := firstRoomID + offset.Uint64()",
+   "replace": "id := offset.Uint64()",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/rooms/"
+   ],
+   "expect": "room\\-id\\-six\\-digits"
+  },
+  {
+   "id": "pvp-gw-room-id-taken",
+   "what": "a new room can get the number of an open one",
+   "guards": [
+    "pvp-lobby-screens-declaration 5 Q1-B"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "if _, taken := rooms[id]; !taken {",
+   "replace": "if _, taken := rooms[id]; !taken || true {",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/rooms/"
+   ],
+   "expect": "room\\-id\\-taken"
   }
  ]
 }

@@ -57,6 +57,12 @@ ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, cons
     return ExpeditionChoice{.id = std::string(expedition), .name = std::string(expedition)};
 }
 
+std::string RoomNumberText(const std::uint64_t room) {
+    std::string digits = std::to_string(room);
+    if (digits.size() == 6) digits.insert(3, " ");
+    return digits;
+}
+
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
     return name.empty() ? "Player " + std::to_string(userId) : std::string(name);
 }

@@ -33,6 +33,8 @@ inline constexpr K::EntityId kScreenRoot = 3'000'031;
 inline constexpr K::EntityId kSettingsRoot = 3'000'032;
 inline constexpr K::EntityId kCancelRoot = 3'000'033;
 inline constexpr K::EntityId kLoadingRoot = 3'000'034;
+// The lobby's page "create", over kScreenRoot's page (one camera, one order: the larger id is drawn later).
+inline constexpr K::EntityId kCreateRoot = 3'000'035;
 
 // A screen's pages: a page goes up as a document's canvas on a root entity (its UiRoot, UiRootState and UiBindings) and
 // goes away with them.

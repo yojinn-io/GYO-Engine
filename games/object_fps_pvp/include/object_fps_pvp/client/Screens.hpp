@@ -192,12 +192,14 @@ struct ClientStart final {
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
 // reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
 // items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
+// timeLimitSeconds: how long a game on it lasts at most (none: no limit, or not known).
 struct ExpeditionChoice final {
     std::string id{};
     std::string name{};
     std::string arena{};
     std::string stage{};
     bool soloTakesCarried = false;
+    std::optional<std::uint32_t> timeLimitSeconds{};
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
@@ -224,6 +226,8 @@ struct RoomChoices final {
 // A room's map: the installed expedition (one this Client does not have: its id for its name, no arena and no stage --
 // the Match says what it plays).
 [[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
+// A room's number as the player reads it: six digits in two groups ("481 603"); one of another length as it is.
+[[nodiscard]] std::string RoomNumberText(std::uint64_t room);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);
