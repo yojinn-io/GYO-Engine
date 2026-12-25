@@ -108,16 +108,16 @@
   },
   {
    "id": "recast-parted-unchecked",
-   "what": "connected cells no way over the polygons joins are given as a surface",
+   "what": "connected cells whose polygons share no side are given as a surface",
    "guards": [
     "navigation NV-2"
    ],
    "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
-   "find": "if (const auto where = WhereParted(compact, *mesh, surface)) {",
+   "find": "if (const auto where = WhereParted(compact, surface, origin)) {",
    "replace": "if (const std::optional<CellBox> where = (void(&WhereParted), std::nullopt)) {",
    "target": "gyo_recast_tests",
-   "cases": "surface: on worlds as fine*",
-   "expect": "PolygonParts"
+   "cases": "surface: two connected cells always*",
+   "expect": "PartedCells"
   },
   {
    "id": "recast-polygons-unchecked",

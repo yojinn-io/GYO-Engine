@@ -101,9 +101,9 @@ struct WalkableSurface final {
     std::vector<Math::Vec3i> vertices;
     // Together the cells that were kept, and never one that was not. Left out are a cell with none connected beside it
     // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its
-    // signed area in (x, z) positive. Two are neighbours by a whole side: one's (a, b) is the other's (b, a). Where cells
-    // are connected the polygons are too, but not always across that side: with a radius of 0, or a height less than 3 times
-    // maxStep, the way may go round (spec section 4.3). Empty when the body can stand nowhere.
+    // signed area in (x, z) positive. Two are neighbours by a whole side: one's (a, b) is the other's (b, a). Wherever two
+    // cells are connected, the polygons over them are the same one or neighbours by the side between the cells. Empty when the
+    // body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
     // The region each polygon is a part of. Together a region's polygons are its cells.
     std::vector<std::uint32_t> regions;
