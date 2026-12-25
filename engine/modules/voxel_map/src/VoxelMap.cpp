@@ -361,7 +361,9 @@ Check ReadMap(const std::string_view text, VoxelMapDocument& map) {
                          static_cast<std::int32_t>(maximum[2])};
 
     if (Check broken = ReadPalette(Get(*root, "palette"), map.palette)) return broken;
-    return ReadRegions(Get(*root, "regions"), map, map.regions);
+    if (Check broken = ReadRegions(Get(*root, "regions"), map, map.regions)) return broken;
+    map.textSha256 = TextSha256(text);
+    return std::nullopt;
 }
 
 // --- A region's text. ----------------------------------------------------------------------------------------------
@@ -382,7 +384,6 @@ Check ReadQuads(const Json::Value& value, const std::string& path, std::vector<V
                        static_cast<VoxelFace>(v[3]), static_cast<std::int32_t>(v[4]), static_cast<std::int32_t>(v[5]),
                        static_cast<std::uint32_t>(v[6])});
     }
-    map.textSha256 = TextSha256(text);
     return std::nullopt;
 }
 
