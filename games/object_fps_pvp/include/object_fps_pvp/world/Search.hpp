@@ -12,14 +12,15 @@
 //                                     (kPressStopSearch) before all was revealed begins it anew the next time
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
 //                                     stops; E at the corpse or chest it searches does nothing); what the step took off the ground is
-//                                     a TakenOffGround each
+//                                     a TakenOffGround each, and what was revealed under a holder taken is forgotten by
+//                                     every player (Forget); a container a player drops is known to that player
+//                                     (own-drop-known declaration 1): all in it revealed, its search done
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
 //                                     items): a search stops (the searcher dead, the holder taken off the ground this
 //                                     step, gone or no longer searchable, the searcher out of its reach; not done, it
 //                                     begins anew the next time: Interrupt) and reveals at
-//                                     most one item a step; what is revealed under a holder taken off the ground this
-//                                     step, or that is no longer the item's outermost holder, is forgotten by every
-//                                     player (the holder dropped again, even in the same step, is searched anew)
+//                                     most one item a step; what is revealed under a holder that is no longer the
+//                                     item's outermost holder is forgotten by every player
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -76,6 +77,9 @@ struct Revealed final {
     friend bool operator==(const Revealed&, const Revealed&) = default;
 };
 void HashValue(K::Hasher& h, const Revealed& v);
+
+// What was revealed under a holder is forgotten, and that all of it was.
+void Forget(Revealed& revealed, K::EntityId holder);
 
 // A search not done ends, and what it had revealed is forgotten: the next one at the holder begins with its first item (the
 // user's 2026-12-24: the page closed, the player dead, gone out of reach or searching another). One done, once, stays: also

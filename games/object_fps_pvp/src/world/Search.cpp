@@ -44,9 +44,14 @@ void HashValue(K::Hasher& h, const Revealed& v) {
     for (const K::EntityId holder : v.done) HashValue(h, holder);
 }
 
+void Forget(Revealed& revealed, const K::EntityId holder) {
+    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == holder; });
+    std::erase(revealed.done, holder);
+}
+
 void Interrupt(Searching& searching, Revealed& revealed) {
     if (searching.next == 0 || revealed.Done(searching.holder)) return;
-    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });
+    Forget(revealed, searching.holder);
     searching = Searching{};
 }
 
@@ -129,9 +134,9 @@ K::SystemResult StopSearches(K::Query<K::Read<PlayerInput>, K::Write<Searching>,
 // The authority, FixedUpdate/Last: after the sync point that ends PostUpdate, so the step's moves (MoveItems' commands)
 // and pickups are applied when it reads where each item is (declaration 4.1-4.4). What MoveItems took off the ground
 // this step (TakenOffGround) is read as it happened: one dropped again in the same step lies on the ground, its own
-// outermost holder and searchable, as if nobody had taken it. For each player, by ascending id:
-//   - what is revealed to it is forgotten where the holder it was revealed under was taken off the ground this step, or
-//     the item's outermost holder is no longer that holder;
+// outermost holder and searchable, as if nobody had taken it (what was revealed under it MoveItems forgot as it was
+// taken, before what its dropper knows of it). For each player, by ascending id:
+//   - what is revealed to it is forgotten where the item's outermost holder is no longer the holder it was revealed under;
 //   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
 //     for its first item (none waits when nothing is left to reveal);
 //   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
@@ -147,10 +152,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHe
     const std::uint64_t each = sim::TicksFor(rules->tables.search.seconds, static_cast<std::uint64_t>(time->delta));
     std::set<K::EntityId> takenOff;
     for (const TakenOffGround* message : taken.Read()) takenOff.insert(message->item);
-    const auto stale = [&](const RevealedItem& entry) {
-        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
-    };
-    const auto anew = [&](const K::EntityId holder) { return takenOff.contains(holder) || !Searchable(*rules, holders, holder); };
+    const auto stale = [&](const RevealedItem& entry) { return ItemTree::RootOf(items, entry.item) != entry.holder; };
+    const auto anew = [&](const K::EntityId holder) { return !Searchable(*rules, holders, holder); };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
         if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);
