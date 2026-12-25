@@ -49,6 +49,7 @@
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
+#include "engine/picking/PickingState.hpp"
 #include "engine/asset/AssetId.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
@@ -6834,6 +6835,34 @@ TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; th
     CHECK_MESSAGE(setup.Binding("value_0") == "1.05", "[pvp-settings-tab-keeps] " << setup.Binding("value_0"));
     ClickAt(setup, ElementCentre(setup, "tab_display"));
     CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+}
+
+TEST_CASE("client: settings page: the pointer reaches all that can be pressed, on every tab") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    const std::string first = setup.Binding("tab");
+    std::size_t bars = 0;
+    do {
+        // What the page shows with an action, whatever the document lists: a button added later is asked too.
+        std::vector<std::pair<K::EntityId, std::string>> pressed;
+        for (const K::EntityId entity : setup.Client().Entities()) {
+            const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+            const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+            if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->action.empty()) continue;
+            pressed.emplace_back(entity, node->element->id);
+        }
+        for (const auto& [entity, id] : pressed) {
+            setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, id), {}});
+            setup.Frame();
+            const auto hovered = setup.Client().Resource<GYO::Engine::Picking::PickingState>()->Hovered(GYO::Engine::Picking::kMousePointer);
+            const auto* top = hovered.empty() ? nullptr : setup.Client().Get<GYO::Engine::Ui::UiNode>(hovered.front().entity);
+            CHECK_MESSAGE((!hovered.empty() && hovered.front().entity == entity), "[pvp-settings-pointer-reaches] " << setup.Binding("tab") << ": " << id
+                          << " is under " << (top != nullptr ? top->element->id : std::string("nothing")));
+            if (id == "keys_back") ++bars;
+        }
+        TapE(setup);
+    } while (setup.Binding("tab") != first);
+    CHECK_MESSAGE(bars >= 2, "[pvp-settings-pointer-reaches] the bottom bar, on each tab: " << bars);
 }
 
 TEST_CASE("client: settings page: the arrows change a row's value both ways, round; an arrow pressed by the pointer leaves the keys on its row") {
