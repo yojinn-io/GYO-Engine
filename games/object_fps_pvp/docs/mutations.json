@@ -15428,7 +15428,7 @@
    "find": "escapePressed || gone || !OwnAlive(*view, combats)) {",
    "replace": "escapePressed || gone) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: the own player's death*",
+   "cases": "client: inventory: dead by the frame Tab*",
    "expect": "pvp-i4u-death-closes"
   },
   {

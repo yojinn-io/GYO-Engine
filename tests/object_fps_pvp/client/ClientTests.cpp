@@ -6168,6 +6168,36 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
     CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] dead, Tab opens nothing");
 }
 
+// Tab at each of the frames around the one that shows the death: the page is asked for while the player is alive and
+// comes up once it is dead.
+TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not stay") {
+    bool together = false;
+    for (int before = 0; before <= 5; ++before) {
+        CAPTURE(before);
+        Setup setup;
+        setup.Shown();
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        KillAt(GameWorld(*setup.match), own, 100'000);  // no respawn while this case looks
+        setup.Frames(before);
+        setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+        bool wasAlive = true;
+        bool wasOpen = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            if (i == 0) setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+            const bool alive = setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive;
+            const bool open = PageOf(setup) == "inventory";
+            together = together || (wasAlive && !alive && !wasOpen && open);
+            wasAlive = alive;
+            wasOpen = open;
+        }
+        CHECK_FALSE_MESSAGE(wasAlive, "the premise: the Client shows the death");
+        CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] " << PageOf(setup));
+    }
+    CHECK_MESSAGE(together, "the premise: once the page came up in the very frame that shows the death");
+}
+
 namespace {
 
 // The loading page's root is up.
