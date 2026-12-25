@@ -1642,12 +1642,14 @@ K::SystemResult LeaveAsDead(K::ResMut<SeatedPlayers> seated, K::Query<K::Read<Ow
 // kept for that request (a later hand-in of it gets them again); then the player and its items are gone in this System
 // (no step sees the items once their values are sent), its connection controls nothing (its end removes nothing) and
 // the request is settled (a hand-in of it seats nothing again). A user whose player is in a vacant seat (away when its
-// game ends: disconnect-keep-seat declaration 4.4, P5) departs instead, and nothing is sent. A player whose round failed
+// game ends: disconnect-keep-seat declaration 4.4, P5) departs instead, and nothing is sent -- but one that extracted
+// itself (RoundOver) in the frame its connection ended is settled as if connected, its CarriedOut kept for the hand-in its
+// user comes back with: what it took out is not lost to when the line dropped. A player whose round failed
 // leaves as dead (LeaveAsDead, later in this frame): what it holds stays as the death rules say. A user without a player
 // here: nothing.
 K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<Owner>> players, HeldQuery held, ItemQuery items,
                              K::Query<K::Read<Magazine>> magazines, K::Query<K::Read<Stack>> stacks, K::Res<GameRules> rules,
-                             K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
+                             K::Query<K::Read<RoundOver>> over, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
                              K::MessageWriter<CarriedOut> settlements, K::Despawn despawn,
                              K::CommandsFor<K::Inserts<>, K::Removes<N::PeerControls>> controls) {
     const ItemStates states{magazines, stacks};
@@ -1659,6 +1661,12 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
             if (owner != nullptr && owner->userId == end->userId) found = {peer, player};
         }
         const bool failed = end->result == RoundResult::Failed;
+        if (const auto away = state.vacant.find(end->userId);
+            !found && !failed && away != state.vacant.end() && over.Contains(away->second.player)) {
+            found = {0, away->second.player};
+            state.vacant.erase(away);
+            if (seats->seats) seats->seats->Unhold(end->userId);
+        }
         if (!found) {
             DepartVacant(state, *seats, end->userId, end->result, held, despawn);
             continue;
@@ -1673,12 +1681,13 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
             state.settled[end->userId][out.request] = out;
             state.entries.erase(entry);
         }
-        settlements.Send(std::move(out));
+        if (peer != 0) settlements.Send(std::move(out));
         if (failed) {
             LeaveAsDeadLater(state, player);
         } else {
             Depart(player, held, despawn);
         }
+        if (peer == 0) continue;
         state.byPeer.erase(peer);
         controls.Remove<N::PeerControls>(peer);
     }
@@ -2469,7 +2478,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         asDead.mounts.front().after = {LeaveOnRequestSystem{}, TakeHandInsSystem{}, SeatHandedInSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&LeaveAsDead>(std::move(asDead));
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
-        expire.mounts.front().after = {SeatPlayersSystem{}};
+        // After the settlement: a seat not held at all would else be given up before what its player took out is settled.
+        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
         K::SystemOptions endLeg = FrameSystem(std::string(EndLegSystem::kName), update, N::OnServer());
         endLeg.mounts.front().before = {SettleRoundsSystem{}};

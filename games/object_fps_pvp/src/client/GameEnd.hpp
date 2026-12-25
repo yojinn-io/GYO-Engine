@@ -52,9 +52,9 @@ struct LeaveState final {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 [[nodiscard]] std::string MismatchText(const PW::ContentMismatch& mismatch);
 
-// Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room from the leg the
-// expedition starts over at (a safehouse); the round given up where the arena has an extraction point; the evacuation
-// otherwise.
+// Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room (the lobby, come from a
+// multiplayer game) from the leg the expedition starts over at (a safehouse); the round given up where the arena has an
+// extraction point; the evacuation otherwise.
 [[nodiscard]] std::string SoloWayOut(const GameOrigin& origin);
 
 // Frame World: the types (in every screen, with the other Frame types); the Systems (the game screen); and what its

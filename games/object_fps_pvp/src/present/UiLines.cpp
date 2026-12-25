@@ -40,6 +40,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.stash", {"key"}, 1},
     {"prompt.deploy", {"key"}, 1},
     {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
+    {"prompt.deploy.alone", {"key"}, 1},
     {"prompt.extract", {"key"}, 1},
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},

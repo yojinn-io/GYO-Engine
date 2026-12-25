@@ -35,7 +35,8 @@
 //                                                next leg is due (the program builds the World again on it)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
-//                                                seat departs, nothing sent); a failed one's items are not sent and
+//                                                seat departs, nothing sent, but one that extracted is settled,
+//                                                its CarriedOut kept for its user's next hand-in); a failed one's items are not sent and
 //                                                stay as the death rules say (LeaveAsDead, after it)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //                       TellWorldLeg             Match only: each Peer that connects is told this World's leg

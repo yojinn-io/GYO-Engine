@@ -7,6 +7,7 @@
 
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include <algorithm>
@@ -867,6 +868,48 @@ TEST_CASE("world: keep seat: EndRound for a player in its vacant seat: it depart
     CHECK_MESSAGE(OrphanItems(match).empty(), "[ks-settle-skips-vacant]");
     CHECK_MESSAGE(!Seated(match).settled.contains(1), "nothing settled: no CarriedOut");
     CHECK(session.seats->Taken() == 0);
+}
+
+TEST_CASE("world: keep seat: a player that extracts in the very frame its connection ends is settled: its user comes back for what it took out") {
+    std::optional<double> hold;
+    SUBCASE("a seat kept until the game ends") {}
+    SUBCASE("a seat not kept at all") { hold = 0.0; }
+    HandInSession session(1, HandInMatch(), hold);
+    const K::EntityId player = SeatUser(session, 0, 1, 182);
+    K::World& match = session.Match();
+    match.Insert(player, PW::RoundOver{PW::RoundResult::Extracted, TickOf(match)});
+    session.Close(0);
+    session.Frame();
+    CHECK_MESSAGE(!match.Alive(player), "[pvp-extract-line-dropped] settled in that frame");
+    CHECK(!Vacant(match, 1));
+    CHECK(OrphanItems(match).empty());
+    CHECK_MESSAGE(session.seats->Taken() == 0, "[pvp-extract-line-dropped] its seat is given back");
+    session.Connect(0, 1);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return session.Connected(0); }), "[pvp-extract-line-dropped] its user is let in again");
+    session.HandIn(0, 182);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 60), "[pvp-extract-line-dropped] the settlement, sent again");
+    CHECK_MESSAGE(session.Driver(0).outs.front().items == PlayerLoadout(), "[pvp-extract-line-dropped] what it took out");
+    CHECK_MESSAGE(PlayerOf(match, 1) == 0, "[pvp-extract-line-dropped] nothing seated again");
+}
+
+TEST_CASE("world: hand-in: one of two extracts and goes: the other plays on in its seat; the last one gone, no seat is taken") {
+    HandInSession session(2);
+    const K::EntityId one = SeatUser(session, 0, 1, 183);
+    const K::EntityId two = SeatUser(session, 1, 2, 184);
+    K::World& match = session.Match();
+    match.Insert(one, PW::RoundOver{PW::RoundResult::Extracted, TickOf(match)});
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+    session.Close(0);
+    session.Frames(20);
+    CHECK_MESSAGE(match.Alive(two), "[pvp-extract-other-plays]");
+    CHECK_MESSAGE(Seated(match).byPeer.size() == 1U, "[pvp-extract-other-plays] its connection controls it");
+    CHECK_MESSAGE(Seated(match).byPeer.begin()->second == two, "[pvp-extract-other-plays]");
+    CHECK_MESSAGE(session.seats->Taken() == 1, "[pvp-extract-seats-back] the first one's seat is given back");
+    match.Insert(two, PW::RoundOver{PW::RoundResult::Extracted, TickOf(match)});
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(1).outs.empty(); }, 30));
+    session.Close(1);
+    session.Frames(5);
+    CHECK_MESSAGE(session.seats->Taken() == 0, "[pvp-extract-seats-back] the Match may end");
 }
 
 TEST_CASE("world: hand-in: a failed round is settled with nothing: what the player held stays as the death rules say, and the request is settled") {
