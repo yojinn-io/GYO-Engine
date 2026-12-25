@@ -37,7 +37,7 @@
 - **推翻卡片判 1**（第 3.5 節「只有顏色屬性能讀 `color` 型別」）：文字（值來源、`compose`）讀得了 `color`，顯示成 `colors` 的寫法 `#RRGGBBAA`。理由：文字本來就讀得了每一種單值，拒絕它只是擋「沒有點名的用法」，是誤用守衛（AGENTS 第 3 節）；`FormatScalar` 本來就有 hex 的寫法。`select` 的鍵、slider／list／text_field 的 `binding`、`visible`、`position` 照舊拒絕：那些由欄位本身的型別決定（布林或列舉、數值），不是守衛。
 - **preview 的顏色要在 [0,1]**：`colors` 表的合法性條件抽成共用的判斷，程式組出的文件 color 型別的 preview 與清單 preview 的 color 欄位也套用。執行期給的值不檢查（第 3.5 節的決定不變）。
 - **小修**：`colors` 表改用 reader 的顏色讀法（和 preview 共用）、`EvaluateColor` 改成 `switch`、驗證的函式改名 `ValidateElementColors`、測試補 `REQUIRE`、規格補 `backdrop_color` 照舊查名字的例外與第 6.2 節的突變段落。
-- **交使用者定（合併前核准頁）**：文字的 `select` 要不要也收 `item_field`。核准原話是「清單每一列各自挑顏色」，所以本卡只做顏色；v8 合併後再加，格式要升 v9。
+- **交使用者定（合併前核准頁）**：文字的 `select` 要不要也收 `item_field`。核准原話是「清單每一列各自挑顏色」，所以本卡只做顏色；v8 合併後再加，格式要升 v9。使用者已定：一起做，見下一節。
 - **突變（`0ac626f4a`，152 條）的處置**：殺 147。
   - wrong_failure 2（preview 範圍兩條）：測試在 `REQUIRE_FALSE` 就停下、帶標籤的斷言沒跑到，改成 `REQUIRE_MESSAGE` 帶標籤。
   - 存活 `auto:UiSerialization.cpp:310`（`!normal &&` 改成 `||`）：只寫了 `pressed` 的背景寫回時被丟掉，沒有測試；補測試 `[ui-v8-written-back] a pressed colour alone`。
@@ -46,10 +46,41 @@
 - **登記到〈後續小事〉、本卡不做**：
   - `select` 驗證錯誤的 JSON Pointer 少一層 `/select`：v1 起的既有寫法，既有測試 5 處釘住它，本卡的 `item_field` 照同一個寫法。
   - 「原本寫成名字的欄位」用三個 bool 表示（`takesName`、`asName`、`writtenAsName`）、狀態色在五個檔各列一次。
-  - `UiColorSource`／`UiTextSource` 改成 `std::variant`，文字的 `selectionBinding` 改成 `UiValueReference`。
+  - `UiColorSource`／`UiTextSource` 改成 `std::variant`。文字的 `selectionBinding` 改成 `UiValueReference` 已由下一節做掉。
   - `MatchesScalar`／`MatchesBinding` 在驗證與 layout 各一份。
 
 這四項都交給 Module 審核卡。
+
+## 文字的 `select` 也收 `item_field`（2026-12-25，合併前核准頁之後）
+
+- **決定**：使用者 2026-12-25 在主會話，原話「照建議，文字也一起加」，回答合併前核准頁的第 1 題。
+  - 比過的選項：A 只做顏色，以後要用時格式再升一版（v9）；B 這次一起加（約 40～80 行）。
+  - 理由（主會話轉述）：顏色和文字的寫法一致，畫面上的字都留在 UI 檔案裡。
+  - 主會話同時定：停止線放寬到 2,250 行，超過就停下回報；寫法跟顏色的 `item_field` 一致，不另加機制；新改的部分補一份純淨 Code Review（Fable／high）。
+- **格式**（v8）：文字的 `select` 的鍵和顏色的 `select` 一樣，寫 `{"binding": …}` 或（只在 `fixed_step_list` 的樣板裡）`{"item_field": …}`：
+  ```
+  "text": {"select": {"item_field": "selected", "cases": {"false": "…", "true": "…"}}}
+  ```
+  清單欄位要是 `boolean`，`cases` 正好是 `false`、`true`，清單的每一列各自挑。寫回照讀到的鍵（`binding` 或 `item_field`）。
+- **C++**：`UiTextSource::selectionBinding`（字串）改成 `selection`（`UiValueReference`），和 `UiColorSource::selection` 同型。公開型別的改名，`tools/`、`games/` 沒有用到（`git grep selectionBinding`）。
+- **共用的程式**：驗證走顏色已用的 `ValidateCases`（版本閘、`boolean`、`cases` 都在裡面），繪製走 `SelectionKey`（已經讀這一列）。不加新的判斷。
+- **錯誤情況**（都和顏色的 `select` 相同的碼與 pointer 寫法；pointer 少一層 `/select` 是 v1 起的既有寫法，見上一節）：
+  - v1～v7 寫 `item_field` → `UnsupportedVersion`，指到 `<text>/item_field`。
+  - 寫在清單樣板外 → `ValidationFailed`「item_field is valid only inside a fixed_step_list template」，指到 `<text>/item_field`。
+  - 清單欄位不是 `boolean` → `BindingTypeMismatch`；`cases` 不正好是 `false`、`true` → `ValidationFailed`，指到 `<text>/cases`。
+  - `binding` 與 `item_field` 都寫或都沒寫 → reader 的「value source must contain exactly one of binding or item_field」，指到 `<text>/select`。**訊息有變**：v1～v7 沒寫 `binding` 時原本是「missing required property 'binding'」（同一個碼、同一個 pointer，仍然拒絕）。顏色的 `select` 在 v8 的實作已經是這樣，這次一併列出。沒有既有測試釘住這兩個訊息。
+- **測試**：
+  - `golden_v8.json` 的清單樣板加一個文字 `select`（`item_field`），讀寫回與 canonical 跟著重產；
+  - v7 閘門加一案（文字以清單欄位 `select`）；
+  - 型別規則加三案（樣板外、欄位不是 `boolean`、`cases` 不全），接受的清單加一案；
+  - 執行期：清單三列各自挑出不同的字（`[ui-v8-text-select-by-item-field]`）。
+- **改寫的既有測試**（判定不變，只換成新的型別，見第 8.3 節）：`UiContractTests.cpp:268`、`UiValidationRuleTests.cpp:254`。
+- **突變**（條款，`guards` UI-17）加 3 條：
+  - 驗證把文字的鍵一律當成 binding（`ui-v8-text-select-field-as-binding`）；
+  - 繪製不讀這一列（`ui-v8-text-select-not-per-row`）；
+  - 寫回把 `item_field` 寫成 `binding`（`ui-v8-text-select-field-written-as-binding`）。
+  版本閘與 `boolean` 是 `ValidateCases` 的同一段程式，既有的 `ui-v8-select-item-field-v7-accepted`、`ui-v8-select-field-any-type` 守，測試加了文字的案例。
+- **流程**：純淨 Code Review（Fable／high，只給這段的範圍）→ 跟上 master 一次 → 本機檢查 → 突變（跑前找主會話排 Linux 主機）→ L1，都在最後的 head。
 
 ## 修訂 2 改了什麼（相對修訂 1，2026-12-14）
 
@@ -588,6 +619,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 | `UiContractTests.cpp`（動工後補，**改判定**） | `:200-201`、`:214`（版本表） | 不支援的版本被拒、支援的版本讀得進 | 8 從「拒」變成「收」（v8 是這張卡的版本） | 9 從沒測變成「拒」（`UnsupportedVersion`、`/version`） | v8 的內容由 `ColorContractTests.cpp` 的 golden 與 v7 閘門 12 案守；「不支援的版本被拒」由同一個測試的 0、9、-1 守 |
 | `UiValidationRuleTests.cpp` | `:286`、`:288`、`:290`、`:316`、`:318`、`:320`、`:322`、`:368`、`:370`（9 行） | 不存在的顏色名被拒（`kMissing`） | 無 | 無 | — |
 | `UiValidationRuleTests.cpp`（動工後補，核准帶來的） | `:268`（1 行） | 選的顏色名不存在被拒 | 無（`select` 的鍵從字串改成 `UiValueReference`，因為清單每一列各自 `select`） | 無 | — |
+| `UiContractTests.cpp`、`UiValidationRuleTests.cpp`（文字的 `select` 收 `item_field` 帶來的） | `:268`、`:254`（各 1 行） | 文字的 `select` 的 binding 不是布林或列舉被拒（`BindingTypeMismatch`）、不存在被拒（`MissingReference`） | 無（`selectionBinding` 字串改成 `selection` 的 `UiValueReference`） | 無 | — |
 | `RuntimeTests.cpp` | `:512-513`、`:583-584`、`:598-599`（6 行） | 程式組出的文件留空時，執行期照退回鏈取色 | 無 | 無 | — |
 | `TextFieldTests.cpp` | `:173`（1 行） | placeholder 的顏色名 | 無 | 無 | — |
 
