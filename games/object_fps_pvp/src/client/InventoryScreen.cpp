@@ -569,7 +569,7 @@ K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientV
         opened->target = *card->target;
     }
     if (controls.Read().tabPressed) opened->target = 0;
-    const bool begun = Searches(shown->inventory, opened.Read().target);
+    const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;
     const bool asked = controls.Read().tabPressed || begun;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
     return {};

@@ -19985,7 +19985,7 @@
     "pvp-corpse-open-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    const bool begun = Searches(shown->inventory, opened.Read().target);\n",
+   "find": "    const bool begun = Searches(shown->inventory, opened.Read().target) && !shown->gone;\n",
    "replace": "    const bool begun = opened.Read().target != 0 && Searches(shown->inventory, shown->inventory.searching.holder);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "*the inventory's first frame is laid out for it*",

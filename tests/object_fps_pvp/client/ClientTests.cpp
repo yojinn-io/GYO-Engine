@@ -10453,6 +10453,7 @@ TEST_CASE("client: the inventory closed on a search not done: E again, or Tab, n
             // Tab: the own page, without the search that ends.
             CHECK_MESSAGE(open(I::KeyCode::Tab) == "worn", "[pvp-stop-unanswered] Tab");
             close();
+            CHECK_MESSAGE((delay == 0U || setup.Sim().Get<PW::Searching>(at.own)->holder == at.pack), "the premise: the Client has no answer yet");
             CHECK(open(I::KeyCode::E) == "ground");
             CHECK_MESSAGE(!found("釘 ×25"), "[pvp-stop-unanswered] E: nothing of the old search");
             CHECK_MESSAGE(match.Get<PW::Revealed>(at.own)->items.empty(), "[pvp-stop-sent] anew at the Match too");
@@ -10547,7 +10548,7 @@ TEST_CASE("client: opened: E at a pack, then Tab at any frame before the Match's
         }
         const std::vector<std::string> pages = PagesAfter(setup, I::KeyCode::Tab, 60);
         // The page came in this very frame: Tab closed it (to the pause: any page closed in the frame it comes in is).
-        if (pages == std::vector<std::string>{"ground"} && PageOf(setup) != "inventory") continue;
+        if (pages == std::vector<std::string>{"ground"} && PageOf(setup) == "pause") continue;
         CHECK_MESSAGE(pages == std::vector<std::string>{"worn"}, "[pvp-opened-before-answer]");
         CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::Searching>(at.own)->holder == 0U, "[pvp-opened-unseen-ends] under the own page");
     }
