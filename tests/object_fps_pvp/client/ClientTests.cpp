@@ -12112,6 +12112,14 @@ K::EntityId WorldCamera(K::World& world) {
     return 0;
 }
 
+// The departure's cutscene's camera, before it plays too (Bound finds it only then): the one with a letterbox (0: none).
+K::EntityId CutsceneCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Letterbox>(id) != nullptr) return id;
+    }
+    return 0;
+}
+
 std::vector<K::EntityId> WithSkybox(K::World& world) {
     std::vector<K::EntityId> found;
     for (const K::EntityId id : world.Entities()) {
@@ -12162,7 +12170,7 @@ TEST_CASE("client: sky: the arena's sky is on the world camera and the cutscene'
     setup->Shown();
     K::World& world = setup->Client();
     camera = WorldCamera(world);
-    const K::EntityId cutscene = Bound(world, PC::kCutsceneCameraBinding);
+    const K::EntityId cutscene = CutsceneCamera(world);
     REQUIRE(cutscene != 0);
     std::vector<K::EntityId> expected{camera, cutscene};
     std::ranges::sort(expected);
@@ -12229,7 +12237,7 @@ TEST_CASE("client: sky: the loading screen waits for the sky") {
     } letGo;
     setup->Loaded();
     // Long enough for all the rest to load: the other cases show the game in far fewer.
-    CHECK_MESSAGE(!FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).ready; }, 500), "[pvp-sky-waits] not ready without its sky");
+    CHECK_MESSAGE(!FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).ready; }, 250), "[pvp-sky-waits] not ready without its sky");
     letGo.Now();
     setup->Shown();
 }

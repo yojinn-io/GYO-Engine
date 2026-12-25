@@ -165,7 +165,9 @@ asset_catalog.json → skies/kiriyu_mist_sky.ibl → skies/kiriyu_mist.hdr
 
 **HUD 與第一人稱武器**：不掛 `Skybox`，兩者的畫法不變。武器的相機**絕對不能掛**：它在世界之後畫、只清深度，掛了會用天空蓋掉整個世界（測試與突變守這一條）。要看的是可讀性：HUD 上方的時間與狀態文字會疊在接近白色的天空上（看畫面第 2 題）。
 
-### 3.4 使用者怎麼在遊戲裡比兩張
+### 3.4 使用者怎麼在遊戲裡看天空
+
+**改為併進整合版**（使用者 2026-12-26 要求只看一個整合版，不再一次測一兩個小功能；決定代號 `v8-product-pvp-one-integrated-look`）：天空不單獨開視窗，由大廳卡開的整合版一起看，預設是使用者先前看預覽選的 `kloofendal`（2k）。`misty_pines` 的那份照樣備著，使用者覺得 `kloofendal` 不好時才開，不主動要他比。下面的內容資料夾仍是帶進未進 git 原檔的方法。
 
 用現有的 `--content DIR`（`src/client_main.cpp`），不寫切換鍵，產品裡不留只為這次比較的程式。
 
@@ -177,7 +179,7 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 
 - `kloofendal` 用 2k，和建議的出貨狀態一致；使用者看到的就是之後放進 repo 的樣子。`misty_pines` 用 4k，因為縮小會糊掉樹枝。
 - 兩份由同一個 commit 的內容，加上未進 git 的 `.hdr`，用 `build/assemble_runtime.py`（它已有 `--assets`、`--processors`、`--stage`）組出來。
-- 由測試卡開：同一支程式、同一張圖、同一個出生點，**先開一個，關掉再開另一個**。所以切換要重開遊戲，不是按一個鍵。
+- 要換成 `misty_pines` 時，關掉遊戲，用另一份內容再開。切換要重開遊戲，不是按一個鍵。
 - 使用者選定後，才在最後一個 commit 放 `.hdr`、`.ibl`、catalog、`skies.json`、三張 arena 的 `sky` 與 `SOURCES` 一列。在那之前，分支上的程式沒有任何天空資料，遊戲和現在一樣。push 前用 `git log --stat` 確認歷史裡只有一張 `.hdr`。
 
 **配方的數目**：決定寫的是三份 `ibl`。這個 PR 只放天空那一份；diffuse、specular 兩份跟著第 2 個 PR，否則會有 16.8 MB 沒有人用的檔進安裝檔。`.hdr` 只有一份，兩個 PR 共用。Q1 選 B 時三份一起放。
@@ -242,7 +244,7 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 | S10 | 出貨內容：三張 `kiriyu_*` 指到的 id 都存在，訓練場、轉角圖、安全屋沒有 `sky` | client 測試 |
 
 - 天空畫得對不對（方向、位置、透明物在前）由引擎的 `sdl_gpu.environment` 守，遊戲不重複。
-- **動工後的第 1 步的結果**（2026-12-26，讀程式得出；測試 S8 會實際跑到）：沒有烘過的 `.ibl` 是**失敗**，不是一直等，所以不碰第 7 節停止條件 5。沒有 loader 的資產，只有它的（type, format）先用 `Preregister` 登記過才會等（`engine/modules/asset/src/AssetStore.cpp:700-713` 的 `Judge`），而遊戲、`world_asset` 與遊戲的測試都沒有人登記。失敗算載入完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:68-79`）。S4 仍用測試自己做的小 cube（KTX2，一面 1 個 texel），S8 直接用沒有烘過的 `.ibl`。
+- **動工後的第 1 步的結果**（2026-12-26，先讀程式，再由測試 S8 在 Mac 上實際跑過，一致）：沒有烘過的 `.ibl` 是**失敗**，不是一直等，所以不碰第 7 節停止條件 5。沒有 loader 的資產，只有它的（type, format）先用 `Preregister` 登記過才會等（`engine/modules/asset/src/AssetStore.cpp:700-713` 的 `Judge`），而遊戲、`world_asset` 與遊戲的測試都沒有人登記。失敗算載入完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:68-79`）。S4 仍用測試自己做的小 cube（KTX2，一面 1 個 texel），S8 直接用沒有烘過的 `.ibl`。
 - **分支上先放一份空的 `skies/skies.json`**（`"skies": []`）並登記 catalog：這個檔不在時會說一次 `leftOut`，而出貨內容不可以有 `leftOut`（既有測試 `[sound-abandoned-none]`）。裡面沒有天空，也沒有原檔。
 - **讀取放在 `present/Skies.{hpp,cpp}`**（第 3.3 節寫的是全放 `SkyView`）：同其他畫面設定檔（`DoorPicture` 等）的分法，讀取與查找不需要 render，`SkyView` 只剩請求圖與做出 `Skybox`。
 - 新的 client 測試會讓 `client.6` 變長；分段由 #603 重切，跟上後再看要不要動。
@@ -280,9 +282,9 @@ build/evidence/v8-product-pvp-map-sky/（git 不追蹤）
 
 ---
 
-## 8. 看畫面的題目（第 1 個 PR，由測試卡安排）
+## 8. 看畫面的題目（第 1 個 PR，併進整合版看）
 
-1. 兩個天空，你要哪一個？（各開一次，走到街上，抬頭看一圈。）
+1. 走到街上抬頭看一圈，這個天空可以嗎？（覺得不好才開 `misty_pines` 那份。）
 2. 天空會不會太亮，讓畫面上方的時間和狀態文字看不清楚？
 3. 走到地圖邊緣往外看，地形和天空相接的地方奇怪嗎？
 
