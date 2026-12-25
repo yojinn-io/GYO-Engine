@@ -20588,6 +20588,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-split-slider-number",
+   "what": "the count box's slider shows its own value, 0 to 1, beside the count",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"text_color\": {\n                \"color\": \"clear\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "replace": "\"text_color\": {\n                \"color\": \"ink\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a split's count box shows*",
+   "expect": "pvp\\-split\\-slider\\-number"
   }
  ]
 }

@@ -12265,3 +12265,50 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
 }
+
+// The slider's own value is where it stands from 0 to 1: a number beside the count that says nothing (the user's
+// 2026-12-26 "這個滑軌上面的數字是什麼。"). gyo.ui draws it always; the page gives it a colour that does not show.
+TEST_CASE("client: inventory: a split's count box shows the count alone: no number on its slider, wherever it stands") {
+    namespace Ui = GYO::Engine::Ui;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 4), true);
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+    setup.Frames(3);
+    // The glyphs to be seen with their middle in an element: not those under the box (a panel drawn over them).
+    const auto glyphsIn = [&](const std::string_view id) {
+        const GYO::Engine::Math::Rect in = PixelsOf(setup, id);
+        const auto* state = setup.Client().Get<Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        int seen = 0;
+        for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+            if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&command)) {
+                const GYO::Engine::Math::Rect& over = quad->rect;
+                const bool covers = quad->color.alpha >= 1.0F && over.x <= in.x && over.y <= in.y && over.x + over.width >= in.x + in.width &&
+                                    over.y + over.height >= in.y + in.height;
+                if (covers) seen = 0;
+            }
+            const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
+            if (glyph == nullptr || glyph->color.alpha <= 0.0F) continue;
+            const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+            const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+            seen += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+        }
+        return seen;
+    };
+    const GYO::Engine::Math::Rect slider = PixelsOf(setup, "inv_split_slider");
+    std::vector<std::int64_t> counts;
+    for (const float at : {0.05F, 0.5F, 0.95F}) {
+        CAPTURE(at);
+        ClickAt(setup, {slider.x + slider.width * at, slider.y + slider.height * 0.5F});
+        setup.Frames(3);
+        CHECK_MESSAGE(glyphsIn("inv_split_slider") == 0, "[pvp-split-slider-number] " << glyphsIn("inv_split_slider"));
+        CHECK_MESSAGE(glyphsIn("inv_split_title") > 0, "the premise: the count beside it is drawn");
+        counts.push_back(PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
+    }
+    CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
+                      << counts[0] << ", " << counts[1] << ", " << counts[2]);
+}
