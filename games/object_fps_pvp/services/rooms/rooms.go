@@ -284,7 +284,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	// Before the caller leaves the room they are in: without an id they stay.
 	id, err := newRoomID(rand.Reader, s.rooms)
 	if err != nil {
-		api.WriteError(w, http.StatusInternalServerError, "room_id_failed")
+		api.WriteError(w, http.StatusInternalServerError, "key_failed")
 		return
 	}
 	if !s.leaveOpenRooms(w, caller) {
