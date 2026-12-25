@@ -4451,7 +4451,7 @@ std::vector<float> MiddlesOf(Setup& setup, const std::set<std::string>& ids) {
 }
 
 // The lobby's page "create", shown (N, let go again). Its focus is on 作成; Tab goes on to the map's ◀ and ▶, the rules'
-// ◀ and ▶, 戻る, the bar's Esc.
+// ◀ and ▶, 戻る (the bar's Esc, which does the same, is the pointer's only).
 void OpenCreate(Setup& setup) {
     setup.Next().keys.push_back(Key(I::KeyCode::N));
     setup.Frames(1);
