@@ -125,7 +125,7 @@
    │  ├─ QB3 `v8-product-pvp-quest-kill`｜照種類累計擊殺、隊伍規則｜等 QB1、結算頁第 2 個 PR、怪物本體第 2 個 PR、撤離合作、正式地圖有怪物
    │  └─ QB4 `v8-product-pvp-quest-mark`｜「碰到目標」｜等 QB3、PZ1
    └─ 解謎｜同一份研究
-      ├─ PZ1 `v8-product-pvp-puzzle-gate`｜開關的狀態、條件、門記住要求、第一個謎題｜等物件互動第 4 批、正式地圖有能用一扇門封住的房間
+      ├─ PZ1 `v8-product-pvp-puzzle-gate`｜開關的狀態、條件、門記住要求、第一個謎題｜等物件互動第 4 批（正式地圖有可用的房間，研究第 8 節）
       └─ PZ2 `v8-product-pvp-puzzle-key`｜要鑰匙的鎖與提示｜等 PZ1
 ```
 
