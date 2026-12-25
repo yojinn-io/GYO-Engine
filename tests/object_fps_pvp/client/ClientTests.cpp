@@ -560,6 +560,14 @@ struct Setup final {
     }
 };
 
+// What the pages call the map of an installed expedition: its name, or without one (its id again) its number in the list.
+std::string MapLabel(const std::string& id) {
+    const auto& installed = ShippedContent()->expeditions;
+    const auto found = std::ranges::find(installed, id, &PW::ExpeditionContent::id);
+    REQUIRE(found != installed.end());
+    return found->name != id ? found->name : "マップ " + std::to_string(found - installed.begin() + 1);
+}
+
 // The pause's way out: its third button, after 続ける (the focus is on it as the pause opens) and the overlay's switch.
 void PressWayOut(Setup& setup) {
     for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
@@ -4584,14 +4592,14 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
-    REQUIRE(setup.Binding("map") == picked.id);
+    REQUIRE(setup.Binding("map") == MapLabel(picked.id));
     for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-create] " << setup.Binding("status"));
     CHECK(setup.Screen().room == 3);
     CHECK(Asked(gateway, "POST", "/v1/rooms"));
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == picked.id; }), "[pvp-room-map] " << setup.Binding("map"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == MapLabel(picked.id); }), "[pvp-room-map] " << setup.Binding("map"));
     // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
     // Ready (the first button), then start (the second): the game, connected where the started room says.
@@ -5557,7 +5565,7 @@ TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked
     FakeGateway gateway;
     auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
     CHECK_MESSAGE((setup->Binding("rooms_found") == "2" && setup->Binding("rooms_joinable") == "1"), "[pvp-lobby-counts]");
-    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == "pvp_corners_v1", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
+    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == MapLabel("pvp_corners_v1"), "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "rules") == "生存", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "rules"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "players") == "4 / 4", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "players"));
     CHECK_MESSAGE(PageBinding(*setup, "lobby", "can_join") == "false", "[pvp-lobby-full]");
@@ -6990,11 +6998,11 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     const auto& arenas = ShippedContent()->arenas;
     REQUIRE(arenas.size() >= 2);
-    CHECK(setup.Binding("map") == arenas[0].id);
+    CHECK(setup.Binding("map") == MapLabel(arenas[0].id));
     // The map's ▶ (the second button), then the start (the first: the focus goes round ◀ and 戻る).
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("map") == arenas[1].id, "[pvp-solo-map-next] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(arenas[1].id), "[pvp-solo-map-next] " << setup.Binding("map"));
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
@@ -7013,7 +7021,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }), "[pvp-solo-abort]");
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("map") == arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(arenas[1].id), "[pvp-solo-map-kept] " << setup.Binding("map"));
 }
 
 TEST_CASE("client: single player: the rules are the solo team rule, wherever team_rules.json lists it") {
@@ -7733,7 +7741,7 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Tab);
     for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Enter);
-    REQUIRE(a.Binding("map") == "kiriyu_extraction_250m");
+    REQUIRE(a.Binding("map") == MapLabel("kiriyu_extraction_250m"));
     for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE(a.Screen().screen == PC::Screen::SoloGame);
@@ -8754,6 +8762,37 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: rooms: the leave's confirmation says the items are lost on the stages that take them, and only there") {
+    // Every installed stage: what it says is what the leave does to the save.
+    for (std::size_t stage = 0; stage < ShippedContent()->rules.stages.size(); ++stage) {
+        const std::string& id = ShippedContent()->rules.stages[stage].id;
+        CAPTURE(id);
+        TempDirectory directory;
+        WriteStart(directory, MultiSave());
+        const std::string before = FileText(PC::SavePath(directory.Utf8()));
+        Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                    nullptr, ShippedContent(), 0, nullptr, [stage](PW::WorldOptions& options) {
+                        HandInMatch()(options);
+                        options.stage = stage;
+                    });
+        const bool takes = ShippedContent()->RulesOf(PW::WorldEnd::Match, ShippedContent()->rules.solo, stage).tables.entry.Takes();
+        CHECK_MESSAGE(takes == (id == "field" || id == "raid"), "[pvp-leave-words] the premise");
+        setup.Shown();
+        if (takes) REQUIRE(FramesUntil(setup, [&] { return Received(directory); }, 2000));
+        AskLeave(setup);
+        REQUIRE(Canvas(setup) == "leave");
+        CHECK_MESSAGE(setup.Binding("leave_words") == (takes ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"), "[pvp-leave-words] " << setup.Binding("leave_words"));
+        ConfirmLeave(setup);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 400));
+        setup.Frames(10);
+        if (takes) {
+            CHECK_MESSAGE(ReadBack(directory).carried.empty(), "[pvp-leave-words] what was taken along is gone");
+        } else {
+            CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-leave-words] nothing is lost");
+        }
+    }
 }
 
 TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
@@ -12414,7 +12453,12 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
-    CHECK_MESSAGE(setup.Binding("note") == "kiriyu_extraction_250m", "[pvp-pause-map] the arena played now: " << setup.Binding("note"));
+    // The raid's arena has no name for the player yet: no line for it, the title in the middle of the room it leaves.
+    const auto raidName = MapLabel("kiriyu_extraction_250m");
+    const bool named = raidName == ShippedContent()->expeditions[*ShippedContent()->FindExpedition("kiriyu_extraction_250m")].name;
+    CHECK_MESSAGE(setup.Binding("note") == (named ? raidName : ""), "[pvp-pause-map] " << setup.Binding("note"));
+    CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
+    CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
     PressWayOut(setup);
     CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
     PressOn(setup, "round");
@@ -12580,13 +12624,18 @@ TEST_CASE("client: rooms: the page says what there is to do on the map, and what
     const auto at = static_cast<std::size_t>(std::ranges::find(maps, here, &PW::ExpeditionContent::name) - maps.begin());
     REQUIRE(at < maps.size());
     setup.Press(I::KeyCode::ArrowLeft);
-    CHECK_MESSAGE(setup.Binding("map") == maps[(at + maps.size() - 1) % maps.size()].name, "[pvp-solo-arrows] the one before: " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(maps[(at + maps.size() - 1) % maps.size()].id), "[pvp-solo-arrows] the one before: " << setup.Binding("map"));
     bool notTaken = false;
     for (std::size_t i = 0; i < ShippedContent()->expeditions.size() && !notTaken; ++i) {
         ClickAt(setup, ElementCentre(setup, "map_next"));
         notTaken = setup.Binding("weapon") == "持ち込めません" && setup.Binding("pack") == "持ち込めません";
     }
     CHECK_MESSAGE(notTaken, "[pvp-room-gear] the training takes nothing");
+    // An id is never what the player reads.
+    for (std::size_t i = 0; i < maps.size(); ++i) {
+        ClickAt(setup, ElementCentre(setup, "map_next"));
+        CHECK_MESSAGE(std::ranges::find(maps, setup.Binding("map"), &PW::ExpeditionContent::id) == maps.end(), "[pvp-map-no-id] " << setup.Binding("map"));
+    }
     // Space starts the map shown.
     setup.Press(I::KeyCode::Space);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-space-starts]");

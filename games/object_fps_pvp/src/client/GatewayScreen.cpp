@@ -54,7 +54,8 @@ ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, cons
     for (const ExpeditionChoice& choice : expeditions) {
         if (choice.id == expedition) return choice;
     }
-    return ExpeditionChoice{.id = std::string(expedition), .name = std::string(expedition)};
+    // (none: a game entered on an arena alone; another: this Client does not have it)
+    return ExpeditionChoice{.id = std::string(expedition), .name = expedition.empty() ? "" : "不明なマップ"};
 }
 
 std::string RoomNumberText(const std::uint64_t room) {

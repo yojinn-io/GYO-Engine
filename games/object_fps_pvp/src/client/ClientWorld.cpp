@@ -2160,6 +2160,8 @@ K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettin
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
     bindings.Set("note", overlay->note);
+    bindings.Set("has_note", !overlay->note.empty());
+    bindings.Set("no_note", overlay->note.empty());
     bindings.Set("solo", overlay->solo);
     ShowTimeLeft(*sim, bindings);
     bindings.Set("resume_label", std::string("続ける"));
@@ -2174,8 +2176,10 @@ K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBi
     return {};
 }
 // GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
-K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState> leave, OverlayRoots roots) {
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<LeaveState> leave, OverlayRoots roots) {
     Ui::UiBindings bindings;
+    // Only a stage that takes the carried items keeps them of a player who leaves (LeaveByMenu writes nothing on another).
+    bindings.Set("leave_words", std::string(origin->takesCarried ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
@@ -3074,10 +3078,14 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
     origin.extraction = HasExtraction(*options.content->game, played);
-    const ExpeditionChoice map = ChoiceOf(RoomChoicesOf(*options.content->game).expeditions, change.expedition);
-    // The arena played, in the player's words: the expedition's name on its first leg; an arena further on has its id alone.
-    const std::string& arenaId = options.content->game->arenas[played].id;
-    const std::string here = map.arena == arenaId ? map.name : arenaId;
+    const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
+    const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
+    // The arena played, in the player's words: the name of the expedition on its first leg, further on that of the one that
+    // begins on it; none: no name for the player.
+    std::string here;
+    for (const ExpeditionChoice& choice : maps) {
+        if (choice.named && choice.arena == options.content->game->arenas[played].id) here = choice.name;
+    }
     setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);

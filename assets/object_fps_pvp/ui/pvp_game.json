@@ -207,6 +207,21 @@
       "preview": false
     },
     {
+      "id": "has_note",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "no_note",
+      "type": "boolean",
+      "preview": false
+    },
+    {
+      "id": "leave_words",
+      "type": "string",
+      "preview": "持ち物は全部失います。対戦は続きます。"
+    },
+    {
       "id": "time_left",
       "type": "string",
       "preview": "残り 12:34"
@@ -1860,6 +1875,47 @@
                   60
                 ]
               },
+              "visible": {
+                "binding": "has_note"
+              },
+              "text": {
+                "binding": "title"
+              },
+              "point_size": 44,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "title_alone",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  76
+                ],
+                "size_delta": [
+                  512,
+                  60
+                ]
+              },
+              "visible": {
+                "binding": "no_note"
+              },
               "text": {
                 "binding": "title"
               },
@@ -1894,6 +1950,9 @@
                   512,
                   44
                 ]
+              },
+              "visible": {
+                "binding": "has_note"
               },
               "text": {
                 "binding": "note"
@@ -1982,7 +2041,7 @@
               "text": {
                 "binding": "performance_overlay"
               },
-              "point_size": 26,
+              "point_size": 30,
               "text_color": {
                 "color": "ink"
               },
@@ -2195,7 +2254,7 @@
                 ]
               },
               "text": {
-                "literal": "持ち物は全部失います。対戦は続きます。"
+                "binding": "leave_words"
               },
               "point_size": 26,
               "text_color": {

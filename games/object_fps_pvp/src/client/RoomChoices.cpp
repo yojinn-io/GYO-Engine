@@ -22,6 +22,9 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
         const world::ExpeditionContent::Leg& first = expedition.legs.front();
         ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
                                 SoloTakesCarried(game, first.stage)};
+        // An id is not for the player: a map with no name yet is told by its number in the list.
+        choice.named = expedition.name != expedition.id;
+        if (!choice.named) choice.name = "マップ " + std::to_string(choices.expeditions.size() + 1);
         for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
             // The time limit and the entry are the stage's, whichever team rule plays it.
             const world::RuleTables tables = game.RulesOf(world::WorldEnd::Local, game.rules.solo, leg.stage).tables;

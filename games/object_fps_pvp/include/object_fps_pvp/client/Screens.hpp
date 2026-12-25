@@ -204,6 +204,8 @@ struct ExpeditionChoice final {
     bool hasExtraction = false;
     // Some leg of it has the player with what the save carries (its entry takes it or wears it).
     bool bringsCarried = false;
+    // The expedition has a name for the player (its file's name is not its id again); one without is told by its number.
+    bool named = false;
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.

@@ -21122,6 +21122,45 @@
    "expect": "pvp\\-pause\\-map"
   },
   {
+   "id": "pvp-pause-map-id",
+   "what": "the pause shows an arena's id where it has no name for the player",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (choice.named && choice.arena ==",
+   "replace": "if (choice.arena ==",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room",
+   "expect": "pvp\\-pause\\-map"
+  },
+  {
+   "id": "pvp-leave-words-always-lost",
+   "what": "the leave says the items are lost on a stage that takes none",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "origin->takesCarried ? \"持ち物は全部失います。",
+   "replace": "true ? \"持ち物は全部失います。",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the leave's confirmation says the items are lost on the stages that take them, and only there",
+   "expect": "pvp\\-leave\\-words"
+  },
+  {
+   "id": "pvp-map-id-shown",
+   "what": "a map without a name is told by its id",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "choice.named = expedition.name != expedition.id;",
+   "replace": "choice.named = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is",
+   "expect": "pvp\\-map\\-no\\-id"
+  },
+  {
    "id": "pvp-room-name-short",
    "what": "a name with no tag beside it is given the short width",
    "guards": [
