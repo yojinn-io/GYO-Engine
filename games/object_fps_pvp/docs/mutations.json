@@ -21138,14 +21138,27 @@
    "id": "pvp-leave-words-always-lost",
    "what": "the leave says the items are lost on a stage that takes none",
    "guards": [
-    "pvp-lobby-screens-declaration 2.4"
+    "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "origin->takesCarried ? \"持ち物は全部失います。",
-   "replace": "true ? \"持ち物は全部失います。",
+   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
+   "replace": "    const bool lost = true;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the leave's confirmation says the items are lost on the stages that take them, and only there",
    "expect": "pvp\\-leave\\-words"
+  },
+  {
+   "id": "pvp-leave-words-resume-kept",
+   "what": "the leave asked while the game is being joined again does not say the items are lost",
+   "guards": [
+    "pvp-lobby-screens-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
+   "replace": "    const bool lost = origin->takesCarried;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave asked while the game is being joined again says the items are lost",
+   "expect": "pvp\\-leave\\-words\\-resume"
   },
   {
    "id": "pvp-map-id-shown",

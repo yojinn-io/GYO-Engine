@@ -8803,6 +8803,26 @@ TEST_CASE("client: rooms: the leave's confirmation says the items are lost on th
     }
 }
 
+TEST_CASE("client: resume: the leave asked while the game is being joined again says the items are lost") {
+    // The attempt plays its first arena and stage until the Match answers: those take nothing, but the entry is in the save.
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    std::size_t stage = 0;
+    while (ShippedContent()->rules.stages[stage].id != "field") ++stage;
+    Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr, ShippedContent(), 0,
+                nullptr, [stage](PW::WorldOptions& options) {
+                    HandInMatch()(options);
+                    options.stage = stage;
+                });
+    REQUIRE(FramesUntil(setup, [&] { return Received(directory); }, 2000));
+    CutLink(setup, true);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && Canvas(setup) == "loading"; }, 400));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup) == "leave"; }, 20), "[pvp-leave-words-resume] the leave is asked: " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("leave_words") == "持ち物は全部失います。対戦は続きます。", "[pvp-leave-words-resume] " << setup.Binding("leave_words"));
+}
+
 TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());

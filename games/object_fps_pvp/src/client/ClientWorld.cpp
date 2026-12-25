@@ -1382,7 +1382,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     if (sim->mismatch.kind != PW::MismatchKind::None) {
         status = MismatchText(sim->mismatch);
     } else if (!sim->connected) {
-        status = "Match に接続しています…";
+        status = "対戦に接続しています…";
     } else if (body == nullptr) {
         status = "参加しています…";
     } else {
@@ -2179,7 +2179,9 @@ K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBi
 K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<LeaveState> leave, OverlayRoots roots) {
     Ui::UiBindings bindings;
     // Only a stage that takes the carried items keeps them of a player who leaves (LeaveByMenu writes nothing on another).
-    bindings.Set("leave_words", std::string(origin->takesCarried ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
+    // A game joined again took them already, whatever stage its World plays until the Match answers.
+    const bool lost = origin->takesCarried || origin->resume.has_value();
+    bindings.Set("leave_words", std::string(lost ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
