@@ -55,7 +55,8 @@
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena or team rule this Client has, or moved on
 //                                   to its next leg: the game again on it, on the same connection); a connection that timed out with the entry in the save: ResumeMatch; an
-//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again)
+//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again); none of it while the
+//                                   leave is being confirmed (GamePage::Leaving)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready
@@ -87,8 +88,9 @@
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
-//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch
-//                                   or reconnect.leave_wait_seconds; then the lobby (a room) or the menu
+//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch,
+//                                   the connection's end or reconnect.leave_wait_seconds; then the lobby (a room) or the
+//                                   menu
 //                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
