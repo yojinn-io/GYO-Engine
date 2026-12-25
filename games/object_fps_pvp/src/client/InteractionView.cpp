@@ -9,6 +9,7 @@
 #include "engine/base/Result.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
@@ -52,6 +53,18 @@ K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::I
         found = *target;
     }
     if (focus.Read().target != found) focus->target = found;
+    return {};
+}
+
+// Sim (or Solo) World, Main/Update: the colliders FindInteraction's ray meets, the Interactable ones of them, however far.
+K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, K::ResMut<GatheredInteractables> gathered) {
+    if (!gathered.Read().wanted && gathered.Read().things.empty()) return {};
+    std::vector<InteractableSnapshot>& things = gathered->things;
+    things.clear();
+    if (!gathered.Read().wanted) return {};
+    colliders.ForEach([&](const K::EntityId id, const GYO::Engine::Physics3d::Collider& collider, const T::Transform& at) {
+        if (targets.Contains(id)) things.push_back(InteractableSnapshot{id, collider.shape, GYO::Engine::Physics3d::Pose{at.translation, at.rotation}});
+    });
     return {};
 }
 
@@ -111,9 +124,12 @@ K::SystemOptions InFrameUpdate(std::string name) {
 
 void BuildInteractionFocus(O::WorldSetup& setup) {
     setup.Registrar().Resource<InteractionFocus>({.name = "object_fps_pvp.InteractionFocus"});
+    setup.Registrar().Resource<GatheredInteractables>({.name = "object_fps_pvp.GatheredInteractables"});
     setup.Registrar().AddSystem<&FocusInteraction>(InFrameUpdate("object_fps_pvp.FocusInteraction"));
+    setup.Registrar().AddSystem<&GatherInteractables>(InFrameUpdate("object_fps_pvp.GatherInteractables"));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(InteractionFocus{});
+        world.SetResource(GatheredInteractables{});
         return {};
     });
 }

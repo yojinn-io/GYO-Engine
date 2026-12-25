@@ -116,6 +116,9 @@ struct ScreenChange final {
     std::string stage{};
     // SoloGame: the leg of the expedition it is (an index; its arena and stage are the leg's).
     std::size_t leg = 0;
+    // SoloGame: the player came out of a multiplayer game into this safehouse (pvp-extraction-loop declaration 2.4), so its
+    // way out is the lobby, not the single player's room; kept from leg to leg.
+    bool afterMulti = false;
     // SoloGame: what the player enters carrying (the save's carried list, read by EnterSoloGame when the stage takes it;
     // none otherwise).
     std::vector<world::CarriedItem> carried{};
