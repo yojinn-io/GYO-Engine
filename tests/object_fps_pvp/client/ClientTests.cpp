@@ -6851,7 +6851,13 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
     CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
     CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-one-each] the other check stays off");
-    // The keys of the line: Up brings back the line run, Tab completes a name.
+    const auto* placed = setup.Client().Get<T::GlobalTransform>(3'000'035);
+    REQUIRE(placed != nullptr);
+    CHECK_MESSAGE((placed->matrix.values[12] == 0.0F && placed->matrix.values[13] == 0.0F), "[pvp-console-outlines-at] the lines are the HUD's own units");
+    // The keys of the line: Up brings back the line run (an Enter on an empty line is none), Tab completes a name.
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    setup.Press(I::KeyCode::Enter);
     setup.Press(I::KeyCode::ArrowUp);
     CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-history] " << setup.Binding("line"));
     setup.Press(I::KeyCode::ArrowDown);
@@ -6877,12 +6883,14 @@ TEST_CASE("client: the developer console: what an input method composes is shown
     setup.Shown();
     OpenConsole(setup);
     const auto compose = [&setup](const std::string& text) { setup.Next().compositions.push_back(I::TextComposition{text, -1, -1, {}}); };
-    compose("show");
+    // After what is typed already: a key the method takes must not run it.
+    TypeText(setup, "he");
+    compose("lp");
     setup.Frames(1);
-    CHECK_MESSAGE(setup.Binding("line") == "] [show]|", "[pvp-console-composition] " << setup.Binding("line"));
+    CHECK_MESSAGE(setup.Binding("line") == "] he[lp]|", "[pvp-console-composition] " << setup.Binding("line"));
     // The Enter that commits comes with the text it commits, and the composition is over.
     compose("");
-    setup.Next().committed.push_back(I::TextCommitted{"help", {}});
+    setup.Next().committed.push_back(I::TextCommitted{"lp", {}});
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] typed, not run: " << setup.Binding("line"));
     setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
