@@ -8075,16 +8075,17 @@ TEST_CASE("client: multiplayer: a receipt that could not be written, then a move
     start.carried = PlayerLoadout();
     start.stash = {{"nail_ammo", 0, 5}};
     WriteStart(directory, start);
-    auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr,
-                            [](PC::ClientStart& client) { client.afterSplash = PC::ScreenChange{.screen = PC::Screen::Menu}; });
+    auto setup = MultiSetup(directory);
     REQUIRE(LoseReceipt(*setup, directory).left);
     const std::string path = PC::SavePath(directory.Utf8());
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
-    SUBCASE("a carried weapon put away") { REQUIRE(PC::PutAwayInSave(path, rules, 0).has_value()); }
-    SUBCASE("a stashed stack taken out") { REQUIRE(PC::TakeOutOfSave(path, rules, 0).has_value()); }
-    // The Client started again: the start screen goes to the game the save's entry names.
-    setup->Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Splash};
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[qc-unsettled-conserved] ResumeMatch first");
+    PC::StashMove moved;
+    SUBCASE("a carried weapon put away") { moved = PC::PutAwayInSave(path, rules, 0).value(); }
+    SUBCASE("a stashed stack taken out") { moved = PC::TakeOutOfSave(path, rules, 0).value(); }
+    // The Client started again: the game of the save's entry is joined first ([ks-start-resumes]), read from the save as
+    // it is now. The memory link has no address to keep in the entry: the connection is given.
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::ResumeMatch, .resume = PC::ResumeState{.atStart = true, .connect = GameScreen().connect}};
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[qc-unsettled-conserved] the receipt written this time: " << setup->Screen().status);
     REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
