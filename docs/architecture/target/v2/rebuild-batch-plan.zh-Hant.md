@@ -313,6 +313,7 @@ Engine 機制
 | **尋路：編輯器只重烘一塊時，鄰塊的接縫也要重算**：要重寫接縫，得連鄰塊的格子一起算；現在一律整張重烘〔會動到：`tools/voxel_map_editor/src/NavBake.cpp`〕 | #623 核准頁（`v8-arch-gyo2-navigation-2`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：開編輯器小卡時帶入 |
 | **尋路第 3 批：連接（例如門），格式 v4**：讓路知道門開著或關著，怪物能走門、比較開門與繞路；宣告 `navigation-3-declaration.zh-Hant.md`〔會動到：`engine/modules/navigation`、`tools/voxel_map_editor`〕 | `v8-arch-gyo2-navigation-3-deferred`（使用者 2026-12-26 延後） | 有地圖用門封住門洞，或怪物要會開門時 |
 | **怪物接尋路（M3）開卡時帶入的障礙物**：訓練場門的關、開兩塊門板寫進設定的 `solids`（對齊 0.125 m 格線）；訓練場的靶子、Kiriyu 的箱子也有碰撞而尋路不知道，同樣寫進去；`NavigationTests.cpp:112` 要求 `solids` 剛好一個，要跟著改並重烘〔會動到：`games/object_fps_pvp/maps-src/*.nav.json`〕 | 尋路第 3 批宣告（#625，2026-12-26） | M3 開卡時 |
+| **`gyo.ui` 的滑軌加「不顯示數值」的設定**：Engine 的滑軌一定會畫出自己的值；值是 0～1 的比例又不顯示小數時，畫面上會多一個「0」（使用者 2026-12-26：「這個滑軌上面的數字是什麼。」）。要升格式版本；背包頁先在自己的資料裡藏起來〔會動到：`engine/modules/ui`、`games/object_fps_pvp` 的 `pvp_inventory.json`〕 | #622 核准頁（`v8-product-pvp-inventory-fullscreen`，2026-12-26） | 下一次改 `gyo.ui` 格式的批次 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
