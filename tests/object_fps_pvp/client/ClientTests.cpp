@@ -7105,7 +7105,11 @@ TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] Esc: the pause, not the game");
     OpenPauseSettings(setup);
     ClickAt(setup, ElementCentre(setup, "settings_back"));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] キャンセル");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] キャンセル");
+    // The bottom bar's Esc can be pressed too, as it lights up under the pointer.
+    OpenPauseSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "keys_back"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-bar] the bar's Esc");
 }
 
 namespace {

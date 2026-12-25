@@ -318,8 +318,7 @@
          "background": {"normal": "accent", "focused": "accent_focused", "pressed": "accent_pressed", "hovered": "accent_focused"}}
        ]},
       {"type": "container", "id": "keys",
-       "rect": {"anchor_min": [0.5, 0], "anchor_max": [0.5, 1], "pivot": [0.5, 0.5], "position": [0, 0], "size_delta": [1920, 0]},
-       "pickable": false,
+       "rect": {"anchor_min": [0.5, 1], "anchor_max": [0.5, 1], "pivot": [0.5, 1], "position": [0, 0], "size_delta": [1920, 80]},
        "children": [
         {"type": "panel", "id": "key_edge_0",
          "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 0], "position": [40, -60], "size_delta": [84, 40]},
