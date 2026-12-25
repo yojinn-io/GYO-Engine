@@ -134,7 +134,7 @@ Result<Nav::NavTileDocument> TileOf(const Nav::NavTileKey at, const Recast::Walk
     // The least a polygon and a floor share, if anything, is 1 / (4096 x 4096): what a side between whole points cuts off
     // a corner. Rounding alone stays below this.
     constexpr double kNoArea = 1e-8;
-    Nav::NavTileDocument tile{at, surface.vertices, surface.polygons, {}, {}, {}};
+    Nav::NavTileDocument tile{at, surface.vertices, surface.polygons, {}, {}, {}, {}};
 
     std::vector<FloorRectangle> floors = FloorsOf(surface.cells);
     // A single cell has no polygon (WalkableSurface::cells), so nobody can be sent to its floor.
