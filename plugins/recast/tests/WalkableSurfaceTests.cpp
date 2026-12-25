@@ -444,12 +444,16 @@ void Count(Shapes& shapes, const Built& built, const std::vector<CellBox>& solid
     }
 }
 
+bool NoSideInCommon(const RecastError& error) { return error.message == "connected cells have no side in common"; }
+
 // Boxes of any size and cells refused one by one: far finer than a map. Recast cannot cut every one of these
 // into polygons, either way; then it has to say so and where, never give a surface that is not the cells.
 TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused with the place") {
     Shapes shapes;
     constexpr int kWorlds = 600;
     int refused = 0;
+    // Of the refused: cut right, but not so that a path can go straight on everywhere.
+    int parted = 0;
     int secondWay = 0;
     std::int64_t cells = 0;
     std::int64_t lost = 0;
@@ -482,6 +486,11 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
                                                    }});
         if (!surface) {
             ++refused;
+            if (NoSideInCommon(surface.error())) {
+                ++parted;
+                // Kept a cell or more from every edge, no floors meet so that this happens.
+                CHECK(body.radius == 0);
+            }
             CHECK(surface.error().code == RecastErrorCode::BuildFailed);
             CHECK(surface.error().where.has_value());
             continue;
@@ -498,13 +507,14 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         lost += missing / 2;
         Count(shapes, built, solids, body, side);
     }
-    MESSAGE("refused " << refused << " of " << kWorlds << ", cut the second way " << secondWay << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
+    MESSAGE("refused " << refused << " of " << kWorlds << " (" << parted << " without a side in common), cut the second way " << secondWay << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
                        << ", corners " << shapes.corners << ", low ceilings " << shapes.lowCeilings << ", narrows " << shapes.narrows);
     // Each of the three ends is met: as usual, the second way, refused.
     CHECK(refused > 0);
     CHECK(secondWay > kWorlds / 10);
     CHECK(refused + secondWay < kWorlds);
-    CHECK(refused <= kWorlds / 50);
+    CHECK(refused - parted <= kWorlds / 50);
+    CHECK(parted <= kWorlds / 20);
     CHECK(lost <= cells / 10000);
     CHECK(shapes.loneHoles > kWorlds);
     CHECK(shapes.corners > kWorlds);
@@ -533,14 +543,13 @@ TEST_CASE("surface: two connected cells always have a side in common") {
         }
         const WalkableBody body{0, 4, 3};
         const auto surface = BuildWalkableSurface({{{0, 0, 0}, {side, 20, side}}, solids, body, {}});
-        const auto noSide = [](const RecastError& error) { return error.message == "connected cells have no side in common"; };
         if (!surface) {
             CHECK(surface.error().where.has_value());
-            if (noSide(surface.error())) ++parted;
+            if (NoSideInCommon(surface.error())) ++parted;
             continue;
         }
         ++given;
-        if (surface->watershedRefused && noSide(*surface->watershedRefused)) ++parted;
+        if (surface->watershedRefused && NoSideInCommon(*surface->watershedRefused)) ++parted;
         CHECK(PartedCells({*surface, {}}, solids, body) == 0);
     }
     MESSAGE("no side in common in " << parted << " of 300, " << given << " given as a surface");

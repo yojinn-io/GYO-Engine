@@ -90,8 +90,8 @@
    "find": "            if (SidewaysSquared(on, point) > sideways) continue;\n",
    "replace": "",
    "target": "gyo_navigation_tests",
-   "cases": "path: starts and ends*",
-   "expect": "== \"StartNotWalkable\""
+   "cases": "nearest point: beside every side*",
+   "expect": "\\{0\\.5F, 0\\}\\) == \"nothing\""
   },
   {
    "id": "nav-funnel-turn",

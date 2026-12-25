@@ -203,6 +203,8 @@ TEST_CASE("nearest point: beside every side of a polygon, the last to the first 
     Surface surface = Draw({"0"});
     surface.tile.polygons = surface.tile.floors = {{0, 1, 2}};
     CHECK(Nearest(Build(surface), {0, 0, 1}, {1, 0}) == "0.5,0,0.5");
+    // In the rectangle the polygon lies within, and still too far from it.
+    CHECK(Nearest(Build(surface), {0, 0, 1}, {0.5F, 0}) == "nothing");
 }
 
 TEST_CASE("nearest point: a side straight up is only a point from above") {

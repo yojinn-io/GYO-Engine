@@ -36,12 +36,19 @@ public:
         Math::Vec3d right{};
     };
 
-    // The polygons of one tile, from first up to end, and what they lie within sideways.
+    // The rectangle something lies within sideways, in the world.
+    struct Extent final {
+        double minimumX = 0.0;
+        double minimumZ = 0.0;
+        double maximumX = 0.0;
+        double maximumZ = 0.0;
+    };
+
+    // The polygons of one tile, from first up to end.
     struct Tile final {
         std::uint32_t first = 0;
         std::uint32_t end = 0;
-        Math::Vec3d minimum{};
-        Math::Vec3d maximum{};
+        Extent extent;
     };
 
     // tiles[i] was read for document.tiles[i]. InvalidNavTile when a tile is not the one its entry names (its at or its
@@ -61,6 +68,8 @@ public:
     [[nodiscard]] std::span<const std::uint32_t> Polygon(const std::uint32_t polygon) const noexcept {
         return Part(polygonVertices_, firstVertex_, polygon);
     }
+    // Whether a polygon is near enough to look at: most are not.
+    [[nodiscard]] const Extent& ExtentOf(const std::uint32_t polygon) const noexcept { return extents_[polygon]; }
     // In the world.
     [[nodiscard]] const Math::Vec3d& Vertex(const std::uint32_t vertex) const noexcept { return vertices_[vertex]; }
     // The floors under a polygon, and the vertices of a floor.
@@ -87,6 +96,7 @@ private:
     std::vector<Tile> tiles_;
     std::vector<std::uint32_t> polygonVertices_;
     std::vector<std::uint32_t> firstVertex_{0};
+    std::vector<Extent> extents_;
     std::vector<Exit> exits_;
     std::vector<std::uint32_t> firstExit_{0};
     std::vector<std::uint32_t> floorVertices_;

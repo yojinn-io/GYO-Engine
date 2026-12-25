@@ -46,6 +46,21 @@ Math::Vec3d NearestIn(const NavMesh& mesh, const std::span<const std::uint32_t> 
     return nearest;
 }
 
+constexpr double kInfinity = std::numeric_limits<double>::infinity();
+// Of nothing: around it and any other, it is the other.
+constexpr NavMesh::Extent kNoExtent{kInfinity, kInfinity, -kInfinity, -kInfinity};
+
+NavMesh::Extent Around(const NavMesh::Extent& a, const NavMesh::Extent& b) {
+    return {std::min(a.minimumX, b.minimumX), std::min(a.minimumZ, b.minimumZ), std::max(a.maximumX, b.maximumX), std::max(a.maximumZ, b.maximumZ)};
+}
+
+// To the nearest point of an extent, squared: nothing in it is nearer.
+double AwaySquared(const NavMesh::Extent& extent, const Math::Vec3d& point) {
+    const double x = std::max({extent.minimumX - point.x, 0.0, point.x - extent.maximumX});
+    const double z = std::max({extent.minimumZ - point.z, 0.0, point.z - extent.maximumZ});
+    return x * x + z * z;
+}
+
 // The floor a point stands on, of those it is shown: the nearest sideways, then in height, then the lowest index.
 class Standing final {
 public:
@@ -172,7 +187,7 @@ struct SeamSides final {
 
     // An end of a way through, on the higher floor there: what a body passing it steps on.
     [[nodiscard]] Math::Vec3d OnHighest(const NavSeamPiece& piece, const Math::Vec2i at) const {
-        double highest = -std::numeric_limits<double>::infinity();
+        double highest = -kInfinity;
         for (const std::uint32_t polygon : {Here(piece), There(piece)}) {
             EachFloorAt(polygon, at, [&](std::uint32_t, const double y) { highest = std::max(highest, y); });
         }
@@ -274,15 +289,16 @@ NavigationResult<NavMesh> NavMesh::Build(const NavMeshDocument& document, const 
         GYO_ASSERT(tile.polygonFloors.size() == tile.polygons.size());
         const auto firstVertex = static_cast<std::uint32_t>(mesh.vertices_.size());
         for (const Math::Vec3i& v : tile.vertices) mesh.vertices_.push_back({v.x * horizontal, v.y * vertical, v.z * horizontal});
-        constexpr double kNothing = std::numeric_limits<double>::infinity();
-        Tile part{static_cast<std::uint32_t>(mesh.PolygonCount()), 0, {kNothing, kNothing, kNothing}, {-kNothing, -kNothing, -kNothing}};
+        Tile part{static_cast<std::uint32_t>(mesh.PolygonCount()), 0, kNoExtent};
         for (const NavPolygon& polygon : tile.polygons) {
+            Extent extent = kNoExtent;
             for (const std::uint32_t vertex : polygon) {
                 mesh.polygonVertices_.push_back(firstVertex + vertex);
                 const Math::Vec3d& at = mesh.vertices_[firstVertex + vertex];
-                part.minimum = {std::min(part.minimum.x, at.x), std::min(part.minimum.y, at.y), std::min(part.minimum.z, at.z)};
-                part.maximum = {std::max(part.maximum.x, at.x), std::max(part.maximum.y, at.y), std::max(part.maximum.z, at.z)};
+                extent = Around(extent, {at.x, at.z, at.x, at.z});
             }
+            mesh.extents_.push_back(extent);
+            part.extent = Around(part.extent, extent);
             mesh.firstVertex_.push_back(static_cast<std::uint32_t>(mesh.polygonVertices_.size()));
         }
         part.end = static_cast<std::uint32_t>(mesh.PolygonCount());
@@ -328,9 +344,9 @@ std::optional<SurfacePoint> NearestOnSurface(const NavMesh& mesh, const Math::Ve
     std::optional<SurfacePoint> nearest;
     double shortest = 0.0;
     for (const NavMesh::Tile& tile : mesh.Tiles()) {
-        const Math::Vec3d within{std::clamp(point.x, tile.minimum.x, tile.maximum.x), 0.0, std::clamp(point.z, tile.minimum.z, tile.maximum.z)};
-        if (SidewaysSquared(within, point) > sideways) continue;
+        if (AwaySquared(tile.extent, point) > sideways) continue;
         for (std::uint32_t polygon = tile.first; polygon < tile.end; ++polygon) {
+            if (AwaySquared(mesh.ExtentOf(polygon), point) > sideways) continue;
             const Math::Vec3d on = NearestSideways(mesh, polygon, point);
             if (SidewaysSquared(on, point) > sideways) continue;
             const Math::Vec3d position = OnFloorUnder(mesh, polygon, on, point.y);
