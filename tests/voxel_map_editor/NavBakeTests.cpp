@@ -685,7 +685,7 @@ std::vector<NavParts::CutTile> TwoTiles(const int heightAcross) {
 Result<std::vector<Nav::NavSeam>> SeamsOf(std::vector<NavParts::CutTile> tiles) {
     const auto cut = NavParts::TileCut::Of({{{0, 0}, {1, 0}}, 0.0, 0.0, 0.5}, {0.125, 0.0625}, {{0, 0, 0}, {8, 60, 4}});
     REQUIRE(cut.has_value());
-    if (const auto added = NavParts::AddSeams(tiles, *cut); !added) return Base::Err(added.error());
+    if (const auto added = NavParts::AddSeams(tiles, *cut); !added) return GYO::Engine::Base::Err(added.error());
     CHECK(tiles[1].document.seams.empty());
     return tiles[0].document.seams;
 }
