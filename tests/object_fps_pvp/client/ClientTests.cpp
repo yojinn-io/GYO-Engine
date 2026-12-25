@@ -12400,7 +12400,8 @@ TEST_CASE("client: rooms: the figures are drawn over the backdrop and under the 
     Setup setup(1, 4, 0, PC::ScreenChange{});
     setup.Load();
     REQUIRE_MESSAGE(FiguresDrawn(setup, 1), "[pvp-figure-menu] the menu's one: " << lastPicture.draws3d);
-    CHECK_MESSAGE(lastPicture.order == "2c32", "[pvp-figure-order] " << lastPicture.order);
+    // The first camera's clear is a pass of its own (Compose.hpp); then the backdrop, the figure and the page.
+    CHECK_MESSAGE(lastPicture.order == "2c232", "[pvp-figure-order] " << lastPicture.order);
 }
 
 TEST_CASE("client: rooms: a figure and a plate for each member, the player's own in its place; who leaves goes") {
