@@ -50,7 +50,9 @@ struct LobbyState final {
     std::vector<Room> rooms;   // as listed; a room keeps its place while others come and go
     std::string search;        // digits: only the rooms with them in their number are shown
     std::size_t page = 0;
-    std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
+    // The room picked, by id (0: none yet, the next list picks its first); found again in each new list. The id of one that
+    // is gone stays until the player picks another.
+    std::uint64_t picked = 0;
     // The room picked as GET /v1/rooms/{id} gave it: which one was asked for since the last list, and whose the answer is.
     std::uint64_t detailAsked = 0;
     std::uint64_t detailOf = 0;
@@ -88,47 +90,66 @@ const Room* PickedRoom(const LobbyState& lobby) {
 }
 bool Full(const Room& room) { return room.players >= room.capacity; }
 
+// What was said of the last thing the player did is over (not while the Gateway is asked: its answer is to come).
+void ClearStatus(LobbyState& lobby) {
+    if (lobby.asking) return;
+    lobby.status.clear();
+    lobby.changed = true;
+}
+// The player's pick.
 void Pick(LobbyState& lobby, const std::uint64_t room) {
     if (lobby.picked == room) return;
     lobby.picked = room;
     lobby.changed = true;
+    ClearStatus(lobby);
 }
 void PickRow(LobbyState& lobby, const std::size_t row) {
     const std::vector<const Room*> found = Found(lobby);
     const std::size_t at = lobby.page * kRows.size() + row;
     if (at < found.size()) Pick(lobby, found[at]->id);
 }
-// After the rooms shown changed: the page of the room picked; when it is not among them, the first one of the page.
-void Settle(LobbyState& lobby) {
+// The first room of the page shown (0: no room is).
+std::uint64_t FirstShown(const LobbyState& lobby) {
+    const std::vector<const Room*> found = Found(lobby);
+    return found.empty() ? 0 : found[lobby.page * kRows.size()]->id;
+}
+// After the rooms shown changed: the page of the room picked, or a page there is when it is not among them (false).
+bool FollowPick(LobbyState& lobby) {
     const std::vector<const Room*> found = Found(lobby);
     const auto at = std::ranges::find(found, lobby.picked, &Room::id);
-    if (at != found.end()) {
-        lobby.page = static_cast<std::size_t>(at - found.begin()) / kRows.size();
-    } else {
-        lobby.page = std::min(lobby.page, PageCount(found.size()) - 1);
-        lobby.picked = found.empty() ? 0 : found[lobby.page * kRows.size()]->id;
-    }
     lobby.changed = true;
+    if (at == found.end()) {
+        lobby.page = std::min(lobby.page, PageCount(found.size()) - 1);
+        return false;
+    }
+    lobby.page = static_cast<std::size_t>(at - found.begin()) / kRows.size();
+    return true;
 }
 void SearchFor(LobbyState& lobby, const std::string& digits) {
     if (lobby.search == digits) return;
     lobby.search = digits;
-    Settle(lobby);
+    if (!FollowPick(lobby)) Pick(lobby, FirstShown(lobby));
 }
+// The next index of count, or the one before, round.
+std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }
 void TurnPage(LobbyState& lobby, const bool next) {
-    const std::size_t pages = PageCount(Found(lobby).size());
-    lobby.page = (lobby.page + (next ? 1 : pages - 1)) % pages;
+    lobby.page = Turned(lobby.page, PageCount(Found(lobby).size()), next);
     PickRow(lobby, 0);
     lobby.changed = true;
 }
 // A new list. The rooms already listed keep their order and the new ones come after them, so a row does not move from
-// under the pointer when a room is made.
+// under the pointer when a room is made. A list picks no other room for the one picked: Enter would join a room the player
+// did not choose.
 void TakeRooms(LobbyState& lobby, std::vector<Room> listed) {
     const auto placeBefore = [&lobby](const Room& room) { return std::ranges::find(lobby.rooms, room.id, &Room::id) - lobby.rooms.begin(); };
     std::ranges::stable_sort(listed, {}, placeBefore);
+    const bool had = PickedRoom(lobby) != nullptr;
     lobby.rooms = std::move(listed);
     lobby.detailAsked = 0;
-    Settle(lobby);
+    FollowPick(lobby);
+    if (lobby.picked == 0) lobby.picked = FirstShown(lobby);
+    // Not on the page "create", which says the same status: it is not about the room being made.
+    if (had && PickedRoom(lobby) == nullptr && !lobby.asking && !lobby.creating) lobby.status = "選んでいた部屋はなくなりました";
 }
 
 // What a text field takes: the digits of a room's number, those of an input method too (full width), without the space
@@ -171,10 +192,12 @@ void ShowRooms(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("rooms", std::move(list));
     const auto joinable = std::ranges::count_if(found, [](const Room* room) { return !Full(*room); });
     const std::size_t pages = PageCount(found.size());
-    bindings.Set("counts", "部屋 " + std::to_string(found.size()) + "・参加できる " + std::to_string(joinable));
+    bindings.Set("rooms_found", std::to_string(found.size()));
+    bindings.Set("rooms_joinable", std::to_string(joinable));
     bindings.Set("pages", std::to_string(lobby.page + 1) + " / " + std::to_string(pages));
     bindings.Set("many_pages", pages > 1);
-    bindings.Set("empty", std::string(lobby.rooms.empty() ? "開いている部屋はありません" : found.empty() ? "その番号の部屋はありません" : ""));
+    bindings.Set("none_found", found.empty());
+    bindings.Set("none_open", lobby.rooms.empty());
 }
 
 void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
@@ -186,7 +209,12 @@ void ShowPicked(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("picked_owner", lobby.detailOf == room->id ? lobby.owner : std::string("—"));
     bindings.Set("picked_players", PlayersText(*room));
     bindings.Set("picked_rules", TeamRulesText(lobby.choices.teamRules, room->teamRules));
-    bindings.Set("picked_state", std::string(Full(*room) ? "満員です" : "参加できます"));
+}
+
+// "15"; "1.5" for a limit that is not of whole minutes.
+std::string MinutesText(const std::uint32_t seconds) {
+    const std::uint32_t rest = seconds % 60;
+    return std::to_string(seconds / 60) + (rest != 0 ? "." + std::to_string(rest / 6) : std::string());
 }
 
 void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {
@@ -194,7 +222,8 @@ void ShowNewRoom(const LobbyState& lobby, Ui::UiBindings& bindings) {
     bindings.Set("map", map.name);
     bindings.Set("team_rules", lobby.choices.teamRules[lobby.teamRules].name);
     bindings.Set("has_time_limit", map.timeLimitSeconds.has_value());
-    bindings.Set("time_limit", map.timeLimitSeconds ? std::to_string(*map.timeLimitSeconds / 60) + " 分" : std::string());
+    bindings.Set("time_limit", map.timeLimitSeconds ? MinutesText(*map.timeLimitSeconds) : std::string());
+    bindings.Set("has_extraction", map.hasExtraction);
 }
 
 void ShowState(const LobbyState& lobby, Ui::UiBindings& bindings) {
@@ -218,13 +247,15 @@ std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
 void OpenCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     lobby.creating = true;
     page.acceptsInput = false;
+    ClearStatus(lobby);
     Ui::UiBindings bindings;
     ShowState(lobby, bindings);
-    PutPageRoot(roots, kCreateRoot, lobby.document, "create", std::move(bindings));
+    PutPageRoot(roots, kCreateRoot, lobby.document, "create", std::move(bindings), 1);
 }
 void CloseCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     lobby.creating = false;
     page.acceptsInput = true;
+    ClearStatus(lobby);
     TakePageRoot(roots, kCreateRoot);
 }
 
@@ -237,7 +268,7 @@ void Join(LobbyState& lobby, GatewayClient& gateway) {
     const Room* room = PickedRoom(lobby);
     if (lobby.asking || room == nullptr) return;
     if (Full(*room)) {
-        lobby.status = "部屋が満員です";
+        lobby.status = GatewayErrorText(GatewayResult{"enter", 0, {}, "room_full", {}}, lobby.gateway);
         return;
     }
     Enter(lobby, gateway, JoinRequest(room->id, RandomHex(16)));
@@ -246,9 +277,6 @@ void Create(LobbyState& lobby, GatewayClient& gateway) {
     if (lobby.asking) return;
     Enter(lobby, gateway, CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
 }
-
-// The next index of count, or the one before, round.
-std::size_t Turned(const std::size_t at, const std::size_t count, const bool next) { return (at + (next ? 1 : count - 1)) % count; }
 
 std::optional<std::size_t> RowOf(const Ui::UiRootState& page, const std::optional<K::EntityId> node) {
     for (std::size_t row = 0; node && row < kRows.size(); ++row) {
@@ -285,8 +313,9 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
         if (id == "pvp.back") {
             request->next = ScreenChange{.screen = Screen::Menu};
         } else if (id == "pvp.row") {
-            // Enter joins the room picked; a click picks the row's.
-            if (page->activated && page->activated == action->node) Join(lobby, *gateway);
+            // Enter joins the room picked; a click picks the row's, and so does Enter while none is picked (it is gone).
+            const bool entered = page->activated && page->activated == action->node;
+            if (entered && PickedRoom(lobby) != nullptr) Join(lobby, *gateway);
             else if (const auto row = RowOf(*page, action->node)) PickRow(lobby, *row);
         } else if (id == "pvp.search") {
             SearchFor(lobby, std::get<std::string>(action->payload));
@@ -321,7 +350,7 @@ void AskWhatIsDue(LobbyState& lobby, GatewayClient& gateway, const std::int64_t 
     if (!lobby.listed || now - *lobby.listed >= kListEvery) {
         gateway.Ask("list", ListRoomsRequest());
         lobby.listed = now;
-    } else if (lobby.picked != 0 && lobby.detailAsked != lobby.picked) {
+    } else if (PickedRoom(lobby) != nullptr && lobby.detailAsked != lobby.picked) {
         gateway.Ask("picked", RoomRequest(lobby.picked));
         lobby.detailAsked = lobby.picked;
     }

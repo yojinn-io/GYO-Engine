@@ -192,7 +192,8 @@ struct ClientStart final {
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
 // reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
 // items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
-// timeLimitSeconds: how long a game on it lasts at most (none: no limit, or not known).
+// timeLimitSeconds: the time limit of the first of its legs that has one (each leg counts its own, and the first leg may be
+// a safehouse without one; none: no leg has one, or not known). hasExtraction: a leg has a place to evacuate from.
 struct ExpeditionChoice final {
     std::string id{};
     std::string name{};
@@ -200,6 +201,7 @@ struct ExpeditionChoice final {
     std::string stage{};
     bool soloTakesCarried = false;
     std::optional<std::uint32_t> timeLimitSeconds{};
+    bool hasExtraction = false;
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.

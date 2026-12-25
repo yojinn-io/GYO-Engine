@@ -33,7 +33,7 @@ inline constexpr K::EntityId kScreenRoot = 3'000'031;
 inline constexpr K::EntityId kSettingsRoot = 3'000'032;
 inline constexpr K::EntityId kCancelRoot = 3'000'033;
 inline constexpr K::EntityId kLoadingRoot = 3'000'034;
-// The lobby's page "create", over kScreenRoot's page (one camera, one order: the larger id is drawn later).
+// The lobby's page "create", over kScreenRoot's page (OpenCreate gives it the later order).
 inline constexpr K::EntityId kCreateRoot = 3'000'035;
 
 // A screen's pages: a page goes up as a document's canvas on a root entity (its UiRoot, UiRootState and UiBindings) and
@@ -41,7 +41,7 @@ inline constexpr K::EntityId kCreateRoot = 3'000'035;
 using PageRoots = K::CommandsFor<K::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
                                  K::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
 void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document, std::string canvas,
-                 GYO::Engine::Ui::UiBindings bindings);
+                 GYO::Engine::Ui::UiBindings bindings, std::int32_t order = 0);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game

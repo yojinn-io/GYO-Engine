@@ -20414,8 +20414,8 @@
     "pvp-lobby-screens-declaration 2.1"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "    if (at != found.end()) {\n",
-   "replace": "    if (false) {\n",
+   "find": "    if (lobby.picked == 0) lobby.picked = FirstShown(lobby);\n",
+   "replace": "    lobby.picked = FirstShown(lobby);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: lobby: the arrows and a click pick*",
    "expect": "pvp\\-lobby\\-pick\\-kept"
@@ -20578,7 +20578,7 @@
   },
   {
    "id": "pvp-lobby-data-stage-left",
-   "what": "on a wide window the lobby is at the left, not in the middle",
+   "what": "the lobby's middle is on the window's left edge, not in the middle of the window",
    "guards": [
     "pvp-lobby-screens-declaration 6"
    ],
@@ -20588,6 +20588,84 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: lobby: on 16:9*",
    "expect": "pvp\\-lobby\\-middle"
+  },
+  {
+   "id": "pvp-lobby-pick-gone-replaced",
+   "what": "when the room picked is gone, a list picks another the player did not choose",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (lobby.picked == 0) lobby.picked = FirstShown(lobby);\n",
+   "replace": "    if (PickedRoom(lobby) == nullptr) lobby.picked = FirstShown(lobby);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-gone"
+  },
+  {
+   "id": "pvp-lobby-join-button-ignored",
+   "what": "参加する does nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        } else if (id == \"pvp.join\") {\n            Join(lobby, *gateway);\n",
+   "replace": "        } else if (id == \"pvp.join\") {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: 参加する joins the room picked*",
+   "expect": "pvp\\-lobby\\-join\\-button"
+  },
+  {
+   "id": "pvp-lobby-status-kept",
+   "what": "what was said of a room is still said when another is picked, and on the page create",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    lobby.status.clear();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: 参加する joins the room picked*",
+   "expect": "pvp\\-lobby\\-status\\-over"
+  },
+  {
+   "id": "pvp-lobby-create-not-shown",
+   "what": "the page create does not follow what is chosen on it",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "for (const K::EntityId id : {kScreenRoot, kCreateRoot}) {",
+   "replace": "for (const K::EntityId id : {kScreenRoot}) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-shown"
+  },
+  {
+   "id": "pvp-lobby-create-prev-next",
+   "what": "the map's ◀ goes to the next",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "lobby.choices.expeditions.size(), id == \"pvp.map_next\")",
+   "replace": "lobby.choices.expeditions.size(), true)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-prev"
+  },
+  {
+   "id": "pvp-lobby-data-row-step",
+   "what": "the rows are drawn apart from the buttons over them",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "                  \"item_step\": [\n                    0,\n                    100\n",
+   "replace": "                  \"item_step\": [\n                    0,\n                    90\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: on 16:9*",
+   "expect": "pvp\\-lobby\\-row\\-buttons"
   },
   {
    "id": "pvp-gw-room-id-short",

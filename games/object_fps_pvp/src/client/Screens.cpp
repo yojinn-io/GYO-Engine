@@ -405,11 +405,13 @@ A::Handle<Ui::UiAsset> PlaceScreenDocument(K::World& world, const std::string_vi
     return document;
 }
 
-void PutPageRoot(PageRoots& roots, const K::EntityId id, A::Handle<Ui::UiAsset> document, std::string canvas, Ui::UiBindings bindings) {
+void PutPageRoot(PageRoots& roots, const K::EntityId id, A::Handle<Ui::UiAsset> document, std::string canvas, Ui::UiBindings bindings,
+                 const std::int32_t order) {
     Ui::UiRoot root;
     root.document = std::move(document);
     root.canvas = std::move(canvas);
     root.camera = kScreenCamera;
+    root.order = order;
     roots.Insert(id, std::move(root));
     roots.Insert(id, Ui::UiRootState{});
     roots.Insert(id, std::move(bindings));
