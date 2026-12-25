@@ -245,7 +245,7 @@ TEST_CASE("world: loot chest: E starts a search that reveals its items one by on
     CHECK_MESSAGE(match.Body(player).feet.z < kBefore.z - 0.3F, "[pvp-chest-solid] the body stops at its front: " << match.Body(player).feet.z);
 }
 
-TEST_CASE("world: loot chest: a search stops when the searcher walks out of reach or dies; what was revealed stays") {
+TEST_CASE("world: loot chest: a search stops when the searcher walks out of reach or dies, and begins anew the next time") {
     SearchMatch match(KnownChest(kBefore));
     const K::EntityId player = match.Carrying({}, kFeet);
     match.Run(3);
@@ -257,18 +257,18 @@ TEST_CASE("world: loot chest: a search stops when the searcher walks out of reac
     match.World().GetMut<PW::PlayerBody>(player)->feet = {4.5F, 0.0F, 2.0F};
     match.Run(2);
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-chest-stops] out of reach");
-    CHECK_MESSAGE(match.RevealedTo(player).Has(kChest, first), "[pvp-chest-stops] what was revealed stays");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(kChest, first), "[pvp-stop-away] a chest too");
     CHECK_MESSAGE(match.Ask(player, Move(first, player, kPrimary)).refused.has_value(), "[pvp-chest-stops] nothing is taken from afar");
     match.World().GetMut<PW::PlayerBody>(player)->feet = kFeet;
     match.Run(2);
     UseChest(match, player);
     match.UntilRevealed(player);
-    CHECK_MESSAGE(match.RevealedTo(player).Has(kChest, second), "[pvp-chest-stops] back and E again: it goes on from the next");
+    CHECK_MESSAGE((match.RevealedTo(player).Has(kChest, first) && !match.RevealedTo(player).Has(kChest, second)), "[pvp-stop-away] from the first");
     REQUIRE(match.SearchOf(player).holder == kChest);
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
     match.Run(2);
-    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-chest-stops] dead");
+    CHECK_MESSAGE((match.SearchOf(player).holder == 0U && !match.RevealedTo(player).Has(kChest, first)), "[pvp-chest-stops] dead");
 }
 
 TEST_CASE("world: loot chest: any item goes into any of its slots; a player's slots take their kinds alone, a swap's both ways; a pack goes in empty") {
@@ -417,9 +417,9 @@ TEST_CASE("world: loot chest: conservation over a thousand random moves, splits,
             const PW::ItemIn* outer = world.Get<PW::ItemIn>(in->holder);
             REQUIRE_MESSAGE((outer == nullptr || outer->holder != kChest), "[pvp-chest-pack-empty] a pack in the chest with item " << id);
         }
-        // What was dropped is picked up again (a pack: E searches it, E again picks it up), so the moves do not run out.
+        // What was dropped is picked up again, so the moves do not run out.
         for (const K::EntityId id : world.Keys<PW::OnGround>()) {
-            for (int press = 0; press < 2 && world.Get<PW::OnGround>(id) != nullptr; ++press) match.Use(players[round % 2], id);
+            if (world.Get<PW::OnGround>(id) != nullptr) match.Take(players[round % 2], id);
         }
     }
     // The random moves did each of these: a run in which all were refused would hold anything.

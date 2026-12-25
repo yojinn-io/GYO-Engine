@@ -41,6 +41,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Controls.cpp
     src/present/DoorPicture.cpp
     src/present/FocusCard.cpp
+    src/present/InteractHold.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp

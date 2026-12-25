@@ -868,14 +868,18 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             }
             const std::vector<K::EntityId> lying = match.Keys<PW::OnGround>();
             Math::Vec3 at{7.0F, 0.0F, 5.2F};
-            if (!lying.empty()) at = TopOf(match, lying[static_cast<std::size_t>(unit() * lying.size()) % lying.size()]);
+            const K::EntityId aimed = lying.empty() ? 0 : lying[static_cast<std::size_t>(unit() * lying.size()) % lying.size()];
+            if (aimed != 0) at = TopOf(match, aimed);
             const auto [yaw, pitch] = Aim(match, *match.Get<PW::PlayerBody>(player), at);
             PW::PlayerInput input;
             input.present = 1;
             input.yaw = yaw;
             input.pitch = pitch;
             const float roll = unit();
-            if (roll < 0.25F) input.Press(PW::kPressInteract, true);
+            // As a Client asks: at a pack E, or E as held (it is only picked up so), in turn, each player at a pace of its
+            // own: both do either in one step, and one each. At any other item E.
+            const bool held = std::ranges::find(packs, aimed) != packs.end() && frame / static_cast<int>(i + 1) % 2 != 0;
+            if (roll < 0.25F) input.Press(held ? PW::kPressPickUp : PW::kPressInteract, true);
             else if (roll < 0.35F) input.Press(PW::kPressFire, true);
             else if (roll < 0.40F) input.Press(PW::kPressReload, true);
             inputs[i] = input;
@@ -978,6 +982,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
     const std::vector<PW::ItemRequestResult>& results = match.Resource<ItemDriver>()->results;
     const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
+    MESSAGE("packs carried in " << packsCarried.size() << " slots, full " << fullCarried << " steps");
     CHECK_MESSAGE(!packsCarried.empty(), "[pvp-pack-pocket] a pack carried, not worn");
     CHECK_MESSAGE(fullCarried > 0, "[pvp-pack-full-pocket] with items in it");
     CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());

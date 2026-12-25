@@ -126,13 +126,14 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Four ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
+# Six ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (207 cases; Intel Mac, 2026-12-10: about 51 s, 51 s, 53 s and 49 s; before this cut
-# the open last range took 139 s here and up to 292 s on the macOS runner, near the 300 s timeout); cut them again when
-# one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:19" "20:88" "89:130" "131:")
+# ranges are cut by the cases' time (300 cases, 2026-12-25; the Linux host with 2 CPUs: 44 s, 55 s, 45 s, 44 s, 51 s and
+# 35 s; the Windows runner, the slowest, takes about three times as long: an estimate of 108 s to 160 s; before this cut
+# into six the open last range of four was over the 300 s timeout there). The last one is the shortest, for the cases to
+# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:16" "17:35" "36:106" "107:166" "167:200" "201:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

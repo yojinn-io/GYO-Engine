@@ -32,7 +32,8 @@
     "waiting": "#5B728880",
     "bar": "#1A2B42FF",
     "bar_text": "#EAF1FAFF",
-    "refused": "#B3261EFF"
+    "refused": "#B3261EFF",
+    "unknown": "#C9D4DEFF"
   },
   "actions": [
     {
@@ -478,7 +479,8 @@
         "key": "string",
         "filled": "boolean",
         "selected": "boolean",
-        "waiting": "boolean"
+        "waiting": "boolean",
+        "unknown": "boolean"
       },
       "preview": []
     },
@@ -521,6 +523,14 @@
       "id": "inv_search_percent",
       "type": "integer",
       "preview": 50
+    },
+    {
+      "id": "inv_search_bar",
+      "type": "list<object>",
+      "item_fields": {
+        "part": "integer"
+      },
+      "preview": []
     },
     {
       "id": "inv_page",
@@ -2846,6 +2856,76 @@
                   }
                 },
                 {
+                  "type": "panel",
+                  "id": "inv_opened_unknown",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      3,
+                      3
+                    ],
+                    "size_delta": [
+                      -6,
+                      -6
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "unknown"
+                  },
+                  "color": {
+                    "color": "unknown"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_opened_unknown_mark",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      3,
+                      3
+                    ],
+                    "size_delta": [
+                      -6,
+                      -6
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "unknown"
+                  },
+                  "text": {
+                    "literal": "？"
+                  },
+                  "point_size": 42,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
                   "type": "text",
                   "id": "inv_opened_name",
                   "rect": {
@@ -3105,6 +3185,104 @@
           ]
         },
         {
+          "type": "panel",
+          "id": "inv_search_track",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              1008,
+              112
+            ],
+            "size_delta": [
+              600,
+              12
+            ]
+          },
+          "visible": {
+            "binding": "inv_search_running"
+          },
+          "color": {
+            "color": "edge"
+          }
+        },
+        {
+          "type": "fixed_step_list",
+          "id": "inv_search_bar_list",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              1008,
+              112
+            ],
+            "size_delta": [
+              600,
+              12
+            ]
+          },
+          "visible": {
+            "binding": "inv_search_running"
+          },
+          "binding": "inv_search_bar",
+          "max_items": 100,
+          "item_step": [
+            6,
+            0
+          ],
+          "template": [
+            {
+              "type": "panel",
+              "id": "inv_search_bar_part",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  0,
+                  0
+                ],
+                "size_delta": [
+                  6,
+                  12
+                ]
+              },
+              "color": {
+                "color": "accent"
+              }
+            }
+          ]
+        },
+        {
           "type": "text",
           "id": "inv_search_progress",
           "rect": {
@@ -3121,12 +3299,12 @@
               0
             ],
             "position": [
-              1436,
-              64
+              1626,
+              100
             ],
             "size_delta": [
               230,
-              44
+              36
             ]
           },
           "visible": {
@@ -3146,7 +3324,7 @@
           "text_color": {
             "color": "muted"
           },
-          "horizontal_align": "left",
+          "horizontal_align": "right",
           "vertical_align": "center"
         },
         {

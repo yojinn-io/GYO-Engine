@@ -8,12 +8,15 @@
 // holder). The authority alone decides them; the Match sends the search to the player's own connection only, and what
 // was revealed only as the items themselves (inventory-i4-ui Q4: a Client knows what it was sent, not the list).
 //
+//   FixedUpdate/PostUpdate StopSearches  the authority, before MoveItems: a player whose Client shows its search no more
+//                                     (kPressStopSearch) before all was revealed begins it anew the next time
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
 //                                     stops; E at the corpse or chest it searches does nothing); what the step took off the ground is
 //                                     a TakenOffGround each
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
 //                                     items): a search stops (the searcher dead, the holder taken off the ground this
-//                                     step, gone or no longer searchable, the searcher out of its reach) and reveals at
+//                                     step, gone or no longer searchable, the searcher out of its reach; not done, it
+//                                     begins anew the next time: Interrupt) and reveals at
 //                                     most one item a step; what is revealed under a holder taken off the ground this
 //                                     step, or that is no longer the item's outermost holder, is forgotten by every
 //                                     player (the holder dropped again, even in the same step, is searched anew)
@@ -35,11 +38,15 @@
 
 namespace object_fps_pvp::world {
 
-// On every player: the holder it searches (0: none) and the step its next item is revealed at (0: none waits now). Only
-// the authority writes it; it does not roll back.
+// On every player: the holder it searches (0: none), the step its next item is revealed at (0: none waits now) and how far
+// the search has come: the items found and those left to reveal, as of the last one (left 0: none waits). found counts
+// what was revealed there when the search began too, and an item taken since stays counted, so found / (found + left) does
+// not go back as the player takes things. Only the authority writes it; it does not roll back.
 struct Searching final {
     K::EntityId holder = 0;
     std::uint64_t next = 0;
+    std::uint16_t found = 0;
+    std::uint16_t left = 0;
     friend bool operator==(const Searching&, const Searching&) = default;
 };
 void HashValue(K::Hasher& h, const Searching& v);
@@ -52,9 +59,12 @@ struct RevealedItem final {
     friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;
 };
 
-// On every player: the items revealed to it, sorted. Only the authority writes it; it does not roll back.
+// On every player: the items revealed to it, sorted, and the holders all of whose items were (an item put there since is
+// searched for, but ends nothing: StopSearches). Only the authority writes it; it does not roll back.
 struct Revealed final {
     std::vector<RevealedItem> items;
+    std::vector<K::EntityId> done;
+    [[nodiscard]] bool Done(const K::EntityId holder) const { return std::find(done.begin(), done.end(), holder) != done.end(); }
     [[nodiscard]] bool Has(const K::EntityId holder, const K::EntityId item) const {
         return std::binary_search(items.begin(), items.end(), RevealedItem{holder, item});
     }
@@ -66,6 +76,11 @@ struct Revealed final {
     friend bool operator==(const Revealed&, const Revealed&) = default;
 };
 void HashValue(K::Hasher& h, const Revealed& v);
+
+// A search not done ends, and what it had revealed is forgotten: the next one at the holder begins with its first item (the
+// user's 2026-12-24: the page closed, the player dead, gone out of reach or searching another). One done, once, stays: also
+// while an item another put there since waits.
+void Interrupt(Searching& searching, Revealed& revealed);
 
 // The holders a System reads a search's through, as one parameter (a named struct; target/kernel DI-KS 1): the items
 // lying on the ground and the holders that stand where they are.
@@ -95,24 +110,6 @@ template <class Held, class Items, class Stacks>
                                       const Stacks& stacks, const K::EntityId holder) {
     if (const auto slots = StandingSlots(rules, holders.standing, holder)) return ItemTree::OfStanding(rules, held, items, stacks, holder, *slots);
     return ItemTree::OfGround(rules, held, items, stacks, holder, holders.ground.Get<Item>(holder)->definition);
-}
-
-// What an interaction at a target does for a player.
-enum class InteractKind : std::uint8_t {
-    PickUp,
-    Search,
-    Nothing,
-};
-
-// What an interaction at a target does for a player (searching: its Searching; none: it has none). searchable: the
-// target is a holder a player can search (Searchable); lying: it is an item lying on the ground. A holder the player is
-// not searching -- a container, a corpse, a chest -- is searched. The container it searches is picked up whole with what is
-// inside it (the user's Q1 C); a corpse or a chest it searches is not (only an item lying on the ground is picked up): nothing.
-// Any other item on the ground is picked up. The authority's MoveItems and the Client's prompts.
-[[nodiscard]] inline InteractKind InteractKindOf(const bool searchable, const bool lying, const Searching* searching, const K::EntityId target) {
-    const bool searched = searching != nullptr && searching->holder == target;
-    if (searchable && !searched) return InteractKind::Search;
-    return lying ? InteractKind::PickUp : InteractKind::Nothing;
 }
 
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the

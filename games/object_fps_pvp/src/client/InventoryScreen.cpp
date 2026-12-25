@@ -4,6 +4,7 @@
 #include "client/DepartureView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/GameOrigin.hpp"
+#include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
 #include "client/Pages.hpp"
@@ -521,17 +522,36 @@ void Follow(PageRoots& roots, const Ui::UiBindings& now) {
 // The real time in seconds (the tooltip's: a pause does not hold it).
 double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.elapsed) * 1e-9; }
 
-// Playing: Tab opens the inventory, and so does E at a loot chest (the same press begins its search in the World), while
-// the own player is alive (not once set off: DepartureStaying). The inventory and
-// going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame, Tab opens none (and is
-// not kept) until the authority has answered; answered and not set off (the others still to come), it opens again.
+// Playing: Tab opens the inventory, and so does E at a loot chest, a corpse or a container on the ground (the same press
+// begins its search in the World; at the last the key let go before its hold: ClientControls::interactPressed), while the
+// own player is alive (not once set off: DepartureStaying). E opens it once the Match has begun that search, not at the
+// press: until then what the page shows is not known, and it would change its layout before the player's eyes; a search
+// the Match does not begin opens none.
+// The inventory and going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame,
+// Tab opens none (and is not kept) until the authority has answered; answered and not set off (the others still to
+// come), it opens again.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                              K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::ResMut<GamePageRequest> page) {
+                              K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::Query<K::Read<PW::Corpse>> corpses,
+                              K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<GamePageRequest> page) {
+    const ShownGroundItem* lying = card->target ? ground.Get<ShownGroundItem>(*card->target) : nullptr;
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
     if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
-    const bool asked = controls.Read().tabPressed || (used != nullptr && used->fixture.kind == FixtureKind::Chest);
+    const bool searched = controls.Read().interactPressed && card->target &&
+                          ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
+                           corpses.Contains(*card->target));
+    if (searched) controls->searchAsked = *card->target;
+    const K::EntityId sought = controls.Read().searchAsked;
+    const InventorySnapshot& inventory = shown->inventory;
+    const bool begun = sought != 0 && inventory.searching.holder == sought && !inventory.searched.empty();
+    const bool asked = controls.Read().tabPressed || begun;
     if (asked && answered && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);
+    return {};
+}
+
+// GamePage.Exit.Playing: a page came, whichever it is; an answer after it opens none.
+K::SystemResult ForgetSearchAsked(K::ResMut<ClientControls> controls) {
+    controls->searchAsked = 0;
     return {};
 }
 
@@ -888,6 +908,7 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.Resource<InventoryPresentation>({.name = "object_fps_pvp.InventoryPresentation"});
     r.Resource<ShownStash>({.name = "object_fps_pvp.ShownStash"});
     r.AddSystem<&OpenInventory>(InUpdate("object_fps_pvp.OpenInventory", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    r.AddSystem<&ForgetSearchAsked>(OnState("object_fps_pvp.ForgetSearchAsked", SM::ExitScheduleName(GamePage::Playing)));
     // Where the player wears the save's items the inventory page is one of the save, as the stash's: what the World has is
     // a copy, which only a change of the save changes.
     const auto entering = [](std::string name, const GamePage page, std::vector<K::ConditionRef> conditions) {

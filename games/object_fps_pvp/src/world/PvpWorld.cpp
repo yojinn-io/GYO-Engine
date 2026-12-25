@@ -326,7 +326,8 @@ N::InputOptions<PlayerInput> InputOptions() {
                          return r.Value(v.forward) && r.Value(v.right) && r.Value(v.yaw) && r.Value(v.pitch) &&
                                 r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
                      },
-                     4};
+                     // 5: presses says PickUp and StopSearch too.
+                     5};
     // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
     // holds are kept.
     options.held = [](PlayerInput& v) { v.ClearPresses(); };
@@ -2561,6 +2562,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     if (networked) N::NetEntry(setup).Replicate<CharacterKindId>("CharacterKindId", CharacterKindCodec());
     // The loot chests, after all of the above: every authority number before them stays.
     RegisterLootChests(setup);
+    // What a held E asks (written by JudgeInteractions, read by MoveItems), after the chests: as they are.
+    A::AuthorityEntry(setup).Message<PickUpAsked>("PickUpAsked");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
