@@ -144,6 +144,15 @@ Render::Color8 ToColor8(const Ui::UiColor& color) noexcept {
 
 void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<UiPicture>& images,
                       const UiAtlasTextures& atlas, Render::Pass2D& pass) {
+    // Room for all of it at once: a page of round frames takes longer to grow the two as they fill than to work out.
+    UiRoom room{pass.vertices.size(), pass.indices.size()};
+    for (const Ui::UiDrawCommand& command : drawList.commands) {
+        const UiRoom more = RoomFor(command);
+        room.vertices += more.vertices;
+        room.indices += more.indices;
+    }
+    pass.vertices.reserve(room.vertices);
+    pass.indices.reserve(room.indices);
     std::size_t image = 0;
     for (const Ui::UiDrawCommand& command : drawList.commands) {
         std::visit(

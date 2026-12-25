@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <numbers>
 #include <optional>
+#include <variant>
 
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Vec2.hpp"
@@ -95,6 +96,13 @@ void AddRect(Render::Pass2D& pass, const float left, const float top, const floa
     return {a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share};
 }
 
+// The lines a quarter circle of radius is drawn as.
+[[nodiscard]] int SegmentsOf(const float radius) noexcept {
+    if (radius <= kCurveError) return 1;
+    const float half = std::acos(1.0F - kCurveError / radius);
+    return std::max(1, static_cast<int>(std::ceil(std::numbers::pi_v<float> / 4.0F / half)));
+}
+
 // One corner of a box, in its own axes: from the corner of the rect inwards, so all four are worked out alike.
 // The outer curve is a quarter circle; the border's inner edge is the quarter ellipse left by taking the border's two
 // widths off the radius (Bevy's inner_radius, bevy_ui/src/ui_node.rs), and square when either width is all of it.
@@ -121,8 +129,7 @@ struct Corner final {
     // along x: exact at both ends, where the straight sides go on, and turned by one angle in between.
     template <class Visit>
     void ForEachDirection(Visit visit) const {
-        const float half = radius > kCurveError ? std::acos(1.0F - kCurveError / radius) : std::numbers::pi_v<float>;
-        const int segments = std::max(1, static_cast<int>(std::ceil(std::numbers::pi_v<float> / 4.0F / half)));
+        const int segments = SegmentsOf(radius);
         const float angle = std::numbers::pi_v<float> / 2.0F / static_cast<float>(segments);
         const Math::Vec2 turn{std::cos(angle), std::sin(angle)};
         Math::Vec2 direction{1.0F, 0.0F};
@@ -260,6 +267,25 @@ void AddFill(Render::Pass2D& pass, const std::array<Corner, 4>& corners, const M
 }
 
 } // namespace
+
+UiRoom RoomFor(const Ui::UiDrawCommand& command) noexcept {
+    constexpr UiRoom kRect{4, 6};
+    if (const auto* image = std::get_if<Ui::UiImageDraw>(&command); image != nullptr && image->slice) {
+        return {9 * kRect.vertices, 9 * kRect.indices};
+    }
+    const auto* box = std::get_if<Ui::UiBoxDraw>(&command);
+    if (box == nullptr) return kRect;
+    // The fill's rectangle or its middle, and the border's sides.
+    UiRoom room{5 * kRect.vertices, 5 * kRect.indices};
+    for (const float radius : box->radius) {
+        // Six vertices a point: four of the border's band, two of the fill's outline; 27 indices from one to the next.
+        // One point more than the curve's own covers a corner whose inside is square.
+        const auto points = static_cast<std::size_t>(radius > 0.0F ? SegmentsOf(radius) + 2 : 1);
+        room.vertices += 6 * points;
+        room.indices += 27 * points;
+    }
+    return room;
+}
 
 void AppendUiRect(Render::Pass2D& pass, const Math::Rect rect, const Math::Rect uv, const Render::Color8 color,
                   const Render::TextureId texture, const Math::Rect clip) {

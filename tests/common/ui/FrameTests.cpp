@@ -312,7 +312,9 @@ TEST_CASE("ui_runtime: a border's colour follows the element's state as its back
     ui.Release(5.0F, 5.0F);
     ui.Leave();
     static_cast<void>(colors());
-    for (int i = 0; i < 2 && !(ui.Focused() == "all" && ui.FocusVisible()); ++i) REQUIRE(ui.Update({.focusNextPressed = true}, values));
+    UiInput next;
+    next.focusNextPressed = true;
+    for (int i = 0; i < 2 && !(ui.Focused() == "all" && ui.FocusVisible()); ++i) REQUIRE(ui.Update(next, values));
     REQUIRE(ui.Focused() == "all");
     CHECK_MESSAGE(colors()[0] == kGreen, "[ui-frame-state] focused");
 }
