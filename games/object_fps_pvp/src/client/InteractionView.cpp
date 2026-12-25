@@ -62,7 +62,9 @@ K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW
         if (gathered.Read().things) gathered->things.reset();
         return {};
     }
-    std::vector<InteractableSnapshot>& things = gathered->things.emplace();
+    if (!gathered.Read().things) gathered->things.emplace();
+    std::vector<InteractableSnapshot>& things = *gathered->things;
+    things.clear();
     colliders.ForEach([&](const K::EntityId id, const GYO::Engine::Physics3d::Collider& collider, const T::Transform& at) {
         if (targets.Contains(id)) things.push_back(InteractableSnapshot{id, collider.shape, GYO::Engine::Physics3d::Pose{at.translation, at.rotation}});
     });

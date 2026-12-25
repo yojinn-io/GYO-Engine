@@ -54,7 +54,8 @@ struct ConsoleState final {
     ConsoleLine line;
     std::string composition;  // what an input method composes now
     ConsoleHistory history;
-    std::vector<ConsoleVariable> asked;  // the checks turned on, not answered yet whether there is anything to outline
+    // The checks turned on while the page is open, not answered yet whether there is anything to outline (the registry's).
+    std::vector<const ConsoleVariable*> asked;
 };
 
 Ui::UiBindings Shown(const ConsoleState& console) {
@@ -72,6 +73,7 @@ K::SystemResult OpenConsole(K::Res<ClientControls> controls, K::Res<ClientSettin
 K::SystemResult EnterConsole(K::ResMut<ConsoleState> console, K::ResMut<I::TextInputRequest> textInput, OverlayRoots roots) {
     textInput->enabled = true;
     console->composition.clear();  // of a page closed while a method composed
+    console->asked.clear();        // nor a check turned on just before it closed
     PutOverlay(roots, console.Read().document, "console", Shown(console.Read()));
     return {};
 }
@@ -92,7 +94,8 @@ bool PressInConsole(const I::KeyboardInput& key, const DeveloperRights& rights, 
     case I::KeyCode::NumpadEnter:
         if (key.repeat || line.Text().empty()) return false;
         if (const ConsoleVariable* on = RunConsoleLine(console.registry, rights, line.Text(), settings, console.log); on != nullptr && on->check) {
-            console.asked.push_back(*on);
+            std::erase(console.asked, on);  // asked twice, answered once
+            console.asked.push_back(on);
         }
         console.history.Add(line.Text());
         line.Set({});
@@ -172,11 +175,11 @@ K::SystemResult SayNothingToShow(K::Res<ClientSettings> settings, K::Res<Develop
                                  K::Res<InterfaceLines> lines, K::ResMut<ConsoleState> state, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (state.Read().asked.empty()) return {};
     ConsoleState& console = state.Get();
-    std::erase_if(console.asked, [&](const ConsoleVariable& variable) {
-        if (!ShowsCheck(*settings, *rights, variable.value)) return true;  // turned off again
-        const std::optional<bool> there = (*targets).*variable.check->there;
+    std::erase_if(console.asked, [&](const ConsoleVariable* variable) {
+        if (!ShowsCheck(*settings, *rights, variable->value)) return true;  // turned off again
+        const std::optional<bool> there = (*targets).*variable->check->there;
         if (there == false) {
-            if (auto text = present::Say(lines->lines, variable.check->nothing, {})) console.log.Print(std::move(*text));
+            if (auto text = present::Say(lines->lines, variable->check->nothing, {})) console.log.Print(std::move(*text));
         }
         return there.has_value();
     });

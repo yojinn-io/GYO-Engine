@@ -7027,8 +7027,10 @@ TEST_CASE("client: settings page: the pointer reaches all that can be pressed, o
     Setup setup(1, 4, 0, PC::ScreenChange{});
     OpenMenuSettings(setup);
     const std::string first = setup.Binding("tab");
-    std::size_t bars = 0;
+    int tabs = 0;
+    int bars = 0;
     do {
+        ++tabs;
         // What the page shows with an action, whatever the document lists: a button added later is asked too.
         std::vector<std::pair<K::EntityId, std::string>> pressed;
         for (const K::EntityId entity : setup.Client().Entities()) {
@@ -7047,8 +7049,9 @@ TEST_CASE("client: settings page: the pointer reaches all that can be pressed, o
             if (id == "keys_back") ++bars;
         }
         TapE(setup);
-    } while (setup.Binding("tab") != first);
-    CHECK_MESSAGE(bars >= 2, "[pvp-settings-pointer-reaches] the bottom bar, on each tab: " << bars);
+    } while (setup.Binding("tab") != first && tabs < 10);
+    CHECK_MESSAGE(tabs == 3, "[pvp-settings-pointer-reaches] every tab once: " << tabs);
+    CHECK_MESSAGE(bars == tabs, "[pvp-settings-pointer-reaches] the bottom bar, on each tab: " << bars);
 }
 
 TEST_CASE("client: settings page: the arrows change a row's value both ways, round; an arrow pressed by the pointer leaves the keys on its row") {
@@ -7414,6 +7417,7 @@ TEST_CASE("client: the developer console: a check turned on where the game has n
     const std::string noUsables = "show_usables = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoUsables, {}).value();
     OpenConsole(setup);
     CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] " << setup.Binding("output"));
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-nothing] the player's own body has no outline");
     CHECK_MESSAGE(run("show_hitboxes 0").ends_with("show_hitboxes = 0"), "[pvp-console-nothing] off: nothing to say: " << setup.Binding("output"));
     CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] on again, again: " << setup.Binding("output"));
     // The merchant and the others are known a while after the line: not taken for none.
@@ -7430,6 +7434,15 @@ TEST_CASE("client: the developer console: a check turned on where the game has n
     const std::vector<K::EntityId> all(solo.Entities().begin(), solo.Entities().end());
     for (const K::EntityId id : all) solo.Remove<PW::Interactable>(id);
     CHECK_MESSAGE(run("show_usables 1").ends_with(noUsables), "[pvp-console-nothing] " << setup.Binding("output"));
+    // Closed before it is known: the console opened again does not answer a line of before.
+    run("show_usables 0");
+    TypeText(setup, "show_usables 1");
+    setup.Press(I::KeyCode::Enter);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Root() == 0; }, 20));
+    OpenConsole(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(setup.Binding("output").ends_with("show_usables = 1"), "[pvp-console-nothing-late] " << setup.Binding("output"));
 }
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {

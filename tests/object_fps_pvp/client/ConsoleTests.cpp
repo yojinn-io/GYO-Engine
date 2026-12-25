@@ -39,10 +39,22 @@ TEST_CASE("client: console: a name alone prints its variable, with a value sets 
     CHECK_MESSAGE(console.settings.developerMode, "[pvp-console-set]");
 }
 
-TEST_CASE("client: console: the help of the hit shapes says whose they are") {
+TEST_CASE("client: console: a line tells which variable it set to 1, and no other line tells one") {
     Console console;
-    const std::string help = console.Run("help show_hitboxes");
-    CHECK_MESSAGE((help.find("ほかのプレイヤーと的") != std::string::npos && help.find("自分には出ない") != std::string::npos), "[pvp-console-help-whose] " << help);
+    const auto run = [&console](const std::string_view line) {
+        return PC::RunConsoleLine(console.registry, console.rights, line, console.settings, console.log);
+    };
+    for (int again = 0; again < 2; ++again) {
+        const PC::ConsoleVariable* on = run("show_usables 1");
+        REQUIRE_MESSAGE(on != nullptr, "[pvp-console-turned-on] set to 1, though it may have been 1");
+        CHECK_MESSAGE(on->name == "show_usables", "[pvp-console-turned-on] " << on->name);
+    }
+    for (const std::string_view line : {"show_usables", "show_usables 0", "show_usables 2", "help", "no_such_name", ""}) {
+        CAPTURE(line);
+        CHECK_MESSAGE(run(line) == nullptr, "[pvp-console-turned-on]");
+    }
+    console.rights.checks = false;
+    CHECK_MESSAGE(run("show_usables 1") == nullptr, "[pvp-console-turned-on] refused");
 }
 
 TEST_CASE("client: console: a value that is none, a name that is none and an empty line change nothing") {
