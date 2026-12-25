@@ -20717,6 +20717,214 @@
     "./services/rooms/"
    ],
    "expect": "room\\-id\\-taken"
+  },
+  {
+   "id": "pvp-figure-screen-clears",
+   "what": "the page clears the figures under it",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ScreenFigures.cpp",
+   "find": "        PutCamera(w, kScreenCamera, 2, false);\n",
+   "replace": "        PutCamera(w, kScreenCamera, 0, false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the figures are drawn over*",
+   "expect": "pvp\\-figure\\-order"
+  },
+  {
+   "id": "pvp-figure-stays",
+   "what": "the figure of a member who left stays",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ScreenFigures.cpp",
+   "find": "            despawn.Entity(id);\n            continue;\n",
+   "replace": "            continue;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-members"
+  },
+  {
+   "id": "pvp-room-no-figures",
+   "what": "the room stands nobody",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (standing[place] != nullptr) places.push_back(kPlaces[place]);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-members"
+  },
+  {
+   "id": "pvp-room-own-place-listed",
+   "what": "the player stands where the list has it, not in its own place",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "            standing[kOwnPlace] = &member;\n",
+   "replace": "            standing[0] = &member;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-room\\-plates"
+  },
+  {
+   "id": "pvp-room-open-plate-stays",
+   "what": "a place is shown open though another is there",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "alone && place == kOthersPlaces.front()",
+   "replace": "place == kOthersPlaces.front()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-room\\-plate\\-open"
+  },
+  {
+   "id": "pvp-room-start-always-lit",
+   "what": "開始 looks ready to press while a member is not ready",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    bindings.Set(\"can_start\", AllReady(state));\n",
+   "replace": "    bindings.Set(\"can_start\", true);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-can\\-start"
+  },
+  {
+   "id": "pvp-room-waits-not-said",
+   "what": "the owner is told all are ready while one is not",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    return AllReady(state) ? \"全員の準備ができました\" : \"ほかの人の準備を待っています\";\n",
+   "replace": "    return \"全員の準備ができました\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-waits"
+  },
+  {
+   "id": "pvp-room-gear-not-refused",
+   "what": "a map that takes nothing shows what the player carries",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"weapon\", taken ? gear.weapon : notTaken);\n",
+   "replace": "    bindings.Set(\"weapon\", gear.weapon);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-gear"
+  },
+  {
+   "id": "pvp-map-limit-first-leg",
+   "what": "only the first leg's time limit is told",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "            if (seconds && !choice.timeLimitSeconds) choice",
+   "replace": "            if (seconds && &leg == &first) choice",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-aim"
+  },
+  {
+   "id": "pvp-map-extraction-not-said",
+   "what": "no map is told to have a place to evacuate from",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "            choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-aim"
+  },
+  {
+   "id": "pvp-solo-arrow-back-ignored",
+   "what": "← goes to the next map too",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "(ask == \"pvp.map\" ? 1 : count - 1)",
+   "replace": "(ask == \"pvp.map\" ? 1 : 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-solo\\-arrows"
+  },
+  {
+   "id": "pvp-solo-space-ignored",
+   "what": "Space does not start the single player's map",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "    if (keys->JustPressed(I::KeyCode::Space)) asked.emplace_back(\"pvp.start\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-solo\\-space\\-starts"
+  },
+  {
+   "id": "pvp-loading-map-not-said",
+   "what": "the loading page does not say which map is ahead",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"mode\"",
+   "replace": "    bindings.Set(\"mode\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-map"
+  },
+  {
+   "id": "pvp-loading-percent-still",
+   "what": "the loading page says 0 % throughout",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "std::to_string(std::lround(share * 100.0))",
+   "replace": "std::to_string(0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-percent"
+  },
+  {
+   "id": "pvp-pause-time-not-said",
+   "what": "the pause does not say how long is left",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    bindings.Set(\"has_time_limit\", !text.empty());\n",
+   "replace": "    bindings.Set(\"has_time_limit\", false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page says which map*",
+   "expect": "pvp\\-pause\\-time"
+  },
+  {
+   "id": "pvp-pause-focus-way-out",
+   "what": "the pause opens on its way out: Enter gives the game up",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_game.json",
+   "find": "\"default_focus\": \"resume\"",
+   "replace": "\"default_focus\": \"evacuate\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page says which map*",
+   "expect": "pvp\\-pause\\-focus\\-resume"
   }
  ]
 }

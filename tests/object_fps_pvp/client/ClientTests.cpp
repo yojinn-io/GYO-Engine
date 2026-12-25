@@ -5610,70 +5610,85 @@ TEST_CASE("client: lobby: R reads the list again at once") {
     CHECK_MESSAGE(again, "[pvp-lobby-refresh]");
 }
 
+namespace {
+
+// 16:9, 16:10 and 21:9.
+constexpr std::array<GYO::Engine::Math::Vec2, 3> kWindowSizes{{{1280.0F, 720.0F}, {1280.0F, 800.0F}, {1720.0F, 720.0F}}};
+
+void ResizeWindow(Setup& setup, const GYO::Engine::Math::Vec2 size) {
+    setup.Next().sizes.push_back(W::WindowResized{{static_cast<int>(size.x), static_cast<int>(size.y)}, 1.0F, {}});
+    setup.Frames(3);
+}
+
+bool SamePixel(const float a, const float b) { return std::abs(a - b) < 1.0F; }
+
+// The elements a page lays out, by id, in the window's pixels; whether each can be pressed.
+std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> BoxesOf(Setup& setup, const K::EntityId page) {
+    namespace Ui = GYO::Engine::Ui;
+    std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> out;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != page || !computed->shown || node->listItem) continue;
+        const bool pressed = node->element->type == Ui::UiElementType::Button || node->element->type == Ui::UiElementType::TextField;
+        out[node->element->id] = {computed->boundsPixels, pressed};
+    }
+    return out;
+}
+
+// A page on a window of this size: its bar (none: empty) reaches the window's edges, its content is in the middle, its
+// buttons are inside and apart.
+void CheckPageFits(Setup& setup, const std::string_view canvas, const std::string& bar, const std::string& content, const GYO::Engine::Math::Vec2 size) {
+    INFO(canvas << " at " << size.x << " x " << size.y);
+    const auto shown = BoxesOf(setup, PageShown(setup, canvas));
+    if (!bar.empty()) {
+        const GYO::Engine::Math::Rect edge = shown.at(bar).first;
+        CHECK_MESSAGE((SamePixel(edge.x, 0.0F) && SamePixel(edge.width, size.x) && SamePixel(edge.y + edge.height, size.y)), "[pvp-lobby-bar-edges]");
+    }
+    const GYO::Engine::Math::Rect middle = shown.at(content).first;
+    CHECK_MESSAGE(SamePixel(middle.x + middle.width * 0.5F, size.x * 0.5F), "[pvp-lobby-middle]");
+    std::vector<std::pair<std::string, GYO::Engine::Math::Rect>> buttons;
+    for (const auto& [id, box] : shown) {
+        if (box.second) buttons.emplace_back(id, box.first);
+    }
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+        const auto& [id, a] = buttons[i];
+        CHECK_MESSAGE((a.x >= 0.0F && a.y >= 0.0F && a.x + a.width <= size.x && a.y + a.height <= size.y), "[pvp-lobby-inside] " << id);
+        for (std::size_t j = i + 1; j < buttons.size(); ++j) {
+            const auto& [other, b] = buttons[j];
+            const bool over = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+            CHECK_MESSAGE(!over, "[pvp-lobby-apart] " << id << " and " << other);
+        }
+    }
+}
+
+} // namespace
+
 TEST_CASE("client: lobby: on 16:9, 16:10 and 21:9 its bar reaches the window's edges, its rows' buttons are over the rows, its content is in the middle, its buttons are inside and apart") {
     namespace Ui = GYO::Engine::Ui;
     TempDirectory directory;
     FakeGateway gateway;
     auto setup = LobbyWith(gateway, directory, kSevenRooms);
-    // The elements a page lays out, by id, in the window's pixels.
-    const auto boxes = [&](const K::EntityId page) {
-        std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> out;
-        for (const K::EntityId entity : setup->Client().Entities()) {
-            const auto* node = setup->Client().Get<Ui::UiNode>(entity);
-            const auto* computed = setup->Client().Get<Ui::UiComputedNode>(entity);
-            if (node == nullptr || computed == nullptr || node->root != page || !computed->shown || node->listItem) continue;
-            const bool pressed = node->element->type == Ui::UiElementType::Button || node->element->type == Ui::UiElementType::TextField;
-            out[node->element->id] = {computed->boundsPixels, pressed};
-        }
-        return out;
-    };
-    const auto same = [](const float a, const float b) { return std::abs(a - b) < 1.0F; };
-    const auto check = [&](const std::string_view canvas, const std::string_view bar, const std::string_view content, const GYO::Engine::Math::Vec2 size) {
-        INFO(canvas << " at " << size.x << " x " << size.y);
-        const auto shown = boxes(PageShown(*setup, canvas));
-        const GYO::Engine::Math::Rect edge = shown.at(std::string(bar)).first;
-        CHECK_MESSAGE((same(edge.x, 0.0F) && same(edge.width, size.x) && same(edge.y + edge.height, size.y)), "[pvp-lobby-bar-edges]");
-        const GYO::Engine::Math::Rect middle = shown.at(std::string(content)).first;
-        CHECK_MESSAGE(same(middle.x + middle.width * 0.5F, size.x * 0.5F), "[pvp-lobby-middle]");
-        std::vector<std::pair<std::string, GYO::Engine::Math::Rect>> buttons;
-        for (const auto& [id, box] : shown) {
-            if (box.second) buttons.emplace_back(id, box.first);
-        }
-        for (std::size_t i = 0; i < buttons.size(); ++i) {
-            const auto& [id, a] = buttons[i];
-            CHECK_MESSAGE((a.x >= 0.0F && a.y >= 0.0F && a.x + a.width <= size.x && a.y + a.height <= size.y), "[pvp-lobby-inside] " << id);
-            for (std::size_t j = i + 1; j < buttons.size(); ++j) {
-                const auto& [other, b] = buttons[j];
-                const bool over = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-                CHECK_MESSAGE(!over, "[pvp-lobby-apart] " << id << " and " << other);
-            }
-        }
-    };
-    const std::array<GYO::Engine::Math::Vec2, 3> sizes{{{1280.0F, 720.0F}, {1280.0F, 800.0F}, {1720.0F, 720.0F}}};
-    const auto resize = [&](const GYO::Engine::Math::Vec2 size) {
-        setup->Next().sizes.push_back(W::WindowResized{{static_cast<int>(size.x), static_cast<int>(size.y)}, 1.0F, {}});
-        setup->Frames(3);
-    };
-    for (const GYO::Engine::Math::Vec2 size : sizes) {
-        resize(size);
-        check("lobby", "lobby_bar", "lobby_stage", size);
-        const auto shown = boxes(PageShown(*setup, "lobby"));
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(*setup, size);
+        CheckPageFits(*setup, "lobby", "lobby_bar", "lobby_stage", size);
+        const auto shown = BoxesOf(*setup, PageShown(*setup, "lobby"));
         int rows = 0;
         for (const K::EntityId entity : setup->Client().Entities()) {
             const auto* node = setup->Client().Get<Ui::UiNode>(entity);
             if (node == nullptr || !node->listItem || node->element->id != "room_panel") continue;
             const GYO::Engine::Math::Rect row = setup->Client().Get<Ui::UiComputedNode>(entity)->boundsPixels;
             const GYO::Engine::Math::Rect button = shown.at("row_" + std::to_string(*node->listItem)).first;
-            CHECK_MESSAGE((same(row.x, button.x) && same(row.y, button.y) && same(row.width, button.width) && same(row.height, button.height)),
+            CHECK_MESSAGE((SamePixel(row.x, button.x) && SamePixel(row.y, button.y) && SamePixel(row.width, button.width) && SamePixel(row.height, button.height)),
                           "[pvp-lobby-row-buttons] " << *node->listItem);
             ++rows;
         }
         CHECK_MESSAGE(rows == 5, "[pvp-lobby-row-buttons] " << rows);
     }
     OpenCreate(*setup);
-    for (const GYO::Engine::Math::Vec2 size : sizes) {
-        resize(size);
-        check("create", "create_bar", "create_page", size);
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(*setup, size);
+        CheckPageFits(*setup, "create", "create_bar", "create_page", size);
     }
 }
 
@@ -12499,6 +12514,33 @@ TEST_CASE("client: rooms: the loading page's words") {
         return Canvas(setup).empty();
     }, 2000));
     CHECK_MESSAGE((shares.contains("0%") && shares.size() > 1), "[pvp-loading-percent] " << shares.size());
+}
+
+TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, the loading page and the pause reach the window's edges, in the middle, their buttons apart") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    const auto fits = [](Setup& setup, const std::string_view canvas, const std::string& bar, const std::string& content) {
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, canvas) != 0; }, 400), canvas);
+        for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+            ResizeWindow(setup, size);
+            CheckPageFits(setup, canvas, bar, content, size);
+        }
+        ResizeWindow(setup, kWindowSizes.front());
+    };
+    {
+        Setup room(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        REQUIRE(FramesUntil(room, [&] { return PageBinding(room, "room", "owner") == "true"; }));
+        fits(room, "room", "room_bar", "room_stage");
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    fits(setup, "menu", "menu_bar", "menu_stage");
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    fits(setup, "solo_room", "solo_bar", "solo_stage");
+    setup.Press(I::KeyCode::Space);
+    fits(setup, "loading", "loading_low", "loading_stage");
+    PlaySolo(setup);
+    TapEscape(setup);
+    fits(setup, "pause", "", "pause");
 }
 
 // However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
