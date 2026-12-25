@@ -91,12 +91,12 @@ double Number(const GYO::Engine::Ui::UiListItem& item, const std::string& name) 
     return std::get<double>(found->second);
 }
 
-// What stands on the page's panels: the children of its inv_stage.
-const std::vector<GYO::Engine::Ui::UiElement>& StageOf(const GYO::Engine::Ui::UiDocument& page) {
+// The page's inv_stage: its children are the panels and what stands on them.
+const GYO::Engine::Ui::UiElement& StageOf(const GYO::Engine::Ui::UiDocument& page) {
     const auto& elements = page.canvases[0].children;
     const auto stage = std::ranges::find(elements, "inv_stage", &GYO::Engine::Ui::UiElement::id);
     REQUIRE(stage != elements.end());
-    return stage->children;
+    return *stage;
 }
 
 } // namespace
@@ -212,7 +212,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
     REQUIRE(parsed->canvases.size() == 1U);
-    // What no element covers (none does not, in a window of any shape) its backdrop covers: no game shows through.
+    // The elements cover a window of any shape; were a part left bare, the backdrop covers it: no game shows through.
     const auto backdrop = parsed->colors.find(parsed->canvases[0].backdropColor);
     REQUIRE(backdrop != parsed->colors.end());
     CHECK_MESSAGE(backdrop->second.alpha == 1.0F, "[pvp-invui-whole-screen]");
@@ -222,12 +222,14 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         [[nodiscard]] bool In(const Box& o) const { return x >= o.x && y >= o.y && x + w <= o.x + o.w && y + h <= o.y + o.h; }
         [[nodiscard]] bool Over(const Box& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
     };
-    // In what it stands in: the stage at the design's own shape, which only the panels stretch with.
-    const auto boxOf = [&design = parsed->designCanvas.size](const Ui::UiElement& e) {
-        const double stretched = (e.rect.anchorMax.y - e.rect.anchorMin.y) * (design.y - 80.0F);
+    // In what it stands in, the canvas at the design's own shape; of what stands on the stage only the panels stretch.
+    const Ui::UiElement& page = StageOf(*parsed);
+    const double stageHeight = parsed->designCanvas.size.y * (page.rect.anchorMax.y - page.rect.anchorMin.y) + page.rect.sizeDelta.y;
+    const auto boxOf = [stageHeight](const Ui::UiElement& e) {
+        const double stretched = (e.rect.anchorMax.y - e.rect.anchorMin.y) * stageHeight;
         return Box{e.rect.position.x, e.rect.position.y, e.rect.sizeDelta.x, e.rect.sizeDelta.y + stretched};
     };
-    const auto& stage = StageOf(*parsed);
+    const auto& stage = page.children;
     const auto bar = std::ranges::find(stage, "inv_search_bar_list", &Ui::UiElement::id);
     REQUIRE((bar != stage.end() && bar->itemTemplate.size() == 1U && bar->maxItems == 100U));
     CHECK_MESSAGE((bar->itemStep.x == bar->itemTemplate[0].rect.sizeDelta.x && 100.0F * bar->itemStep.x == bar->rect.sizeDelta.x),
@@ -433,7 +435,7 @@ TEST_CASE("client: inventory: the shipped page: the pockets and the pack are one
     namespace Ui = GYO::Engine::Ui;
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
-    const auto& elements = StageOf(*parsed);
+    const auto& elements = StageOf(*parsed).children;
     const auto part = std::ranges::find(elements, "inv_carried", &Ui::UiElement::id);
     REQUIRE(part != elements.end());
     CHECK_MESSAGE((part->visible && part->visible->id == "inv_placed"), "[pvp-stash-no-layout] without a layout nothing of it shows");

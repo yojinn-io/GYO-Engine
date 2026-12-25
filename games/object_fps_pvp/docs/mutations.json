@@ -20380,6 +20380,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the tooltip*",
    "expect": "pvp\\-full\\-pointer"
+  },
+  {
+   "id": "pvp-full-stage-short",
+   "what": "the panels end above the bottom bar's edge: the lowest cells stand out of them",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -200\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
   }
  ]
 }

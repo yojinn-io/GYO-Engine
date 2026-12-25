@@ -55,7 +55,7 @@
 - 新的容器 `inv_stage`：寬 1920，水平置中，放原本兩塊面板和裡面的所有東西，包括 #617 加的 `inv_search_track`、`inv_search_bar_list`、`inv_search_progress`。裡面的座標一個都不改，所以 `ui/inventory.json` 的位置照用。上下拉滿（底部留 80），四塊面板（兩塊白底和它們的邊）的高度跟著它。
 - 新的容器 `inv_bar_line`：寬 1920，水平置中，錨在底邊，放底欄的按鍵說明與結果文字；`pickable: false`，拖到底欄照舊算丟掉。
 - `inv_split` 錨在正中；`inv_drag`、`inv_tip` 留在最外層，因為它們的位置是整張畫布的座標。
-- 三個註解跟著改：`InventoryScreen.hpp`「Off every list is …」、`InventoryTooltip.hpp`「in the canvas, nothing opened」（位置改成從 `inv_stage` 算）、`InventoryScreenTests.cpp`「On a screen that is not 16:9 …」。
+- 四個註解跟著改：`InventoryScreen.hpp`「Off every list is …」、`InventoryTooltip.hpp`「in the canvas, nothing opened」與 `InventoryView.hpp`「stand in the canvas」（位置改成從 `inv_stage` 算）、`InventoryScreenTests.cpp`「On a screen that is not 16:9 …」。
 
 滑鼠座標與說明框翻面用的頁面大小，#614 已改成讀 Engine 的 `CanvasFitOf`／`ToCanvasPoint`，這批只補測試。
 
@@ -64,7 +64,7 @@
 ## 4. 我自己判的（可以推翻）
 
 - J1：21:9 時面板放正中，不拉寬。拉寬的話格子會散開，或右邊空一大塊。
-- J2：**全螢幕時少一個丟東西的地方**。現在把東西拖到上面的深色條，也算拖出頁面、會丟到地上；改完後那裡是頁面，放開不會動。底欄照舊會丟。這和視窗時相同。
+- J2：**全螢幕時少一個丟東西的地方**。現在把東西拖到上面的深色條，也算拖出頁面、會丟到地上；改完後那裡是頁面，放開不會動。底欄照舊會丟，拖出視窗外放開也照舊會丟。這和視窗時相同。
 - J3：底色 `backdrop_color` 留著（契約必填），現有的檢查和突變 `pvp-invui-data-backdrop-clear` 也留著。改完後正常情況看不到它。
 
 ## 5. 測試與突變
@@ -73,14 +73,14 @@
 
 - `[pvp-full-edges]`：淺色底的上、左、右邊等於螢幕邊；底欄的左、右、下邊等於螢幕邊；兩者相接。
 - `[pvp-full-bar]`：底欄高度是 80 單位，三種大小都相同。
-- `[pvp-full-panels]`：面板上緣離螢幕頂、下緣離底欄的距離和 1920×1080 時相同；所持品和背包第一格離面板左上角的距離不變；21:9 時兩塊面板左右對稱。屍體搜到一半時，進度條離右面板左上角的距離也不變。
+- `[pvp-full-panels]`：面板上緣離螢幕頂 32 單位、下緣離底欄 24 單位，和 1920×1080 時相同；所持品和背包第一格離面板左上角的距離不變；21:9 時兩塊面板左右對稱。屍體搜到一半時，進度條離右面板左上角的距離也不變。
 - `[pvp-full-pointer]`：1280×800 與 1720×720 時，拖曳標籤和說明框在滑鼠旁；21:9 時右邊的格子上，說明框不提早翻面（用設計寬度 1920 判斷就會翻）。
 - `[pvp-full-split]`：分數量的小框在三種視窗的正中（動工後補：原本漏了這一條的測試）。
 - `[pvp-full-drop]`：1280×800 時，拖到最上面放開不丟；拖到底欄丟掉。
 
-改到的判定：`InventoryScreenTests.cpp` 的「the shipped page: every slot …」（含 #617 加的進度條 `[pvp-open-bar]`）與「the pockets and the pack are one part …」，改成從 `inv_stage` 裡找元素，面板的框照 1920×1080 算出來。五點：守的性質不變（每格在自己的清單與面板裡、互不重疊）；放寬無；收緊無；由同一條測試繼續守；證據是它們的執行結果，與 `pvp-invui-place-left-out`、`pvp-stash-sides` 等現有突變照樣被抓到。
+改到的判定：`InventoryScreenTests.cpp` 的「the shipped page: every slot …」（含 #617 加的進度條 `[pvp-open-bar]`）與「the pockets and the pack are one part …」，改成從 `inv_stage` 裡找元素，面板的框照 `inv_stage` 在 1920×1080 的大小算出來。五點：守的性質不變（每格在自己的清單與面板裡、互不重疊）；放寬無；收緊無；由同一條測試繼續守；證據是它們的執行結果，與 `pvp-invui-place-left-out`、`pvp-stash-sides` 等現有突變照樣被抓到。
 
-突變 7 條：改回 `fit`；`inv_bar` 錨回上面；`inv_stage` 不置中；面板的下緣固定不拉長；`inv_bar_line` 變成點得到；說明框用設計大小翻面；分數量的小框不在正中。
+突變 8 條：改回 `fit`；`inv_bar` 錨回上面；`inv_stage` 不置中；面板的下緣固定不拉長；`inv_bar_line` 變成點得到；說明框用設計大小翻面；分數量的小框不在正中；`inv_stage` 太短，面板下緣高過最下面的格子（code review 後補）。
 另外，`pvp-pack-weapons-right` 的 `find` 含縮排，內容往內縮一層後要跟著改（合併後的清單裡，只有這一條的 `find` 會對不上）；它帶 `guards`，會進主會話的核對清單。沒有刪除帶 `guards` 的突變，預計不是規則類，以 `merge_step.py rule-class` 為準。
 
 ## 6. 行數
@@ -105,9 +105,10 @@
 | `assets/object_fps_pvp/ui/pvp_inventory.json` | 整份版面 | 不會（宣告沒有提到改版面資料） |
 | `games/…/src/client/InventoryScreen.hpp` | 開頭註解一句（丟掉的範圍） | 可能改同一段註解的別句（Tab 與 E 開什麼） |
 | `games/…/present/InventoryTooltip.hpp` | 註解一句 | 不會 |
+| `games/…/client/InventoryView.hpp`（include） | 註解一句 | 可能動別處 |
 | `tests/…/client/InventoryScreenTests.cpp` | 兩條測試找元素的地方、一句註解 | 不會（測試都在 `ClientTests.cpp`） |
 | `tests/…/client/ClientTests.cpp` | 最後面加新的測試 | 會，在背包與翻找的那幾段 |
-| `games/object_fps_pvp/docs/mutations.json` | 加 7 條，改 1 條的 `find` | 會加新的 |
+| `games/object_fps_pvp/docs/mutations.json` | 加 8 條，改 1 條的 `find` | 會加新的 |
 
   重疊只在文字，沒有同一個函式。後合併的一方跟上 master 時處理；縮排由腳本產生，重跑就好。
 - **先後**：遊戲層一次一個進 master，順序由主會話排。做完在本機等，輪到時跟上 master，突變在那時最後的 head 跑一次。小視窗接在這批之後；它的視窗要放進 `inv_stage`，動工前核對時補進那份宣告。

@@ -11843,6 +11843,8 @@ void CheckInEachWindow(Setup& setup) {
         const Rect left = PixelsOf(setup, "inv_left_edge");
         const Rect right = PixelsOf(setup, "inv_right_edge");
         CHECK_MESSAGE(Near(left.x, width - (right.x + right.width)), "[pvp-full-panels] as far from either side: " << left.x);
+        CHECK_MESSAGE((Near(left.y, 32.0F * kUnit) && Near(bar.y - (left.y + left.height), 24.0F * kUnit)),
+                      "[pvp-full-panels] from the top and to the bar: " << left.y << ", " << bar.y - (left.y + left.height));
         // Each distance that is the same in every window.
         std::vector<Vec2> distances;
         for (const char* id : {"inv_left_edge", "inv_left", "inv_right_edge", "inv_right"}) {
@@ -11864,7 +11866,7 @@ void CheckInEachWindow(Setup& setup) {
                           "[pvp-full-panels] " << distances[i].x << ", " << distances[i].y << " not " << (*first)[i].x << ", " << (*first)[i].y);
         }
     }
-    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_search_running") == true) == searching, "the premise: searched the whole time, or never");
+    CHECK_MESSAGE((PageBinding<bool>(setup, "inv_search_running") == true) == searching, "the premise: searched at the end as at the start");
 }
 
 } // namespace
@@ -11929,7 +11931,6 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
     const auto tooltip = *setup.presentation->inventory.tooltip;
     I::MouseButtonInput button;
     button.button = I::MouseButton::Left;
-    std::optional<Vec2> dragged;
     for (const std::array<int, 2> window : kWindows) {
         CAPTURE(window[0]);
         CAPTURE(window[1]);
@@ -11963,8 +11964,7 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
         REQUIRE(PageBinding<bool>(setup, "inv_dragging") == true);
         const Rect drag = PixelsOf(setup, "inv_drag");
         const Vec2 away{drag.x - title.x, drag.y - title.y};
-        if (!dragged) dragged = away;
-        CHECK_MESSAGE((Near(away.x, dragged->x) && Near(away.y, dragged->y)), "[pvp-full-pointer] the dragged item: " << away.x << ", " << away.y);
+        CHECK_MESSAGE((Near(away.x, 0.0F) && Near(away.y, 0.0F)), "[pvp-full-pointer] the dragged item: " << away.x << ", " << away.y);
         button.state = I::ButtonState::Released;
         button.position = title;
         setup.Next().buttons.push_back(button);
