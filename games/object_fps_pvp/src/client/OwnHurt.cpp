@@ -14,12 +14,13 @@ namespace PW = object_fps_pvp::world;
 
 namespace {
 
-// last: its HP in the frame before (none seen yet, or gone: 0, below which nothing falls: a first sight is no hurt).
+// last: its HP in the frame before. None is there: 0. So a first sight is no hurt, and the own player gone from the match
+// is one, as its death is.
 K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,
                               K::ResMut<OwnHurt> hurt) {
     const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;
     const std::uint32_t hp = combat != nullptr ? combat->hp : 0;
-    hurt->now = combat != nullptr && hp < *last;
+    hurt->now = hp < *last;
     *last = hp;
     return {};
 }
