@@ -309,6 +309,8 @@ Engine 機制
 | **`LootChest` 與 `FixtureShape` 搬到不含 scene 讀取的 header，畫面的「開了什麼」改成 enum** | 寶箱第 2 個 PR（`v8-product-pvp-loot-tables`，#615 核准頁，2026-12-25） | `v8-product-pvp-corpse-open` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
 | **屍體按 E 的 6 條測試缺口**：長按剛好滿 0.4 秒的那一刻、停止的回覆差 1 step、輪的紅色、輪的中心差 1 pixel、`rest_alpha` 剛好是 1 的資料、只有地上物品數量改變時的提示 | #617 核准頁（`v8-product-pvp-corpse-open`，2026-12-25） | `v8-product-pvp-opened-target` 合併後：和 `v8-product-pvp-own-drop-known` 一起補 |
 | **`local_check.py` 送去 Linux 主機的 `refs/localcheck/head` 要能收非快進的 head**：推送時用 `+HEAD:…`；只影響本機檢查的 volume，不碰 origin | 屍體按 E（`v8-product-pvp-corpse-open`，#617 核准頁，2026-12-25） | `v8-product-pvp-opened-target` 合併後：下一個 harness 小修帶入 |
+| **「問了幾次、哪一步送出、回覆到了沒」的數法收成一個小型別，對象的規則集中到 `InventoryScreen.cpp`**：同樣的數法已有三份，規則分在 `InventoryScreen.cpp` 和 `ClientWorld.cpp`〔會動到：`games/object_fps_pvp/src/client/`〕 | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
+| **畫面打開的同一 frame 又關掉時，會跳到暫停畫面**（原本就有，每個畫面都一樣） | #621 核准頁（`v8-product-pvp-opened-target`，2026-12-25） | `v8-product-pvp-opened-target` 合併後：和 `v8-product-pvp-hurt-closes-inventory` 一起看 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
