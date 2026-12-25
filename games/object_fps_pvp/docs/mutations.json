@@ -14858,7 +14858,7 @@
   },
   {
    "id": "pvp-i4s-keep-root",
-   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "what": "what was revealed is kept after the item leaves its holder",
    "guards": [
     "inventory-i4-search-declaration 4.2"
    ],
@@ -14866,7 +14866,7 @@
    "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a search stops*",
+   "cases": "world: search: what a player puts into the pack it searches*",
    "expect": "pvp-i4s-keep-root"
   },
   {

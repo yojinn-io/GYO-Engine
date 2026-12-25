@@ -53,7 +53,9 @@
 
 **改判定的測試**有一個：「the page left before all is revealed…」最後一段原本是「自己撿起又丟下，要從頭翻」，和新規則相反。改成別人撿起又丟下，守的性質不變（翻完的紀錄在背包被撿走後不留）。
 
-既有突變改寫五條：`pvp-i4s-taken-not-forgotten`、`pvp-stop-done-for-good`、`pvp-stop-remembers`、`pvp-stop-every-holder` 跟著程式搬位置，植入的缺陷不變；`pvp-i4s-drop-taken` 改成由「翻找要停」那項抓，因為忘記紀錄不再靠那個訊息。
+既有突變改寫六條（最後一條在下一段）：`pvp-i4s-taken-not-forgotten`、`pvp-stop-done-for-good`、`pvp-stop-remembers`、`pvp-stop-every-holder` 跟著程式搬位置，植入的缺陷不變；`pvp-i4s-drop-taken` 改成由「翻找要停」那項抓，因為忘記紀錄不再靠那個訊息。
+
+`pvp-i4s-keep-root` 收窄：它原本守兩件事，「東西離開容器就忘」和「容器被撿走就忘」。後一件改由撿起的當下處理，由 `pvp-i4s-taken-not-forgotten` 守；它只剩前一件，換成抓得到前一件的測試（「what a player puts into the pack it searches…」）。
 
 **一起補的 6 條測試缺口**（yojinn-io/GYO-Engine#617 登記的，和上面的規則無關）：長按剛好 0.4 秒、停止的回覆差 1 step、輪的顏色、輪的中心、`rest_alpha` 剛好是 1、只有地上物品數量改變時的提示。自動突變會抓，不另加清單條目。
 
