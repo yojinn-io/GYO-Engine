@@ -52,7 +52,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp
-    world/CharacterKindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp
+    world/CharacterKindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -61,6 +61,7 @@ target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
     PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
     PVP_NAV_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/world/fixtures/nav"
+    PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
@@ -71,6 +72,16 @@ endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
 set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
+gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
+add_test(NAME object_fps_pvp.description
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCOMMITTED=${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
+        "-DBAKE=${CMAKE_BINARY_DIR}/content/object_fps_pvp/bake.json"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/description"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/DescriptionFileTests.cmake")
+set_tests_properties(object_fps_pvp.description PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)

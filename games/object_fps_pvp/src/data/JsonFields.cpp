@@ -108,6 +108,10 @@ GYO::Engine::Math::Vec3 Color(const Json::Value& value, const std::string_view w
 }
 
 void OnlyMembers(const Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {
+    OnlyMembers(object, std::span<const std::string_view>(names.begin(), names.size()), what);
+}
+
+void OnlyMembers(const Json::ObjectView& object, const std::span<const std::string_view> names, const std::string_view what) {
     for (const auto member : object) {
         bool known = false;
         for (const std::string_view name : names) known = known || member.key == name;
