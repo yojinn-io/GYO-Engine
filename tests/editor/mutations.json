@@ -3121,6 +3121,19 @@
   },
   {
    "id": "editor-check-late",
+   "what": "after its limit a check is answered again",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
+   "find": "told_ = answer.has_value();",
+   "replace": "told_ = answer.has_value() && answer->has_value();",
+   "target": "gyo_editor_tests",
+   "cases": "a check in the background*",
+   "expect": "late\\.Poll"
+  },
+  {
+   "id": "editor-check-older-step",
    "what": "a check of an older step says over a later save",
    "guards": [
     "tools-level-objects-declaration 第 8.3 節"
