@@ -4,10 +4,12 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -147,9 +149,9 @@ enum class DrawnState : std::uint8_t { Normal, Hovered, Focused, Pressed };
     return DrawnState::Normal;
 }
 
-// The background colour of a pressable element in its state, resolved. A state not written is the one before it
-// (pressed: focused; focused: normal; hovered: normal), as the reader fills the first two, so a document drawn and the
-// same document written and read again draw alike; a state read from a binding falls back the same way.
+// The background or border colour of a pressable element in its state, resolved. A state not written is the one before it
+// (pressed: focused; focused: normal; hovered: normal), as the reader fills a background's first two, so a document
+// drawn and the same document written and read again draw alike; a state read from a binding falls back the same way.
 [[nodiscard]] std::optional<UiColor> StateColor(const UiStateColors& colors, const DrawnState state) noexcept {
     const std::optional<UiColor> whenFocused = colors.focused ? colors.focused : colors.normal;
     switch (state) {
@@ -159,6 +161,30 @@ enum class DrawnState : std::uint8_t { Normal, Hovered, Focused, Pressed };
     case DrawnState::Normal: break;
     }
     return colors.normal;
+}
+
+// An element's fill and, from version 9, its border and corners. An element that writes neither is the quad it was
+// before, its edges where the layout put them.
+void AppendBox(const UiLaidOutElement& laid, const std::optional<UiColor> fill, const std::optional<UiColor> borderColor,
+               ComposeContext& context) {
+    const UiElement& element = *laid.element;
+    UiDrawList& drawList = context.frame.drawList;
+    if (!element.radius && !element.border) {
+        AppendFill(drawList, laid.boundsPixels, fill, laid.clipPixels);
+        return;
+    }
+    const Math::Rect rect = SnapToPixels(laid.boundsPixels);
+    if (rect.width <= 0.0F || rect.height <= 0.0F) return;
+    UiBoxDraw box;
+    box.rect = rect;
+    box.fill = fill;
+    if (borderColor) {
+        box.border = BorderIn(element, rect, context.fit.scale);
+        box.borderColor = *borderColor;
+    }
+    box.radius = laid.radiusPixels;
+    box.clip = laid.clipPixels;
+    drawList.commands.emplace_back(box);
 }
 
 // Composition of one element (laid out: where it is, what it reads, its edit, the pointer on it).
@@ -182,38 +208,50 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
         // The walk composes a list's items.
         break;
     case UiElementType::Panel:
-        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});
+        AppendBox(laid, reads.color, reads.border.normal, context);
         break;
-    case UiElementType::Image:
+    case UiElementType::Image: {
         // A tint the document does not write is the appearance's.
-        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset,
-                                                   reads.color.value_or(context.appearance.image.tint), clipPixels});
+        UiImageDraw image{pixels, element.sourceUv, element.textureAsset,
+                          reads.color.value_or(context.appearance.image.tint), clipPixels, std::nullopt};
+        if (element.slice) {
+            image.rect = SnapToPixels(pixels);
+            // Held in a float's range: the product of two finite ones may be past it.
+            const float scale = element.slice->scale.value_or(1.0F) * context.fit.scale;
+            image.slice = UiImageSlice{element.slice->insets, Math::Min(scale, (std::numeric_limits<float>::max)())};
+        }
+        drawList.commands.emplace_back(std::move(image));
         break;
+    }
     case UiElementType::Text:
         AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::Button:
-        AppendFill(drawList, pixels, StateColor(reads.background, drawn), clipPixels);
+        AppendBox(laid, StateColor(reads.background, drawn), StateColor(reads.border, drawn), context);
         AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
-        AppendFill(drawList, pixels, StateColor(reads.background, drawn), clipPixels);
+        AppendBox(laid, StateColor(reads.background, drawn), StateColor(reads.border, drawn), context);
         const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
         const UiAppearance::Slider& look = context.appearance.slider;
         const Math::Rect textBounds = Share(pixels, look.label);
-        // The value is shown whole; the label fits in what is left of the line beside it.
+        // The value is shown whole; the label fits in what is left of the line beside it: all of it when the value is
+        // not shown (version 9).
+        const bool showsValue = element.showValue.value_or(true);
         const std::string value = FormatScalar(UiScalarValue{clamped}, element.valueFormat);
-        const Text::TextLayout* valueLayout =
+        const Text::TextLayout* valueLayout = !showsValue ? nullptr :
             context.text.Layout(FontAssetOf(element, context.document), element.textStyle.pointSize * context.fit.scale,
                                 value, Text::HorizontalAlign::Right);
         const float valueWidth = valueLayout == nullptr ? 0.0F : valueLayout->width;
         AppendText(element, reads.text, textColor, UiHorizontalAlign::Left, textBounds,
                    FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth)), clipPixels, context);
-        AppendText(element, value, textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
-                   context);
+        if (showsValue) {
+            AppendText(element, value, textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
+                       context);
+        }
         Math::Rect track = Share(pixels, look.track);
         track.height = Math::Max(look.trackMinHeight, track.height);
         AppendFill(drawList, track, reads.trackColor, clipPixels);
@@ -229,8 +267,8 @@ void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
     }
     case UiElementType::TextField: {
         const bool editing = edit != nullptr;
-        AppendFill(drawList, pixels, StateColor(reads.background, StateOf(editing || pressed, focused, laid.hovered)),
-                   clipPixels);
+        const DrawnState state = StateOf(editing || pressed, focused, laid.hovered);
+        AppendBox(laid, StateColor(reads.background, state), StateColor(reads.border, state), context);
         UiColor color = textColor;
         std::string shown;
         if (editing) {
