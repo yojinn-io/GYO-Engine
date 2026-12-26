@@ -372,7 +372,8 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float height = ImGui::GetContentRegionAvail().y - kHintsHeight -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
-    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH;
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable | ImGuiTableFlags_BordersInnerV |
+                                       ImGuiTableFlags_BordersOuterH;
     if (ImGui::BeginTable("places", 3, kFlags, {0, height})) {
         ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthFixed, kListWidth);
         ImGui::TableSetupColumn("view", ImGuiTableColumnFlags_WidthStretch);

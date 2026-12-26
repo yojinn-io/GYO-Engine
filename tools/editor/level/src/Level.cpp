@@ -30,6 +30,12 @@ double Rounded(const double value, const double places) {
     return std::round(value * places) / places + 0.0; // no -0.0
 }
 
+Placement AsWritten(Placement place) {
+    for (double& number : place.at) number = Rounded(number, kPlaces);
+    if (place.yaw) place.yaw = Rounded(*place.yaw, kAnglePlaces);
+    return place;
+}
+
 std::string TextOfPlace(const Three& at) {
     std::string text;
     Json::Writer writer(text);
@@ -141,19 +147,15 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) c
     };
     // What is not another number stays as it was written.
     const auto now = PlaceOf(*kind, object.Data());
-    Three at = place.at;
-    for (double& number : at) number = Rounded(number, kPlaces);
-    if (!std::ranges::all_of(at, IsInReach) || !IsInReach(place.yaw.value_or(0))) {
+    const auto [at, yaw] = AsWritten(place);
+    if (!std::ranges::all_of(at, IsInReach) || !IsInReach(yaw.value_or(0))) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "no map is that large", std::to_string(object.Id())));
     }
     if (!now || (now->at != at && now->at != place.at)) {
         if (auto written = write(kind->at, TextOfPlace(at)); !written) return Base::Err(std::move(written).error());
     }
-    if (place.yaw) {
-        const double yaw = Rounded(*place.yaw, kAnglePlaces);
-        if (!now || (now->yaw != yaw && now->yaw != place.yaw)) {
-            if (auto written = write(kind->yaw, TextOfAngle(yaw)); !written) return Base::Err(std::move(written).error());
-        }
+    if (yaw && (!now || (now->yaw != yaw && now->yaw != place.yaw))) {
+        if (auto written = write(kind->yaw, TextOfAngle(*yaw)); !written) return Base::Err(std::move(written).error());
     }
     return SceneObject::Read(std::move(text), std::to_string(object.Id()));
 }
@@ -198,7 +200,7 @@ Result<Object> Level::Made(const std::string_view kind, const std::string_view d
 Result<Object> Level::NewOne(const std::string_view kind, const Placement& place) const {
     const Kind* known = project_->description.FindKind(kind);
     if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
-    const auto data = NewValues(*known, place, project_->lists);
+    const auto data = NewValues(*known, AsWritten(place), project_->lists);
     return data ? Made(kind, *data, Objects()) : Base::Err(data.error());
 }
 
