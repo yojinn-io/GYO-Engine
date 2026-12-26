@@ -1150,8 +1150,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/src/Placing.cpp",
-   "find": "if (!t || (nearest && *t >= *nearest)) continue;",
-   "replace": "if (!t || (nearest && *t >= *nearest) || ray.origin.y < box.maximum.y) continue;",
+   "find": " || (first && *t >= first->t)) continue;",
+   "replace": " || (first && *t >= first->t) || ray.origin.y < box.maximum.y) continue;",
    "target": "gyo_editor_tests",
    "cases": "the ground under*",
    "expect": "GroundAt"
@@ -1396,7 +1396,7 @@
    "guards": [
     "tools-level-objects-declaration 第 7.4 節"
    ],
-   "file": "tools/editor/level/src/Placing.cpp",
+   "file": "tools/editor/level/src/MapShape.cpp",
    "find": "map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt",
    "replace": "std::nullopt",
    "target": "gyo_editor_tests",
@@ -1480,6 +1480,357 @@
    "target": "gyo_editor_tests",
    "cases": "a draft taken up again*",
    "expect": "ChangedOutside"
+  },
+  {
+   "id": "editor-view-fly-level",
+   "what": "flying forward keeps its height, not the way it looks",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "view.eye = view.eye + Math::Rotate(RotationOf(view), by);",
+   "replace": "view.eye = view.eye + Math::Rotate(RotationOf({view.eye, view.yaw, 0}), by);",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "lower\\.eye"
+  },
+  {
+   "id": "editor-view-pitch",
+   "what": "the head turns past straight down",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::clamp(view.pitch + pitch, -kMaxPitch, kMaxPitch)",
+   "replace": "view.pitch + pitch",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "kMaxPitch"
+  },
+  {
+   "id": "editor-view-orbit",
+   "what": "turning about a thing loses it from where it was on the screen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "view.eye = around + Math::Rotate(RotationOf(view), seen);",
+   "replace": "view.eye = around + seen;",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "before"
+  },
+  {
+   "id": "editor-view-aim",
+   "what": "a large thing is not seen whole",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::max(radius / std::sin(narrowest), kNearestAim)",
+   "replace": "kNearestAim",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "verticalFov"
+  },
+  {
+   "id": "editor-cut-wall-whole",
+   "what": "a wall through the cut is drawn whole",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (!isTop && quad.face != VoxelMap::VoxelFace::NegativeY) quad.height = std::min(quad.height, cut - quad.y);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "height == 32"
+  },
+  {
+   "id": "editor-cut-roof",
+   "what": "what is above the cut is drawn",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (isTop ? quad.y > cut : quad.y >= cut) continue;",
+   "replace": "if (!isTop && quad.y >= cut) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At|open\\.size"
+  },
+  {
+   "id": "editor-cut-origin",
+   "what": "the cut is measured from the map's first cell",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "static_cast<double>(VoxelMap::kUnitsPerCell) * index.origin.y",
+   "replace": "0.0",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At|open\\.size|height == 32"
+  },
+  {
+   "id": "editor-cut-every-chunk",
+   "what": "a chunk the cut does not go through is done again",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "std::clamp(units, lowest - 1.0, static_cast<double>(highest))",
+   "replace": "std::clamp(units, -1.0, 256.0)",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "cut\\("
+  },
+  {
+   "id": "editor-cut-ground",
+   "what": "the top of a wall that was cut is ground",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "std::abs(Math::PointAt(ray, *t).y - box.maximum.y) <= kTouch}",
+   "replace": "std::abs(Math::PointAt(ray, *t).y - shown.maximum.y) <= kTouch}",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "down\\(4\\.5F, 3\\)"
+  },
+  {
+   "id": "editor-cut-in-the-way",
+   "what": "a wall above the cut is in the way",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "shown.maximum.y = std::min(box.maximum.y, cut);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "WallAt|down"
+  },
+  {
+   "id": "editor-pick-order",
+   "what": "of two things the one behind is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "std::ranges::sort(met);",
+   "replace": "std::ranges::sort(met, std::greater{});",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "2, 1"
+  },
+  {
+   "id": "editor-pick-wall",
+   "what": "a thing behind a wall is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "(!wall || *t <= *wall)",
+   "replace": "(!wall || *t > 0)",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids\\{1\\}"
+  },
+  {
+   "id": "editor-pick-turned",
+   "what": "a turned thing is met where it would be unturned",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "Math::Dot(v, right), v.y, Math::Dot(v, forward)",
+   "replace": "v.x, v.y, v.z",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids"
+  },
+  {
+   "id": "editor-pick-hidden",
+   "what": "a thing above the cut is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "if (!box || !Shown(*box, cut)) continue;",
+   "replace": "if (!box) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "empty\\(\\)"
+  },
+  {
+   "id": "editor-pick-inside",
+   "what": "a zone around the eye is always taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "if (t && *t > 0 &&",
+   "replace": "if (t &&",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids\\{1\\}"
+  },
+  {
+   "id": "editor-settings-twice",
+   "what": "a game opened again is listed twice",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "std::erase(recent, folder);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "count"
+  },
+  {
+   "id": "editor-settings-language",
+   "what": "the language is not remembered",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (*language == \"en\")",
+   "replace": "if (language->empty())",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "English"
+  },
+  {
+   "id": "editor-view-broken",
+   "what": "a view.json that is not one is taken for a view",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (!document) return std::nullopt;",
+   "replace": "if (!document) return LastView{};",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "ReadLastView"
+  },
+  {
+   "id": "editor-view-aim-narrow",
+   "what": "in a narrow view the sides of a thing are not seen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::min(upright, std::atan(std::tan(upright) * aspect))",
+   "replace": "upright",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "std::atan"
+  },
+  {
+   "id": "editor-cut-underside-shortened",
+   "what": "the underside of a roof is shortened like a wall",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (!isTop && quad.face != VoxelMap::VoxelFace::NegativeY) quad.height",
+   "replace": "if (!isTop) quad.height",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "under\\[2\\]"
+  },
+  {
+   "id": "editor-cut-underside-at",
+   "what": "a roof closes the room at the height of its underside",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "isTop ? quad.y > cut : quad.y >= cut",
+   "replace": "quad.y > cut",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At\\(10\\.5F\\)"
+  },
+  {
+   "id": "editor-cut-ceiling-alone",
+   "what": "a chunk with nothing but an underside is never shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "(quad.face == VoxelMap::VoxelFace::NegativeY ? 1 : quad.height)",
+   "replace": "(quad.face == VoxelMap::VoxelFace::NegativeY ? 0 : quad.height)",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "ceiling"
+  },
+  {
+   "id": "editor-pick-on-the-floor",
+   "what": "what stands on the floor at the cut is not shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "<= cut + kOnFloor",
+   "replace": "< cut",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "Shown"
+  },
+  {
+   "id": "editor-see-out-of-a-wall",
+   "what": "from inside a wall nothing is met but it",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "*t <= 0 || ",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "4\\.5F, 2, 5"
+  },
+  {
+   "id": "editor-floor-hides",
+   "what": "what is under a map's own floor is met",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "if (floor_ && *floor_ <= cut && ray.direction.y < 0",
+   "replace": "if (floor_ && *floor_ > cut && ray.direction.y < 0",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "bare\\.SolidAt"
+  },
+  {
+   "id": "editor-settings-spelling",
+   "what": "a folder spelled in another way is listed twice",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "std::string folder = OneSpelling(projectFolder);",
+   "replace": "std::string folder = projectFolder;",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "one\\.recent\\.size"
+  },
+  {
+   "id": "editor-view-build",
+   "what": "the build chosen is not remembered",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (view.build) {",
+   "replace": "if (view.build && view.map.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "/builds/one"
   }
  ]
 }
