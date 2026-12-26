@@ -21726,21 +21726,21 @@
     "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
-   "replace": "    const bool lost = true;\n",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(true ? \"持ち物は全部失います",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the leave's confirmation says*",
    "expect": "pvp\\-leave\\-words"
   },
   {
    "id": "pvp-leave-words-resume-kept",
-   "what": "the leave asked while the game is being joined again does not say the items are lost",
+   "what": "the leave does not say that the items are lost, where a game is being joined again either",
    "guards": [
     "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
-   "replace": "    const bool lost = origin->takesCarried;\n",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(false ? \"持ち物は全部失います",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave asked while the game is being joined again says the items are lost",
    "expect": "pvp\\-leave\\-words\\-resume"
@@ -23290,6 +23290,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: the reconnection given up*",
    "expect": "pvp-extract-coop-cancel-words"
+  },
+  {
+   "id": "pvp-extract-coop-leave-words",
+   "what": "the leave of a game joined again with nothing in the save says the items are lost",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(true ? \"持ち物は全部失います",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting, then in the safehouse*",
+   "expect": "pvp-extract-coop-leave-words"
   },
   {
    "id": "pvp-extract-after-default",

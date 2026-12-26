@@ -201,7 +201,6 @@ K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<
             TakePageRoot(roots, kScreenRoot);
             Ui::UiBindings bindings;
             bindings.Set("at_stake", state.Read().carried.inSave);
-            bindings.Set("nothing_at_stake", !state.Read().carried.inSave);
             PutPageRoot(roots, kCancelRoot, state.Read().document, "resume_cancel", std::move(bindings));
         } else if (id == "pvp.resume_wait" && state.Read().confirming) {
             state->confirming = false;

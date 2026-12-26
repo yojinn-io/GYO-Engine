@@ -14817,6 +14817,11 @@ TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the s
     setup.Frames(64 * 35);
     CHECK_MESSAGE(game.InSafehouse(), "[pvp-extract-coop-joined] " << setup.Screen().status);
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back-home] " << game.File());
+    // Joined again with nothing in the save: the leave says so.
+    AskLeave(setup);
+    REQUIRE(Canvas(setup) == "leave");
+    CHECK_MESSAGE(setup.Binding("leave_words") == "対戦は続きます。", "[pvp-extract-coop-leave-words] " << setup.Binding("leave_words"));
+    setup.Press(I::KeyCode::Enter);
     // And it goes on to the next raid as any other.
     game.Match().ResourceMut<PW::LegEnd>()->ended = true;
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-back-second]");
@@ -14906,7 +14911,7 @@ TEST_CASE("client: extraction: cooperation: the reconnection given up with nothi
     SUBCASE("by the player") {
         PressOn(setup, "resume");
         REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "resume_cancel"); }, 60));
-        CHECK_MESSAGE((PageBinding<bool>(setup, "at_stake") == false && PageBinding<bool>(setup, "nothing_at_stake") == true), "[pvp-extract-coop-cancel-words]");
+        CHECK_MESSAGE(PageBinding<bool>(setup, "at_stake") == false, "[pvp-extract-coop-cancel-words]");
         setup.Press(I::KeyCode::Tab);
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-given-up]");

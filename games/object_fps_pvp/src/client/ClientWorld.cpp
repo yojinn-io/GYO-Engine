@@ -2233,12 +2233,11 @@ K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBi
     return {};
 }
 // GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
-K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<LeaveState> leave, OverlayRoots roots) {
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<EntryCarried> entry, K::Res<LeaveState> leave, OverlayRoots roots) {
     Ui::UiBindings bindings;
-    // Only a stage that takes the carried items keeps them of a player who leaves (LeaveByMenu writes nothing on another).
-    // A game joined again took them already, whatever stage its World plays until the Match answers.
-    const bool lost = origin->takesCarried || origin->resume.has_value();
-    bindings.Set("leave_words", std::string(lost ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
+    // What the leave does (LeaveByMenu): the items are lost with the entry in the save, and only with it. Not by the stage: a
+    // game joined again plays another until the Match answers, with the entry or, its round settled, without.
+    bindings.Set("leave_words", std::string(entry->inSave ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
