@@ -345,6 +345,11 @@ Engine 機制
 | **種類的資料能自己寫屍體的大小與位置**：照現在的算法，大體型的 Boss 屍體往後躺會穿進後牆約 2 m | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 由 Boss 這條線做（主會話 2026-12-26），`v8-product-pvp-boss-arena` 動工前 |
 | **平滑地面要避開建築底下的地面圖層**：旅館地板底下有一層同高的地面，直接轉換會在大廳長出重疊的面 | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 平滑地面的外觀試作開卡時帶入 |
 | **有了治療物品後重調 Boss 的傷害**：Boss 的傷害是照「不能補血」算的 | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 加治療物品的卡開卡時帶入 |
+| **房間列表的回覆加上部屋主的名字**：停在大廳時，每人每秒約 2 個請求可以減成 1 個，客戶端也少一段「再讀一間房」的程式〔會動到：`games/object_fps_pvp/services/`、`games/object_fps_pvp/src/client/`〕 | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 下次改 Gateway 的回應格式時 |
+| **大廳按過「◀ ▶」或「更新」後，焦點回到房間列表**：現在焦點留在按下的按鈕，↑↓ 會移到旁邊的按鈕。要先在 Engine 加「畫面要求移動焦點」的機制（`UiRootState` 只由 `world_ui` 寫）；參考 Bevy 的 `InputFocus` | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 遊戲內測試覺得不順手，或另一個畫面也需要移動焦點時 |
+| **選單畫面的 16 條自動突變補判定**：`ModelDraw.cpp` 的 `FromSimilarity` 10 條、`ScreenFigures.cpp` 3 條、`RoomScreen.cpp`、`LobbyScreen.cpp`、`ResumeScreen.cpp` 各 1 條 | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 改到 `FromSimilarity` 或那幾行時 |
+| **每張地圖自己的圖與日文名稱、標題與背景的圖**：現在是色塊。有日文名稱後，`pvp-picked-map-no-place`、`pvp-map-id-shown` 兩條突變的測試要跟著改 | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 使用者提供圖或名稱時 |
+| **工具設計附錄 D 的 13 項，遊戲還沒有的數值**：例如怪物的名字、補血物品、一個怪物點出幾隻與機率；要不要做由各自的卡決定，錢、補血、遠距減傷問使用者 | 工具設計 `5bc9f93dc`（`v8-arch-gyo2-tools-design`，2026-12-26） | 工具第 2 步（資料）寫宣告時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
