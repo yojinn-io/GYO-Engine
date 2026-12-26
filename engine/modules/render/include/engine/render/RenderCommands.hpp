@@ -724,9 +724,8 @@ struct RenderCommands final {
     static constexpr bool kInSummary = false;
     std::vector<RenderPass> passes;
     // Render targets whose picture of the last frame stands for this frame's (render-pipeline declaration 14.11, "明示
-    // 沿用"): nothing draws on them, and for what the passes sample they count as written this frame (RP-3) when they
-    // have a picture (RenderTextures::HasPicture). camera_render retains a target none of whose cameras draws this
-    // frame; an author's System may retain a target it draws itself. Emptied with the passes.
+    // 沿用"): nothing clears them, and for what the passes sample they count as written this frame (RP-3) when a frame
+    // drew them (RenderTextures::WasDrawn). camera_render retains a target no camera clears this frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
 
