@@ -357,7 +357,7 @@ Engine 機制
 | **燈光接門**：房間自己的燈；相機畫的圖可以是 HDR（`SourceTargetDesc` 加格式，約 250 行）；燈光那張卡合併後才有用 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 | **工具第 1 步留下的 5 件**：(1) 移動出生點、替沒有場景檔的圖建一份；(2) `check` 也說「從出生點走不到」（把 `ExtractionTests` 的走法搬進遊戲程式）；(3) 寫死 `pvp_arena`、`safehouse_team` 數值的測試改成讀測試自己的場景；(4) 外面與工具都改了檔時逐個物件合併；(5) 把 `gyo_editor` 放進下載檔〔會動到：`tools/editor/`、`games/object_fps_pvp/`、`tests/object_fps_pvp/`〕 | 宣告 #636 第 12 節（2026-12-26；其餘待開卡掛在工具設計第 2、3、8 步的宣告） | `v8-arch-gyo2-tools-level-objects` 合併後：逐件判，(1) 最晚在設計第 8 步、(3) 最晚在第 2 步 |
 | **`OS::Process` 能中途停止**：現在 `Run` 等到程式結束才返回；遊戲的檢查程式卡死時，工具停不掉它，只能看得出它還在跑、不再開新的。會改 Engine 公開介面，動工前問使用者〔會動到：`engine/` 的 `os`、`tools/editor/foundation`〕 | 工具第 1 步 T1b 的審查（2026-12-26，主會話同意留到後面） | `v8-arch-gyo2-tools-level-objects` 合併後 |
-| **突變分段可以把同一個檔拆到多組**：`container_run.py split` 把一個檔的突變整份放在一組，檔大、測試又慢時一組拖住整輪。實例：#634 的 53 條自動突變都在 `SettingsPage.cpp`，每條跑整套 `gyo_object_fps_pvp_client_tests` 約 6.5 分鐘，19:19 時跑了約 2.6 小時、完成 26 條，其他 5 組早已跑完。要比的：估時超過平均一定倍數的檔才拆（代價是多一次重建，約 15 秒）；已經抓到失敗就不跑完其餘案例（要先確認 `killed_by` 與「錯的失敗」的判定不受影響）〔會動到：`tests/common/mutation/container_run.py`、`run_mutations.py`〕 | #634 的突變（2026-12-26，主會話） | `v8-product-pvp-settings-items` 合併後 |
+| **突變分段可以把同一個檔拆到多組**：`container_run.py split` 把一個檔的突變整份放在一組，檔大、測試又慢時一組拖住整輪。實例：#634 的 53 條自動突變都在 `SettingsPage.cpp`，每條跑整套 `gyo_object_fps_pvp_client_tests` 約 6.5 分鐘，19:19 時跑了約 2.6 小時、完成 26 條，其他 5 組早已跑完。要比的：估時超過平均一定倍數的檔才拆（代價是多一次重建，約 15 秒）；已經抓到失敗就不跑完其餘案例（要先確認 `killed_by` 與「錯的失敗」的判定不受影響）〔會動到：`tests/common/mutation/container_run.py`、`run_mutations.py`〕 | #634 的突變（2026-12-26，主會話） | #634 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
