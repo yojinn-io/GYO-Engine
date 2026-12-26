@@ -627,7 +627,7 @@ tools/editor/
 | PR | 會動到的既有檔 | 誰也在改 |
 |---|---|---|
 | G1 | `Doors.cpp`、`Targets.cpp`、`Pickups.cpp`；遊戲的 `CMakeLists.txt`；`GyoContent.cmake`、`GyoGameProject.cmake` | `CMakeLists.txt`：設定頁、結算頁、天空、怪物本體、#628、任務、多人撤離。都是加一兩行 |
-| G2a、G2b | `Fixtures.cpp`、`Scene.cpp`、`PvpWorld.cpp` 的場景讀取段、怪物點的讀檔 | #628、怪物本體 → 排在它們後面 |
+| G2a、G2b | G2a：`Fixtures.cpp`、怪物點的讀檔、`SceneKinds.hpp`／`.cpp`。G2b：`Scene.cpp`、`PvpWorld.cpp` 的 `LoadGameContent`、G1 新增的 `inspect_main.cpp` | #628、怪物本體 → 排在它們後面 |
 | G3 | `client_main.cpp` 的參數段、`Screens.cpp`／`.hpp`、`ClientWorld.cpp` 的 `ClientSoloWorld`、`PvpWorld.*` 的 `WorldOptions` 與 `SpawnLocalPlayer` | 天空、#628、設定頁、結算頁、多人撤離、怪物本體；每處幾行，誰後合併誰跟上 |
 
 **建議開兩張卡**：這張卡做 C 與工具線；另開一張「遊戲線」做 G1～G3。核准後由主會話開。
@@ -771,4 +771,4 @@ tools/editor/
 | 2026-12-26 | 約定頁寫明 `maps` 的檔裡工具讀哪些成員 | 原本漏寫；不改已有的成員 |
 | 2026-12-26 | 合計上限 17,650 改成 20,000 行；各 PR 的估計與上限照第 10 節的表；之後行數由主會話管 | T1 實際約是原估的 1.5 倍（少估了測試與突變清單），功能沒有增加。使用者同意，原話「可以，照這樣分工，上限改成 20,000 行」 |
 | 2026-12-26 | G2 拆成 G2a（其餘種類改用欄位表）與 G2b（`check`）；T5 等 G2b | 主會話決定，隨同一次重估 |
-| 2026-12-26 | 約定頁寫清楚原本就該拒收的：認得的成員型別寫錯；`first_id`、固定 `size`、`pivot`、固定 `color` 的範圍；`product` 是一個資料夾名；清單的來源二選一。清單的 `id` 從範例拿掉 | T1a 的設計審查。意思沒變；遊戲線核對 G1 產生的說明檔 |
+| 2026-12-26 | 約定頁寫清楚原本就該拒收的：認得的成員型別寫錯；`first_id`、固定 `size`、`pivot`、固定 `color` 的範圍；`product` 是一個資料夾名；清單的來源二選一。清單的 `id` 從範例拿掉 | T1a 的設計審查。意思沒變；遊戲線逐條核對過，G1 產生的說明檔不用改 |
