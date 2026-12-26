@@ -5739,9 +5739,17 @@ TEST_CASE("client: lobby: R reads the list again at once") {
     const int before = gateway.TimesAsked("GET", "/v1/rooms");
     REQUIRE(FramesUntil(*setup, [&] { return gateway.TimesAsked("GET", "/v1/rooms") > before; }));
     const int asked = gateway.TimesAsked("GET", "/v1/rooms");
+    // Nothing pressed, half of that second: no other list, and the room picked read once at most.
+    const int reads = gateway.TimesAsked("GET", "/v1/rooms/400001");
+    for (int i = 0; i < 30; ++i) {
+        setup->Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK_MESSAGE(gateway.TimesAsked("GET", "/v1/rooms") == asked, "[pvp-lobby-polls] lists: " << gateway.TimesAsked("GET", "/v1/rooms") - asked);
+    CHECK_MESSAGE(gateway.TimesAsked("GET", "/v1/rooms/400001") <= reads + 1, "[pvp-lobby-polls] reads: " << gateway.TimesAsked("GET", "/v1/rooms/400001") - reads);
     setup->Press(I::KeyCode::R);
     bool again = false;
-    for (int i = 0; i < 40 && !again; ++i) {
+    for (int i = 0; i < 20 && !again; ++i) {
         setup->Frame();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         again = gateway.TimesAsked("GET", "/v1/rooms") > asked;
