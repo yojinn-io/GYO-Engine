@@ -60,7 +60,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 <a id="cm-7"></a>
 **CM-7 `CameraView` 是世界到 clip 的唯一一個值。**（A1）只由初始值與 `UpdateCameraViews` 寫；`UpdateCameraViews` 在 `UpdateCameras` 與 `TransformPropagate` 之後、值（逐位元）相同不寫；`clipFromWorld`＝`clipFromView × inverse(這一幀的視點)`；`ComputedCamera` 無效或視點沒有反矩陣時 `valid == false`；visibility 與 render 的管線取它、不另算；雜湊不寫內容。守衛：「ViewOf makes viewFromWorld and clipFromWorld…」「UpdateCameraViews takes this frame's GlobalTransform…」、render 的 `[vs-clip-from-world]`、`[p2-map-view]`、`[p3-clip-from-world]`；突變 `cm-clip-from-world-view-ignored`、`cm-view-singular-valid`、`cm-view-ignores-computed`、`cm-view-not-written`、`cm-view-written-every-frame`、`vs-clip-from-world-own`（`tests/common/render/target_mutations.json`）、`p2-view-ignored`、`p3-view-ignored`（`render_mutations.json`）。
 
-<a id="di-8"></a>
+<a id="cm-8"></a>
 **CM-8 `nearClipPlane` 只換 near 平面。** 平面上的深度是 0、後面的被切掉、前面到 `farClip` 為止的都留著，x、y、w 和沒有它時相同；`clipFromView`（所以 `CameraView`、視錐剔除、換算）照它，`ordinaryClipFromView` 不照它，陰影的 cascade 與天空的方向取後者；眼睛不在平面後面時不用它；平面不是有限數或看不到任何東西時 `valid == false`；雜湊寫它的值。守衛：`gyo_camera_tests` 的 `[cm-near-plane-*]`、`[cm-hash-near-plane]`，`gyo_render_tests` 的 `[vs-near-plane]`、`[sh-cascade-near-plane]`、`[env-sky-near-plane]`；突變 `tests/common/render/camera_picture_mutations.json`。
 
 ### Replacement Criteria
