@@ -13218,9 +13218,13 @@ bool PlateFlag(Setup& setup, const std::size_t place, const std::string& field) 
 // The meshes of one figure.
 std::size_t FigureMeshes() { return ShippedContent()->characters.Player().rig->body->meshes.size(); }
 
-// Frames until the screen draws this many figures, all of their meshes.
+// Frames until the screen draws this many figures, all of their meshes, and a few more: it still draws as many (one put
+// there again each frame would be right for one frame only).
 bool FiguresDrawn(Setup& setup, const std::size_t figures) {
-    return FramesUntil(setup, [&] { return lastPicture.draws3d == figures * FigureMeshes(); }, 2000);
+    const auto drawn = [&] { return lastPicture.draws3d == figures * FigureMeshes(); };
+    if (!FramesUntil(setup, drawn, 2000)) return false;
+    setup.Frames(5);
+    return drawn();
 }
 
 // The figures on the screen, from the left: where each stands, in the pages' units from the window's middle, and the mesh
@@ -13292,7 +13296,7 @@ TEST_CASE("client: rooms: a figure and a plate for each member, the player's own
     CHECK_MESSAGE(PlateFlag(setup, 1, "own"), "[pvp-room-plates] the own place");
     CHECK_MESSAGE(ListLine(setup, 1, "members", "tag") == "部屋主・自分", "[pvp-room-plates] " << ListLine(setup, 1, "members", "tag"));
     CHECK_MESSAGE(PlateFlag(setup, 2, "open"), "[pvp-room-plate-open] alone: where the next one comes");
-    CHECK_MESSAGE(FiguresDrawn(setup, 1), "[pvp-figure-members] " << lastPicture.draws3d << " of " << FigureMeshes());
+    REQUIRE_MESSAGE(FiguresDrawn(setup, 1), "[pvp-figure-members] " << lastPicture.draws3d << " of " << FigureMeshes());
     gateway.SeatOthers({kReadyOther, kWaitingOther});
     REQUIRE(FramesUntil(setup, [&] { return setup.Binding("member_count") == "3"; }));
     CHECK_MESSAGE(ListLine(setup, 1, "members", "name") == "YOU", "[pvp-room-plates] " << ListLine(setup, 1, "members", "name"));
