@@ -84,11 +84,19 @@ TEST_CASE("client: outlines: a capsule's and a ball's lines lie on their surface
                 CHECK_MESSAGE(FromSegment(end, shape.a, shape.b) == doctest::Approx(0.25F).epsilon(0.001), "[pvp-outline-capsule]");
                 highest = std::max(highest, end.y);
             }
+            // Along the surface too, not through the shape: a chord of a sixteenth of a circle, or a straight side.
+            CHECK_MESSAGE(FromSegment((line.a + line.b) * 0.5F, shape.a, shape.b) > 0.24F, "[pvp-outline-capsule-along]");
         }
         // The ends' domes are there: the top of an upright one is a radius over its end.
         CHECK_MESSAGE(highest == doctest::Approx(std::max(shape.a.y, shape.b.y) + 0.25F).epsilon(0.001), "[pvp-outline-capsule-ends]");
     }
-    // A collider's capsule stands where its pose puts it.
+    // A collider's capsule stands where its pose puts it, one that is not about its own origin too.
+    std::vector<PC::WorldLine> off;
+    PC::AddOutline(off, P::Shape{P::Capsule{{0.0F, 0.0F, 0.0F}, {0.0F, 2.0F, 0.0F}, 0.5F}}, P::Pose{{5.0F, 0.0F, 0.0F}, {}});
+    REQUIRE_FALSE(off.empty());
+    for (const PC::WorldLine& line : off) {
+        CHECK_MESSAGE(FromSegment(line.a, {5.0F, 0.0F, 0.0F}, {5.0F, 2.0F, 0.0F}) == doctest::Approx(0.5F).epsilon(0.001), "[pvp-outline-posed]");
+    }
     std::vector<PC::WorldLine> lines;
     PC::AddOutline(lines, P::Shape{P::CapsuleY(1.0F, 0.5F)}, P::Pose{{5.0F, 0.0F, 0.0F}, {}});
     REQUIRE_FALSE(lines.empty());

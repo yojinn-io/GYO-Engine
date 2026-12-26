@@ -149,9 +149,11 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryScreen.cpp
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
+    src/client/OwnHurt.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
     src/client/Stash.cpp
@@ -159,8 +161,11 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
+    src/client/RoomChoices.cpp
+    src/client/RoomWords.cpp
     src/client/RoundPage.cpp
     src/client/Save.cpp
+    src/client/ScreenFigures.cpp
     src/client/Screens.cpp
     src/client/SettingsInForce.cpp
     src/client/SettingsPage.cpp

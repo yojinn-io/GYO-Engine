@@ -5040,7 +5040,7 @@
               },
               "point_size": 20,
               "text_color": {
-                "color": "ink"
+                "color": "clear"
               },
               "horizontal_align": "left",
               "vertical_align": "center",

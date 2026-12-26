@@ -809,7 +809,7 @@
     "start-to-loading-declaration 6"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "                    PutLoadingPage(room, roots, time->elapsed, \"pressed start\");\n                    continue;\n",
+   "find": "        PutLoadingPage(room, roots, now, \"pressed start\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the owner's start puts the loading page up*",
@@ -1935,7 +1935,7 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "                gateway->Ask(\"enter\", JoinRequest(lobby.picked, RandomHex(16)));",
+   "find": "    Enter(lobby, gateway, JoinRequest(room->id, RandomHex(16)));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room*",
@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
-   "replace": "",
+   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -2039,7 +2039,7 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings());\n",
+   "find": "    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings(*overlay));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen*",
@@ -2273,7 +2273,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            room.map = (room.map + 1) % room.expeditions.size();\n",
+   "find": "            room.map = Turned(room.map, room.expeditions.size(), ask == \"pvp.map_next\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2298,12 +2298,12 @@
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
-   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "        bindings.Set(\"map\", \"マップ: \" + ExpeditionName(state.choices.expeditions, state.room->map));\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"has_map\", !map.name.empty());\n    bindings.Set(\"no_map\", map.name.empty());\n",
+   "replace": "    bindings.Set(\"has_map\", !map.name.empty());\n    bindings.Set(\"no_map\", map.name.empty());\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-room-map"
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-name"
   },
   {
    "id": "pvp-settings-physical-ignored",
@@ -2529,13 +2529,13 @@
   },
   {
    "id": "pvp-room-start-asked-anyway",
-   "what": "a player who does not own the room asks the Gateway to start it",
+   "what": "the room's key Space of a player who does not own the room asks the Gateway to start it",
    "guards": [
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            if (OwnerOf(room, SelfOf(*gateway))) {\n",
-   "replace": "            if (true) {\n",
+   "find": "OwnerOf(state.Read(), SelfOf(gateway.Read())) ? \"pvp.start\" : \"pvp.ready\"",
+   "replace": "\"pvp.start\"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-start-refused"
@@ -2555,13 +2555,13 @@
   },
   {
    "id": "pvp-room-start-label",
-   "what": "the start button reads the same for everyone",
+   "what": "the room's main button reads the same for everyone",
    "guards": [
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "\"開始（部屋主のみ）\"",
-   "replace": "\"開始\"",
+   "find": "    bindings.Set(\"main\", owner ? std::string(\"開始\") : ready);\n",
+   "replace": "    bindings.Set(\"main\", std::string(\"開始\"));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-start-owner"
@@ -2607,7 +2607,7 @@
   },
   {
    "id": "pvp-room-connect-problem-hidden",
-   "what": "a connect that cannot be read does not show while the player's word on its start is there",
+   "what": "a connect that cannot be read does not show while the word on the player's last action is there",
    "guards": [
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
@@ -2615,7 +2615,7 @@
    "find": "connect.server;\n        room.said.reset();\n",
    "replace": "connect.server;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: a member who pressed start*",
+   "cases": "client: gateway: a member whose room started with a connect*",
    "expect": "pvp-room-member-connect-unreadable"
   },
   {
@@ -3462,7 +3462,7 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "            lobby.teamRules = (lobby.teamRules + 1) % lobby.choices.teamRules.size();\n",
+   "find": "            lobby.teamRules = Turned(lobby.teamRules, lobby.choices.teamRules.size(), id == \"pvp.team_rules_next\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the lobby's rules button*",
@@ -4194,8 +4194,8 @@
     "display-name-declaration 9"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "PlayerLabel(member.userId, member.name)",
-   "replace": "\"Player \" + std::to_string(member.userId)",
+   "find": "PlayerLabel(member->userId, member->name)",
+   "replace": "\"Player \" + std::to_string(member->userId)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: name:*",
    "expect": "pvp-room-member-name"
@@ -5024,7 +5024,7 @@
    "guards": [
     "weapon-model-apply-declaration 3.5 (E2)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/ModelDraw.cpp",
    "find": "    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7246,8 +7246,8 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "    if (read->record.games == 0) return \"戦績：まだありません\";\n",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (save->record.games == 0) return \"戦績：まだありません\";\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
@@ -7259,9 +7259,9 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "\" 回・死亡 \" + std::to_string(read->record.deaths)",
-   "replace": "\" 回・死亡 \" + std::to_string(read->record.games)",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "\" 回・死亡 \" + std::to_string(save->record.deaths)",
+   "replace": "\" 回・死亡 \" + std::to_string(save->record.games)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-shown"
@@ -7272,9 +7272,9 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "    if (!read) return SaveText(read.error());\n",
-   "replace": "    if (!read) return \"戦績：まだありません\";\n",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (!save) return SaveText(save.error());\n",
+   "replace": "    if (!save) return \"戦績：まだありません\";\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-unreadable"
@@ -7286,8 +7286,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "bindings.Set(\"record\", RecordText(ReadSave(savePath)));",
-   "replace": "bindings.Set(\"record\", RecordText(ReadSave(std::string())));",
+   "find": "state.record = RecordText(ReadSave(savePath));",
+   "replace": "state.record = RecordText(ReadSave(std::string()));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-shown"
@@ -7299,8 +7299,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "        gateway->Ask(\"list\", ListRoomsRequest());\n",
-   "replace": "        gateway->Ask(\"list\", ListRoomsRequest());\n        gateway->Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
+   "find": "        gateway.Ask(\"list\", ListRoomsRequest());\n",
+   "replace": "        gateway.Ask(\"list\", ListRoomsRequest());\n        gateway.Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-local"
@@ -7416,8 +7416,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
-   "replace": "        }\n        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        if (peer == 0) continue;",
+   "replace": "        }\n        if (peer == 0) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -8980,8 +8980,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "return \"マップ: \" + state.expeditions[state.map].name;",
-   "replace": "return \"マップ: \" + state.expeditions[state.map].id;",
+   "find": "    bindings.Set(\"map\", PickedMapText(state.expeditions, state.map));\n",
+   "replace": "    bindings.Set(\"map\", state.expeditions[state.map].id);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-name"
@@ -8993,8 +8993,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].name);",
-   "replace": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].id);",
+   "find": "bindings.Set(\"map\", PickedMapText(lobby.choices.expeditions, lobby.map));",
+   "replace": "bindings.Set(\"map\", map.id);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: a room's map*",
    "expect": "pvp-exp-name"
@@ -11256,7 +11256,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt",
+   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt",
    "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -11880,8 +11880,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Talk);",
-   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Shop);",
+   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Talk);",
+   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Shop);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11961,8 +11961,73 @@
    "find": "            const MerchantOffer& offer = merchant->offers[v.picked];",
    "replace": "            const MerchantOffer& offer = merchant->offers[0];",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: ▲ and ▼ pick*",
+   "cases": "client: merchant: a click on an offer picks it*",
    "expect": "mc-shop-offers"
+  },
+  {
+   "id": "mc-shop-row-not-picked",
+   "what": "the offer clicked, or reached by the arrows, is not picked",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-click"
+  },
+  {
+   "id": "mc-shop-click-gives",
+   "what": "a click on an offer gives it at once",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool take = id == \"pvp.offer\" || (id == \"pvp.offer_row\" && shown->activated && shown->activated == action->node);\n",
+   "replace": "        const bool take = id == \"pvp.offer\" || id == \"pvp.offer_row\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-click-only-picks"
+  },
+  {
+   "id": "mc-shop-enter-ignored",
+   "what": "Enter on an offer gives nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool take = id == \"pvp.offer\" || (id == \"pvp.offer_row\" && shown->activated && shown->activated == action->node);\n",
+   "replace": "        const bool take = id == \"pvp.offer\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a click on an offer picks it*",
+   "expect": "mc-shop-enter"
+  },
+  {
+   "id": "mc-shop-row-of-first-page",
+   "what": "a row of the second page picks the first page's offer",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;\n",
+   "replace": "        if (focusedRow) v.picked = *focusedRow;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "mc-shop-page-click"
+  },
+  {
+   "id": "mc-shop-pages-not-told",
+   "what": "the shop does not say it has another page",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    bindings.Set(\"many_offer_pages\", pages > 1);\n",
+   "replace": "    bindings.Set(\"many_offer_pages\", false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "no element offer_next"
   },
   {
    "id": "mc-talk-any-fixture",
@@ -11984,7 +12049,7 @@
     "merchant declaration 4.3 (B3), 10.2 (design review 4, pure Code Review 1)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        } else if (id == \"pvp.offer\" && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
+   "find": "        } else if (take && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: where the stage takes*",
@@ -14858,7 +14923,7 @@
   },
   {
    "id": "pvp-i4s-keep-root",
-   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "what": "what was revealed is kept after the item leaves its holder",
    "guards": [
     "inventory-i4-search-declaration 4.2"
    ],
@@ -14866,7 +14931,7 @@
    "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a search stops*",
+   "cases": "world: search: what a player puts into the pack it searches*",
    "expect": "pvp-i4s-keep-root"
   },
   {
@@ -14997,17 +15062,17 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a pack picked up and dropped*",
-   "expect": "pvp-i4s-keep-root"
+   "expect": "pvp-i4s-no-gone-stop"
   },
   {
    "id": "pvp-i4s-taken-not-forgotten",
-   "what": "SearchItems does not forget what was revealed under a holder taken off the ground this step (only where the item's outermost holder changed)",
+   "what": "what was revealed under a holder taken off the ground is not forgotten as it is taken (only where the item's outermost holder changed)",
    "guards": [
     "item-executor-refactor-declaration 4.6"
    ],
-   "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;\n",
-   "replace": "        return ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a pack picked up and dropped*",
    "expect": "pvp-i4s-keep-root"
@@ -15411,8 +15476,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
-   "replace": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "find": "escapePressed || gone) {\n        page->Request(GamePage::Playing);",
+   "replace": "escapePressed || gone) {\n        page->Request(GamePage::Paused);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it*",
    "expect": "pvp-i4u-no-return"
@@ -15424,9 +15489,9 @@
     "inventory-i4-ui-declaration 7.2",
     "inventory-i4-ui-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {",
-   "replace": "escapePressed || gone) {",
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "    hurt->now = hp < *last;\n",
+   "replace": "    hurt->now = hp != 0 && hp < *last;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the own player's death*",
    "expect": "pvp-i4u-death-closes"
@@ -16598,6 +16663,149 @@
    "expect": "lt\\-hit\\-value"
   },
   {
+   "id": "pvp-extract-survival-leave-unsent",
+   "what": "the room's leave is asked but nobody sends it",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->screen == Screen::SoloGame && origin->afterMulti) static_cast<void>(gateway->Update(real->elapsed));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-room-kept",
+   "what": "a player that extracted stays a member of its room",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    LeaveRoom(*origin, gateway);\n",
+   "replace": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-unwritten-leaves-room",
+   "what": "the room is left though the settlement was not written",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!written || !home) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || !home) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-extract\\-survival\\-unwritten"
+  },
+  {
+   "id": "pvp-extract-survival-failed-says-out",
+   "what": "the box of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".title = failed ? \"撤離できませんでした\" : \"撤離しました\"",
+   "replace": ".title = \"撤離しました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-extract\\-survival\\-failed"
+  },
+  {
+   "id": "pvp-extract-survival-forgets-lobby",
+   "what": "the safehouse forgets that the player came from a multiplayer game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".afterMulti = EntranceOf(origin) == Screen::Lobby}",
+   "replace": ".afterMulti = false}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: from the safehouse*",
+   "expect": "pvp\\-extract\\-survival\\-(alone|lobby)"
+  },
+  {
+   "id": "pvp-extract-resume-forgets-expedition",
+   "what": "a game joined again does not know its expedition",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    attempt.expedition = room->map;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "pvp\\-extract\\-resume\\-home"
+  },
+  {
+   "id": "pvp-extract-line-dropped-loses",
+   "what": "one that extracts in the frame its connection ends is let go with nothing kept",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            !found && !failed && away != state.vacant.end()",
+   "replace": "            false && !found && !failed && away != state.vacant.end()",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-line-dropped-holds",
+   "what": "the seat of one settled in its vacant seat is held for ever",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12, J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            state.vacant.erase(away);\n            if (seats->seats) seats->seats->Unhold(end->userId);\n",
+   "replace": "            state.vacant.erase(away);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-survival-leave-any-game",
+   "what": "every single player's game sends what the lobby left waiting",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->afterMulti) static_cast<void>(gateway->Update",
+   "replace": ") static_cast<void>(gateway->Update",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a single player's own game*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\-only"
+  },
+  {
+   "id": "pvp-extract-line-dropped-expires",
+   "what": "a seat not kept is given up before what its player took out is settled",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        expire.mounts.front().after = {SeatPlayersSystem{}};\n        expire.mounts.front().before = {SettleRoundsSystem{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-searched-kept",
+   "what": "E at a way out keeps the E at something to search before it: refused there, the page opens over the player who asked to leave",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9a"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
+   "replace": "        ++controls->exitsAsked;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: E at a chest\\, then at a point the Match does not take*",
+   "expect": "pvp\\-extract\\-searched\\-forgotten"
+  },
+  {
    "id": "pvp-own-life-dead-steers",
    "what": "the controls of a dead player are sent as its life's: the next one takes them",
    "guards": [
@@ -16636,6 +16844,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
+  },
+  {
+   "id": "pvp-default-map-training",
+   "what": "a new player is offered the training ground first, which leads to no raid",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4a"
+   ],
+   "file": "assets/object_fps_pvp/expeditions/expeditions.json",
+   "find": "    \"safehouse_team.json\",\n    \"pvp_training_v1.json\",\n",
+   "replace": "    \"pvp_training_v1.json\",\n    \"safehouse_team.json\",\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room is the multiplayer's*",
+   "expect": "pvp\\-default\\-map"
   },
   {
    "id": "pvp-loot-two-kinds",
@@ -17502,8 +17723,8 @@
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++",
-   "replace": "if (controls.Read().interactPressed && card->target) ++",
+   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {",
+   "replace": "if (controls.Read().interactPressed && card->target) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it over the game going on*",
    "expect": "pvp\\-invui\\-exit\\-only"
@@ -20024,7 +20245,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "    std::erase_if(revealed.items, [&](const RevealedItem& entry) { return entry.holder == searching.holder; });\n",
+   "find": "    Forget(revealed, searching.holder);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
@@ -20037,7 +20258,7 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "{ return entry.holder == searching.holder; }",
+   "find": "{ return entry.holder == holder; }",
    "replace": "{ return entry.holder != 0; }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
@@ -20167,11 +20388,89 @@
     "pvp-corpse-open-declaration 1.5"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "{ return takenOff.contains(holder) || !Searchable(*rules, holders, holder); };",
-   "replace": "{ return !Searchable(*rules, holders, holder); };",
+   "find": "    std::erase(revealed.done, holder);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the page left before all is revealed*",
    "expect": "pvp\\-stop\\-done\\-anew"
+  },
+  {
+   "id": "pvp-own-drop-direct-only",
+   "what": "a pack dropped, what is inside a container in it is not known to its dropper",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "Entries()) revealed->Add(detach->item, entry.id);",
+   "replace": "Entries()) {\n                if (entry.in == detach->item) revealed->Add(detach->item, entry.id);\n            }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-known"
+  },
+  {
+   "id": "pvp-own-drop-not-done",
+   "what": "a pack dropped counts as not searched to the end: an item put there since, the page left, all is searched anew",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            revealed->AddDone(detach->item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-done"
+  },
+  {
+   "id": "pvp-own-drop-to-all",
+   "what": "a pack dropped is known to every player",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            auto revealed = step.players.GetMut<Revealed>(actor);\n            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n            revealed->AddDone(detach->item);\n",
+   "replace": "            for (const K::EntityId player : step.players.Entities()) {\n                auto revealed = step.players.GetMut<Revealed>(player);\n                for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);\n                revealed->AddDone(detach->item);\n            }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pack a player drops*",
+   "expect": "pvp\\-own\\-drop\\-own"
+  },
+  {
+   "id": "pvp-own-drop-taker-forgets",
+   "what": "a pack taken is forgotten by its taker alone: who dropped it before still knows it",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);\n",
+   "replace": "        Forget(step.players.GetMut<Revealed>(actor).Get(), target);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: picked up by another*",
+   "expect": "pvp\\-own\\-drop\\-taken"
+  },
+  {
+   "id": "pvp-own-drop-forgotten-late",
+   "what": "what was taken off the ground is forgotten at the step's end: dropped in that step, its dropper does not know it",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "    const auto stale = [&](const RevealedItem& entry) { return ItemTree::RootOf",
+   "replace": "    const auto stale = [&](const RevealedItem& entry) { return takenOff.contains(entry.holder) || ItemTree::RootOf",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: picked up by another*",
+   "expect": "pvp\\-own\\-drop\\-one\\-step"
+  },
+  {
+   "id": "pvp-own-drop-searched",
+   "what": "a container dropped out of the holder searched is known, what was not revealed in it too",
+   "guards": [
+    "pvp-own-drop-known-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "detach != nullptr && plan.from == Reached::Own) {",
+   "replace": "detach != nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: own drop: a pouch*",
+   "expect": "pvp\\-own\\-drop\\-carried"
   },
   {
    "id": "pvp-stop-once",
@@ -20245,8 +20544,8 @@
     "pvp-opened-target-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !Own",
-   "replace": "escapePressed || !Own",
+   "find": "escapePressed || gone) {",
+   "replace": "escapePressed) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: the pack opened*",
    "expect": "pvp\\-opened\\-gone"
@@ -20408,6 +20707,850 @@
    "expect": "pvp\\-hitbox\\-measure"
   },
   {
+   "id": "pvp-full-fit",
+   "what": "the inventory page keeps its shape: strips beside it on a screen of another",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-bar-from-top",
+   "what": "the bottom bar stands a fixed way from the top, not at the window's bottom",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              1\n            ],\n            \"anchor_max\": [\n              1,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              -80\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "replace": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              1,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              1000\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-edges"
+  },
+  {
+   "id": "pvp-full-stage-left",
+   "what": "in a wider window the panels stay at its left",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-panel-height",
+   "what": "in a higher window a panel does not reach down to the bar",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 2 (A)"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  1\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  -60\n                ]\n              }",
+   "replace": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  940\n                ]\n              }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-full-bar-line-pickable",
+   "what": "what the bottom bar says is a part of the page the pointer finds: a release there drops nothing",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          \"pickable\": false,\n",
+   "replace": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-drop"
+  },
+  {
+   "id": "pvp-full-split-place",
+   "what": "the count box stands where it did in the design, not in the middle of the window",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0.5\n            ],\n            \"anchor_max\": [\n              0.5,\n              0.5\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -270,\n              -135\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "replace": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              690,\n              405\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-split"
+  },
+  {
+   "id": "pvp-full-tip-design-size",
+   "what": "the tooltip turns to the pointer's other side at the design's edge, not at the window's",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "{fit->size.x, fit->size.y}, *settings)",
+   "replace": "{1920.0F, 1080.0F}, *settings)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the tooltip*",
+   "expect": "pvp\\-full\\-pointer"
+  },
+  {
+   "id": "pvp-full-stage-short",
+   "what": "the panels end above the bottom bar's edge: the lowest cells stand out of them",
+   "guards": [
+    "pvp-inventory-fullscreen-declaration 3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -200\n            ]\n          }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: in a window of any shape the page is over all of it*",
+   "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-lobby-pick-not-kept",
+   "what": "the room picked is not found again in a new list: the first of the page is picked",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (lobby.picked == 0) lobby.picked = FirstShown(lobby);\n",
+   "replace": "    lobby.picked = FirstShown(lobby);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-kept"
+  },
+  {
+   "id": "pvp-lobby-rows-move",
+   "what": "the rooms are shown in the order of each new list: a row moves from under the pointer",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    std::ranges::stable_sort(listed, {}, placeBefore);\n",
+   "replace": "    static_cast<void>(placeBefore);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-kept"
+  },
+  {
+   "id": "pvp-lobby-arrow-ignored",
+   "what": "the room picked does not follow the focus",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (focusedRow && focusedRow != lobby.focusedRow) PickRow(lobby, *focusedRow);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-arrow"
+  },
+  {
+   "id": "pvp-lobby-click-ignored",
+   "what": "a click on the row that has the focus does not pick the room it shows",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            else if (const auto row = RowOf(*page, kRows, action->node)) PickRow(lobby, *row);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-same\\-row"
+  },
+  {
+   "id": "pvp-lobby-owner-not-shown",
+   "what": "the picked room's owner is not shown",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "lobby.detailOf == room->id ? lobby.owner : std::string(\"—\")",
+   "replace": "std::string(\"—\")",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-owner"
+  },
+  {
+   "id": "pvp-lobby-page-not-turned",
+   "what": "the pages' buttons do nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            TurnPage(lobby, id == \"pvp.page_next\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: more rooms than a page*",
+   "expect": "pvp\\-lobby\\-page\\-next"
+  },
+  {
+   "id": "pvp-lobby-search-on-enter",
+   "what": "the rooms are found only once Enter is pressed, not as the number is typed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        SearchFor(lobby, edit.text);\n",
+   "replace": "        static_cast<void>(edit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-search"
+  },
+  {
+   "id": "pvp-lobby-search-half-width",
+   "what": "the full width digits of an input method are dropped",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            if (digit >= 0 && digit <= 9) digits.push_back(static_cast<char>('0' + digit));\n",
+   "replace": "            static_cast<void>(digit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-search"
+  },
+  {
+   "id": "pvp-lobby-keys-while-typing",
+   "what": "R and N are commands while the number is typed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (!editing && !lobby.creating) {\n",
+   "replace": "    if (!lobby.creating) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-keys\\-typing"
+  },
+  {
+   "id": "pvp-lobby-create-keeps-input",
+   "what": "the lobby takes no input after the page create is closed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    page.acceptsInput = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the rooms are found by their number*",
+   "expect": "pvp\\-lobby\\-create\\-back"
+  },
+  {
+   "id": "pvp-lobby-full-asked",
+   "what": "a full room is asked for",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (Full(*room)) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a full room is not joined*",
+   "expect": "pvp\\-lobby\\-full"
+  },
+  {
+   "id": "pvp-lobby-refresh-ignored",
+   "what": "R does not read the list again",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        if (keys->JustPressed(I::KeyCode::R)) lobby.listed.reset();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: R reads the list again*",
+   "expect": "pvp\\-lobby\\-refresh"
+  },
+  {
+   "id": "pvp-lobby-data-esc",
+   "what": "Esc does not go back to the menu",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"cancel_action\": \"pvp.back\"",
+   "replace": "\"cancel_action\": \"pvp.refresh\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: a full room is not joined*",
+   "expect": "pvp\\-lobby\\-esc"
+  },
+  {
+   "id": "pvp-lobby-data-stage-left",
+   "what": "the lobby's middle is on the window's left edge, not in the middle of the window",
+   "guards": [
+    "pvp-lobby-screens-declaration 6"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"id\": \"lobby_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            ",
+   "replace": "\"id\": \"lobby_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: on 16:9*",
+   "expect": "pvp\\-lobby\\-middle"
+  },
+  {
+   "id": "pvp-lobby-pick-gone-replaced",
+   "what": "when the room picked is gone, a list picks another the player did not choose",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (lobby.picked == 0) lobby.picked = FirstShown(lobby);\n",
+   "replace": "    if (PickedRoom(lobby) == nullptr) lobby.picked = FirstShown(lobby);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the arrows and a click pick*",
+   "expect": "pvp\\-lobby\\-pick\\-gone"
+  },
+  {
+   "id": "pvp-lobby-join-button-ignored",
+   "what": "参加する does nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        } else if (id == \"pvp.join\") {\n            Join(lobby, *gateway);\n",
+   "replace": "        } else if (id == \"pvp.join\") {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: 参加する joins the room picked*",
+   "expect": "pvp\\-lobby\\-join\\-button"
+  },
+  {
+   "id": "pvp-lobby-status-kept",
+   "what": "what was said of a room is still said when another is picked, and on the page create",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    lobby.status.clear();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: 参加する joins the room picked*",
+   "expect": "pvp\\-lobby\\-status\\-over"
+  },
+  {
+   "id": "pvp-lobby-create-not-shown",
+   "what": "the page create does not follow what is chosen on it",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "for (const K::EntityId id : {kScreenRoot, kCreateRoot}) {",
+   "replace": "for (const K::EntityId id : {kScreenRoot}) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-shown"
+  },
+  {
+   "id": "pvp-lobby-create-prev-next",
+   "what": "the map's ◀ goes to the next",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "lobby.choices.expeditions.size(), id == \"pvp.map_next\")",
+   "replace": "lobby.choices.expeditions.size(), true)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-prev"
+  },
+  {
+   "id": "pvp-lobby-data-row-step",
+   "what": "the rows are drawn apart from the buttons over them",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "                  \"item_step\": [\n                    0,\n                    100\n",
+   "replace": "                  \"item_step\": [\n                    0,\n                    90\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: on 16:9*",
+   "expect": "pvp\\-lobby\\-row\\-buttons"
+  },
+  {
+   "id": "pvp-lobby-data-hints-take-clicks",
+   "what": "the hints of the page create, drawn over the whole window, take the pointer's clicks: its buttons do nothing",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"id\": \"create_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0.5,\n              1\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          ",
+   "replace": "\"id\": \"create_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0.5,\n              1\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              0\n            ]\n          },\n          ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's*",
+   "expect": "pvp\\-lobby\\-create\\-shown"
+  },
+  {
+   "id": "pvp-lobby-data-create-esc-unpickable",
+   "what": "the page create's Esc hint does not take the pointer's clicks: only the keyboard goes back by it",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.2"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_lobby.json",
+   "find": "\"id\": \"create_stage\",",
+   "replace": "\"id\": \"create_stage\",\n          \"pickable\": false,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: lobby: the page create's Esc*",
+   "expect": "pvp\\-lobby\\-create\\-esc\\-click"
+  },
+  {
+   "id": "pvp-gw-room-id-short",
+   "what": "a room's number can have fewer than six digits",
+   "guards": [
+    "pvp-lobby-screens-declaration 5 Q1-B"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "id := firstRoomID + offset.Uint64()",
+   "replace": "id := offset.Uint64()",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/rooms/"
+   ],
+   "expect": "room\\-id\\-six\\-digits"
+  },
+  {
+   "id": "pvp-gw-room-id-taken",
+   "what": "a new room can get the number of an open one",
+   "guards": [
+    "pvp-lobby-screens-declaration 5 Q1-B"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "if _, taken := rooms[id]; !taken {",
+   "replace": "if _, taken := rooms[id]; !taken || true {",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/rooms/"
+   ],
+   "expect": "room\\-id\\-taken"
+  },
+  {
+   "id": "pvp-figure-screen-clears",
+   "what": "the page is drawn under the figures",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ScreenFigures.cpp",
+   "find": "        PutCamera(w, kScreenCamera, 2, false);\n",
+   "replace": "        PutCamera(w, kScreenCamera, 0, false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the figures are drawn over*",
+   "expect": "pvp\\-figure\\-order"
+  },
+  {
+   "id": "pvp-figure-stays",
+   "what": "the figure of a member who left stays",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ScreenFigures.cpp",
+   "find": "            despawn.Entity(id);\n            continue;\n",
+   "replace": "            continue;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-members"
+  },
+  {
+   "id": "pvp-room-no-figures",
+   "what": "the room stands nobody",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (standing[place] != nullptr) places[place] = kPlaces[place];\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-members"
+  },
+  {
+   "id": "pvp-room-own-place-listed",
+   "what": "the player stands where the list has it, not in its own place",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "            standing[kOwnPlace] = &member;\n",
+   "replace": "            standing[0] = &member;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-room\\-plates"
+  },
+  {
+   "id": "pvp-room-open-plate-stays",
+   "what": "a place is shown open though another is there",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "alone && place == kOthersPlaces.front()",
+   "replace": "place == kOthersPlaces.front()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-room\\-plate\\-open"
+  },
+  {
+   "id": "pvp-room-start-always-lit",
+   "what": "開始 looks ready to press while a member is not ready",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    bindings.Set(\"can_start\", AllReady(state));\n",
+   "replace": "    bindings.Set(\"can_start\", true);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-can\\-start"
+  },
+  {
+   "id": "pvp-room-waits-not-said",
+   "what": "the owner is told all are ready while one is not",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    return AllReady(state) ? \"全員の準備ができました\" : \"ほかの人の準備を待っています\";\n",
+   "replace": "    return \"全員の準備ができました\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-waits"
+  },
+  {
+   "id": "pvp-room-gear-not-refused",
+   "what": "a map that takes nothing shows what the player carries",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"weapon\", map.bringsCarried ? gear.weapon : notTaken);\n",
+   "replace": "    bindings.Set(\"weapon\", gear.weapon);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-gear"
+  },
+  {
+   "id": "pvp-map-limit-first-leg",
+   "what": "only the first leg's time limit is told",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "            if (seconds && !choice.timeLimitSeconds) choice",
+   "replace": "            if (seconds && &leg == &first) choice",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-aim"
+  },
+  {
+   "id": "pvp-map-extraction-not-said",
+   "what": "no map is told to have a place to evacuate from",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "            choice.hasExtraction = choice.hasExtraction || HasExtraction(game, leg.arena);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-room\\-aim"
+  },
+  {
+   "id": "pvp-solo-arrow-back-ignored",
+   "what": "← goes to the next map too",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "room.expeditions.size(), ask == \"pvp.map_next\")",
+   "replace": "room.expeditions.size(), true)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-solo\\-arrows"
+  },
+  {
+   "id": "pvp-solo-space-ignored",
+   "what": "Space does not start the single player's map",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "    if (keys->JustPressed(I::KeyCode::Space)) asked.emplace_back(\"pvp.start\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-solo\\-space\\-starts"
+  },
+  {
+   "id": "pvp-loading-map-not-said",
+   "what": "the loading page does not say which map is ahead",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    bindings.Set(\"map\", map.name);\n    bindings.Set(\"mode\"",
+   "replace": "    bindings.Set(\"mode\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-map"
+  },
+  {
+   "id": "pvp-loading-percent-still",
+   "what": "the loading page says 0 % throughout",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "std::to_string(std::lround(share * 100.0))",
+   "replace": "std::to_string(0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-percent"
+  },
+  {
+   "id": "pvp-loading-alone-waits",
+   "what": "a solo game says it waits for the other players",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "screen != Screen::MultiGame ? \"準備しています…\" : \"ほかのプレイヤーを待っています…\"",
+   "replace": "\"ほかのプレイヤーを待っています…\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the loading page's words",
+   "expect": "pvp\\-loading\\-alone"
+  },
+  {
+   "id": "pvp-resume-reason-dropped",
+   "what": "the reconnect page does not say why the last attempt failed",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "bindings.Set(\"reason\", flow.said);",
+   "replace": "bindings.Set(\"reason\", std::string());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: キャンセル asks once*",
+   "expect": "pvp\\-resume\\-reason"
+  },
+  {
+   "id": "pvp-pause-map-empty",
+   "what": "the single player's pause leaves the line under its title empty",
+   "guards": [
+    "pvp-lobby-screens-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "solo ? here : \"対戦は続いています\"",
+   "replace": "solo ? std::string() : \"対戦は続いています\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives the raid up on the pause*",
+   "expect": "pvp\\-pause\\-map"
+  },
+  {
+   "id": "pvp-pause-map-id",
+   "what": "the pause shows the arena by its id, not by its name",
+   "guards": [
+    "pvp-lobby-screens-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "        if (name.empty()) name = map.name;\n",
+   "replace": "        if (name.empty()) name = map.arena;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause names an arena*",
+   "expect": "pvp\\-pause\\-map\\-begun"
+  },
+  {
+   "id": "pvp-leave-words-always-lost",
+   "what": "the leave says the items are lost on a stage that takes none",
+   "guards": [
+    "pvp-lobby-screens-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
+   "replace": "    const bool lost = true;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the leave's confirmation says*",
+   "expect": "pvp\\-leave\\-words"
+  },
+  {
+   "id": "pvp-leave-words-resume-kept",
+   "what": "the leave asked while the game is being joined again does not say the items are lost",
+   "guards": [
+    "pvp-lobby-screens-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
+   "replace": "    const bool lost = origin->takesCarried;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave asked while the game is being joined again says the items are lost",
+   "expect": "pvp\\-leave\\-words\\-resume"
+  },
+  {
+   "id": "pvp-map-id-shown",
+   "what": "a map without a name is told by its id",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "        if (choice.name == choice.id) choice.name.clear();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-map\\-no\\-id"
+  },
+  {
+   "id": "pvp-picked-map-no-place",
+   "what": "a map without a name is picked with nothing that tells it from the others",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "return maps[at].name.empty() ? ",
+   "replace": "return false ? ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the page says what there is to do*",
+   "expect": "pvp\\-solo\\-arrows"
+  },
+  {
+   "id": "pvp-room-name-short",
+   "what": "a name with no tag beside it is given the short width",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "plate.fields[\"untagged\"] = !owner && !own;",
+   "replace": "plate.fields[\"untagged\"] = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate for each member*",
+   "expect": "pvp\\-room\\-name\\-whole"
+  },
+  {
+   "id": "pvp-pause-time-not-said",
+   "what": "the pause does not say how long is left",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    bindings.Set(\"has_time_limit\", !text.empty());\n",
+   "replace": "    bindings.Set(\"has_time_limit\", false);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause says*",
+   "expect": "pvp\\-pause\\-time"
+  },
+  {
+   "id": "pvp-pause-focus-way-out",
+   "what": "the pause opens on its way out: Enter gives the game up",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.4"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_game.json",
+   "find": "\"default_focus\": \"resume\"",
+   "replace": "\"default_focus\": \"evacuate\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause says*",
+   "expect": "pvp\\-pause\\-focus\\-resume"
+  },
+  {
+   "id": "pvp-figure-follows-the-list",
+   "what": "a figure is its number among those there, not its place",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (figures.Read().places != places) figures->places",
+   "replace": "    std::erase(places, std::nullopt);\n    if (figures.Read().places != places) figures->places",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-kept"
+  },
+  {
+   "id": "pvp-figure-beside-its-plate",
+   "what": "the own figure stands beside its plate",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "{90.0F, 363.0F, 590.0F}",
+   "replace": "{89.0F, 363.0F, 590.0F}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a figure and a plate*",
+   "expect": "pvp\\-figure\\-over\\-plate"
+  },
+  {
+   "id": "pvp-room-said-stays-on",
+   "what": "the word on the last action hides that all are ready",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "WaitingText(room, self) != waited) room.said.reset();",
+   "replace": "false) room.said.reset();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the owner is told*",
+   "expect": "pvp\\-room\\-said\\-gives\\-way"
+  },
+  {
+   "id": "pvp-room-start-shown-to-members",
+   "what": "a member has the owner's start button",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_room.json",
+   "find": "                    \"size_delta\": [\n                      456,\n                      90\n                    ]\n                  },\n                  \"visible\": {\n                    \"binding\": \"owner\"\n                  },\n",
+   "replace": "                    \"size_delta\": [\n                      456,\n                      90\n                    ]\n                  },\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a listed room is joined*",
+   "expect": "pvp\\-room\\-start\\-hidden"
+  },
+  {
+   "id": "pvp-room-save-trouble-hidden",
+   "what": "a room does not say that the save does not read",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (!save) told +=",
+   "replace": "        if (false) told +=",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: a room says why*",
+   "expect": "pvp\\-room\\-save\\-unreadable"
+  },
+  {
+   "id": "pvp-pause-time-twice",
+   "what": "the HUD's time shows over the pause's",
+   "guards": [
+    "pvp-lobby-screens-declaration 14.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim)",
+   "replace": "RoundTimeText(*sim)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: rooms: the pause says*",
+   "expect": "pvp\\-pause\\-time\\-once"
+  },
+  {
+   "id": "pvp-resume-map-not-told",
+   "what": "the way back to a game does not say its map",
+   "guards": [
+    "pvp-lobby-screens-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    attempt.expedition = room->map;",
+   "replace": "    // attempt.expedition = room->map;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry*",
+   "expect": "ks\\-resume\\-map\\-told"
+  },
+  {
    "id": "pvp-console-without-mode",
    "what": "the key opens the console with the developer mode off",
    "guards": [
@@ -20432,45 +21575,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the developer console: the things E can use*",
    "expect": "pvp-console-focus"
-  },
-  {
-   "id": "pvp-console-nothing-not-said",
-   "what": "a check turned on with nothing to outline says nothing",
-   "guards": [
-    "pvp-settings-page-declaration 11.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
-   "find": "        if (there == false) {\n",
-   "replace": "        if (false) {\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: a check turned on*",
-   "expect": "pvp-console-nothing"
-  },
-  {
-   "id": "pvp-console-nothing-always-said",
-   "what": "a check turned on says there is nothing to outline though there is",
-   "guards": [
-    "pvp-settings-page-declaration 11.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
-   "find": "        if (there == false) {\n",
-   "replace": "        if (there) {\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: a check turned on*",
-   "expect": "pvp-console-something"
-  },
-  {
-   "id": "pvp-console-nothing-too-early",
-   "what": "the usable things not gathered yet are taken for none",
-   "guards": [
-    "pvp-settings-page-declaration 11.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "&ClientSettings::showInteractables) && interactables->things) {\n        usable = *interactables->things;\n",
-   "replace": "&ClientSettings::showInteractables)) {\n        if (interactables->things) usable = *interactables->things;\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the developer console: a check turned on*",
-   "expect": "pvp-console-something"
   },
   {
    "id": "pvp-console-interactables-not-sent",
@@ -20510,162 +21614,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the developer mode*",
    "expect": "pvp-settings-developer-switch"
-  },
-  {
-   "id": "pvp-settings-tab-keeps-focus",
-   "what": "turning the tab does not put the page again: the focus stays where it was",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "        page.tab = next;\n        // The page put again: the focus is world_ui's to give.\n        PutPage(roots, page);\n        return {};\n",
-   "replace": "        page.tab = next;\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: Q and E*",
-   "expect": "pvp-settings-tab-focus"
-  },
-  {
-   "id": "pvp-settings-tab-drops",
-   "what": "putting the page in the other tab starts the choice anew",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "        PutPage(roots, page);\n        return {};\n",
-   "replace": "        page.edited = settings.Read();\n        PutPage(roots, page);\n        return {};\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: Q and E*",
-   "expect": "pvp-settings-tab-keeps"
-  },
-  {
-   "id": "pvp-settings-text-takes-press",
-   "what": "a row's value, over its button, takes the press",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
-   "find": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_4\"}},\n",
-   "replace": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_4\"}},\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the developer mode*",
-   "expect": "pvp-settings-developer-click"
-  },
-  {
-   "id": "pvp-settings-bar-takes-no-press",
-   "what": "the bottom bar is out of the pointer's hits, its Esc with it",
-   "guards": [
-    "pvp-settings-page-declaration 4.6"
-   ],
-   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
-   "find": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n",
-   "replace": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n       \"pickable\": false,\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: from a game's pause*",
-   "expect": "pvp-settings-back-bar"
-  },
-  {
-   "id": "pvp-settings-past-range-back",
-   "what": "an arrow key outwards brings a sensitivity past the range back to its end",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "        if (!atEnd) value =",
-   "replace": "        value =",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: a sensitivity*",
-   "expect": "pvp-settings-past-range"
-  },
-  {
-   "id": "pvp-settings-developer-by-arrows",
-   "what": "the left and right keys change the developer mode",
-   "guards": [
-    "pvp-settings-page-declaration 4.1"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "    if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);\n",
-   "replace": "    if (turned != 0 && focused) Turn(page, *focused, turned);\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the developer mode*",
-   "expect": "pvp-settings-developer-arrows"
-  },
-  {
-   "id": "pvp-settings-previous-is-next",
-   "what": "‹ goes to the next value",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, -1);",
-   "replace": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, 1);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: the arrows*",
-   "expect": "pvp-settings-arrows-click"
-  },
-  {
-   "id": "pvp-settings-defaults-everything",
-   "what": "初期値に戻す sets back everything, the name too",
-   "guards": [
-    "pvp-settings-page-declaration 4.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "    for (const SettingsRow& row : RowsOf(page.tab)) row.restore(page.edited, defaults);\n",
-   "replace": "    page.edited = defaults;\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: 初期値に戻す*",
-   "expect": "pvp-settings-defaults-tab"
-  },
-  {
-   "id": "pvp-settings-broken-stays",
-   "what": "a document that cannot be shown leaves the page open",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "    page->problem = \"設定画面を表示できません\";\n    page->closing = true;\n",
-   "replace": "    page->problem = \"設定画面を表示できません\";\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: its document*",
-   "expect": "pvp-settings-broken-"
-  },
-  {
-   "id": "pvp-settings-pause-only-stops",
-   "what": "the settings from the pause let the single player's game and cutscene go on",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Paused || page == GamePage::Settings;",
-   "replace": "    return page == GamePage::Paused;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: *single player*",
-   "expect": "pvp-settings-(solo-stops|stops-cutscene)"
-  },
-  {
-   "id": "pvp-settings-back-to-game",
-   "what": "leaving the settings from the pause goes to the game",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (settings->closing) page->Request(GamePage::Paused);",
-   "replace": "    if (settings->closing) page->Request(GamePage::Playing);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings page: from a game*",
-   "expect": "pvp-settings-back-pause"
-  },
-  {
-   "id": "pvp-settings-slider-off-step",
-   "what": "the pointer sets the sensitivity between its steps",
-   "guards": [
-    "pvp-settings-page-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
-   "find": "    page.edited.*row.range.value = OnStep(row.range, row.range.minimum + share * (row.range.maximum - row.range.minimum));",
-   "replace": "    page.edited.*row.range.value = row.range.minimum + share * (row.range.maximum - row.range.minimum) + 0.02;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the mouse sensitivity is saved*",
-   "expect": "pvp-settings-sensitivity-slider"
   },
   {
    "id": "pvp-outline-not-cut",
@@ -20941,108 +21889,355 @@
    "expect": "pvp-console-inventory"
   },
   {
-   "id": "pvp-full-fit",
-   "what": "the inventory page keeps its shape: strips beside it on a screen of another",
+   "id": "pvp-split-slider-number",
+   "what": "the count box's slider shows its own value, 0 to 1, beside the count",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
+    "inventory-i4-ui-declaration 4.3"
    ],
    "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"scale_mode\": \"expand\"",
-   "replace": "\"scale_mode\": \"fit\"",
+   "find": "\"text_color\": {\n                \"color\": \"clear\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
+   "replace": "\"text_color\": {\n                \"color\": \"ink\"\n              },\n              \"horizontal_align\": \"left\",\n              \"vertical_align\": \"center\",\n              \"action\": \"pvp.split_count\"",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the page is over all of it*",
-   "expect": "pvp\\-full\\-edges"
+   "cases": "client: inventory: a split's count box shows*",
+   "expect": "pvp\\-split\\-slider\\-number"
   },
   {
-   "id": "pvp-full-bar-from-top",
-   "what": "the bottom bar stands a fixed way from the top, not at the window's bottom",
+   "id": "pvp-room-map-unknown-said",
+   "what": "a room on a map this Client does not have says it has no time limit and takes nothing",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
+    "pvp-lobby-screens-declaration 14.7"
    ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              1\n            ],\n            \"anchor_max\": [\n              1,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              -80\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
-   "replace": "\"id\": \"inv_bar\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              1,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              1000\n            ],\n            \"size_delta\": [\n              0,\n              80\n            ]\n          }",
+   "file": "games/object_fps_pvp/src/client/RoomWords.cpp",
+   "find": "    if (map.arena.empty()) {\n",
+   "replace": "    if (false) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the page is over all of it*",
-   "expect": "pvp\\-full\\-edges"
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp\\-room\\-map\\-unknown"
   },
   {
-   "id": "pvp-full-stage-left",
-   "what": "in a wider window the panels stay at its left",
+   "id": "pvp-pause-map-of-another",
+   "what": "the pause names the arena as the first expedition that begins there, not the one played",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
+    "pvp-lobby-screens-declaration 14.7"
    ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
-   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              0,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
+   "file": "games/object_fps_pvp/src/client/RoomChoices.cpp",
+   "find": "        if (map.id == played) return map.name;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the page is over all of it*",
-   "expect": "pvp\\-full\\-panels"
+   "cases": "client: rooms: the pause names the arena*",
+   "expect": "pvp\\-pause\\-map\\-played"
   },
   {
-   "id": "pvp-full-panel-height",
-   "what": "in a higher window a panel does not reach down to the bar",
+   "id": "pvp-lobby-row-map-unsaid",
+   "what": "the list never says a room's map",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 2 (A)"
+    "pvp-lobby-screens-declaration 2.1"
    ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  1\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  -60\n                ]\n              }",
-   "replace": "\"id\": \"inv_left\",\n              \"rect\": {\n                \"anchor_min\": [\n                  0,\n                  0\n                ],\n                \"anchor_max\": [\n                  0,\n                  0\n                ],\n                \"pivot\": [\n                  0,\n                  0\n                ],\n                \"position\": [\n                  34,\n                  34\n                ],\n                \"size_delta\": [\n                  908,\n                  940\n                ]\n              }",
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "map.empty() ? std::string(\"—\") : map;",
+   "replace": "std::string(\"—\");",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the page is over all of it*",
-   "expect": "pvp\\-full\\-panels"
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp\\-lobby\\-row\\-map"
   },
   {
-   "id": "pvp-full-bar-line-pickable",
-   "what": "what the bottom bar says is a part of the page the pointer finds: a release there drops nothing",
+   "id": "mc-shop-page-prev-next",
+   "what": "the shop's ◀ goes to the next page",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
+    "pvp-lobby-screens-declaration 14.6"
    ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n          \"pickable\": false,\n",
-   "replace": "\"id\": \"inv_bar_line\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              1\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              -80\n            ],\n            \"size_delta\": [\n              1920,\n              80\n            ]\n          },\n",
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "pages, id == \"pvp.offer_next\")",
+   "replace": "pages, true)",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the tooltip*",
-   "expect": "pvp\\-full\\-drop"
+   "cases": "client: merchant: more offers than a page*",
+   "expect": "mc-shop-page-prev"
   },
   {
-   "id": "pvp-full-split-place",
-   "what": "the count box stands where it did in the design, not in the middle of the window",
+   "id": "pvp-hurt-stays",
+   "what": "the own player hurt leaves the inventory open",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
-   ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0.5\n            ],\n            \"anchor_max\": [\n              0.5,\n              0.5\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -270,\n              -135\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
-   "replace": "\"id\": \"inv_split\",\n          \"rect\": {\n            \"anchor_min\": [\n              0,\n              0\n            ],\n            \"anchor_max\": [\n              0,\n              0\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              690,\n              405\n            ],\n            \"size_delta\": [\n              540,\n              270\n            ]\n          }",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the tooltip*",
-   "expect": "pvp\\-full\\-split"
-  },
-  {
-   "id": "pvp-full-tip-design-size",
-   "what": "the tooltip turns to the pointer's other side at the design's edge, not at the window's",
-   "guards": [
-    "pvp-inventory-fullscreen-declaration 5"
+    "pvp-hurt-closes-inventory-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "{fit->size.x, fit->size.y}, *settings)",
-   "replace": "{1920.0F, 1080.0F}, *settings)",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (false && hurt->now) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the tooltip*",
-   "expect": "pvp\\-full\\-pointer"
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-closes"
   },
   {
-   "id": "pvp-full-stage-short",
-   "what": "the panels end above the bottom bar's edge: the lowest cells stand out of them",
+   "id": "pvp-hurt-own-page-only",
+   "what": "hurt closes one's own page only, not what E opened",
    "guards": [
-    "pvp-inventory-fullscreen-declaration 3"
+    "pvp-hurt-closes-inventory-declaration 1"
    ],
-   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
-   "find": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -80\n            ]\n          }",
-   "replace": "\"id\": \"inv_stage\",\n          \"rect\": {\n            \"anchor_min\": [\n              0.5,\n              0\n            ],\n            \"anchor_max\": [\n              0.5,\n              1\n            ],\n            \"pivot\": [\n              0,\n              0\n            ],\n            \"position\": [\n              -960,\n              0\n            ],\n            \"size_delta\": [\n              1920,\n              -200\n            ]\n          }",
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && shown->inventory.searching.holder == 0) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: in a window of any shape the page is over all of it*",
-   "expect": "pvp\\-full\\-panels"
+   "cases": "client: hurt: a chest half searched*",
+   "expect": "pvp\\-hurt\\-chest"
+  },
+  {
+   "id": "pvp-hurt-esc-uses-up",
+   "what": "an Esc of the frame it was hurt in closes the count box only, and the page stays",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && !controls->escapePressed) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: with the count box open*",
+   "expect": "pvp\\-hurt\\-esc"
+  },
+  {
+   "id": "pvp-hurt-by-hits",
+   "what": "hurt is a new hit in the HitLog, not HP lost: a landing hurts nobody",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> last, K::ResMut<OwnHurt> hurt) {\n    const PW::HitLog* log = view->ownPlayer != 0 ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = hits > *last;\n    *last = hits;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a landing*",
+   "expect": "pvp\\-hurt\\-landing"
+  },
+  {
+   "id": "pvp-hurt-any-hit",
+   "what": "a hit that takes no HP is a hurt too",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> seen,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    const PW::HitLog* log = combat != nullptr ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = hp < *last || hits > *seen;\n    *seen = hits;\n    *last = hp;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes no HP*",
+   "expect": "pvp\\-hurt\\-nothing\\-taken"
+  },
+  {
+   "id": "pvp-hurt-sticks",
+   "what": "hurt once, the inventory closes whenever it is opened after",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "    hurt->now = hp < *last;\n",
+   "replace": "    hurt->now = hurt->now || hp < *last;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-once"
+  },
+  {
+   "id": "pvp-hurt-closes-pause",
+   "what": "hurt closes the pause",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "InUpdate(std::string(CloseInventorySystem::kName), {}, {inventory})",
+   "replace": "InUpdate(std::string(CloseInventorySystem::kName), {}, {SM::InState<GamePage, GamePage::Paused>()})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: the pause stays",
+   "expect": "pvp\\-hurt\\-pause"
+  },
+  {
+   "id": "pvp-console-nothing-not-said",
+   "what": "a check turned on with nothing to outline says nothing",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-nothing"
+  },
+  {
+   "id": "pvp-console-nothing-always-said",
+   "what": "a check turned on says there is nothing to outline though there is",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (there) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
+   "id": "pvp-console-nothing-too-early",
+   "what": "the usable things not gathered yet are taken for none",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "&ClientSettings::showInteractables) && interactables->things) {\n        usable = *interactables->things;\n",
+   "replace": "&ClientSettings::showInteractables)) {\n        if (interactables->things) usable = *interactables->things;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
+   "id": "pvp-settings-tab-keeps-focus",
+   "what": "turning the tab does not put the page again: the focus stays where it was",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        page.tab = next;\n        // The page put again: the focus is world_ui's to give.\n        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.tab = next;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-focus"
+  },
+  {
+   "id": "pvp-settings-tab-drops",
+   "what": "putting the page in the other tab starts the choice anew",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.edited = settings.Read();\n        PutPage(roots, page);\n        return {};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-keeps"
+  },
+  {
+   "id": "pvp-settings-text-takes-press",
+   "what": "a row's value, over its button, takes the press",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "replace": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-click"
+  },
+  {
+   "id": "pvp-settings-bar-takes-no-press",
+   "what": "the bottom bar is out of the pointer's hits, its Esc with it",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n",
+   "replace": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n       \"pickable\": false,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: from a game's pause*",
+   "expect": "pvp-settings-back-bar"
+  },
+  {
+   "id": "pvp-settings-past-range-back",
+   "what": "an arrow key outwards brings a sensitivity past the range back to its end",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        if (!atEnd) value =",
+   "replace": "        value =",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: a sensitivity*",
+   "expect": "pvp-settings-past-range"
+  },
+  {
+   "id": "pvp-settings-developer-by-arrows",
+   "what": "the left and right keys change the developer mode",
+   "guards": [
+    "pvp-settings-page-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);\n",
+   "replace": "    if (turned != 0 && focused) Turn(page, *focused, turned);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-arrows"
+  },
+  {
+   "id": "pvp-settings-previous-is-next",
+   "what": "‹ goes to the next value",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, -1);",
+   "replace": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, 1);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: the arrows*",
+   "expect": "pvp-settings-arrows-click"
+  },
+  {
+   "id": "pvp-settings-defaults-everything",
+   "what": "初期値に戻す sets back everything, the name too",
+   "guards": [
+    "pvp-settings-page-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    for (const SettingsRow& row : RowsOf(page.tab)) row.restore(page.edited, defaults);\n",
+   "replace": "    page.edited = defaults;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: 初期値に戻す*",
+   "expect": "pvp-settings-defaults-tab"
+  },
+  {
+   "id": "pvp-settings-broken-stays",
+   "what": "a document that cannot be shown leaves the page open",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    page->problem = \"設定画面を表示できません\";\n    page->closing = true;\n",
+   "replace": "    page->problem = \"設定画面を表示できません\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: its document*",
+   "expect": "pvp-settings-broken-"
+  },
+  {
+   "id": "pvp-settings-pause-only-stops",
+   "what": "the settings from the pause let the single player's game and cutscene go on",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Pages.hpp",
+   "find": "    return page == GamePage::Paused || page == GamePage::Settings;",
+   "replace": "    return page == GamePage::Paused;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: *single player*",
+   "expect": "pvp-settings-(solo-stops|stops-cutscene)"
+  },
+  {
+   "id": "pvp-settings-back-to-game",
+   "what": "leaving the settings from the pause goes to the game",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (settings->closing) page->Request(GamePage::Paused);",
+   "replace": "    if (settings->closing) page->Request(GamePage::Playing);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: from a game*",
+   "expect": "pvp-settings-back-pause"
+  },
+  {
+   "id": "pvp-settings-slider-off-step",
+   "what": "the pointer sets the sensitivity between its steps",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    page.edited.*row.range.value = OnStep(row.range, row.range.minimum + share * (row.range.maximum - row.range.minimum));",
+   "replace": "    page.edited.*row.range.value = row.range.minimum + share * (row.range.maximum - row.range.minimum) + 0.02;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-slider"
   },
   {
    "id": "pvp-settings-volume-not-given",

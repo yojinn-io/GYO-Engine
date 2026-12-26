@@ -4,6 +4,8 @@
 // Floats are widened to double as master did, and integers (version, decimals, max_items, max_length, integer
 // previews) stay integers.
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -25,6 +27,17 @@ void WriteFloat2(Json::Writer& writer, const Math::Vec2 value) {
     writer.BeginArray();
     writer.Double(static_cast<double>(value.x));
     writer.Double(static_cast<double>(value.y));
+    writer.EndArray();
+}
+
+// Four numbers alike as one, otherwise as an array.
+void WriteFour(Json::Writer& writer, const std::array<float, 4>& values) {
+    if (std::all_of(values.begin(), values.end(), [&](const float value) { return value == values[0]; })) {
+        writer.Double(static_cast<double>(values[0]));
+        return;
+    }
+    writer.BeginArray();
+    for (const float value : values) writer.Double(static_cast<double>(value));
     writer.EndArray();
 }
 
@@ -305,9 +318,7 @@ void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
     WriteTextStyle(writer, element);
 }
 
-void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
-    if (!colors.normal && !colors.focused && !colors.pressed && !colors.hovered) return;
-    writer.Key("background");
+void WriteStateColors(Json::Writer& writer, const UiButtonColors& colors) {
     writer.BeginObject();
     WriteNameIfWritten(writer, "normal", colors.normal);
     WriteNameIfWritten(writer, "focused", colors.focused);
@@ -316,10 +327,37 @@ void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors
     writer.EndObject();
 }
 
-void WriteActionAndBackground(Json::Writer& writer, const UiElement& element) {
+void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
+    if (!colors.normal && !colors.focused && !colors.pressed && !colors.hovered) return;
+    writer.Key("background");
+    WriteStateColors(writer, colors);
+}
+
+// Version 9's radius and border, written when written.
+void WriteBoxIfWritten(Json::Writer& writer, const UiElement& element) {
+    if (element.radius) {
+        writer.Key("radius");
+        WriteFour(writer, *element.radius);
+    }
+    if (!element.border) return;
+    writer.Key("border");
+    writer.BeginObject();
+    writer.Key("width");
+    WriteFour(writer, element.border->width);
+    if (element.type == UiElementType::Panel) {
+        WriteColorIfWritten(writer, "color", element.border->color);
+    } else {
+        writer.Key("colors");
+        WriteStateColors(writer, element.border->colors);
+    }
+    writer.EndObject();
+}
+
+void WriteActionAndBox(Json::Writer& writer, const UiElement& element) {
     writer.Key("action");
     writer.String(element.action);
     WriteBackgroundIfWritten(writer, element.background);
+    WriteBoxIfWritten(writer, element);
 }
 
 void WriteElements(Json::Writer& writer, const std::vector<UiElement>& elements);
@@ -346,6 +384,7 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         break;
     case UiElementType::Panel:
         WriteColorIfWritten(writer, "color", element.color);
+        WriteBoxIfWritten(writer, element);
         break;
     case UiElementType::Image:
         writer.Key("texture_asset");
@@ -358,13 +397,24 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         writer.Double(static_cast<double>(element.sourceUv.height));
         writer.EndArray();
         WriteColorIfWritten(writer, "tint", element.color);
+        if (element.slice) {
+            writer.Key("slice");
+            writer.BeginObject();
+            writer.Key("insets");
+            WriteFour(writer, element.slice->insets);
+            if (element.slice->scale) {
+                writer.Key("scale");
+                writer.Double(static_cast<double>(*element.slice->scale));
+            }
+            writer.EndObject();
+        }
         break;
     case UiElementType::Text:
         WriteTextVisual(writer, element);
         break;
     case UiElementType::Button:
         WriteTextVisual(writer, element);
-        WriteActionAndBackground(writer, element);
+        WriteActionAndBox(writer, element);
         if (element.activateOn) {
             writer.Key("activate_on");
             writer.String(UiActivateOnName(*element.activateOn));
@@ -372,7 +422,7 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         break;
     case UiElementType::HorizontalSlider:
         WriteTextVisual(writer, element);
-        WriteActionAndBackground(writer, element);
+        WriteActionAndBox(writer, element);
         writer.Key("binding");
         writer.String(element.binding);
         writer.Key("minimum");
@@ -383,13 +433,17 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         writer.Double(element.step);
         writer.Key("value_format");
         WriteNumberFormat(writer, element.valueFormat);
+        if (element.showValue) {
+            writer.Key("show_value");
+            writer.Bool(*element.showValue);
+        }
         WriteNameIfWritten(writer, "track_color", element.trackColor);
         WriteNameIfWritten(writer, "fill_color", element.fillColor);
         WriteNameIfWritten(writer, "thumb_color", element.thumbColor);
         break;
     case UiElementType::TextField:
         WriteTextStyle(writer, element);
-        WriteActionAndBackground(writer, element);
+        WriteActionAndBox(writer, element);
         writer.Key("binding");
         writer.String(element.binding);
         writer.Key("max_length");

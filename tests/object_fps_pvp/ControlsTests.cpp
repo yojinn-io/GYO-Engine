@@ -450,6 +450,9 @@ TEST_CASE("PvP controls: E at a container on the ground: let go before its secon
     CHECK_MESSAGE(hold.Step(AtPack(20.41, true)) == Asks::PickUp, "[pvp-open-hold] held to the seconds");
     CHECK_MESSAGE(hold.Step(AtPack(20.9, true)) == Asks::Nothing, "[pvp-open-once] held on: once");
     CHECK_MESSAGE(hold.Step(AtPack(20.95, false)) == Asks::Nothing, "[pvp-open-once] let go after it: does not open too");
+    InteractHold exact = Hold();
+    CHECK(exact.Step(PressedAtPack(0.0)) == Asks::Nothing);
+    CHECK_MESSAGE(exact.Step(AtPack(0.4, true)) == Asks::PickUp, "[pvp-open-hold] at the seconds themselves");
 
     // Pressed and let go in one frame.
     InteractHold::Frame quick = PressedAtPack(30.0);

@@ -43,6 +43,7 @@ enum class UiLine : std::uint8_t {
     Stash,           // prompt.stash: {key}
     Deploy,          // prompt.deploy: {key}
     DeployTogether,  // prompt.deploy.together: {key}, {ready}, {needed}
+    DeployAlone,     // prompt.deploy.alone: {key} (a single player come from a multiplayer game)
     Extract,         // prompt.extract: {key}
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}

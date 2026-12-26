@@ -357,7 +357,13 @@ inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWrite
 struct Leaves final {
     static constexpr bool kInSummary = false;
     std::vector<N::FromPeer<PW::LeaveMatch>> sent;
+    std::size_t heard = 0;  // the LeaveMatch messages that reached the Match (CountLeaves), however many it answered
 };
+
+inline K::SystemResult CountLeaves(K::MessageReader<N::FromPeer<PW::LeaveMatch>> reader, K::ResMut<Leaves> leaves) {
+    for ([[maybe_unused]] const N::FromPeer<PW::LeaveMatch>* leave : reader.Read()) ++leaves->heard;
+    return {};
+}
 
 inline K::SystemResult WriteLeaves(K::ResMut<Leaves> leaves, K::MessageWriter<N::FromPeer<PW::LeaveMatch>> writer) {
     if (leaves.Read().sent.empty()) return {};
@@ -387,6 +393,13 @@ inline O::WorldDescription WithEndRounds(O::WorldDescription world) {
         leave.name = "test.WriteLeaves";
         leave.mounts.push_back(mount());
         setup.Registrar().AddSystem<&WriteLeaves>(std::move(leave));
+        K::SystemOptions count;
+        count.name = "test.CountLeaves";
+        K::Mount last;
+        last.schedule = std::string(O::DefaultSchedules::frame);
+        last.stage = std::string(O::DefaultSchedules::last);
+        count.mounts.push_back(std::move(last));
+        setup.Registrar().AddSystem<&CountLeaves>(std::move(count));
         setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             w.SetResource(EndRounds{});
             w.SetResource(Leaves{});

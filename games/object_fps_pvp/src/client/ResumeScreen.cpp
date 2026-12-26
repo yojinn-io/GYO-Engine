@@ -70,9 +70,12 @@ struct ResumeFlow final {
     A::Handle<Ui::UiAsset> document;
 };
 
-std::string StatusOf(const ResumeFlow& flow) {
-    std::string status = "対戦に戻ろうとしています（" + std::to_string(flow.state.attempts) + " 回目）";
-    return flow.said.empty() ? status : status + "　" + flow.said;
+// The page's two lines: the attempts so far, and what the last one was told (empty: nothing yet). A line of its own, as
+// the reason alone may fill the box.
+std::string AttemptsText(const ResumeFlow& flow) { return "対戦に戻ろうとしています（" + std::to_string(flow.state.attempts) + " 回目）"; }
+void ShowStatus(const ResumeFlow& flow, Ui::UiBindings& bindings) {
+    bindings.Set("status", AttemptsText(flow));
+    bindings.Set("reason", flow.said);
 }
 
 // The game is over for this Client (EndResume: the entry cleared, the leaving counted, before the screen is left).
@@ -112,7 +115,11 @@ std::optional<ScreenChange> JudgeRoom(ResumeFlow& flow, const GatewayResult& res
         flow.said = "Gateway の接続先を読めません: " + room->connect->server;
         return std::nullopt;
     }
-    return Attempt(flow, N::NetConnectTarget{*server, room->connect->userId, *token}, now);
+    // The room's expedition: what the loading page tells (the Match says what is played), and where the player goes once
+    // the game is settled (its safehouse).
+    ScreenChange attempt = Attempt(flow, N::NetConnectTarget{*server, room->connect->userId, *token}, now);
+    attempt.expedition = room->map;
+    return attempt;
 }
 
 K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,
@@ -134,9 +141,11 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
     }
     const auto show = [&] {
         if (auto bindings = roots.GetMut<Ui::UiBindings>(kScreenRoot)) {
-            const std::string status = StatusOf(flow);
-            const auto* shown = bindings->Find("status");
-            if (shown == nullptr || std::get<std::string>(*shown) != status) bindings->Set("status", status);
+            const auto differs = [&](const std::string_view id, const std::string& text) {
+                const auto* shown = bindings->Find(id);
+                return shown == nullptr || std::get<std::string>(*shown) != text;
+            };
+            if (differs("status", AttemptsText(flow)) || differs("reason", flow.said)) ShowStatus(flow, *bindings);
         }
     };
     if (flow.gateway) {
@@ -192,7 +201,7 @@ K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<
             state->confirming = false;
             TakePageRoot(roots, kCancelRoot);
             Ui::UiBindings bindings;
-            bindings.Set("status", StatusOf(state.Read()));
+            ShowStatus(state.Read(), bindings);
             PutPageRoot(roots, kScreenRoot, state.Read().document, "resume", std::move(bindings));
         } else if (id == "pvp.resume_abandon" && state.Read().confirming) {
             request->next = End(state.Read(), "対戦を放棄しました");
@@ -259,7 +268,7 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
             }
         }
         Ui::UiBindings bindings;
-        bindings.Set("status", StatusOf(flow));
+        ShowStatus(flow, bindings);
         flow.document = PlaceScreenDocument(w, "object_fps_pvp.ui.resume", "resume", std::move(bindings), {});
         w.Insert(kCancelRoot, GYO::Engine::Transform::Transform{});
         w.SetResource(std::move(flow));

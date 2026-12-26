@@ -5,6 +5,7 @@
 
 #include "client/FrameEntities.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "object_fps_pvp/client/Screens.hpp"
 
 #include "engine/asset/Handle.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -16,13 +17,17 @@
 
 namespace object_fps_pvp::client {
 
-// The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
-// way out (single player: the evacuation; multiplayer: the leave).
+// The overlay's document, held for the screen (each page's root finds it loaded), what the pages say of the game: the
+// pause's title, a line under it (single player: the arena played, by its name, empty without one; multiplayer: that the match goes on), the words of its way out (single player: the evacuation; multiplayer: the leave), and
+// the map played.
 struct OverlayDocument final {
     static constexpr bool kInSummary = false;
     GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document;
     std::string title;
+    std::string note;
     std::string evacuate;
+    ExpeditionChoice map;
+    bool solo = false;
 };
 
 using OverlayRoots = PageRoots;
