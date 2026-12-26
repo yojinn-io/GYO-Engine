@@ -123,6 +123,15 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(ReadFile(folder / "asked.json") == ReadFile(kContract / "check_request.json"));
 }
 
+TEST_CASE("an answer whose problem names its file wrongly is not taken for one with nothing to hold a save back") {
+    const auto reads = [](const std::string& path) {
+        return ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"],
+            "problems": [{"path": )" + path + R"(, "detail": "width is not positive"}]})").has_value();
+    };
+    CHECK(reads("\"scenes/town.json\""));
+    CHECK_FALSE(reads("5"));
+}
+
 TEST_CASE("a program that gives no answer is a failure with what it said") {
     const auto folder = WorkFolder("check-fails");
     const std::string work = Utf8(folder / "work");
