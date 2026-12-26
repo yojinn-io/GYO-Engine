@@ -1,3 +1,8 @@
 # The mutation snapshot is written by tests/common/mutation/ledger.py at a milestone: review the tool and its
 # checks, not each line (v8-arch-gyo2-harness-mutation-ledger 9).
 tests/common/mutation/history/*.jsonl linguist-generated=true
+
+# The editor rewrites these byte for byte: no CRLF in a Windows checkout (v8-arch-gyo2-tools-level-objects 8.1).
+/assets/object_fps_pvp/scenes/*.json text eol=lf
+/games/*/editor/description.json text eol=lf
+/tests/editor/contract/**/*.json text eol=lf
