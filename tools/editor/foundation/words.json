@@ -43,7 +43,7 @@
     {"word": "leave.save", "ja": "保存する", "en": "Save"},
     {"word": "leave.discard", "ja": "保存しない", "en": "Don't save"},
     {"word": "leave.stay", "ja": "続ける", "en": "Keep editing"},
-    {"word": "field.back", "ja": "戻す", "en": "Undo"},
+    {"word": "field.back", "ja": "戻す", "en": "Revert"},
     {"word": "field.take_out", "ja": "なしにする", "en": "Clear"},
     {"word": "field.fill", "ja": "入れる", "en": "Fill in"},
     {"word": "field.wide", "ja": "幅", "en": "W"},
