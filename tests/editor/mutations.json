@@ -3094,6 +3094,19 @@
    "expect": "自分の変更"
   },
   {
+   "id": "editor-field-three-own",
+   "what": "each of three numbers is shown as the first of them",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": ".c_str(), three[i], bounds,",
+   "replace": ".c_str(), three[0], bounds,",
+   "target": "gyo_editor_window_tests",
+   "cases": "the properties show*",
+   "expect": "Says"
+  },
+  {
    "id": "editor-field-one-axis",
    "what": "the axes that were not changed are written anew",
    "guards": [
