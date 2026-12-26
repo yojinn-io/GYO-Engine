@@ -212,7 +212,7 @@ struct Scene {
     bool hdr = false;
     float ambient = 1.0F;
     bool orthographic = false;
-    std::optional<M::Plane> nearPlane;
+    std::optional<M::Plane> nearPlane = std::nullopt;
 };
 
 // The frame: the clear, the prepass of the wall copying its depth, the 3D pass of the wall and the decal.
