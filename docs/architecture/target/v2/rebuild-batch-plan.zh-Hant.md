@@ -55,7 +55,7 @@ Engine 機制
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 高度圖，第 2 輪之後、第 3 輪之前（`v8-research-genre-feature-gap-q1-q3`）；光合併後先試作外觀；轉換歸工具，格式與碰撞歸 Engine，材質與移動歸遊戲（宣告時確認）
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
-├─ gyo.ui 框的繪製：9-slice（優先）、邊框與圓角（程式畫）、陰影與漸層（裝飾）；對照 Bevy UI 的 `border`／`border_radius`／`BoxShadow`／`NodeImageMode::Sliced` ···· 12-26 核准動工（`v8-arch-gyo2-ui-frame`）
+├─ gyo.ui 框的繪製：9-slice、邊框、圓角已完成（#632，2026-12-26）；陰影與漸層未排，見〈後續小事〉
 └─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
 ```
 
@@ -75,7 +75,7 @@ Engine 機制
 | 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化（平滑地面） | — | 已排（`v8-research-genre-feature-gap-q1-q3`）：高度圖，第 2 輪之後、第 3 輪之前；歸屬的建議見 `genre-feature-gap-research.zh-Hant.md` 第 2.4 節，宣告時確認 | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 | 紙娃娃（換裝） | — | 未排；**還不是決定**（side chat 的討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：第 1 層硬件掛點做得到但在遊戲層（`games/object_fps_pvp/src/character/CharacterRig.cpp:602-616` 自定 socket；Engine 只有 `FindNode`、`SkinPose`、`ChildOf`）；第 2 層換材質已有（`Material3d`／`MeshMaterial3d`）；**第 3 層共用骨架的蒙皮零件沒有機制**：`SkinPose`（`engine/modules/render/include/engine/render/Drawables.hpp:648`）每實體一份、節點數等於自己模型，零件不能引用別人的姿勢，硬做＝每幀複製姿勢（膠水）。比過：A 照 Bevy 骨頭是實體（掛點與紙娃娃同一套、可查骨頭；實體數與傳播成本高，骨頭 `Transform` 進回滾會讓回滾與網路狀態暴增）；B Unreal Leader Pose（改動小、姿勢算一次、不碰回滾；只解第 3 層，零件自帶骨頭〔物理裙擺〕時變複雜）；C 合併網格（建在 A／B 上的最佳化）。side chat 傾向 B＋Engine 掛點元件把第 1 層收進 Engine。Bevy 那邊是憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
-| gyo.ui 框的繪製（9-slice、邊框、圓角、陰影、漸層） | — | 未排；**還不是決定**（side chat 討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：繪製指令只有 `UiQuadDraw`（純色矩形）、`UiImageDraw`（圖的區域，`sourceUv`、`tint`）、`UiGlyphDraw`（`engine/modules/ui/include/engine/ui/UiTypes.hpp:197-225`）；元素種類見 `UiDocument.hpp:176-185`；遊戲 UI（含 `assets/object_fps_pvp/ui/inventory.json`）只用 panel 與文字。沒有 9-slice、邊框、圓角、陰影、漸層，連資料欄位都沒有：框線只能疊兩層 panel，有質感的框只能用固定尺寸整張圖、格子一變就拉伸。扁平風格（深色格子、細框線、物品圖示）現有機制就夠，唯一必備素材是物品圖示圖集（`sourceUv`），稀有度用同一張白框＋`tint`。缺的機制依序：(1) 9-slice（一張框圖套任何大小）；(2) 邊框與圓角（不需素材）；(3) 陰影、漸層。Bevy 那邊憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
+| gyo.ui 框的繪製（9-slice、邊框、圓角、陰影、漸層） | — | **9-slice、邊框、圓角已完成（#632，2026-12-26）；陰影與漸層未排，見〈後續小事〉**。以下是當時的登記：**還不是決定**（side chat 討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：繪製指令只有 `UiQuadDraw`（純色矩形）、`UiImageDraw`（圖的區域，`sourceUv`、`tint`）、`UiGlyphDraw`（`engine/modules/ui/include/engine/ui/UiTypes.hpp:197-225`）；元素種類見 `UiDocument.hpp:176-185`；遊戲 UI（含 `assets/object_fps_pvp/ui/inventory.json`）只用 panel 與文字。沒有 9-slice、邊框、圓角、陰影、漸層，連資料欄位都沒有：框線只能疊兩層 panel，有質感的框只能用固定尺寸整張圖、格子一變就拉伸。扁平風格（深色格子、細框線、物品圖示）現有機制就夠，唯一必備素材是物品圖示圖集（`sourceUv`），稀有度用同一張白框＋`tint`。缺的機制依序：(1) 9-slice（一張框圖套任何大小）；(2) 邊框與圓角（不需素材）；(3) 陰影、漸層。Bevy 那邊憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
 
 **渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
 
@@ -318,7 +318,6 @@ Engine 機制
 | **尋路：編輯器只重烘一塊時，鄰塊的接縫也要重算**：要重寫接縫，得連鄰塊的格子一起算；現在一律整張重烘〔會動到：`tools/voxel_map_editor/src/NavBake.cpp`〕 | #623 核准頁（`v8-arch-gyo2-navigation-2`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：開編輯器小卡時帶入 |
 | **尋路第 3 批：連接（例如門），格式 v4**：讓路知道門開著或關著，怪物能走門、比較開門與繞路；宣告 `navigation-3-declaration.zh-Hant.md`〔會動到：`engine/modules/navigation`、`tools/voxel_map_editor`〕 | `v8-arch-gyo2-navigation-3-deferred`（使用者 2026-12-26 延後） | 有地圖用門封住門洞，或怪物要會開門時 |
 | **怪物接尋路（M3）開卡時帶入的障礙物**：訓練場門的關、開兩塊門板寫進設定的 `solids`（對齊 0.125 m 格線）；訓練場的靶子、Kiriyu 的箱子也有碰撞而尋路不知道，同樣寫進去；`NavigationTests.cpp:112` 要求 `solids` 剛好一個，要跟著改並重烘〔會動到：`games/object_fps_pvp/maps-src/*.nav.json`〕 | 尋路第 3 批宣告（#625，2026-12-26） | M3 開卡時 |
-| **`gyo.ui` 的滑軌加「不顯示數值」的設定**：Engine 的滑軌一定會畫出自己的值；值是 0～1 的比例又不顯示小數時，畫面上會多一個「0」（使用者 2026-12-26：「這個滑軌上面的數字是什麼。」）。要升格式版本；背包頁先在自己的資料裡藏起來〔會動到：`engine/modules/ui`、`games/object_fps_pvp` 的 `pvp_inventory.json`〕 | #622 核准頁（`v8-product-pvp-inventory-fullscreen`，2026-12-26） | 下一次改 `gyo.ui` 格式的批次 |
 | **`gyo.ui` 的清單加「分成幾欄」的排法**（候選，不是決定）：`fixed_step_list` 只能沿一個方向走，背包的格子只好由程式照 `inventory.json` 的 `grids`（欄、列、間距）算出每格的 `x`、`y`，當成清單欄位送給頁面。結果版面有一部分在資料裡：格子的大小在頁面、間距在另一個檔，兩邊要一致；UI 編輯器裡也不能拖。加了之後，欄數與間距寫在頁面，程式只送物品；要先看背包頁的指標命中與拖曳怎麼讀格子的位置（起因：使用者 2026-12-26 說背包格子「像極了html、css、和request」）〔會動到：`engine/modules/ui`、`games/object_fps_pvp` 的 `InventoryView.cpp`、`inventory.json`、`pvp_inventory.json`〕 | 主會話（2026-12-26） | AssetBuilder 的 `gyo.ui_source` 轉換器開卡時一起評估 |
 | **離遠的人要不要繼續收到容器裡的變化**：丟下背包的人（或已經全部翻完的人）走遠後，別人從裡面拿東西，他的 Client 仍會收到變化；畫面不開就看不到〔會動到：`games/object_fps_pvp/src/world/`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-extraction-coop` 合併後：object_fps_pvp 的純淨 Code Review 帶入 |
 | **撿走背包時就停止翻找，不再用 `TakenOffGround` 通知**：現在同一步裡 A 撿起又丟下、B 按 E 打開時，B 的翻找會馬上停，要再按一次（原本就有）〔會動到：`Search.cpp`、`MoveItems.cpp`〕 | #624 核准頁（`v8-product-pvp-own-drop-known`，2026-12-26） | `v8-product-pvp-hurt-closes-inventory` 合併後：寶箱卡 |
@@ -332,6 +331,20 @@ Engine 機制
 | **平滑地面的外觀試作**：先拿一塊後山，用高度圖轉成平滑的面給使用者看外觀，不接碰撞、尋路與正式格式（`v8-research-genre-feature-gap-q1-q3` Q2-A）。這張卡回答「好不好看、接縫怎麼處理」，並擺進方塊風格的建築與物件一起看；同一塊後山做兩份，一份只有顏色、一份有貼圖（地圖貼圖等的條件「地圖 mesh 轉化定了」已到，#424 Q4 C）。編輯器要不要加平滑預覽（`docs/voxel_map_editor/design.zh-Hant.md` 寫 Marching Cubes「不採」，理由已不成立）留到平滑地面的宣告 | 功能缺口研究（#631，2026-12-26）第 2 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併後：開卡 |
 | **開槍與命中的畫面效果**：槍口火光、曳光、彈孔、火花；只動遊戲層，Engine 的粒子、拖尾、貼花都有（`v8-research-genre-feature-gap-q1-q3` Q3-A）。看得到的畫面，合併前給使用者看 | 功能缺口研究（#631，2026-12-26）第 3.3 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併後：開卡，和怪物並行 |
 | **室內和室外一樣亮**：光做完之後，天空的光不看陰影，走進旅館不會變暗；開陰影也解決不了。三種解法在研究第 3.2 節，傾向由地圖工具算好每個面看得到多少天空，和平滑地面的格式一起改 | 功能缺口研究（#631，2026-12-26）第 3.2 節 | `v8-product-pvp-map-sky` 的第 2 個 PR（光）合併、使用者看過後：請使用者選解法 |
+| **遊戲頁面換上 `gyo.ui` 的新框**：由使用者看實際頁面選；頁面清單以 #632 核准頁為準（12-26 重數）。背包頁的滑軌一起改用 `show_value`（Engine 這邊已完成）；背包有 16 個父子疊法的框，要另外確認子元素的位置 | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 大廳、設定、結算頁都合併後：主會話拿實際頁面問使用者 |
+| **`gyo.ui` 的 `image` 從 binding 或清單欄位讀圖**：物品縮圖、角色 3D 預覽都要先有它 | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 有第一批縮圖素材，或要排角色 3D 預覽時 |
+| **`gyo.ui` 的陰影** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 使用者要某一頁有浮起來的效果時 |
+| **`gyo.ui` 的漸層** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 有指名要用的畫面時 |
+| **`gyo.ui` 的框改用 shader 畫** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 200 個圓角框在 Linux 容器的 CPU 時間超過 1 ms，或做陰影時 |
+| **9-slice 的邊與中央可以重複、可以不畫中央** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 框圖有花紋、拉伸會變形時 |
+| **圓角的延伸**：`image` 的圓角、子元素照父元素的圓角裁切；滑軌軌道與把手的圓角 | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 有圓形頭像、縮圖要貼滿圓角格子，或頁面要圓的滑軌時 |
+| **`UiBorder` 的 `color` 與 `colors` 合成一個** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | 下次改 `gyo.ui` 的框的型別時 |
+| **`IsInteractive` 從 `UiLayout.hpp` 移到 `UiDocument.hpp`** | `v8-arch-gyo2-ui-frame`（#632，2026-12-26） | Engine 模組的設計審核開卡時 |
+| **翻過、翻空的屍體與寶箱看得出來**（玩家、怪物、寶箱一起） | 怪物掉落宣告 `636f880c9`（`v8-product-pvp-monster-loot`，2026-12-26） | 有寶箱或怪物的模型時 |
+| **玩家屍體在很長的局裡要不要收**：現在永遠留著 | 怪物掉落宣告 `636f880c9`（`v8-product-pvp-monster-loot`，2026-12-26） | 量到屍體數影響頻寬或畫面時 |
+| **種類的資料能自己寫屍體的大小與位置**：照現在的算法，大體型的 Boss 屍體往後躺會穿進後牆約 2 m | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 第一隻大體型的怪物或 Boss 動工前 |
+| **平滑地面要避開建築底下的地面圖層**：旅館地板底下有一層同高的地面，直接轉換會在大廳長出重疊的面 | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 平滑地面的外觀試作開卡時帶入 |
+| **有了治療物品後重調 Boss 的傷害**：Boss 的傷害是照「不能補血」算的 | Boss 研究 `a9bd28148`（`v8-research-boss`，2026-12-26） | 加治療物品的卡開卡時帶入 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
