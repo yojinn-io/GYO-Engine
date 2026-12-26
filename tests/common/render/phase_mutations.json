@@ -561,8 +561,8 @@
         "render RD-12"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "        if (!waits || (on != named.end() && on->second)) drawing.push_back(std::move(e));",
-      "replace": "        if (!waits) drawing.push_back(std::move(e));",
+      "find": "        if (!waits || shared) drawing.push_back(std::move(e));",
+      "replace": "        if (static_cast<void>(shared); !waits) drawing.push_back(std::move(e));",
       "target": "gyo_render_tests",
       "cases": "render_extract: a target two cameras*",
       "expect": "\\[re\\-update\\-shared\\-drawn\\]"
@@ -575,8 +575,8 @@
         "render RD-12"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "        if (passTarget) name(*passTarget, drawable && !waits);",
-      "replace": "        if (passTarget && drawable) name(*passTarget, !waits);",
+      "find": "        if (!cleared && textures->WasDrawn(entry.texture)) retained.push_back(entry.texture);",
+      "replace": "        const bool named = std::any_of(list.begin(), list.end(), [&](const auto& l) { return l.first.target == entry.texture; });\n        if (named && !cleared && textures->WasDrawn(entry.texture)) retained.push_back(entry.texture);",
       "target": "gyo_render_tests",
       "cases": "render_extract: a camera that does not update*",
       "expect": "\\[re\\-update\\-inactive\\-retained\\]"

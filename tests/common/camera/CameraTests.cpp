@@ -688,10 +688,14 @@ TEST_CASE("camera: a nearClipPlane at nearClip changes nothing; one the eye is p
         CHECK_MESSAGE((past.valid && SameMatrix(past.clipFromView, plain.clipFromView)), "[cm-near-plane-eye-past] the eye on the plane or past it: the ordinary one");
     }
     const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
     CHECK_MESSAGE(!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, 101.0F}).valid, "[cm-near-plane-nothing-seen] beyond farClip");
     CHECK_MESSAGE(!WithNearPlane(M::Plane{{0.0F, 0.0F, -1.0F}, 1.0F}).valid, "[cm-near-plane-nothing-seen] facing away behind the eye");
     CHECK_MESSAGE((!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, nan}).valid && !WithNearPlane(M::Plane{{nan, 0.0F, 1.0F}, 1.0F}).valid),
                   "[cm-near-plane-not-finite]");
+    // Where one half alone is not finite and the distance also says the eye is past the plane: still not a plane to skip.
+    CHECK_MESSAGE((!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, -inf}).valid && !WithNearPlane(M::Plane{{nan, 0.0F, 1.0F}, -1.0F}).valid),
+                  "[cm-near-plane-not-finite] past the eye");
 }
 
 TEST_CASE("camera: the conversions with a nearClipPlane: rays forward from the plane, there and back; none where the plane leaves nothing to see, nor behind the eye") {

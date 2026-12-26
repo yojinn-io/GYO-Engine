@@ -90,19 +90,11 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
                             Kernel::ExtractRes<Render::ClearColor> clearColor, Kernel::Res<Render::TargetTextures> mapped,
                             Kernel::Res<Render::RenderTextures> textures, Kernel::ResMut<Render::ExtractedCameras> out,
                             Kernel::ResMut<Render::CameraPasses> passes) {
-    // Each camera that draws, and whether it waits (Disabled, its target with a picture: it draws only when another
-    // camera draws its target); each render target a camera names, and whether one of them draws on it this frame
-    // (render-pipeline declaration 14.11: the decision is the target's).
+    // Each camera that can draw, and whether it waits (Disabled, its target with a picture: it draws only when another
+    // camera draws its target); the targets of those that do not wait (render-pipeline declaration 14.11: the decision
+    // is the target's).
     std::vector<std::pair<Render::ExtractedCamera, bool>> list;
-    std::vector<std::pair<Render::TextureId, bool>> named;
-    const auto name = [&](const Render::TextureId texture, const bool drawing) {
-        const auto it = std::find_if(named.begin(), named.end(), [&](const auto& n) { return n.first == texture; });
-        if (it == named.end()) {
-            named.emplace_back(texture, drawing);
-        } else {
-            it->second = it->second || drawing;
-        }
-    };
+    std::vector<Render::TextureId> drawnOn;
     const Render::Color8 defaultClear = clearColor.Present() ? clearColor->color : Render::ClearColor{}.color;
     cameras.ForEach([&](const Kernel::EntityId id, const Camera::Camera& camera) {
         // The pass target its CameraTarget maps to; a target the source has none for (let go after the camera was
@@ -114,16 +106,15 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
             if (made == nullptr) return;
             passTarget = *made;
         }
-        // Not drawing this frame: inactive, its projection or view not valid.
+        // Not drawing this frame: inactive, its projection or view not valid. Its target may still be retained, below.
         const Camera::ComputedCamera* c = computed.Get(id);
         const Camera::CameraView* v = views.Get(id);
-        const bool drawable = camera.active && c != nullptr && c->valid && v != nullptr && v->valid;
+        if (!camera.active || c == nullptr || !c->valid || v == nullptr || !v->valid) return;
         // Waiting: its TargetUpdate says not to draw this frame and its target has a picture to stand for this frame's
         // (one with none is drawn: the camera draws as one updating every frame; the main target keeps none).
         const Render::TargetUpdate* update = updates.Get(id);
         const bool waits = update != nullptr && update->mode == Render::TargetUpdate::Mode::Disabled && textures->HasPicture(passTarget);
-        if (passTarget) name(*passTarget, drawable && !waits);
-        if (!drawable) return;
+        if (passTarget && !waits) drawnOn.push_back(*passTarget);
         Render::ExtractedCamera e;
         e.entity = id;
         e.order = camera.order;
@@ -151,8 +142,8 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     // retaining by what the program drew (an inactive camera cannot draw again: render-pipeline declaration 14.14).
     std::vector<Render::ExtractedCamera> drawing;
     for (auto& [e, waits] : list) {
-        const auto on = std::find_if(named.begin(), named.end(), [&](const auto& n) { return e.target && n.first == *e.target; });
-        if (!waits || (on != named.end() && on->second)) drawing.push_back(std::move(e));
+        const bool shared = std::any_of(drawnOn.begin(), drawnOn.end(), [&](const Render::TextureId on) { return e.target == on; });
+        if (!waits || shared) drawing.push_back(std::move(e));
     }
     // A target no camera clears this frame stands as a frame drew it, whether a camera still draws over it, none does or
     // none is left: retained (one never drawn at its size is not: a pass sampling it is RP-3's error; one drawn whose
