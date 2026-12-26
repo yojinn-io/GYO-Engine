@@ -1,0 +1,22 @@
+{
+  "schema": "gyo.editor_words",
+  "version": 1,
+  "words": [
+    {"word": "check.missing", "ja": "まだ入っていません", "en": "Not filled in"},
+    {"word": "check.type", "ja": "ここに入れられない値です", "en": "Not a value this takes"},
+    {"word": "check.whole", "ja": "小数点のない数にしてください", "en": "Must be a whole number"},
+    {"word": "check.min", "ja": "{min} 以上にしてください", "en": "Must be {min} or more"},
+    {"word": "check.max", "ja": "{max} 以下にしてください", "en": "Must be {max} or less"},
+    {"word": "check.above", "ja": "{above} より大きくしてください", "en": "Must be more than {above}"},
+    {"word": "check.nonzero", "ja": "0 にはできません", "en": "Cannot be 0"},
+    {"word": "check.short", "ja": "短すぎます", "en": "Too short"},
+    {"word": "check.long", "ja": "長すぎます", "en": "Too long"},
+    {"word": "check.id", "ja": "使えるのは a～z、0～9、_ だけです", "en": "Only a to z, 0 to 9 and _"},
+    {"word": "check.choice", "ja": "選べる値ではありません", "en": "Not one of the choices"},
+    {"word": "check.reference", "ja": "「{id}」が見つかりません", "en": "There is no \"{id}\""},
+    {"word": "project.list", "ja": "「{list}」の一覧を読めません", "en": "The list \"{list}\" cannot be read"},
+    {"word": "project.map", "ja": "マップ「{file}」を読めません", "en": "The map \"{file}\" cannot be read"},
+    {"word": "project.player", "ja": "人の大きさを読めません", "en": "The size of a player cannot be read"},
+    {"word": "project.language", "ja": "説明ファイルに訳がありません：{where}", "en": "The description has no translation: {where}"}
+  ]
+}

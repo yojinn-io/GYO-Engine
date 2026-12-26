@@ -43,6 +43,8 @@ gyo_<product>-inspect describe <寫到哪個檔>
 | `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
 
+`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）與選填的 `scene`（場景檔的 `path`）。這是遊戲本來的內容格式，工具只讀不寫。
+
 ### 2.1 清單
 
 每一張都有 `label`。東西從哪裡來，二選一：

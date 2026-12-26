@@ -1,0 +1,271 @@
+{
+ "version": 1,
+ "description": "Mutants of the editor (tools/editor). The foundation's reading of a game's description, the checks of values and a new thing's values, the text in two languages, opening a project; tools-level-objects-declaration section 9. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/editor/mutations.json.",
+ "mutants": [
+  {
+   "id": "editor-format-version",
+   "what": "version 2 of a format is read as version 1",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 6 節"
+   ],
+   "file": "tools/editor/foundation/src/JsonRead.cpp",
+   "find": "*version->AsInt64() != kVersion",
+   "replace": "*version->AsInt64() < kVersion",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_version"
+  },
+  {
+   "id": "editor-desc-content-absolute",
+   "what": "an absolute content root is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "return !path.starts_with('/') &&",
+   "replace": "return !path.empty() &&",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_content_absolute"
+  },
+  {
+   "id": "editor-desc-kind-twice",
+   "what": "a kind written twice is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (result_.FindKind(kind.kind) != nullptr) return",
+   "replace": "if (result_.FindKind(kind.kind) != nullptr && kind.kind.empty()) return",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_kind_twice"
+  },
+  {
+   "id": "editor-desc-field-twice",
+   "what": "a field written twice is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (!names.insert(field->name).second) {",
+   "replace": "if (!names.insert(field->name).second && field->name.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_field_twice"
+  },
+  {
+   "id": "editor-desc-names-field",
+   "what": "what the box, at and yaw name need not be a field of the kind",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (field != nullptr && field->type == type) return {};",
+   "replace": "if (field == nullptr || field->type == type) return {};",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_box_member"
+  },
+  {
+   "id": "editor-desc-unknown-list",
+   "what": "a reference to a list that is not there is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "&ListSource::name) == result_.lists.end())",
+   "replace": "&ListSource::name) == result_.lists.end() && field.list.empty())",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_unknown_list"
+  },
+  {
+   "id": "editor-desc-initial-range",
+   "what": "an initial value outside its field's range is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (CheckValues({field}, *document->Root().AsObject(), {}).empty()) return {};",
+   "replace": "if (CheckValues({field}, *document->Root().AsObject(), {}).size() < 2) return {};",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_initial_out_of_range"
+  },
+  {
+   "id": "editor-desc-empty-label",
+   "what": "a label in no language is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (text.Empty()) return",
+   "replace": "if (text.Empty() && key.empty()) return",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_(empty|no)_label"
+  },
+  {
+   "id": "editor-desc-unknown-type",
+   "what": "a type this editor does not know is another than raw",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "? FieldType::Raw : known->second",
+   "replace": "? FieldType::Text : known->second",
+   "target": "gyo_editor_tests",
+   "cases": "a type this editor does not know*",
+   "expect": "FindField\\(\"lock\"\\)->type == FieldType::Raw"
+  },
+  {
+   "id": "editor-desc-untranslated",
+   "what": "a text in one language only is not said",
+   "guards": [
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (text.ja.empty() || text.en.empty()) {",
+   "replace": "if (text.ja.empty() && text.en.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "a type this editor does not know*",
+   "expect": "one\\.untranslated == "
+  },
+  {
+   "id": "editor-value-whole",
+   "what": "a whole number written with a point is taken",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "field.type == FieldType::Integer && !value.IsIntegerLiteral()",
+   "replace": "field.type == FieldType::Integer && !value.AsDouble()",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"12\\.0\""
+  },
+  {
+   "id": "editor-value-max",
+   "what": "the largest value itself is refused",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "*number > *field.max",
+   "replace": "*number >= *field.max",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"24\"\\)\\)\\.empty\\(\\)"
+  },
+  {
+   "id": "editor-value-above",
+   "what": "the value a field must be above is itself taken",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "*number <= *field.above",
+   "replace": "*number < *field.above",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"reach\", \"0\""
+  },
+  {
+   "id": "editor-value-nonzero",
+   "what": "0 is taken where it may not be",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "if (field.nonzero && *number == 0)",
+   "replace": "if (field.nonzero && *number > 1e300)",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"swing\", \"0\""
+  },
+  {
+   "id": "editor-value-missing",
+   "what": "a required value that is missing is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "} else if (!field.optional) {",
+   "replace": "} else if (!field.optional && field.name.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"slots\", \"\""
+  },
+  {
+   "id": "editor-value-group",
+   "what": "the fields inside a group are not checked",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "} else if (value && field.type == FieldType::Group) {",
+   "replace": "} else if (value && field.type == FieldType::Group && field.fields.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "respawn\\.seconds: Must be more than 0"
+  },
+  {
+   "id": "editor-value-reference",
+   "what": "an id its list does not have is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "std::ranges::find(list->second, *text) != list->second.end();",
+   "replace": "!list->second.empty();",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\\\\?\"gone"
+  },
+  {
+   "id": "editor-new-optional",
+   "what": "a new thing needs its optional values too",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "if (field.optional && !placed) continue;",
+   "replace": "if (field.optional && placed) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "a new thing has the values*",
+   "expect": "CannotPlace: a new one needs a value"
+  },
+  {
+   "id": "editor-words-language",
+   "what": "a word without one of the languages is taken",
+   "guards": [
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "tools/editor/foundation/src/Words.cpp",
+   "find": "if (both.ja.empty() || both.en.empty()) {",
+   "replace": "if (both.ja.empty() && both.en.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "the editor's own text has both languages*",
+   "expect": "noEnglish\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-list-unread",
+   "what": "a list that could not be read is there, empty",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Project.cpp",
+   "find": "        } else {\n            project.problems.push_back(Unread(list.index,",
+   "replace": "        } else {\n            project.lists.emplace(list.name, std::vector<std::string>{});\n            project.problems.push_back(Unread(list.index,",
+   "target": "gyo_editor_tests",
+   "cases": "what cannot be read is said*",
+   "expect": "project\\.lists\\.contains\\(\"loot_tables\"\\)"
+  }
+ ]
+}
