@@ -4,6 +4,7 @@
 
 #include "engine/base/Fnv1a.hpp"
 #include "engine/json/Writer.hpp"
+#include "engine/os/Files.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -15,6 +16,7 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
+namespace Os = GYO::Engine::OS;
 
 constexpr std::string_view kSchema = "gyo.editor_kept";
 
@@ -33,6 +35,14 @@ std::string_view FolderOf(const KeptKind kind) {
     return "";
 }
 
+// The folder as the system spells it, so that a link or another case does not lead to other drafts; as given when the
+// system does not say.
+std::string OneSpelling(const std::string& folder) {
+    const auto resolved = Os::Files::ResolvedPath(folder);
+    const auto stored = Os::Files::PathAsStored(resolved ? *resolved : folder);
+    return stored ? *stored : folder;
+}
+
 // Why the text may not go into the game's file; none when the game has read it and nothing is wrong with it.
 std::optional<Phrase> Withheld(const std::string& path, const Problems& own, const Result<CheckAnswer>& answer) {
     if (HasErrorIn(own, path)) return Phrase{"save.draft_errors", {}};
@@ -49,7 +59,7 @@ std::optional<Phrase> Withheld(const std::string& path, const Problems& own, con
 } // namespace
 
 Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder)
-    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(projectFolder))) {}
+    : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))) {}
 
 std::string Workspace::PathOf(const KeptKind kind, const std::string& contentPath) const {
     return folder_ + "/" + std::string(FolderOf(kind)) + "/" + contentPath;
@@ -98,22 +108,41 @@ Result<void> Workspace::Drop(const KeptKind kind, const std::string& contentPath
     return RemoveIfPresent(PathOf(kind, contentPath));
 }
 
-Result<SaveOutcome> FinishSave(const Workspace& workspace, const SaveRequest& request, const Problems& own,
-                               const Result<CheckAnswer>& answer) {
+Result<PendingSave> PendingSave::Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
+                                       const Clock::time_point now) {
     if (auto kept = workspace.Keep(KeptKind::Draft, request.contentPath, request.document); !kept) {
         return Base::Err(std::move(kept).error());
     }
-    const FileVersion base = request.document.base;
-    if (auto why = Withheld(request.contentPath, own, answer)) return SaveOutcome{SaveState::Draft, std::move(*why), base};
-    const auto now = VersionOfFile(request.file);
-    if (!now) return Base::Err(now.error());
-    if (*now != base) return SaveOutcome{SaveState::ChangedOutside, {"save.changed_outside", {}}, base};
-    if (auto written = WriteTextReplacing(request.file, request.document.text); !written) {
-        return Base::Err(std::move(written).error());
+    Background<CheckAnswer> check([ask = std::move(ask), candidate = Candidate{request.contentPath, request.document.text}] {
+        return ask(candidate);
+    }, kCheckLimit, now);
+    return PendingSave(std::move(workspace), std::move(request), std::move(own), std::move(check));
+}
+
+std::optional<Result<SaveOutcome>> PendingSave::Poll(const Clock::time_point now) {
+    const auto answer = check_.Poll(now);
+    if (!answer) return std::nullopt;
+    const auto& [text, base] = request_.document;
+    SaveOutcome outcome{SaveState::Draft, {}, base, *answer ? (*answer)->problems : Problems{}};
+    if (auto why = Withheld(request_.contentPath, own_, *answer)) {
+        outcome.why = std::move(*why);
+        return outcome;
     }
-    // The file is saved whatever becomes of the draft; one left behind says it was made from an older version.
-    static_cast<void>(workspace.Drop(KeptKind::Draft, request.contentPath));
-    return SaveOutcome{SaveState::Saved, {"save.done", {}}, VersionOf(request.document.text)};
+    const auto there = VersionOfFile(request_.file);
+    if (!there) return Base::Err(there.error());
+    // One that already says the same was written by a save that did not get to drop its draft.
+    if (*there != base && *there != VersionOf(text)) {
+        outcome.state = SaveState::ChangedOutside;
+        outcome.why = {"save.changed_outside", {}};
+        return outcome;
+    }
+    if (auto written = WriteTextReplacing(request_.file, text); !written) return Base::Err(std::move(written).error());
+    // The file is saved whatever becomes of the draft.
+    static_cast<void>(workspace_.Drop(KeptKind::Draft, request_.contentPath));
+    outcome.state = SaveState::Saved;
+    outcome.why = {"save.done", {}};
+    outcome.base = VersionOf(text);
+    return outcome;
 }
 
 } // namespace editor

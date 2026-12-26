@@ -4,6 +4,9 @@
 
 #include "TestSupport.hpp"
 
+#include <atomic>
+#include <memory>
+#include <thread>
 #include <vector>
 
 using namespace editor;
@@ -39,6 +42,15 @@ struct Fixture final {
         return {kScene, Utf8(file), {kMine, base}};
     }
     [[nodiscard]] std::optional<Kept> Draft() const { return Need(workspace.Read(KeptKind::Draft, kScene)); }
+
+    // The whole of a save, the game answering that.
+    [[nodiscard]] Result<SaveOutcome> Save(const SaveRequest& request, const Problems& own, const Result<CheckAnswer>& answer) const {
+        PendingSave save = Need(PendingSave::Begin(workspace, request, own, [answer](const Candidate&) { return answer; }, {}));
+        while (true) {
+            if (auto outcome = save.Poll({})) return std::move(*outcome);
+            std::this_thread::yield();
+        }
+    }
 };
 
 } // namespace
@@ -51,12 +63,36 @@ TEST_CASE("what the game checked and found right goes into its file, and no draf
     // A warning does not either.
     Problem warning = ErrorIn(kScene);
     warning.severity = Severity::Warning;
-    const SaveOutcome outcome = Need(FinishSave(fixture.workspace, fixture.Request(), {warning}, answer));
+    // The file is replaced, not written into: another name of the old one still has the old text.
+    fs::create_hard_link(fixture.file, fixture.root / "before.json");
+    const SaveOutcome outcome = Need(fixture.Save(fixture.Request(), {warning}, answer));
+    CHECK(ReadFile(fixture.root / "before.json") == kOld);
+    CHECK(outcome.problems.size() == 2);
     CHECK(outcome.state == SaveState::Saved);
     CHECK(ReadFile(fixture.file) == kMine);
     CHECK_FALSE(fixture.Draft().has_value());
     // The next save starts from the file as it now is.
     CHECK(outcome.base == Need(VersionOfFile(Utf8(fixture.file))));
+}
+
+TEST_CASE("a save is a draft before the game is asked, and what the game was asked about is what is written") {
+    const Fixture fixture("save-asked");
+    const auto open = std::make_shared<std::atomic<bool>>(false);
+    const auto asked = std::make_shared<Candidate>();
+    PendingSave save = Need(PendingSave::Begin(fixture.workspace, fixture.Request(), {}, [open, asked](const Candidate& candidate) {
+        while (!*open) std::this_thread::yield();
+        *asked = candidate;
+        return Result<CheckAnswer>(Clean());
+    }, {}));
+    CHECK_FALSE(save.Poll({}).has_value());
+    REQUIRE(fixture.Draft().has_value());
+    CHECK(fixture.Draft()->text == kMine);
+    *open = true;
+    std::optional<Result<SaveOutcome>> outcome;
+    while (!outcome) outcome = save.Poll({});
+    CHECK(Need(*outcome).state == SaveState::Saved);
+    CHECK(asked->path == kScene);
+    CHECK(ReadFile(fixture.file) == asked->text);
 }
 
 TEST_CASE("with an error, or without the game's check, the game's file is not touched and the draft has the change") {
@@ -80,7 +116,7 @@ TEST_CASE("with an error, or without the game's check, the game's file is not to
     for (const Case& one : cases) {
         CAPTURE(one.name);
         const Fixture fixture("save-draft-" + one.name);
-        const SaveOutcome outcome = Need(FinishSave(fixture.workspace, fixture.Request(), one.own, one.answer));
+        const SaveOutcome outcome = Need(fixture.Save(fixture.Request(), one.own, one.answer));
         CHECK(outcome.state == SaveState::Draft);
         CHECK(outcome.why.word == one.why);
         CHECK(Words::Foundation().Has(one.why));
@@ -98,7 +134,7 @@ TEST_CASE("when the file cannot be written the save fails and the draft is there
     // leaves the old file whole is WriteFileAtomically's, and its own tests'.
     SaveRequest request = fixture.Request(std::nullopt);
     request.file = Utf8(fixture.file / "below.json");
-    const auto outcome = FinishSave(fixture.workspace, request, {}, Clean());
+    const auto outcome = fixture.Save(request, {}, Clean());
     REQUIRE_FALSE(outcome.has_value());
     CHECK(outcome.error().code == ErrorCode::WriteFailed);
     CHECK(ReadFile(fixture.file) == kOld);
@@ -107,31 +143,40 @@ TEST_CASE("when the file cannot be written the save fails and the draft is there
 }
 
 TEST_CASE("a file changed outside is not written over: while open, from a draft, from a backup") {
-    for (const KeptKind from : {KeptKind::SetAside, KeptKind::Draft, KeptKind::Backup}) {
-        const Fixture fixture("save-outside-" + std::to_string(static_cast<int>(from)));
+    for (const auto from : {std::optional<KeptKind>{}, std::optional(KeptKind::Draft), std::optional(KeptKind::Backup)}) {
+        const Fixture fixture("save-outside-" + std::to_string(from ? static_cast<int>(*from) : 0));
         SaveRequest request = fixture.Request();
-        if (from != KeptKind::SetAside) { // taken up again in another run
-            REQUIRE(fixture.workspace.Keep(from, kScene, request.document).has_value());
-            request.document = *Need(fixture.workspace.Read(from, kScene));
+        if (from) { // taken up again in another run
+            REQUIRE(fixture.workspace.Keep(*from, kScene, request.document).has_value());
+            request.document = *Need(fixture.workspace.Read(*from, kScene));
         }
         WriteFile(fixture.file, kTheirs);
-        const SaveOutcome outcome = Need(FinishSave(fixture.workspace, request, {}, Clean()));
+        const SaveOutcome outcome = Need(fixture.Save(request, {}, Clean()));
         CHECK(outcome.state == SaveState::ChangedOutside);
+        CHECK(Words::Foundation().Has(outcome.why.word));
         CHECK(ReadFile(fixture.file) == kTheirs);
         CHECK(fixture.Draft()->text == kMine);
         // Choosing one's own version over the other: from the file as it now is.
         request.document.base = Need(VersionOfFile(request.file));
-        CHECK(Need(FinishSave(fixture.workspace, request, {}, Clean())).state == SaveState::Saved);
+        CHECK(Need(fixture.Save(request, {}, Clean())).state == SaveState::Saved);
         CHECK(ReadFile(fixture.file) == kMine);
     }
 }
 
 TEST_CASE("a file that was not there is made; one that appeared meanwhile is not written over") {
     const Fixture fixture("save-new");
-    CHECK(Need(FinishSave(fixture.workspace, fixture.Request(std::nullopt), {}, Clean())).state == SaveState::ChangedOutside);
+    CHECK(Need(fixture.Save(fixture.Request(std::nullopt), {}, Clean())).state == SaveState::ChangedOutside);
+    CHECK_FALSE(fixture.Draft()->base.has_value());
     fs::remove(fixture.file);
-    CHECK(Need(FinishSave(fixture.workspace, fixture.Request(std::nullopt), {}, Clean())).state == SaveState::Saved);
+    CHECK(Need(fixture.Save(fixture.Request(std::nullopt), {}, Clean())).state == SaveState::Saved);
     CHECK(ReadFile(fixture.file) == kMine);
+}
+
+TEST_CASE("a draft left behind by a save that did reach the file is no change of someone else's") {
+    const Fixture fixture("save-already");
+    WriteFile(fixture.file, kMine);
+    CHECK(Need(fixture.Save(fixture.Request(), {}, Clean())).state == SaveState::Saved);
+    CHECK_FALSE(fixture.Draft().has_value());
 }
 
 TEST_CASE("two checkouts of a game keep their drafts apart; a kept file that is not one is an error") {
@@ -140,6 +185,8 @@ TEST_CASE("two checkouts of a game keep their drafts apart; a kept file that is 
     CHECK(one.Folder() != other.Folder());
     CHECK(one.Folder() == Workspace("/user", "sample", "/a/game").Folder());
     const Fixture fixture("save-kept-broken");
+    // Another way to write the folder leads to the same drafts.
+    CHECK(Workspace(Utf8(fixture.root / "user"), "sample", Utf8(fixture.root / "user/../game")).Folder() == fixture.workspace.Folder());
     WriteFile(fixture.workspace.PathOf(KeptKind::Draft, kScene), "{");
     CHECK_FALSE(fixture.workspace.Read(KeptKind::Draft, kScene).has_value());
 }
@@ -174,7 +221,7 @@ TEST_CASE("a drag is one step; the file's state is known by itself, also after a
     CHECK(history.Current() == 2);
     CHECK(history.Unsaved());
     history.EndTransaction();
-    history.MarkSaved();
+    history.MarkSaved(history.Last().number);
     REQUIRE(history.Undo());
     CHECK(history.Current() == 0);
     CHECK(history.Unsaved());
@@ -183,7 +230,24 @@ TEST_CASE("a drag is one step; the file's state is known by itself, also after a
     CHECK_FALSE(history.Redo());
     history.BeginTransaction();
     history.Commit(9);
+    CHECK(history.Last().state == 5); // what a save takes while a drag goes on
     history.CancelTransaction();
     CHECK(history.Current() == 5);
     CHECK(History<int>(0, false).Unsaved());
+}
+
+TEST_CASE("a save that ends after other steps marks the one it took") {
+    History<int> history(0);
+    history.Commit(1);
+    const auto taken = history.Last().number;
+    history.Commit(2);
+    history.MarkSaved(taken);
+    CHECK(history.Unsaved());
+    REQUIRE(history.Undo());
+    CHECK_FALSE(history.Unsaved());
+    // Another step in the place of the one taken is not it.
+    REQUIRE(history.Undo());
+    history.Commit(3);
+    history.MarkSaved(taken);
+    CHECK(history.Unsaved());
 }

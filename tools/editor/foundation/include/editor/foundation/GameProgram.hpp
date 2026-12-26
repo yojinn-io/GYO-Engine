@@ -4,9 +4,7 @@
 #include "editor/foundation/Problems.hpp"
 
 #include <chrono>
-#include <functional>
 #include <map>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,9 +25,10 @@ struct GameBuild final {
 // without programs (written before the game had any to ask) reads, with none.
 [[nodiscard]] Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string& product);
 
-// The build whose inspect program is newest, of the builds of the repository the project is in (the first folder from
-// the project's up that has build/target/_build). main does not tell: every build writes it to one place.
-// NotBuilt when there is none.
+// The build whose inspect program is newest, of the builds of the repository the project is in: build/target/_build of
+// the first folder from the project's up that has it, not looking above the repository's root. A checkout inside
+// another one would otherwise be answered by the other's program. main does not tell which is newest: every build
+// writes it to one place. NotBuilt when there is none; detail names the builds that could not be read.
 [[nodiscard]] Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string& product);
 
 struct CheckRequest final {
@@ -52,26 +51,18 @@ struct CheckAnswer final {
 [[nodiscard]] std::string WriteCheckRequest(const CheckRequest& request);
 [[nodiscard]] Result<CheckAnswer> ParseCheckAnswer(std::string_view text);
 
-// Asks and waits. NotBuilt when the build has no inspect program; ProgramFailed, with what it printed, when it ends
-// without an answer.
-[[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const CheckRequest& request, const std::string& workFolder);
-
-// A check on a thread of its own. The program cannot be stopped, so nothing waits for it: past the limit the answer is
-// TimedOut and a later one is dropped, and destroying this leaves the program to end by itself.
-class BackgroundCheck final {
-public:
-    using Clock = std::chrono::steady_clock;
-    static constexpr std::chrono::seconds kLimit{10};
-
-    BackgroundCheck(std::function<Result<CheckAnswer>()> check, Clock::time_point now);
-
-    // None while it runs; the answer once.
-    [[nodiscard]] std::optional<Result<CheckAnswer>> Poll(Clock::time_point now);
-
-private:
-    struct Shared;
-    std::shared_ptr<Shared> shared_;
-    Clock::time_point started_;
+// The text a content file would have.
+struct Candidate final {
+    std::string path; // a content path
+    std::string text;
 };
+
+// Asks what the game says with the candidate in its file's place, and waits. NotBuilt when the build has no inspect
+// program; ProgramFailed, with what it printed, when it ends without an answer.
+[[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
+                                            const std::string& workFolder);
+
+// How long the game may take to answer.
+inline constexpr std::chrono::seconds kCheckLimit{10};
 
 } // namespace editor

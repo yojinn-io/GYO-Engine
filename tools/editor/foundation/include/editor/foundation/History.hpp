@@ -4,6 +4,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -17,14 +18,22 @@ template <std::copyable State>
     requires std::equality_comparable<State>
 class History final {
 public:
+    // Every step's number is its own, also when a later one takes its place.
+    struct Step final {
+        std::uint64_t number = 0;
+        State state;
+    };
+
     // saved: the state is what the file holds; false: a draft or a backup taken up again.
     explicit History(State state, const bool saved = true) {
-        states_.push_back(std::move(state));
-        if (saved) saved_ = 0;
+        steps_.push_back({next_++, std::move(state)});
+        if (saved) saved_ = steps_.front().number;
     }
 
     // In a transaction, the transaction's.
-    [[nodiscard]] const State& Current() const noexcept { return transaction_ ? *transaction_ : states_[current_]; }
+    [[nodiscard]] const State& Current() const noexcept { return transaction_ ? *transaction_ : Last().state; }
+    // The step an open transaction started from: what a save takes.
+    [[nodiscard]] const Step& Last() const noexcept { return steps_[current_]; }
 
     // The next step (the redo steps go), or in a transaction its new state. The same state again is no step.
     void Commit(State state) {
@@ -32,17 +41,16 @@ public:
             transaction_ = std::move(state);
             return;
         }
-        if (state == states_[current_]) return;
-        states_.resize(current_ + 1, states_[current_]);
-        if (saved_ && *saved_ > current_) saved_.reset();
-        states_.push_back(std::move(state));
+        if (state == Last().state) return;
+        steps_.erase(steps_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, steps_.end());
+        steps_.push_back({next_++, std::move(state)});
         ++current_;
     }
 
     // Beginning one while one is open is a Programmer Error.
     void BeginTransaction() {
         GYO_ASSERT(!transaction_);
-        transaction_ = states_[current_];
+        transaction_ = Last().state;
     }
     void EndTransaction() {
         if (!transaction_) return;
@@ -53,7 +61,7 @@ public:
     void CancelTransaction() { transaction_.reset(); }
 
     [[nodiscard]] bool CanUndo() const noexcept { return !transaction_ && current_ > 0; }
-    [[nodiscard]] bool CanRedo() const noexcept { return !transaction_ && current_ + 1 < states_.size(); }
+    [[nodiscard]] bool CanRedo() const noexcept { return !transaction_ && current_ + 1 < steps_.size(); }
     bool Undo() {
         if (!CanUndo()) return false;
         --current_;
@@ -65,23 +73,18 @@ public:
         return true;
     }
 
-    void MarkSaved() noexcept { saved_ = current_; }
-    // The file now holds this state, taken from the history a while ago; the latest one like it.
-    void MarkSaved(const State& state) {
-        saved_.reset();
-        for (std::size_t at = states_.size(); at-- > 0 && !saved_;) {
-            if (states_[at] == state) saved_ = at;
-        }
-    }
+    // The file now holds the step of that number. A save ends later than it began: by then there may be other steps,
+    // and the one saved may be gone.
+    void MarkSaved(const std::uint64_t number) noexcept { saved_ = number; }
     [[nodiscard]] bool Unsaved() const {
-        return saved_ != current_ || (transaction_ && !(*transaction_ == states_[current_]));
+        return saved_ != Last().number || (transaction_ && !(*transaction_ == Last().state));
     }
 
 private:
-    std::vector<State> states_;
+    std::vector<Step> steps_;
     std::size_t current_ = 0;
-    // The state the file holds; none once it is no longer in the history.
-    std::optional<std::size_t> saved_;
+    std::uint64_t next_ = 1;
+    std::optional<std::uint64_t> saved_;
     std::optional<State> transaction_;
 };
 
