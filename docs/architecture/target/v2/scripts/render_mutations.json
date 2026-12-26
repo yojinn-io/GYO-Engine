@@ -890,8 +890,8 @@
     "render section 7"
    ],
    "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-   "find": "        const bool drawable = camera.active && c != nullptr",
-   "replace": "        const bool drawable = c != nullptr",
+   "find": "        if (!camera.active || c == nullptr",
+   "replace": "        if (c == nullptr",
    "target": "gyo_render_tests",
    "cases": "render_extract: no target size*",
    "expect": "\\[re\\-inactive\\]"
