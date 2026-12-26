@@ -26,11 +26,27 @@ target_link_libraries(gyo_editor_foundation
 gyo_embed_text(gyo_editor_foundation FILE foundation/words.json NAMESPACE editor::detail
     FUNCTION FoundationWordsText HEADER WordsText.hpp)
 
+add_library(gyo_editor_level STATIC
+    level/src/Level.cpp
+    level/src/Operations.cpp
+    level/src/Placing.cpp
+    level/src/Scene.cpp
+)
+target_include_directories(gyo_editor_level
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/src")
+target_link_libraries(gyo_editor_level
+    PUBLIC gyo_editor_foundation GYO::Json GYO::Math GYO::Shell
+    PRIVATE GYO::Asset GYO::VoxelMap
+)
+gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
+    FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
+
 add_executable(gyo_editor app/Main.cpp)
-target_link_libraries(gyo_editor PRIVATE gyo_editor_foundation GYO::OS)
+target_link_libraries(gyo_editor PRIVATE gyo_editor_level GYO::OS)
 gyo_tool_install_target(TARGET gyo_editor ROLE main)
 
-foreach(_target IN ITEMS gyo_editor_foundation gyo_editor)
+foreach(_target IN ITEMS gyo_editor_foundation gyo_editor_level gyo_editor)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(${_target} PRIVATE NOMINMAX)

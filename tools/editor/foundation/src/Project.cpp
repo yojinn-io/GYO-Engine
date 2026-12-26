@@ -2,7 +2,7 @@
 
 #include "editor/foundation/Files.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/ContentPath.hpp"
@@ -82,7 +82,11 @@ Result<MapEntry> ReadMap(const std::string& content, const std::string& file) {
     if (scene && !Asset::IsRelativeContentPath(*scene)) {
         return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
     }
-    return MapEntry{std::move(*id), file, std::move(*map), std::move(scene)};
+    MapEntry entry{std::move(*id), file, std::move(*map), std::move(scene), {}, {}, {}};
+    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}}) {
+        if (auto read = detail::Optional(object, key, file, *into); !read) return Base::Err(std::move(read).error());
+    }
+    return entry;
 }
 
 // The number at a member, '.' walking into an object.

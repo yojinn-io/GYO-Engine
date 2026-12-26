@@ -1,8 +1,10 @@
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
+#include "editor/level/Operations.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/os/Console.hpp"
+#include "engine/os/Files.hpp"
 
 #include <iostream>
 #include <span>
@@ -21,10 +23,22 @@ constexpr std::string_view kHelp =
     "A game folder is one with editor/description.json, which the game's program writes.\n"
     "info lists the game's maps, what can be placed in them, what a reference can name\n"
     "and what could not be read, and says whether the game is built.\n"
-    "Exit status: 0 done, 2 usage, 3 the game cannot be opened.\n";
+    "\n"
+    "On a map, by its id; what a command changes it saves:\n";
+constexpr std::string_view kHelpEnd =
+    "\n"
+    "A map is saved into the game's file when the game has read it and found nothing wrong.\n"
+    "Anything else is kept as a draft in your user folder; the next command goes on from it.\n"
+    "Exit status: 0 done, 2 usage, 3 the game or the map cannot be opened, 4 it cannot be\n"
+    "done or written, 5 the game did not take it (errors, or a draft).\n";
+
+void PrintHelp(std::ostream& out) {
+    out << kHelp << editor::level::CommandsHelp() << kHelpEnd;
+}
 
 int Usage(const std::string_view message) {
-    std::cerr << "error: " << message << "\n\n" << kHelp;
+    std::cerr << "error: " << message << "\n\n";
+    PrintHelp(std::cerr);
     return 2;
 }
 
@@ -55,10 +69,18 @@ int Info(const std::string& folder) {
 
 int Run(const std::span<const std::string> arguments) {
     if (arguments.size() == 2 && arguments[1] == "--help") {
-        std::cout << kHelp;
+        PrintHelp(std::cout);
         return 0;
     }
     if (arguments.size() == 3 && arguments[1] == "info") return Info(arguments[2]);
+    if (arguments.size() >= 2 && editor::level::Operations().Find(arguments[1]) != nullptr) {
+        const auto user = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
+        if (!user) {
+            std::cerr << "error: " << Base::Describe(user.error()) << '\n';
+            return 3;
+        }
+        return editor::level::RunCommand(arguments.subspan(1), *user, std::cout, std::cerr);
+    }
     return Usage(arguments.size() < 2 ? "no command" : "not a command of the editor");
 }
 

@@ -1,6 +1,6 @@
 #include "editor/foundation/Words.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 #include "WordsText.hpp"
 
 #include "engine/base/Assert.hpp"
