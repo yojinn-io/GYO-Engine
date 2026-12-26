@@ -2,7 +2,7 @@
 # 尋路（`navigation` Module、`gyo.nav_mesh`、工具的烘焙、Recast Plugin）
 
 Owner：Engine。由來：[第 1 批的宣告](navigation-declaration.zh-Hant.md)（`v8-arch-gyo2-navigation`，使用者 2026-12-23 動工前核准）與[第 2 批的宣告](navigation-2-declaration.zh-Hant.md)（`v8-arch-gyo2-navigation-2`，2026-12-24 核准）。做法的比較（Godot、DOOM 3）與出處的行號在第 1 批宣告的第 6 節，這裡不重抄。
-**狀態：第 2 批。一張圖依地圖的 region 分塊，塊與塊用接縫相連；可以有好幾種身體；還沒有連接。** 第 3 批加可開關的連接。
+**狀態：第 2 批。一張圖依地圖的 region 分塊，塊與塊用接縫相連；可以有好幾種身體；還沒有連接。** 可開關的連接（第 3 批）延後，條件寫在[它的宣告](navigation-3-declaration.zh-Hant.md)。
 
 ## 1. 它是什麼
 

@@ -53,7 +53,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp
-    world/CharacterKindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp
+    world/CharacterKindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -62,6 +62,7 @@ target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
     PVP_MAPS_SOURCE="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/maps-src"
     PVP_NAV_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/world/fixtures/nav"
+    PVP_DESCRIPTION="${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
     PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
@@ -72,6 +73,16 @@ endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
 set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# The description the level editor reads is the one the game's program writes (tools-level-objects declaration 3.4).
+gyo_get_game_target(object_fps_pvp inspect object_fps_pvp_inspect)
+add_test(NAME object_fps_pvp.description
+    COMMAND "${CMAKE_COMMAND}" "-DINSPECT=$<TARGET_FILE:${object_fps_pvp_inspect}>"
+        "-DCOMMITTED=${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json"
+        "-DBAKE=${CMAKE_BINARY_DIR}/content/object_fps_pvp/bake.json"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/description"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/inspect/DescriptionFileTests.cmake")
+set_tests_properties(object_fps_pvp.description PROPERTIES LABELS "cpu" TIMEOUT 60)
 
 # The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
 add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)
@@ -110,7 +121,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/SaveTests.cpp)
+    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
@@ -127,14 +138,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Six ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
+# Eleven ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (300 cases, 2026-12-25; the Linux host with 2 CPUs: 44 s, 55 s, 45 s, 44 s, 51 s and
-# 35 s; the Windows runner, the slowest, takes about three times as long: an estimate of 108 s to 160 s; before this cut
-# into six the open last range of four was over the 300 s timeout there). The last one is the shortest, for the cases to
-# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:16" "17:35" "36:106" "107:166" "167:200" "201:")
+# ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on the
+# Linux host and the time each earlier range took on that runner (396 cases, 2026-12-26: 107 s to 121 s, the last 76 s;
+# before this cut the open last range of seven met the 300 s timeout there). One run of that runner can take about 1.5
+# times another. The order is by file and is not the same on macOS, so do not cut by the times of a Mac. The last range
+# is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
+# --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:15" "16:26" "27:85" "86:119" "120:172" "173:208" "209:237" "238:247" "248:279"
+    "280:303" "304:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")
@@ -164,7 +178,7 @@ set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERT
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
-add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64)
+add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1)
 set_tests_properties(object_fps_pvp.match PROPERTIES LABELS "network" TIMEOUT 60)
 # --load-threads outside 1 to 8 (big-map declaration 17.8): the Match still plays, on the machine's choice, and says
 # that it ignored the count.

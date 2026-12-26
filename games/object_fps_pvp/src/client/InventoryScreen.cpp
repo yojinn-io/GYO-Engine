@@ -7,6 +7,7 @@
 #include "client/GroundView.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
 #include "client/WornSave.hpp"
@@ -552,14 +553,18 @@ K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
 // before the player's eyes; a search the Match does not begin opens none. Tab over an E, of the same frame or not answered yet.
 // The inventory and going out exclude each other (the user's rule): from E at a way out, over a Tab of the same frame,
 // Tab opens none (and is not kept) until the authority has answered; answered and not set off (the others still to
-// come), it opens again.
+// come), it opens again. Nor is an E at something to search kept that was not answered before it: a press at the way out
+// that came to nothing would open the page over a player who is trying to leave.
 K::SystemResult OpenInventory(K::ResMut<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
                               K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures, K::Query<K::Read<PW::Corpse>> corpses,
                               K::Query<K::Read<ShownGroundItem>> ground, K::Res<ShownInventory> shown, K::ResMut<Opened> opened,
                               K::ResMut<GamePageRequest> page) {
     const ShownGroundItem* lying = card->target ? ground.Get<ShownGroundItem>(*card->target) : nullptr;
     const ShownFixture* used = controls.Read().interactPressed && card->target ? fixtures.Get<ShownFixture>(*card->target) : nullptr;
-    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++controls->exitsAsked;
+    if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {
+        ++controls->exitsAsked;
+        opened->target = 0;
+    }
     const bool answered = controls.Read().exitsAsked == view->exitsAnswered;
     const bool searched = controls.Read().interactPressed && card->target &&
                           ((used != nullptr && used->fixture.kind == FixtureKind::Chest) || (lying != nullptr && lying->searchable) ||
@@ -726,19 +731,24 @@ K::SystemResult AskItemOps(K::MessageReader<Ui::UiAction> actions, K::Res<Client
     return {};
 }
 
-// Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so do the own player's
-// death and what was opened gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc
-// with the count box open closes the box only, and during a drag ends the drag only (nothing asked).
+// Inventory: Tab or Esc closes it (the game takes the pointer as the box goes: EnterPlaying), and so does what was opened
+// gone (taken by another, out of reach), once the Match has taken the E that opened it; Esc with the count box open
+// closes the box only, and during a drag ends the drag only (nothing asked).
+// The own player hurt closes it too, whatever it shows (the user's 2026-12-25), its death with it: the page opens only
+// while the player is alive (OpenInventory), so a death under it is always seen as HP lost. Asked first: it is said for
+// one frame, so an Esc of that frame that only closed the count box would leave the page open.
 // Before the frame's picking events: the keys are about the gestures as the frame found them (picking may end the drag
 // in the same frame).
-K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats,
-                               K::Res<ShownInventory> shown, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
+K::SystemResult CloseInventory(K::Res<ClientControls> controls, K::Res<ClientView> view, K::Res<ShownInventory> shown, K::Res<OwnHurt> hurt,
+                               K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
     const bool gone = shown->gone && SearchAnswered(*controls, *view);
-    if (controls->escapePressed && gesture.Read().asking) {
+    if (hurt->now) {
+        page->Request(GamePage::Playing);
+    } else if (controls->escapePressed && gesture.Read().asking) {
         gesture->asking.reset();
     } else if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
-    } else if (controls->tabPressed || controls->escapePressed || gone || !OwnAlive(*view, combats)) {
+    } else if (controls->tabPressed || controls->escapePressed || gone) {
         page->Request(GamePage::Playing);
     }
     return {};

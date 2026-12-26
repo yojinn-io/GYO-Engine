@@ -101,6 +101,11 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-ui-lines-refused] " << error << " names " << named);
     }
     std::string error;
+    // {} names no placeholder: no line has it, whatever others it has.
+    for (std::size_t line = 0; line < kUiLines; ++line) {
+        const std::string id(LineId(static_cast<UiLine>(line)));
+        CHECK_FALSE_MESSAGE(ParseUiLines(LinesText({{id, "{}"}}), error).has_value(), "[pvp-ui-lines-refused] {} in " << id);
+    }
     CHECK_MESSAGE(ParseUiLines(LinesText({{"prompt.pickup", std::string(256, 't')}}), error).has_value(), "[pvp-ui-lines-longest] " << error);
     CHECK_MESSAGE(ParseUiLines(LinesText({}), error).has_value(), "[pvp-ui-lines-left-out] no line is a file too: " << error);
 }
@@ -189,4 +194,6 @@ TEST_CASE("Focus card settings: the shipped file; without one, no card; each thi
     }
     const auto zero = ParseFocusCardSettings(settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": 0)"), error);
     CHECK_MESSAGE(zero.has_value(), "[pvp-focus-card-read] no gap: " << error);
+    const auto solid = ParseFocusCardSettings(settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1)"), error);
+    CHECK_MESSAGE(solid.has_value(), "[pvp-focus-card-read] the whole ring as strong: " << error);
 }

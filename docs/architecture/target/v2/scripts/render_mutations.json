@@ -652,8 +652,8 @@
     "render section 7"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
-   "find": "        if (!(depth >= 0.0F && depth <= 1.0F)) continue;",
-   "replace": "        static_cast<void>(depth);",
+   "find": "if (!(depth >= 0.0F && depth <= 1.0F) || origin.w < 0.0F) continue;",
+   "replace": "static_cast<void>(depth);",
    "target": "gyo_render_tests",
    "cases": "pipeline2d: an item before*",
    "expect": "\\[p2\\-near\\-far\\]"
@@ -890,8 +890,8 @@
     "render section 7"
    ],
    "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-   "find": "        const bool drawable = camera.active && c != nullptr",
-   "replace": "        const bool drawable = c != nullptr",
+   "find": "        if (!camera.active || c == nullptr",
+   "replace": "        if (c == nullptr",
    "target": "gyo_render_tests",
    "cases": "render_extract: no target size*",
    "expect": "\\[re\\-inactive\\]"

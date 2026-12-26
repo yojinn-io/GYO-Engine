@@ -3,6 +3,7 @@
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
+#include "client/DeveloperConsole.hpp"
 #include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
@@ -13,7 +14,10 @@
 #include "client/InteractionView.hpp"
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
+#include "client/ListRows.hpp"
+#include "client/ModelDraw.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -21,7 +25,11 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
+#include "client/RoomChoices.hpp"
+#include "client/RoomWords.hpp"
 #include "client/RoundPage.hpp"
+#include "client/SettingsInForce.hpp"
+#include "client/SettingsPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
@@ -44,7 +52,6 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/model/Animation.hpp"
-#include "engine/math/scalar/ColorSpace.hpp"
 #include "data/JsonFields.hpp"
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
@@ -108,6 +115,7 @@
 #include <numbers>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -748,6 +756,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
+    frame.mouseVerticalScale = static_cast<float>(settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale);
     const bool before = c.controls.Captured();
     // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
     present::InteractHold::Frame hold;
@@ -766,6 +775,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.interactPressed = frame.interact;
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
+    c.consolePressed = keys->JustPressed(kConsoleKey);
     c.discardPressed = keys->JustPressed(I::KeyCode::X);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
@@ -957,65 +967,10 @@ K::SystemResult PlaceCamera(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> u
 // ---- The characters: every other living player as the body model, posed by its animation, with the weapon in its
 // hand; the own player as the first-person weapon before the viewmodel camera.
 
-// A similarity matrix (rotation, uniform scale, translation) as a Transform.
-T::Transform FromSimilarity(const Math::Matrix4& m) {
-    T::Transform t;
-    const auto& v = m.values;
-    t.translation = {v[12], v[13], v[14]};
-    const float scale = Math::Length(Math::Vec3{v[0], v[1], v[2]});
-    t.scale = {scale, scale, scale};
-    // The rotation from the normalized 3x3 (columns are the axes).
-    const float r00 = v[0] / scale, r01 = v[4] / scale, r02 = v[8] / scale;
-    const float r10 = v[1] / scale, r11 = v[5] / scale, r12 = v[9] / scale;
-    const float r20 = v[2] / scale, r21 = v[6] / scale, r22 = v[10] / scale;
-    Math::Quaternion q;
-    const float trace = r00 + r11 + r22;
-    if (trace > 0.0F) {
-        const float k = 0.5F / std::sqrt(trace + 1.0F);
-        q = {(r21 - r12) * k, (r02 - r20) * k, (r10 - r01) * k, 0.25F / k};
-    } else if (r00 > r11 && r00 > r22) {
-        const float k = 2.0F * std::sqrt(1.0F + r00 - r11 - r22);
-        q = {0.25F * k, (r01 + r10) / k, (r02 + r20) / k, (r21 - r12) / k};
-    } else if (r11 > r22) {
-        const float k = 2.0F * std::sqrt(1.0F + r11 - r00 - r22);
-        q = {(r01 + r10) / k, 0.25F * k, (r12 + r21) / k, (r02 - r20) / k};
-    } else {
-        const float k = 2.0F * std::sqrt(1.0F + r22 - r00 - r11);
-        q = {(r02 + r20) / k, (r12 + r21) / k, 0.25F * k, (r10 - r01) / k};
-    }
-    t.rotation = Math::NormalizeOrIdentity(q);
-    return t;
-}
-
-R::Color8 MaterialColor(const GYO::Engine::Model::ModelData& model, const std::uint32_t material) {
-    if (material >= model.materials.size()) return R::Color8{255, 255, 255, 255};
-    const auto& c = model.materials[material].baseColor;
-    const auto byte = [](const float linear) { return static_cast<std::uint8_t>(std::lround(Math::EncodeSrgb(linear) * 255.0F)); };
-    return R::Color8{byte(c[0]), byte(c[1]), byte(c[2]), static_cast<std::uint8_t>(std::lround(std::clamp(c[3], 0.0F, 1.0F) * 255.0F))};
-}
-
 // Neither loaded nor failed yet: what waits for it waits (a failed one is left out).
 bool Pending(const WA::AssetView& view, const A::Handle<GYO::Engine::Model::ModelData>& handle) {
     return view.Get(handle) == nullptr && view.State(handle) != A::AssetState::Failed;
 }
-
-// A mesh of a model drawn with its own material: the material's texture when the catalog has it (the image the
-// model's file names), else its base colour. With a texture the colour stays white: Blender writes its Base Color
-// socket's own value beside a texture linked to that socket, a value it does not draw with.
-R::Mesh3d MeshOf(const A::Handle<GYO::Engine::Model::ModelData>& handle, const GYO::Engine::Model::ModelData& model,
-                 const std::uint32_t m, const WA::AssetRequests& requests) {
-    R::Mesh3d mesh;
-    mesh.model = handle;
-    mesh.mesh = m;
-    const std::uint32_t material = model.meshes[m].material;
-    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {
-        mesh.image = requests.Load(model.materials[material].baseColorImage);
-    } else {
-        mesh.color = MaterialColor(model, material);
-    }
-    return mesh;
-}
-
 
 // The reload of the weapon a player holds, for its animation (none: no weapon, or a reload not known here).
 PW::HeldReload ReloadOf(const HeldView* held) {
@@ -1438,7 +1393,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     if (sim->mismatch.kind != PW::MismatchKind::None) {
         status = MismatchText(sim->mismatch);
     } else if (!sim->connected) {
-        status = "Match に接続しています…";
+        status = "対戦に接続しています…";
     } else if (body == nullptr) {
         status = "参加しています…";
     } else {
@@ -1474,13 +1429,15 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
 }
 
 // The time left before the leg's limit, whoever has not extracted then failing (TimeLeftText;
-// pvp-extraction-loop declaration Q3-A): shown all the while the own player is there. Nothing on a leg without a limit.
-K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
-    std::string text;
-    if (sim->limitTick && sim->ownPlayer != 0 && sim->stepNanoseconds != 0) {
-        const std::uint64_t steps = *sim->limitTick > sim->tick ? *sim->limitTick - sim->tick : 0;
-        text = present::TimeLeftText(std::chrono::nanoseconds(steps * sim->stepNanoseconds));
-    }
+// pvp-extraction-loop declaration Q3-A): said all the while the own player is there. Nothing on a leg without a limit.
+std::string RoundTimeText(const ClientView& sim) {
+    if (!sim.limitTick || sim.ownPlayer == 0 || sim.stepNanoseconds == 0) return {};
+    const std::uint64_t steps = *sim.limitTick > sim.tick ? *sim.limitTick - sim.tick : 0;
+    return present::TimeLeftText(std::chrono::nanoseconds(steps * sim.stepNanoseconds));
+}
+K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::Res<GamePageState> page, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
+    // (the pause says it itself)
+    const std::string text = page->Current() == GamePage::Paused ? std::string() : RoundTimeText(*sim);
     auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
     if (!sprite) return {};
     if (const auto image = HudImage(hud.Get(), kRoundTimeText, text, 28.0F)) {
@@ -1770,6 +1727,12 @@ K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read
     return {};
 }
 
+// A target's box where it stands.
+OccluderBox BoxOf(const K::EntityId id, const PW::TargetShape& shape) {
+    const T::Transform pose = PW::TargetPose(shape);
+    return OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id};
+}
+
 // Main/Update, after ShowDoors (this frame's swing): the boxes of the scene's objects as they are drawn, for what the
 // sounds and the labels ask stands between. A door's leaf where its picture has swung to (one whose picture is not
 // made yet is not drawn); a target and a fixture (a merchant, a stash chest, a deploy gate) where it stands.
@@ -1781,10 +1744,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
         const T::Transform pose = PW::DoorLeafPose(door.shape, door.turned);
         boxes.push_back(OccluderBox{PW::DoorLeaf(door.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     }
-    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
-        const T::Transform pose = PW::TargetPose(shape);
-        boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
-    });
+    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) { boxes.push_back(BoxOf(id, shape)); });
     fixtures.ForEach([&](const K::EntityId id, const ShownFixture& shown) {
         const T::Transform pose = PW::FixturePose(shown.fixture.shape);
         boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
@@ -2163,7 +2123,7 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
     if (!readiness.warmed) return "描画の準備をしています…";
     if (!readiness.network) return screen != Screen::MultiGame ? "準備しています…" : resuming ? "再接続中…" : "対戦に接続しています…";
     if (!readiness.ready) return "最初の画面を描いています…";
-    if (!sim.started) return "ほかのプレイヤーを待っています…";
+    if (!sim.started) return screen != Screen::MultiGame ? "準備しています…" : "ほかのプレイヤーを待っています…";
     return {};
 }
 
@@ -2182,6 +2142,45 @@ bool GameShowsNow(K::Res<GameReadiness> readiness, K::Res<ClientView> sim) { ret
 // and its cutscene is over, the departure's ("departing": no way out, the departure is not taken back).
 std::string_view LoadingCanvas(const DeparturePhase& departure) { return departure.over ? "departing" : "loading"; }
 
+// Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
+// layer; nothing while none is asked for. And whether there is anything to outline, for the console to say.
+K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
+                             K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
+                             K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<CheckTargets> there) {
+    constexpr float kThickness = 1.5F;
+    auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
+    if (!shape) return {};
+    std::vector<OccluderBox> boxes;
+    CheckTargets found;
+    if (ShowsCheck(*settings, *rights, &ClientSettings::showHitShapes)) {
+        targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) { boxes.push_back(BoxOf(id, target)); });
+        found.hitShapes = !boxes.empty() || !characters->shapes.empty();
+    }
+    std::span<const InteractableSnapshot> usable;
+    if (ShowsCheck(*settings, *rights, &ClientSettings::showInteractables) && interactables->things) {
+        usable = *interactables->things;
+        found.interactables = !usable.empty();
+    }
+    there.Get() = found;
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, usable, card->target);
+    const C::CameraView* world = views.Get<C::CameraView>(kCamera);
+    const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
+    R::Shape2d drawn;
+    if (!outlines.empty() && world != nullptr && world->valid && flat != nullptr && flat->valid) {
+        if (const auto hudFromClip = Math::Inverse(flat->clipFromWorld)) {
+            for (const Outline& outline : outlines) {
+                for (const WorldLine& line : outline.lines) {
+                    const auto placed = PlaceLine(world->clipFromWorld, *hudFromClip, line);
+                    if (placed) Stroke(drawn.vertices, drawn.indices, placed->first, placed->second, kThickness, outline.color);
+                }
+            }
+        }
+    }
+    if (drawn.vertices.empty() && shape.Read().vertices.empty()) return {};
+    shape.Get() = std::move(drawn);
+    return {};
+}
+
 // ---- The game screen's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
@@ -2189,29 +2188,55 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 // The overlay's document and its root's put and take: client/Overlay.hpp.
 
 // The loading screen's words and bar as it is put.
-Ui::UiBindings LoadingBindings() {
+void ShowProgress(const double share, Ui::UiBindings& bindings) {
+    bindings.Set("progress", share);
+    bindings.Set("percent", std::to_string(std::lround(share * 100.0)) + "%");
+}
+Ui::UiBindings LoadingBindings(const OverlayDocument& overlay) {
     Ui::UiBindings bindings;
     bindings.Set("loading", std::string("データを読み込んでいます…"));
-    bindings.Set("progress", 0.0);
+    ShowProgress(0.0, bindings);
+    ShowGameAhead(overlay.map, overlay.solo, bindings);
     return bindings;
+}
+// The pause's time left (none: its box is not shown).
+void ShowTimeLeft(const ClientView& sim, Ui::UiBindings& bindings) {
+    const std::string text = RoundTimeText(sim);
+    const auto* shown = bindings.Find("time_left");
+    if (shown != nullptr && std::get<std::string>(*shown) == text) return;
+    bindings.Set("time_left", text);
+    bindings.Set("has_time_limit", !text.empty());
 }
 // GamePage.Enter.Loading / Enter.Paused (each Exit is TakeOverlay; Playing has no overlay).
 K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, K::Res<DeparturePhase> departure, OverlayRoots roots) {
-    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings());
+    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings(*overlay));
     return {};
 }
-K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettings> settings, OverlayRoots roots) {
+K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientView> sim, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
+    bindings.Set("note", overlay->note);
+    bindings.Set("has_note", !overlay->note.empty());
+    bindings.Set("no_note", overlay->note.empty());
+    bindings.Set("solo", overlay->solo);
+    ShowTimeLeft(*sim, bindings);
     bindings.Set("resume_label", std::string("続ける"));
-    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings->performanceOverlay));
     bindings.Set("evacuate_label", overlay->evacuate);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
 }
+// Paused: the round's time goes on being told (a multiplayer game does not wait).
+K::SystemResult ShowPauseTime(K::Res<ClientView> sim, K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) ShowTimeLeft(*sim, bindings.Get());
+    return {};
+}
 // GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
-K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState> leave, OverlayRoots roots) {
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<LeaveState> leave, OverlayRoots roots) {
     Ui::UiBindings bindings;
+    // Only a stage that takes the carried items keeps them of a player who leaves (LeaveByMenu writes nothing on another).
+    // A game joined again took them already, whatever stage its World plays until the Match answers.
+    const bool lost = origin->takesCarried || origin->resume.has_value();
+    bindings.Set("leave_words", std::string(lost ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"));
     bindings.Set("leave_status", leave->problem);
     PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
@@ -2233,7 +2258,7 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     // Set off and over while the page was already the loading screen (a Client that came back with no cutscene to
     // play): the departure's canvas instead.
     if (const Ui::UiRoot* root = pages.Get<Ui::UiRoot>(kOverlay); root != nullptr && root->canvas != LoadingCanvas(*phase)) {
-        PutOverlay(put, *overlay, std::string(LoadingCanvas(*phase)), LoadingBindings());
+        PutOverlay(put, *overlay, std::string(LoadingCanvas(*phase)), LoadingBindings(*overlay));
         return {};
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
@@ -2244,7 +2269,7 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
     const auto* progress = bindings->Find("progress");
-    if (progress == nullptr || std::get<double>(*progress) != share) bindings->Set("progress", share);
+    if (progress == nullptr || std::get<double>(*progress) != share) ShowProgress(share, bindings.Get());
     return {};
 }
 
@@ -2278,21 +2303,15 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<GamePag
     return {};
 }
 
-// The pause's switch of the performance overlay (pvp.pause_performance_overlay): the settings in force change at once and
-// are saved (a write that fails is in the game's log; the switch holds for this run). The settings page's switch
-// (pvp.performance_overlay) changes only what is chosen there, until it is applied.
-K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientSettings> settings, K::Res<SettingsFile> file,
-                                         K::Query<K::Write<Ui::UiBindings>> roots) {
+// The settings, from the pause (pvp.settings) and back to it. The page takes the pause's place on kOverlay.
+K::SystemResult OpenSettings(K::MessageReader<Ui::UiAction> actions, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action != "pvp.pause_performance_overlay") continue;
-        settings->performanceOverlay = !settings.Read().performanceOverlay;
-        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {
-            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
-        }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(action->root)) {
-            bindings->Set("performance_overlay", PerformanceOverlayLabel(settings.Read().performanceOverlay));
-        }
+        if (action->action == "pvp.settings") page->Request(GamePage::Settings);
     }
+    return {};
+}
+K::SystemResult LeaveSettings(K::Res<SettingsPage> settings, K::ResMut<GamePageRequest> page) {
+    if (settings->closing) page->Request(GamePage::Paused);
     return {};
 }
 
@@ -2313,24 +2332,36 @@ struct MerchantVisit final {
     static constexpr bool kInSummary = false;
     std::string merchant;
     std::size_t picked = 0;
+    std::optional<std::size_t> focusedRow;  // the row that had the focus last
     std::string result;
 };
+
+// The offers of a page of the shop, by the ids of the buttons over them (pvp_game.json: offers' max_items is their number).
+constexpr std::array<std::string_view, 3> kOfferRows{"offer_row_0", "offer_row_1", "offer_row_2"};
 
 // The merchant met (nullptr: its id is no installed merchant's, or no merchants were given).
 const Merchant* VisitedMerchant(const MerchantShop& shop, const MerchantVisit& visit) {
     return shop.merchants ? shop.merchants->Find(visit.merchant) : nullptr;
 }
 
-// The shop's rows: each offer's words, the picked one marked.
-Ui::UiList OfferRows(const Merchant* merchant, const std::size_t picked) {
+// The shop's rows: the page of offers the picked one is on, the picked one marked (nullptr: none).
+void ShowOffers(const Merchant* merchant, const std::size_t picked, Ui::UiBindings& bindings) {
+    const std::size_t count = merchant != nullptr ? merchant->offers.size() : 0;
+    const std::size_t page = picked / kOfferRows.size();
+    const std::size_t pages = PageCount(count, kOfferRows.size());
     Ui::UiList list;
-    if (merchant == nullptr) return list;
-    for (std::size_t i = 0; i < merchant->offers.size(); ++i) {
+    for (std::size_t row = 0; row < kOfferRows.size(); ++row) {
+        const std::size_t at = page * kOfferRows.size() + row;
+        bindings.Set(std::string(kOfferRows[row]), at < count);
+        if (at >= count) continue;
         Ui::UiListItem item;
-        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + merchant->offers[i].name;
+        item.fields["name"] = merchant->offers[at].name;
+        item.fields["picked"] = at == picked;
         list.items.push_back(std::move(item));
     }
-    return list;
+    bindings.Set("offers", std::move(list));
+    bindings.Set("offer_pages", std::to_string(page + 1) + " / " + std::to_string(pages));
+    bindings.Set("many_offer_pages", pages > 1);
 }
 
 // Where what was given went: each item, its count (a stack's) and the slots it went to.
@@ -2362,7 +2393,7 @@ K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<FocusCard> card
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
     const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);
     if (found == nullptr) return {};
-    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};
+    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};
     page->Request(GamePage::Talk);
     return {};
 }
@@ -2393,11 +2424,12 @@ K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clien
 // GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
 K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, OverlayRoots roots) {
     visit->picked = 0;
+    visit->focusedRow.reset();
     visit->result.clear();
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     Ui::UiBindings bindings;
     bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
-    bindings.Set("offers", OfferRows(merchant, 0));
+    ShowOffers(merchant, 0, bindings);
     bindings.Set("result", std::string(merchant != nullptr ? "" : "取引できるものはありません"));
     PutOverlay(roots, *overlay, "shop", std::move(bindings));
     return {};
@@ -2412,17 +2444,29 @@ std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines,
     return GivenText(rules, lines, offer, *given);
 }
 
-// Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
-// to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
+// Shop: a row clicked or focused (the arrows) picks its offer, ◀ / ▶ the first of another page, as in the lobby; 受け取る,
+// and Enter on a row, gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back to the talk;
+// Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
-                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn, K::Query<K::Write<Ui::UiBindings>> roots) {
+                            K::ResMut<GamePageRequest> page, K::ResMut<WornSave> worn,
+                            K::Query<K::Write<Ui::UiBindings>, K::Read<Ui::UiRootState>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
         return {};
     }
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    const Ui::UiRootState* shown = roots.Get<Ui::UiRootState>(kOverlay);
+    if (shown == nullptr) return {};
+    bool changed = false;
+    const std::optional<std::size_t> focusedRow = RowOf(*shown, kOfferRows, shown->focused);
+    if (focusedRow != visit.Read().focusedRow) {
+        MerchantVisit& v = visit.Get();
+        v.focusedRow = focusedRow;
+        if (focusedRow) v.picked = v.picked / kOfferRows.size() * kOfferRows.size() + *focusedRow;
+        changed = true;
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
         MerchantVisit& v = visit.Get();
@@ -2431,14 +2475,14 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             continue;
         }
         if (merchant == nullptr) continue;
-        const std::size_t count = merchant->offers.size();
-        if (id == "pvp.offer_prev") {
-            v.picked = (v.picked + count - 1) % count;
-        } else if (id == "pvp.offer_next") {
-            v.picked = (v.picked + 1) % count;
-        } else if (id == "pvp.offer" && origin->takesCarried) {
+        // A row clicked has taken the focus, which picked its offer above.
+        const bool take = id == "pvp.offer" || (id == "pvp.offer_row" && shown->activated && shown->activated == action->node);
+        if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
+            const std::size_t pages = PageCount(merchant->offers.size(), kOfferRows.size());
+            v.picked = Turned(v.picked / kOfferRows.size(), pages, id == "pvp.offer_next") * kOfferRows.size();
+        } else if (take && origin->takesCarried) {
             v.result = "ここでは受け取れません";
-        } else if (id == "pvp.offer") {
+        } else if (take) {
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
@@ -2447,10 +2491,12 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         } else {
             continue;
         }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
-            bindings->Set("offers", OfferRows(merchant, v.picked));
-            bindings->Set("result", v.result);
-        }
+        changed = true;
+    }
+    if (!changed) return {};
+    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
+        ShowOffers(merchant, visit.Read().picked, *bindings);
+        bindings->Set("result", visit.Read().result);
     }
     return {};
 }
@@ -2520,6 +2566,12 @@ void TakeControls(ClientExchange& exchange, K::World& world) {
     state.stale = !state.lastArrival || now - *state.lastArrival > StaleLimit(state);
 }
 
+// Whether the Frame World shows what the interaction key can use.
+void WantInteractables(const ClientExchange& exchange, K::World& world) {
+    const bool wanted = exchange.ShowsInteractables();
+    if (world.Resource<GatheredInteractables>()->wanted != wanted) world.ResourceMut<GatheredInteractables>()->wanted = wanted;
+}
+
 // The inventory page's ops, after those not sent yet (ClientItemRequests::asked).
 void TakeItemOps(ClientExchange& exchange, K::World& world) {
     std::vector<PW::ItemOp> ops = exchange.TakeItemOps();
@@ -2582,6 +2634,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.inventory = InventoryOf(world);
     snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
+    if (const auto* gathered = world.Resource<GatheredInteractables>()) snapshot.interactables = gathered->things;
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
         snapshot.wallsDigest = rules->wallsDigest;
@@ -2745,6 +2798,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         if (!shown->gone) shown->inventory = std::move(now);
     }
     ApplyCorpses(world, *snapshot);
+    if (auto* shown = world.ResourceMut<ShownInteractables>()) shown->things = snapshot->interactables;
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -2871,6 +2925,7 @@ void BuildSim(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
@@ -2914,6 +2969,7 @@ void BuildSolo(O::WorldSetup& setup) {
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
         TakeItemOps(*exchange, world);
+        WantInteractables(*exchange, world);
         TakeWornSave(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
@@ -3057,6 +3113,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     };
     r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
     r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
+    r.AddSystem<&ShowOutlines>(afterCameras("object_fps_pvp.ShowOutlines", {}));
     r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}}));
     r.AddSystem<&RevealUnderCover>(InUpdate(std::string(RevealUnderCoverSystem::kName), {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
@@ -3076,7 +3133,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", {SM::InState<GamePage, GamePage::Playing>()}));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", {SM::InState<GamePage, GamePage::Paused>()}));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", {SM::InState<GamePage, GamePage::Paused>()}));
-    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", {SM::InState<GamePage, GamePage::Paused>()}));
+    r.AddSystem<&OpenSettings>(inPage("object_fps_pvp.OpenSettings", {SM::InState<GamePage, GamePage::Paused>()}));
+    const K::ConditionRef inSettings = SM::InState<GamePage, GamePage::Settings>();
+    BuildPictureSettings(setup);
+    BuildSettingsPage(setup, SM::EnterScheduleName(GamePage::Settings), SM::ExitScheduleName(GamePage::Settings), inSettings);
+    r.AddSystem<&LeaveSettings>(inPage("object_fps_pvp.LeaveSettings", {inSettings}, {SettingsActionsSystem{}}));
+    r.AddSystem<&ShowPauseTime>(inPage("object_fps_pvp.ShowPauseTime", {SM::InState<GamePage, GamePage::Paused>()}));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
     r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
     // Not once the own player has set off (its departure closes the merchant's pages: DeparturePhase).
@@ -3090,10 +3152,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildSkyView(setup);
+    BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildWornSave(setup);
     BuildRoundPage(setup);
+    BuildDeveloperConsole(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
@@ -3110,12 +3174,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
-    if (played < options.content->game->scenes.size()) {
-        for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
-            origin.extraction = origin.extraction || object.kind == PW::kExtractsKind;
-        }
-    }
-    setup.Prepare([options, port, origin, change, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    origin.afterMulti = change.afterMulti;
+    origin.extraction = HasExtraction(*options.content->game, played);
+    const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
+    const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
+    const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
+    setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
         world.SetResource(ReturnedRound{change.round});
@@ -3202,7 +3266,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
-                                                       .nextDocument = std::string(solo ? SoloRoomDocument() : LobbyDocument()),
+                                                       .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
@@ -3228,6 +3292,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kFlash, R::Shape2d{});
         hudThing(kCrosshair, {0, 0, 1});
         world.Insert(kCrosshair, Crosshair());
+        // Under the rest of the HUD.
+        hudThing(kOutlines, {0, 0, 0.25F});
+        world.Insert(kOutlines, R::Shape2d{});
         hudThing(kHitDirection, {0, 0, 1});
         world.Insert(kHitDirection, R::Shape2d{});
         hudThing(kHitMarker, {0, 0, 1});
@@ -3253,7 +3320,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          solo ? "一時停止" : "メニュー（対戦は続いています）", solo ? SoloWayOut(origin) : "この対戦を離れる"});
+                                          solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
+                                          solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
+        PlaceSettingsPage(world, kOverlay, kHudCamera, true);
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3280,9 +3349,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
-        // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
+        // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
+        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
+        exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
             const EntryCarried& carried = *world.Resource<EntryCarried>();
@@ -3868,26 +3938,13 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // What a room can be made with: the installed team rules and expeditions (each with its first leg's arena). Not
-        // in the start screen: the content is loaded there.
-        const auto choices = [&options] {
-            const world::GameContent& game = *options.content->game;
-            RoomChoices made;
-            for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
-            for (const world::ExpeditionContent& expedition : game.expeditions) {
-                const world::ExpeditionContent::Leg& first = expedition.legs.front();
-                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[first.arena].id,
-                                                            game.rules.stages[first.stage].id, SoloTakesCarried(game, first.stage)});
-            }
-            made.soloTeamRules = game.rules.solo;
-            return made;
-        };
+        const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
         switch (screen.screen) {
-        case Screen::Menu: BuildMenu(setup, screen); break;
+        case Screen::Menu: BuildMenu(setup, screen, content->characters.Player()); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
-        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, choices()); break;
-        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
-        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, RoomChoicesOf(*content), content); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}, content); break;
         case Screen::SoloGame:
         case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
         case Screen::ResumeMatch: BuildResume(setup, screen, directory); break;
