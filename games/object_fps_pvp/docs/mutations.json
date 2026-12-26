@@ -5285,8 +5285,8 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "        if (shape.swing == 0.0F || std::abs(shape.swing) > std::numbers::pi_v<float>) throw",
-   "replace": "        if (shape.swing == 0.0F) throw",
+   "find": "{.range = {.min = -pi, .max = pi, .nonzero = true},",
+   "replace": "{.range = {.min = -pi, .nonzero = true},",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "<= pi', read: \\n"
@@ -5711,8 +5711,8 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/world/Targets.cpp",
-   "find": "if (points < 1 || points > kMaxTargetHealthPoints)",
-   "replace": "if (points > kMaxTargetHealthPoints)",
+   "find": "150, {.min = 1.0, .max = kMaxTargetHealthPoints},",
+   "replace": "150, {.max = kMaxTargetHealthPoints},",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: targets: a target's data*",
    "expect": "pvp-target-read"
@@ -22043,6 +22043,161 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hurt: the pause stays",
    "expect": "pvp\\-hurt\\-pause"
+  },
+  {
+   "id": "pvp-description-stale",
+   "what": "the committed description is not what the game writes now",
+   "guards": [
+    "tools-level-objects-declaration K-2"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"first_id\": 101",
+   "replace": "\"first_id\": 102",
+   "target": "gyo_object_fps_pvp-inspect",
+   "command": [
+    "{cmake}",
+    "-DINSPECT={build}/games/object_fps_pvp/bin/gyo_object_fps_pvp-inspect",
+    "-DCOMMITTED=games/object_fps_pvp/editor/description.json",
+    "-DBAKE={build}/content/object_fps_pvp/bake.json",
+    "-DWORK={build}/mutation-work/pvp-description",
+    "-P",
+    "tests/object_fps_pvp/inspect/DescriptionFileTests.cmake"
+   ],
+   "expect": "pvp\\-description\\-current"
+  },
+  {
+   "id": "pvp-describe-failure-unsaid",
+   "what": "describe ends with 0 when it could not write the file",
+   "guards": [
+    "tools-level-objects-declaration K-2"
+   ],
+   "file": "games/object_fps_pvp/src/inspect_main.cpp",
+   "find": "    if (!written) return Failed(path, written.error());\n",
+   "replace": "    (void)written;\n",
+   "target": "gyo_object_fps_pvp-inspect",
+   "command": [
+    "{cmake}",
+    "-DINSPECT={build}/games/object_fps_pvp/bin/gyo_object_fps_pvp-inspect",
+    "-DCOMMITTED=games/object_fps_pvp/editor/description.json",
+    "-DBAKE={build}/content/object_fps_pvp/bake.json",
+    "-DWORK={build}/mutation-work/pvp-description",
+    "-P",
+    "tests/object_fps_pvp/inspect/DescriptionFileTests.cmake"
+   ],
+   "expect": "pvp\\-describe\\-refused"
+  },
+  {
+   "id": "pvp-field-above-not-held",
+   "what": "a number the description says is above 0 is read at 0",
+   "guards": [
+    "tools-level-objects-declaration K-3"
+   ],
+   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
+   "find": "return range.above ? data::Positive(value, at) : data::Finite(value, at);",
+   "replace": "return data::Finite(value, at);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: what it says*",
+   "expect": "pvp\\-description\\-range"
+  },
+  {
+   "id": "pvp-field-max-excluded",
+   "what": "the greatest value the description says a field takes is refused",
+   "guards": [
+    "tools-level-objects-declaration K-3"
+   ],
+   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
+   "find": "value <= static_cast<Value>(*range.max)",
+   "replace": "value < static_cast<Value>(*range.max)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: what it says*",
+   "expect": "pvp\\-description\\-range"
+  },
+  {
+   "id": "pvp-field-text-unbounded",
+   "what": "a text longer than the description says is read",
+   "guards": [
+    "tools-level-objects-declaration K-3"
+   ],
+   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
+   "find": "if (text.size() > maxBytes) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: what it says*",
+   "expect": "pvp\\-description\\-range"
+  },
+  {
+   "id": "pvp-field-to-wrong-member",
+   "what": "a door's thickness is given its width: what the table read goes to the wrong member",
+   "guards": [
+    "tools-level-objects-declaration K-4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Doors.cpp",
+   "find": ".thickness = read.thickness,",
+   "replace": ".thickness = read.width,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene fields: each kind reads*",
+   "expect": "pvp\\-field\\-digest"
+  },
+  {
+   "id": "pvp-field-group-dropped",
+   "what": "a pickup point's respawn is read and not kept",
+   "guards": [
+    "tools-level-objects-declaration K-4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "    if (read.respawn) point.respawn = PickupRespawn{read.respawn->seconds};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene fields: each kind reads*",
+   "expect": "pvp\\-field\\-digest"
+  },
+  {
+   "id": "pvp-field-undigested-dropped",
+   "what": "a door's own reach, which its digest leaves out, is read and not kept",
+   "guards": [
+    "tools-level-objects-declaration K-4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Doors.cpp",
+   "find": "    if (read.reach) reach = InteractionReach{*read.reach};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene fields:*",
+   "expect": "pvp\\-field\\-picture"
+  },
+  {
+   "id": "pvp-description-word-missing",
+   "what": "a kind's name has no English",
+   "guards": [
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"en\": \"Door\"",
+   "replace": "\"en\": \"\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: every word*",
+   "expect": "pvp\\-description\\-words"
+  },
+  {
+   "id": "pvp-program-not-recorded",
+   "what": "a game's program is built and bake.json does not say where",
+   "guards": [
+    "tools-level-objects-declaration 3.4",
+    "asset 10"
+   ],
+   "file": "build/cmake/GyoGameProject.cmake",
+   "find": "    gyo_record_product_program(\"${GYO_GAME_ID}\" \"${role}\" \"${target}\")\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp-inspect",
+   "command": [
+    "{cmake}",
+    "-DINSPECT={build}/games/object_fps_pvp/bin/gyo_object_fps_pvp-inspect",
+    "-DCOMMITTED=games/object_fps_pvp/editor/description.json",
+    "-DBAKE={build}/content/object_fps_pvp/bake.json",
+    "-DWORK={build}/mutation-work/pvp-description",
+    "-P",
+    "tests/object_fps_pvp/inspect/DescriptionFileTests.cmake"
+   ],
+   "expect": "pvp\\-programs"
   }
  ]
 }
