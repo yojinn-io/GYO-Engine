@@ -13003,7 +13003,7 @@ struct CoopGame {
                                         });
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
-        REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+        setup->Shown();
         request = ReadBack(directory).entry->request;
     }
     K::World& Match() { return GameWorld(*setup->match); }
@@ -13144,7 +13144,11 @@ TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the s
 
 TEST_CASE("client: extraction: cooperation: the reconnection given up with nothing in the save: the lobby, nothing written") {
     TempDirectory directory;
-    CoopGame game(directory);
+    // Long between two attempts: the reconnection's page stays for the player to press on.
+    CoopGame game(directory, 0, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.reconnect.retry = 20.0;
+    });
     Setup& setup = *game.setup;
     game.Extract();
     const std::string before = game.File();

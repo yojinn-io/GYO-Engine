@@ -1356,7 +1356,7 @@ std::string AmmoText(const HeldView* held) {
 // cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
-                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules, K::Res<HandInState> handIn,
+                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
                                  K::Read<PW::ShotRecord>> players,
                         K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>, K::Read<PW::CharacterKindId>> victims,
@@ -1442,7 +1442,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         status = "Match に接続しています…";
     } else if (body == nullptr) {
         // Settled, the player is not joining any more: it waits for the others (the Waiting page says so).
-        if (!handIn->settled) status = "参加しています…";
+        if (!sim->outcome) status = "参加しています…";
     } else {
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
         if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);

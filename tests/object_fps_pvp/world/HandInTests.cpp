@@ -1303,7 +1303,7 @@ TEST_CASE("world: cooperation: the raid is over once no connected player is stil
     CHECK_MESSAGE((told.settled == 1 && told.connected == 2), "[pvp-extract-wait-count] " << told.settled << " / " << told.connected);
     session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
     REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-extract-wait-over]");
-    CHECK_MESSAGE(session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}, "[pvp-extract-wait-expects] the settled too");
+    CHECK_MESSAGE((session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}), "[pvp-extract-wait-expects] the settled too");
     REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1 && PlayersOf(session.Match(), 2) == 1; }), "[pvp-extract-wait-over]");
     CHECK_FALSE_MESSAGE((session.seats->Left(1) || session.seats->Left(2)), "[pvp-extract-wait-over] neither left the match");
 }

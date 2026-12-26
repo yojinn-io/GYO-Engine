@@ -339,7 +339,7 @@ struct ExpeditionProgress final {
     std::uint64_t moves = 0;
     // Each user's last settlement in an earlier World of the match (its CarriedOut may not have come: the connection ended
     // first), until the user hands another request in (SeatedPlayers::settledBefore).
-    std::map<std::uint64_t, CarriedOut> settled;
+    std::map<std::uint64_t, CarriedOut> settled{};
 };
 
 struct WorldOptions final {
