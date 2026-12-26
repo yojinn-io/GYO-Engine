@@ -119,7 +119,17 @@ name ending in `.ui_source.json`); the game's file is never written.
 - An element's own members, a canvas's own members and the declarations
   (design canvas, fonts, colours, actions, bindings) are set from their
   `gyo.ui` text and checked by the codec as they are set. A member that needs
-  a later `gyo.ui` version (a text field: 2) raises the document's version.
+  a later `gyo.ui` version (a text field: 2; `radius`, `border`, `slice` and
+  `show_value`: 9) raises the document's version.
+- Frames, round corners and nine-part images are written in that text too,
+  and drawn in the preview as the game draws them:
+
+  ```json
+  "radius": 8,
+  "border": { "width": 1, "color": { "color": "line" } }
+  ```
+
+  A click selects an element by its rect, its round corners included.
 - The codec checks the whole document again when it is saved.
 - Undo and redo: each change is one step, a drag is one step, the newest 256
   states are kept.
