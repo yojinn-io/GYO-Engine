@@ -5,6 +5,8 @@
     {"word": "level.in_air", "ja": "宙に浮いています", "en": "There is nothing under it"},
     {"word": "level.in_wall", "ja": "半分が壁の中です", "en": "Half of it is in a wall"},
     {"word": "level.off_map", "ja": "マップの外です", "en": "It is off the map"},
+    {"word": "level.snap", "ja": "{length} にそろえる", "en": "Snap to {length}"},
+    {"word": "level.draft_open", "ja": "下書きを開いています。ゲームにはまだ入っていません", "en": "This is a draft. The game does not have it yet"},
     {"word": "level.cannot", "ja": "できませんでした", "en": "That could not be done"},
     {"word": "level.not_there", "ja": "壁か地面の中には置けません", "en": "Nothing can be placed in a wall or in the ground"},
     {"word": "level.to_corner", "ja": "壁の角まで {length}", "en": "{length} to the corner"},
@@ -38,7 +40,7 @@
     {"word": "hint.release", "ja": "放す", "en": "Let go"},
     {"word": "hint.put", "ja": "ここに置く", "en": "put it here"},
     {"word": "hint.stop", "ja": "やめる", "en": "stop"},
-    {"word": "hint.freely", "ja": "0.5 m にそろえない", "en": "not on the 0.5 m grid"},
+    {"word": "hint.freely", "ja": "{length} にそろえない", "en": "do not snap to {length}"},
     {"word": "hint.fly", "ja": "飛ぶ", "en": "fly"},
     {"word": "hint.up_down", "ja": "下、上", "en": "down, up"},
     {"word": "hint.faster", "ja": "速く", "en": "faster"}

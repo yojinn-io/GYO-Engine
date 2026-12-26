@@ -5,6 +5,9 @@
 #include "TownMap.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <numbers>
 #include <sstream>
 #include <thread>
@@ -217,10 +220,15 @@ TEST_CASE("a draft taken up again does not go over what others changed in the fi
     CHECK(session.level.WhereKept() == KeptIn::Draft);
 }
 
+std::string AsideText(const Level& level) {
+    const auto kept = GYO::Engine::Json::Parse(ReadFile(level.AsidePath()));
+    REQUIRE(kept.has_value());
+    return std::string(*kept->Root().AsObject()->Find("text")->AsString());
+}
+
 TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
     const auto root = MakeTown("level-two-versions");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
-    const auto aside = [&] { return Need(workspace.Read(KeptKind::SetAside, kPath)); };
     std::string theirs = kScene;
     theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto refused = [](Session& session) {
@@ -236,11 +244,12 @@ TEST_CASE("another's version is not written over: one is chosen, and the other i
     CHECK(session.level.WhereKept() == KeptIn::Nowhere);
     const std::string mine = Need(session.level.Written()).text;
     const Level taken = Need(session.level.TakeTheirs());
-    CHECK(aside()->text == mine);
+    CHECK(AsideText(taken) == mine);
     CHECK(taken.WhereKept() == KeptIn::Draft);
     CHECK(Need(taken.Written()).text == theirs);
     REQUIRE(session.level.KeepMine().has_value());
-    CHECK(aside()->text == theirs);
+    CHECK(AsideText(session.level) == theirs);
+    const std::string first = session.level.AsidePath();
     CHECK(session.level.WhereKept() == KeptIn::Nowhere);
     CHECK(Save(session) == SaveState::Saved);
     CHECK(FileText(root) == mine);
@@ -257,10 +266,43 @@ TEST_CASE("another's version is not written over: one is chosen, and the other i
     CHECK(again.WhereKept() == KeptIn::File);
     CHECK(Open(root).level.WhereKept() == KeptIn::File); // the draft is gone
     REQUIRE(session.level.KeepMine().has_value());
-    CHECK(aside()->text == theirs);
+    CHECK(AsideText(session.level) == theirs);
+    CHECK(session.level.AsidePath() != first); // which is still there
+    CHECK_FALSE(ReadFile(first).empty());
     CHECK(Need(session.level.Add("chests", {{2, 1, 12}, 0.0})) == 810);
     CHECK(Save(session) == SaveState::Saved);
     CHECK(FileText(root).find("\"id\": 804") == std::string::npos);
+}
+
+TEST_CASE("when theirs cannot be read, mine is still the draft") {
+    const auto root = MakeTown("level-theirs-broken");
+    Session session = Open(root);
+    REQUIRE(session.level.Remove(804).has_value());
+    WriteFile(ContentFolder(root) / kPath, "<<<<<<<");
+    CHECK(Save(session) == SaveState::ChangedOutside);
+    CHECK_FALSE(session.level.TakeTheirs().has_value());
+    CHECK(session.level.WhereKept() == KeptIn::Draft);
+    WriteFile(ContentFolder(root) / kPath, kScene);
+    CHECK(Open(root).level.Objects().Find(804) == nullptr);
+}
+
+TEST_CASE("a check that ends after a later save has nothing to say") {
+    const auto root = MakeTown("level-late-check");
+    Session session = Open(root);
+    const auto answering = [](const std::string& detail) { return CheckAnswer{{kPath}, {{.path = kPath, .detail = detail}}}; };
+    const auto end = std::make_shared<std::atomic<bool>>(false);
+    session.ask = [=](const Candidate&) -> Result<CheckAnswer> {
+        while (!*end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return answering("before");
+    };
+    REQUIRE(Need(Operations().CallText(session, op::kCheck, "{}")).has_value());
+    REQUIRE(session.level.Remove(804).has_value());
+    session.ask = [=](const Candidate&) -> Result<CheckAnswer> { return answering("after"); };
+    CHECK(Save(session) == SaveState::Draft);
+    *end = true;
+    while (session.Waiting()) session.Poll(Session::Clock::now());
+    CHECK_FALSE(session.answer.has_value());
+    CHECK(session.checked == session.level.StepNumber());
 }
 
 TEST_CASE("any run of changes goes all the way back, and forward again") {

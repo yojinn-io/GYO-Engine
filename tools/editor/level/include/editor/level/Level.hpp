@@ -86,12 +86,15 @@ public:
     // How it ended, once.
     [[nodiscard]] std::optional<Result<SaveOutcome>> PollSave(PendingSave::Clock::time_point now);
 
+    // Whether the game's file is another than the one this was made from.
+    [[nodiscard]] bool ChangedOutside() const;
     // After a save that found another's version, a draft or the file. The one not chosen is set aside, at AsidePath.
     // The next save goes over theirs.
     [[nodiscard]] Result<void> KeepMine();
     // The map as they have it, with no steps back.
     [[nodiscard]] Result<Level> TakeTheirs() const;
-    [[nodiscard]] std::string AsidePath() const { return workspace_.PathOf(KeptKind::SetAside, *map_.scene); }
+    // Empty before there was one.
+    [[nodiscard]] const std::string& AsidePath() const noexcept { return aside_; }
 
 private:
     struct Taken final {
@@ -109,6 +112,8 @@ private:
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data) const;
     [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
+    // Beside those set aside before; where it is.
+    [[nodiscard]] Result<std::string> SetAside(const Kept& kept) const;
     // Another's draft where this map's would go.
     [[nodiscard]] std::optional<Kept> TheirDraft() const;
     void Replace(std::uint64_t id, std::shared_ptr<const SceneObject> object);
@@ -126,6 +131,7 @@ private:
         FileVersion version;
     };
     std::optional<Drafted> draft_;
+    std::string aside_;
     std::optional<Taken> saving_;
 };
 

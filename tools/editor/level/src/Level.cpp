@@ -48,18 +48,6 @@ std::string TextOfAngle(const double angle) {
     return text;
 }
 
-const Field* FieldAt(const Kind& kind, const std::string_view path) {
-    const std::vector<Field>* fields = &kind.fields;
-    for (std::string_view rest = path;;) {
-        const std::size_t dot = rest.find('.');
-        const auto field = std::ranges::find(*fields, rest.substr(0, dot), &Field::name);
-        if (field == fields->end()) return nullptr;
-        if (dot == std::string_view::npos) return &*field;
-        fields = &field->fields;
-        rest.remove_prefix(dot + 1);
-    }
-}
-
 Error UnknownOne(std::string message, std::string detail) {
     return Error::Make(ErrorCode::Unknown, std::move(message), std::move(detail));
 }
@@ -251,7 +239,7 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     if (!object) return Base::Err(object.error());
     const Kind* kind = project_->description.FindKind((*object)->Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", (*object)->Kind()));
-    const Field* known = FieldAt(*kind, field);
+    const Field* known = kind->FindField(field);
     if (known == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
     if (known->type == FieldType::Raw) return Base::Err(UnknownOne("the editor does not know what the field holds", std::string(field)));
     const auto given = Json::Parse(value);
@@ -361,9 +349,22 @@ std::optional<Kept> Level::TheirDraft() const {
     return **draft;
 }
 
+bool Level::ChangedOutside() const {
+    const auto there = VersionOfFile(project_->PathOf(*map_.scene));
+    return there && *there != base_;
+}
+
+Result<std::string> Level::SetAside(const Kept& kept) const {
+    const std::string name = *map_.scene + "." + std::to_string(*VersionOf(kept.text));
+    if (auto done = workspace_.Keep(KeptKind::SetAside, name, kept); !done) return Base::Err(std::move(done).error());
+    return workspace_.PathOf(KeptKind::SetAside, name);
+}
+
 Result<void> Level::KeepMine() {
     if (const auto theirs = TheirDraft()) {
-        if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, *theirs); !kept) return kept;
+        auto aside = SetAside(*theirs);
+        if (!aside) return Base::Err(std::move(aside).error());
+        aside_ = std::move(*aside);
         draft_ = Drafted{0, VersionOf(theirs->text)}; // of no step here
         return {};
     }
@@ -372,7 +373,9 @@ Result<void> Level::KeepMine() {
     const FileVersion version = *theirs ? VersionOf(**theirs) : FileVersion{};
     if (version == base_) return {};
     if (*theirs) {
-        if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, {**theirs, version}); !kept) return kept;
+        auto aside = SetAside({**theirs, version});
+        if (!aside) return Base::Err(std::move(aside).error());
+        aside_ = std::move(*aside);
         // The ids they gave are used, also when what has them goes.
         if (const auto file = SceneFile::Read(**theirs)) file_.UseMarksOf(*file);
     }
@@ -383,11 +386,18 @@ Result<void> Level::KeepMine() {
 Result<Level> Level::TakeTheirs() const {
     const auto mine = Written();
     if (!mine) return Base::Err(mine.error());
-    if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, {mine->text, base_}); !kept) return Base::Err(std::move(kept).error());
+    auto aside = SetAside({mine->text, base_});
+    if (!aside) return Base::Err(std::move(aside).error());
     if (!TheirDraft()) {
+        // Mine is the draft until there is one to take.
+        const auto text = ReadText(project_->PathOf(*map_.scene));
+        if (!text) return Base::Err(text.error());
+        if (const auto file = SceneFile::Read(*text); !file) return Base::Err(file.error());
         if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
     }
-    return Open(project_, workspace_, map_.id, solid_);
+    auto theirs = Open(project_, workspace_, map_.id, solid_);
+    if (theirs) theirs->aside_ = std::move(*aside);
+    return theirs;
 }
 
 } // namespace editor::level

@@ -91,8 +91,8 @@ std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
 
 bool Solid::Fits(const ObjectBox& box) const {
     if (floor_ && box.center.y - box.half.y < *floor_ - kTouch) return false;
-    const Math::Vec3 right{std::cos(box.yaw), 0, -std::sin(box.yaw)};
-    const Math::Vec3 forward{std::sin(box.yaw), 0, std::cos(box.yaw)};
+    const Math::Vec3 right = box.Right();
+    const Math::Vec3 forward = box.Forward();
     const std::array axes{Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}, right, forward};
     // Two boxes are in each other when no axis of either separates them.
     return std::ranges::none_of(boxes_, [&](const Math::Aabb& other) {
@@ -166,7 +166,7 @@ Placement Solid::Settle(const Kind& kind, const Json::ObjectView& data, const Th
 }
 
 std::optional<float> Solid::ToCorner(const ObjectBox& box) const {
-    const Math::Vec3 right{std::cos(box.yaw), 0, -std::sin(box.yaw)};
+    const Math::Vec3 right = box.Right();
     std::optional<float> nearest;
     for (const float side : {1.0F, -1.0F}) {
         const auto wall = SolidAt({box.center, right * side});

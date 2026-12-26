@@ -5,6 +5,7 @@
 
 #include "engine/shell/OperationTable.hpp"
 
+#include <array>
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
@@ -26,6 +27,16 @@ inline constexpr std::string_view kCheck = "project.check";
 inline constexpr std::string_view kSave = "project.save";
 } // namespace op
 
+// Their parameters.
+namespace arg {
+inline constexpr std::string_view kId = "id";
+inline constexpr std::string_view kKind = "kind";
+inline constexpr std::string_view kField = "field";
+inline constexpr std::string_view kValue = "value";
+inline constexpr std::string_view kYaw = "yaw";
+inline constexpr std::array<std::string_view, 3> kAt{"x", "y", "z"};
+} // namespace arg
+
 // A map and what is asked of the game about it. A check and a save end later than their operations: Poll takes how.
 struct Session final {
     using Clock = PendingSave::Clock;
@@ -38,6 +49,8 @@ struct Session final {
     // What the game last answered to a check, an error when it did not; about the step of that number.
     std::optional<Result<CheckAnswer>> answer{};
     std::uint64_t checked = 0;
+    // The step the save took.
+    std::uint64_t saving = 0;
     // How the last save ended.
     std::optional<Result<SaveOutcome>> saved{};
 

@@ -152,10 +152,12 @@ void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
 
 void EditorWindow::UseKeys() {
     const ImGuiIO& io = ImGui::GetIO();
-    if (!map_ || !(io.KeyCtrl || io.KeySuper) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+    // Not of a map one does not see.
+    if (!map_ || refused_ || !(io.KeyCtrl || io.KeySuper)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_S)) map_->Save();
-    if (io.WantTextInput) return; // the text's own
+    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return; // the text's own
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return; // it has hold of something
     if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z))) map_->Redo();
     else if (pressed(ImGuiKey_Z)) map_->Undo();
 }
@@ -291,7 +293,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
             ImGui::EndDisabled();
             return pressed;
         };
-        if (button("window.undo", map_->Document().CanUndo())) map_->Undo();
+        if (button("window.undo", map_->CanUndo())) map_->Undo();
         if (button("window.redo", map_->Document().CanRedo())) map_->Redo();
         // A draft may have become what the game takes, by a change to another file.
         if (button("window.save", kept != level::KeptIn::File && !map_->Saving())) map_->Save();

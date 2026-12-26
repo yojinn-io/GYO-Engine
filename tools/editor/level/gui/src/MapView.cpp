@@ -232,8 +232,17 @@ void MapView::DrawTools(const Gui::Speech& speech, const Solid& walls) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+    ImGui::SetCursorScreenPos({corner_.x + kMargin, corner_.y + kMargin});
+    const auto name = [&](const double step) { return speech("level.snap", {{"length", Gui::Metres(step)}}); };
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize(name(0.25).c_str()).x + 2 * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
+    if (ImGui::BeginCombo("##snap", name(step_).c_str())) {
+        for (const double step : {0.1, 0.25, 0.5, 1.0}) {
+            if (ImGui::Selectable(name(step).c_str(), step == step_)) step_ = step;
+        }
+        ImGui::EndCombo();
+    }
     if (player_) {
-        ImGui::SetCursorScreenPos({corner_.x + kMargin, corner_.y + kMargin});
+        ImGui::SameLine();
         if (ImGui::Button((speech("level.person_here", {{"height", Gui::Metres(player_->height)}}) + "###person").c_str())) StandPerson(walls);
     }
 }

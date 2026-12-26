@@ -36,8 +36,6 @@ constexpr float kUnderFoot = 34.0F; // the plate of the held one, in pixels
 constexpr R::Color8 kArrowColor{250, 250, 250, 255};
 constexpr R::Color8 kNoColor{160, 160, 160, 255};
 constexpr R::Color8 kRefusedColor{225, 60, 50, 255};
-// The size of the map's blocks, which things are put by.
-constexpr double kStep = 0.5;
 // How long nothing changes before the game is asked, in seconds.
 constexpr float kStill = 1.0F;
 
@@ -75,6 +73,10 @@ LevelWindow::LevelWindow(Session session, MapView view) : session_(std::move(ses
         const auto sample = Document().NewOne(kind.kind, {});
         tray_.push_back({WhyNoNew(kind, Document().Game().lists), sample ? ColorOf(kind, (*sample)->Data()) : kNoColor});
     }
+    if (Document().WhereKept() == KeptIn::Draft) {
+        if (Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
+        else notice_ = Notice{{"level.draft_open", {}}, {}};
+    }
     Refresh();
 }
 
@@ -99,6 +101,10 @@ void LevelWindow::Choose(const std::optional<std::uint64_t> id) {
 
 void LevelWindow::AimAtChosen() {
     if (const auto box = ChosenBox()) view_.Aim(*box);
+}
+
+bool LevelWindow::IsHere(const Problem& problem) const {
+    return problem.object && (problem.path.empty() || problem.path == *Document().Map().scene);
 }
 
 const Kind* LevelWindow::KindOf(const SceneObject& object) const {
@@ -162,25 +168,29 @@ void LevelWindow::AskGame() {
 }
 
 void LevelWindow::Heard() {
-    const auto heard = [&](Problems problems, std::optional<Phrase> unheard) {
-        games_ = std::move(problems);
-        unheard_ = std::move(unheard);
+    const auto heard = [&](const Result<CheckAnswer>& answer) {
+        games_ = answer ? answer->problems : Problems{};
+        unheard_.reset();
+        if (!answer) unheard_ = Phrase{answer.error().code == ErrorCode::NotBuilt ? "check.not_built" : "check.no_answer", {}};
+        else if (!answer->Checked(*Document().Map().scene)) unheard_ = Phrase{"check.not_reached", {}};
         checked_ = false;
     };
-    if (const auto answer = std::exchange(session_.answer, std::nullopt)) {
-        if (!*answer) heard({}, Phrase{answer->error().code == ErrorCode::NotBuilt ? "check.not_built" : "check.no_answer", {}});
-        else if ((*answer)->Checked(*Document().Map().scene)) heard((*answer)->problems, std::nullopt);
-        else heard((*answer)->problems, Phrase{"check.not_reached", {}});
+    if (const auto answer = std::exchange(session_.answer, std::nullopt)) heard(*answer);
+    const auto saved = std::exchange(session_.saved, std::nullopt);
+    if (!saved) return;
+    const bool again = std::exchange(saveAgain_, false);
+    if (!*saved) {
+        notice_ = Notice{{"save.failed", {}}, Base::Describe(saved->error())};
+        return;
     }
-    if (const auto saved = std::exchange(session_.saved, std::nullopt)) {
-        if (!*saved) {
-            notice_ = Notice{{"save.failed", {}}, Base::Describe(saved->error())};
-            return;
-        }
-        heard((*saved)->problems, (*saved)->state == SaveState::Saved ? std::nullopt : unheard_);
-        notice_ = Notice{(*saved)->why, {}, (*saved)->state == SaveState::Saved};
-        twoVersions_ = (*saved)->state == SaveState::ChangedOutside;
+    const SaveOutcome& outcome = **saved;
+    if (outcome.answer) heard(*outcome.answer);
+    if (outcome.state == SaveState::ChangedOutside) {
+        twoVersions_ = outcome.why;
+        return;
     }
+    notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
+    if (again) Save();
 }
 
 std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, const std::function<void(Json::Writer&)>& arguments) {
@@ -191,15 +201,19 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
     const auto called = Operations().CallText(session_, operation, *text);
     GYO_ASSERT(called.has_value()); // this program's own call
     if (!*called) {
-        const Error& error = called->error();
-        twoVersions_ = error.code == ErrorCode::ChangedOutside;
-        notice_ = twoVersions_ ? Notice{{"save.other_draft", {}}, {}} : Notice{{"level.cannot", {}}, Base::Describe(error)};
+        if (called->error().code == ErrorCode::ChangedOutside) twoVersions_ = Phrase{"save.other_draft", {}};
+        else Refused(called->error());
         return std::nullopt;
     }
     if (operation != op::kCheck) notice_.reset();
+    if (operation != op::kCheck && operation != op::kSave) aside_.reset();
     const auto data = (*called)->data.empty() ? std::nullopt : std::optional(Json::Parse((*called)->data));
     const auto id = data && *data ? (*data)->Root().AsObject()->Find("id") : std::nullopt;
     return id && id->AsUint64() ? std::optional(*id->AsUint64()) : std::nullopt;
+}
+
+void LevelWindow::Refused(const Error& error) {
+    notice_ = Notice{{"level.cannot", {}}, Base::Describe(error)};
 }
 
 void LevelWindow::Undo() {
@@ -216,13 +230,13 @@ void LevelWindow::Redo() {
 
 void LevelWindow::Save() {
     EndEdit(); // what is typed so far is saved as well
-    if (Saving()) return;
-    Do(op::kSave);
-    session_.checked = Document().StepNumber();
+    twoVersions_.reset();
+    saveAgain_ = Saving(); // what was changed since is in none that goes on
+    if (!saveAgain_) Do(op::kSave);
 }
 
 void LevelWindow::Remove() {
-    if (chosen_) Do(op::kRemove, [&](Json::Writer& writer) { writer.Key("id"); writer.Uint(*chosen_); });
+    if (chosen_) Do(op::kRemove, [&](Json::Writer& writer) { writer.Key(arg::kId); writer.Uint(*chosen_); });
 }
 
 void LevelWindow::EndEdit() {
@@ -231,7 +245,6 @@ void LevelWindow::EndEdit() {
 
 void LevelWindow::ChooseVersion(const bool mine) {
     EndEdit();
-    twoVersions_ = false;
     Result<void> chosen;
     if (mine) {
         chosen = session_.level.KeepMine();
@@ -242,8 +255,14 @@ void LevelWindow::ChooseVersion(const bool mine) {
     } else {
         chosen = Base::Err(std::move(theirs).error());
     }
-    notice_ = chosen ? Notice{{"save.aside", {{"file", Document().AsidePath()}}}, {}, true} : Notice{{"save.failed", {}}, Base::Describe(chosen.error())};
-    if (chosen && mine) Save();
+    if (!chosen) {
+        notice_ = Notice{{"save.failed", {}}, Base::Describe(chosen.error())};
+        return;
+    }
+    notice_.reset();
+    twoVersions_.reset();
+    if (!Document().AsidePath().empty()) aside_ = Phrase{"save.aside", {{"file", Document().AsidePath()}}};
+    if (mine) Save();
 }
 
 // ---- the picture
@@ -286,13 +305,14 @@ void LevelWindow::UseKeys() {
     if (pressed(ImGuiKey_Escape)) {
         if (hand_) {
             hand_.reset();
-            pressed_.reset();
             thingsChanged_ = true;
         } else {
             Choose(std::nullopt);
         }
+        pressed_.reset();
     }
-    if (hand_ || view_.Held() != MapView::Hold::None || io.KeyCtrl || io.KeySuper) return;
+    // What the mouse has hold of stays until it is let go.
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || view_.Held() != MapView::Hold::None || io.KeyCtrl || io.KeySuper) return;
     if (pressed(ImGuiKey_F)) AimAtChosen();
     if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) Remove();
 }
@@ -306,7 +326,7 @@ void LevelWindow::UseMouse(const MapView::Seen& seen) {
     if (pressed_ && !hand_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) TakeHold();
     if (hand_) {
         const auto before = hand_->Shown();
-        if (ray) hand_->Follow(Document(), *ray, view_.Cut(), io.KeyCtrl || io.KeySuper ? 0 : kStep);
+        if (ray) hand_->Follow(Document(), *ray, view_.Cut(), io.KeyCtrl || io.KeySuper ? 0 : view_.Step());
         else hand_->Leave();
         thingsChanged_ |= hand_->Shown() != before;
     }
@@ -322,13 +342,19 @@ void LevelWindow::TakeHold() {
     const bool isChosen = chosen_ && std::ranges::find(pressed_->things, *chosen_) != pressed_->things.end();
     const std::uint64_t id = isChosen ? *chosen_ : pressed_->things.front();
     Choose(id);
+    const auto box = ChosenBox();
+    if (!box) return;
     const auto object = Document().Objects().Find(id);
     const auto place = PlaceOf(*KindOf(*object), object->Data());
-    const auto t = DistanceTo(*BoxOf(*object), pressed_->ray);
+    const auto t = DistanceTo(*box, pressed_->ray);
     if (!place || !t) return;
     const Math::Vec3 at{static_cast<float>(place->at[0]), static_cast<float>(place->at[1]), static_cast<float>(place->at[2])};
     auto thing = pressed_->copies ? Document().CopyOf(id) : Result<std::shared_ptr<const SceneObject>>(object);
-    if (!thing) return;
+    if (!thing) {
+        Refused(thing.error());
+        pressed_.reset();
+        return;
+    }
     hand_.emplace(pressed_->copies ? Hand::Does::Copy : Hand::Does::Move, std::move(*thing), id, Math::PointAt(pressed_->ray, *t) - at);
 }
 
@@ -341,16 +367,15 @@ void LevelWindow::LetGo() {
         return;
     }
     const auto id = Do(hand.What() == Hand::Does::Add ? op::kAdd : hand.What() == Hand::Does::Copy ? op::kCopy : op::kMove, [&](Json::Writer& writer) {
-        writer.Key(hand.What() == Hand::Does::Add ? "kind" : "id");
+        writer.Key(hand.What() == Hand::Does::Add ? arg::kKind : arg::kId);
         if (hand.What() == Hand::Does::Add) writer.String(hand.Kind());
         else writer.Uint(hand.From());
-        constexpr std::array kAxes{"x", "y", "z"};
-        for (std::size_t axis = 0; axis < kAxes.size(); ++axis) {
-            writer.Key(kAxes[axis]);
+        for (std::size_t axis = 0; axis < arg::kAt.size(); ++axis) {
+            writer.Key(arg::kAt[axis]);
             writer.Double(hand.Place().at[axis]);
         }
         if (hand.Place().yaw) {
-            writer.Key("yaw");
+            writer.Key(arg::kYaw);
             writer.Double(*hand.Place().yaw);
         }
     });
@@ -457,18 +482,21 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
 }
 
 void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
-    if (!notice_) return;
+    if (!notice_ && !twoVersions_ && !aside_) return;
     constexpr float kFromTop = 58; // under the button that puts the person
     constexpr float kWidest = 560;
-    const std::string says = speech(notice_->words.word, notice_->words.values);
     const float width = std::min(kWidest, seen.size.x / 2);
     ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + kFromTop});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
     if (ImGui::BeginChild("notice", {width, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
-        Gui::ColoredWrapped(notice_->isGood ? color::kGreen : color::kWarning, says);
-        if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
+        if (notice_) {
+            Gui::ColoredWrapped(notice_->isGood ? color::kGreen : color::kWarning, speech(notice_->words.word, notice_->words.values));
+            if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
+        }
+        if (aside_) Gui::ColoredWrapped(color::kMuted, speech(aside_->word, aside_->values));
         if (twoVersions_) {
+            Gui::ColoredWrapped(color::kWarning, speech(twoVersions_->word, twoVersions_->values));
             std::optional<bool> mine;
             if (ImGui::Button((speech("save.keep_mine") + "###mine").c_str())) mine = true;
             ImGui::SameLine();
@@ -510,7 +538,9 @@ void LevelWindow::DrawTray(const Gui::Speech& speech) {
         if (why && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why->Message(speech.words, speech.language).c_str());
         if (!isTaken) continue;
         trayPressed_ = false;
-        if (auto made = Document().NewOne(kind.kind, {})) hand_.emplace(Hand::Does::Add, std::move(*made), 0, Math::Vec3{});
+        auto made = Document().NewOne(kind.kind, {});
+        if (made) hand_.emplace(Hand::Does::Add, std::move(*made), 0, Math::Vec3{});
+        else Refused(made.error());
     }
     ImGui::PopStyleVar(2);
 }
@@ -566,7 +596,7 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
         return;
     }
     Problems own;
-    std::ranges::copy_if(problems_, std::back_inserter(own), [&](const Problem& problem) { return problem.object == chosen_; });
+    std::ranges::copy_if(problems_, std::back_inserter(own), [&](const Problem& problem) { return IsHere(problem) && problem.object == chosen_; });
     // What is wrong with all of it; with a field, it is at the field.
     for (const Problem& problem : own) {
         if (problem.member.empty()) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
@@ -577,17 +607,18 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     static const std::vector<Field> kNoFields;
     ImGui::PushID(std::to_string(object->Id()).c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {kind != nullptr ? kind->fields : kNoFields, object->Data(),
-                                                           saved ? std::optional(saved->Data()) : std::nullopt, own, Document().Game().lists});
+                                                           saved ? std::optional(saved->Data()) : std::nullopt, own, Document().Game().lists,
+                                                           std::exchange(revealField_, {})});
     ImGui::PopID();
     if (edits.goesOn && !editing_) session_.level.BeginDrag();
     editing_ |= edits.goesOn;
     for (const auto& [member, value] : edits.made) {
         Do(op::kSet, [&](Json::Writer& writer) {
-            writer.Key("id");
+            writer.Key(arg::kId);
             writer.Uint(object->Id());
-            writer.Key("field");
+            writer.Key(arg::kField);
             writer.String(member);
-            writer.Key("value");
+            writer.Key(arg::kValue);
             writer.String(value);
         });
     }
@@ -599,10 +630,10 @@ void LevelWindow::DrawProblems(const Gui::Speech& speech) {
     if (problems_.empty()) Gui::Colored(color::kMuted, speech("window.no_problems"));
     for (std::size_t i = 0; i < problems_.size(); ++i) {
         const Problem& problem = problems_[i];
-        const auto object = problem.object ? Document().Objects().Find(*problem.object) : nullptr;
-        std::string line = object ? NameOf(speech, *object) : problem.path;
+        const auto object = IsHere(problem) ? Document().Objects().Find(*problem.object) : nullptr;
+        std::string line = object ? NameOf(speech, *object) : problem.path + (problem.object ? " " + std::to_string(*problem.object) : "");
         const Kind* kind = object ? KindOf(*object) : nullptr;
-        const Field* field = kind != nullptr ? kind->FindField(problem.member.substr(0, problem.member.find('.'))) : nullptr;
+        const Field* field = kind != nullptr ? kind->FindField(problem.member) : nullptr;
         if (!problem.member.empty()) line += "  " + (field != nullptr ? speech(field->label) : problem.member);
         line += "  " + problem.Message(speech.words, speech.language);
         ImGui::PushStyleColor(ImGuiCol_Text, Gui::ColorOf(problem.severity));
@@ -612,13 +643,14 @@ void LevelWindow::DrawProblems(const Gui::Speech& speech) {
         if (!goes || !object) continue;
         Choose(object->Id());
         AimAtChosen();
+        revealField_ = problem.member;
     }
 }
 
 void LevelWindow::DrawHints(const Gui::Speech& speech) const {
     if (hand_) {
         Gui::KeyHint(speech("hint.release"), speech(!hand_->Shown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
-        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely"));
+        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", Gui::Metres(view_.Step())}}));
         Gui::KeyHint("Esc", speech("hint.stop"));
         return;
     }

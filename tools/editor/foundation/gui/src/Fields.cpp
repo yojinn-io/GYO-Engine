@@ -22,6 +22,8 @@ namespace Json = GYO::Engine::Json;
 // Where the values begin, in parts of the pane's width.
 constexpr float kValuesAt = 0.38F;
 constexpr float kGroupIndent = 16;
+// How small a side is dragged, in metres.
+constexpr double kSmallest = 0.01;
 // What a pixel of dragging changes.
 constexpr float kMetresPerPixel = 0.05F;
 constexpr float kDegreesPerPixel = 1;
@@ -81,6 +83,13 @@ public:
 private:
     using Value = std::optional<Json::Value>;
 
+    // A number of another writing is no other number.
+    static bool SameNumbers(const Json::Value& one, const Json::Value& other) {
+        if (one.AsDouble() && other.AsDouble()) return *one.AsDouble() == *other.AsDouble();
+        const auto three = detail::ThreeNumbers(one);
+        return three && three == detail::ThreeNumbers(other);
+    }
+
     static void Label(const ImU32 color, const std::string_view label, const std::string& help) {
         ImGui::AlignTextToFramePadding();
         ColoredWrapped(color, label);
@@ -100,18 +109,19 @@ private:
         const bool isGroup = field.type == FieldType::Group && value && value->AsObject();
         const std::string now = value ? detail::TextOf(*value) : "null";
         const std::string before = saved ? detail::TextOf(*saved) : "null";
-        const bool isChanged = shown_.saved && now != before;
+        const bool isChanged = shown_.saved && now != before && !(value && saved && SameNumbers(*value, *saved));
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         Label(isChanged ? color::kInk : color::kMuted, speech_(field.label), speech_(field.help));
         // At the right end: back to the file's value, or to none.
         std::vector<std::pair<const char*, const std::string*>> back;
         static const std::string kNone = "null";
-        if (isChanged && !isGroup) back.emplace_back("field.back", &before);
+        if (isChanged && !isGroup && (saved || !field.optional)) back.emplace_back("field.back", &before);
         if (field.optional && value) back.emplace_back("field.take_out", &kNone);
         float wide = 0;
         for (const auto& [word, to] : back) {
             wide += ImGui::CalcTextSize(speech_(word).c_str()).x + 2 * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemInnerSpacing.x;
         }
+        if (!shown_.reveal.empty() && path == shown_.reveal) ImGui::SetScrollHereY();
         const bool isThree = value && (field.type == FieldType::Position || field.type == FieldType::Size) && detail::ThreeNumbers(*value);
         const auto drawBack = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -169,8 +179,13 @@ private:
     }
 
     void Three_(const Field& field, const Json::Value& value, const std::string& path) {
-        std::array<double, 3> three = *detail::ThreeNumbers(value);
         const bool isPlace = field.type == FieldType::Position;
+        const std::array<double, 3> three = *detail::ThreeNumbers(value);
+        // What is not changed stays as it is written.
+        std::vector<std::string> written;
+        for (const Json::Value one : *value.AsArray()) written.push_back(detail::TextOf(one));
+        Field bounds;
+        if (!isPlace) bounds.min = kSmallest;
         const std::array names{std::string(isPlace ? "X" : speech_("field.wide")), speech_("field.high"), std::string(isPlace ? "Z" : speech_("field.deep"))};
         const float between = ImGui::GetStyle().ItemInnerSpacing.x;
         const float width = (ImGui::GetContentRegionAvail().x - 2 * between) / 3;
@@ -178,11 +193,11 @@ private:
         for (std::size_t i = 0; i < three.size(); ++i) {
             if (i > 0) ImGui::SameLine(0, between);
             ImGui::SetNextItemWidth(width);
-            const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], {}, kNumber, Format(names[i], kNumber, {}), kMetresPerPixel, 1);
-            if (number) three[i] = *number;
+            const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], bounds, kNumber, Format(names[i], kNumber, {}), kMetresPerPixel, 1);
+            if (number) written[i] = Digits(*number);
             changed |= number.has_value();
         }
-        if (changed) Change(path, "[" + Digits(three[0]) + "," + Digits(three[1]) + "," + Digits(three[2]) + "]");
+        if (changed) Change(path, "[" + written[0] + "," + written[1] + "," + written[2] + "]");
     }
 
     void Choices(const std::string& now, const std::string& path, const std::vector<std::pair<std::string, std::string>>& choices) {

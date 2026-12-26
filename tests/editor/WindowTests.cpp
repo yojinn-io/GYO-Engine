@@ -195,9 +195,11 @@ public:
     }
     void MoveOver(const Widget& widget) {
         const ImRect place = PartOf(widget).Rect();
-        for (const float across : {0.25F, 0.75F, 0.5F, 0.9F}) {
+        std::vector<float> across{0.25F, 0.75F, 0.5F, 0.9F};
+        for (float x = place.GetWidth(); x > 0; x -= 24) across.push_back(x / place.GetWidth()); // a small one
+        for (const float x : across) {
             for (float down = place.Min.y + 4; down < place.Max.y; down += 8) {
-                at_ = {place.Min.x + place.GetWidth() * across, down};
+                at_ = {place.Min.x + place.GetWidth() * x, down};
                 Send(I::CursorMoved{at_});
                 if (context->HoveredId == IdOf(widget)) return;
             }
@@ -787,6 +789,14 @@ TEST_CASE("a thing dragged from the tray is put where it is let go, on the grid 
     user.Release(MouseButton::Left);
     CHECK(Says("壁か地面の中には置けません"));
     CHECK(count() == 5);
+    // On another grid.
+    user.Activate({"view", "##snap"});
+    user.Activate({"##Combo_00", "1 m にそろえる"});
+    take("extracts");
+    user.MoveTo(Math::Vec3{3.45F, 1, 10.6F});
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 806).at == Three{3, 1, 11});
+    user.Command(KeyCode::Z);
     // Nor when it is let go outside of the view, or after Escape.
     take("extracts");
     user.MoveTo(Math::Vec3{3, 1, 11});
@@ -853,6 +863,26 @@ TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of
     CHECK(PlaceOf(user, 805).at == Three{4, 1, 12});
 }
 
+TEST_CASE("while the mouse has hold of a thing, the keys do not take it away") {
+    const auto root = MakeTown("window-hold-keys");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.Map().Choose(803);
+    user.Tap(KeyCode::Delete);
+    const Math::Vec3 top{3, 3.4F, 9};
+    user.MoveTo(top);
+    user.Press(MouseButton::Left);
+    user.Map().Choose(804);
+    user.Tap(KeyCode::Delete);
+    user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Objects().Find(804) != nullptr);
+    CHECK(user.Map().Document().Objects().Find(803) == nullptr);
+    user.MoveTo(top + Math::Vec3{1.1F, 0, 2.9F});
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 804).at == Three{4, 1, 12});
+}
+
 TEST_CASE("Delete takes the chosen thing out, and not while a text is typed") {
     const auto root = MakeTown("window-delete");
     User user(root, ProjectFolder(root));
@@ -876,6 +906,9 @@ TEST_CASE("the keys of a text that is typed are the text's") {
     user.Settle();
     user.Map().Choose(804);
     user.Tap(KeyCode::Delete);
+    user.Enter({"list", "##filter"}, "8");
+    user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
     user.Map().Choose(801);
     user.Settle();
     user.Enter({"properties", "801", "slots", "##value"}, "9");
@@ -885,6 +918,46 @@ TEST_CASE("the keys of a text that is typed are the text's") {
     user.Tap(KeyCode::Enter);
     while (user.Map().Document().CanUndo()) user.Command(KeyCode::Z);
     CHECK(user.Map().Document().Objects().Find(804) != nullptr);
+}
+
+TEST_CASE("the button takes back what is being typed; the keys do nothing to a map that is not seen") {
+    const auto root = MakeTown("window-undo-button");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose(801);
+    user.Settle();
+    const std::string before = Data(user, 801);
+    user.Enter({"properties", "801", "slots", "##value"}, "9");
+    REQUIRE(Data(user, 801) != before);
+    user.MoveOver({"bar", "###window.undo"});
+    user.Press(MouseButton::Left);
+    user.Release(MouseButton::Left);
+    CHECK(Data(user, 801) == before);
+    user.Command(KeyCode::Y);
+    REQUIRE(Data(user, 801) != before);
+    fs::create_directories(root / "nothing");
+    user.Window().OpenGame(Utf8(root / "nothing"));
+    user.Settle();
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) != before);
+}
+
+TEST_CASE("a problem of another map's thing is not this map's; one of this map's is shown at its field") {
+    const auto root = MakeTown("window-problem-place");
+    BuildGame(root, R"([{"path": "scenes/other.json", "object": 803, "member": "table", "detail": "a"},
+        {"path": "scenes/town.json", "object": 803, "member": "table", "detail": "b"}])");
+    User user(root, ProjectFolder(root));
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1440, 560}, 1.0F});
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("scenes/other.json 803"));
+    user.Activate({"problems", "###0"});
+    CHECK_FALSE(user.Map().Chosen().has_value());
+    user.Activate({"problems", "###1"});
+    CHECK(user.Map().Chosen() == 803);
+    user.Settle();
+    CHECK(PartOf({"properties"}).Scroll.y > 0);
 }
 
 TEST_CASE("a value that is typed or dragged is one step, any is taken, and the file's comes back") {
@@ -921,6 +994,7 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Release(MouseButton::Left);
     CHECK(PlaceOf(user, 801).at[0] > 2.5);
     CHECK(has("\"yaw\":0.0")); // as it is written
+    CHECK(has(",1,3.0]"));
     user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
 
@@ -1040,6 +1114,34 @@ TEST_CASE("a map without a ground of its own is drawn with its floor, at its hei
     }));
 }
 
+TEST_CASE("a save with nothing to write leaves what the game said; one asked for while another goes on comes after it") {
+    const auto root = MakeTown("window-save-again");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(user.Map().Wrong().size() == 1);
+
+    BuildGame(root);
+    const auto remove = [&](const std::uint64_t id) {
+        user.Map().Choose(id);
+        user.Tap(KeyCode::Delete);
+    };
+    remove(803);
+    user.Map().Save();
+    REQUIRE(user.Map().Saving());
+    remove(804);
+    user.Map().Save();
+    user.Until([&] { return !user.Map().Saving(); });
+    CHECK(user.Map().Document().WhereKept() == level::KeptIn::File);
+    const std::string file = ReadFile(ContentFolder(root) / kPath);
+    CHECK(file.find("\"id\": 803") == std::string::npos);
+    CHECK(file.find("\"id\": 804") == std::string::npos);
+}
+
 TEST_CASE("without a build a save is a draft and says why; the draft is there the next time") {
     const auto root = MakeTown("window-draft");
     {
@@ -1052,11 +1154,20 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
         user.Settle();
         CHECK(Says("下書きに保存しました。ゲームがまだビルドされていません"));
     }
+    {
+        User user(root);
+        user.Settle();
+        CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+        CHECK(Says("下書き（このパソコンだけ）"));
+        CHECK(Says("下書きを開いています"));
+        CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
+    }
+    // The file it was made from is another by now.
+    WriteFile(ContentFolder(root) / kPath, std::string(kScene) + "\n");
     User user(root);
     user.Settle();
-    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
-    CHECK(Says("下書き（このパソコンだけ）"));
-    CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
+    CHECK(Says("このファイルは外で変わっています"));
+    CHECK(Says("自分の変更を残す"));
 }
 
 TEST_CASE("before changes are lost one is asked: to stay, to give them up, or to save first") {
@@ -1086,6 +1197,7 @@ TEST_CASE("before changes are lost one is asked: to stay, to give them up, or to
     toOther();
     CHECK(user.World().ResourceMut<CloseGuard>()->Text().save == "保存する");
     answer(CloseAnswer::KeepEditing);
+    CHECK_FALSE(user.World().ResourceMut<CloseGuard>()->AskingBeforeReplace());
     CHECK(isOpen("town"));
     toOther();
     answer(CloseAnswer::Save);
@@ -1117,11 +1229,17 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         user.Command(KeyCode::S);
         CHECK(Says("別の下書きが外で保存されています"));
         CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
+        // It is asked until it is answered, whatever else is done and said.
+        user.Command(KeyCode::Z);
+        user.Command(KeyCode::Y);
+        CHECK(Says("別の下書きが外で保存されています"));
         user.Activate({"notice", mine ? "###mine" : "###theirs"});
         user.Until([&] { return !user.Map().Saving(); });
         user.Settle();
+        CHECK(Says("使わなかったほうは"));
+        CHECK_FALSE(Says("別の下書きが外で保存されています"));
         CHECK((user.Map().Document().Objects().Find(804) == nullptr) == mine);
         CHECK(user.Map().Document().WhereKept() == (mine ? level::KeptIn::File : level::KeptIn::Draft));
-        CHECK((Need(workspace.Read(KeptKind::SetAside, kPath))->text == theirs) == mine);
+        CHECK((ReadFile(user.Map().Document().AsidePath()).find("\\\"slots\\\": 7") != std::string::npos) == mine);
     }
 }

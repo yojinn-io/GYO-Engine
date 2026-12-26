@@ -661,19 +661,6 @@
    "expect": "timedOut\\.has_value\\(\\)"
   },
   {
-   "id": "editor-check-late",
-   "what": "after its limit a check is answered again",
-   "guards": [
-    "tools-level-objects-declaration 第 4 節"
-   ],
-   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
-   "find": "told_ = answer.has_value();",
-   "replace": "told_ = answer.has_value() && answer->has_value();",
-   "target": "gyo_editor_tests",
-   "cases": "a check in the background*",
-   "expect": "late\\.Poll"
-  },
-  {
    "id": "editor-save-already",
    "what": "a file that already has the text is taken for one changed outside",
    "guards": [
@@ -2541,8 +2528,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "        if (hand_) {\n            hand_.reset();\n            pressed_.reset();",
-   "replace": "        if (hand_) {\n            pressed_.reset();",
+   "find": "        if (hand_) {\n            hand_.reset();",
+   "replace": "        if (hand_) {",
    "target": "gyo_editor_window_tests",
    "cases": "a thing dragged from the tray*",
    "expect": "count\\(\\) == 5"
@@ -2554,8 +2541,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "        trayPressed_ = false;\n        if (auto",
-   "replace": "        if (auto",
+   "find": "        trayPressed_ = false;\n        auto made",
+   "replace": "        auto made",
    "target": "gyo_editor_window_tests",
    "cases": "a thing dragged from the tray*",
    "expect": "count\\(\\) == 5"
@@ -2567,7 +2554,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "io.KeyCtrl || io.KeySuper ? 0 : kStep",
+   "find": "io.KeyCtrl || io.KeySuper ? 0 : view_.Step()",
    "replace": "0",
    "target": "gyo_editor_window_tests",
    "cases": "a thing is dragged along*",
@@ -2580,8 +2567,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "io.KeyCtrl || io.KeySuper ? 0 : kStep",
-   "replace": "kStep",
+   "find": "io.KeyCtrl || io.KeySuper ? 0 : view_.Step()",
+   "replace": "view_.Step()",
    "target": "gyo_editor_window_tests",
    "cases": "a thing is dragged along*",
    "expect": "Approx\\(4\\.1\\)"
@@ -2661,8 +2648,8 @@
    "find": "    if (!edits.goesOn) EndEdit();",
    "replace": "    if (!edits.goesOn && !editing_) EndEdit();",
    "target": "gyo_editor_window_tests",
-   "cases": "a value that is typed*",
-   "expect": "before|slots|CanUndo"
+   "cases": "the keys of a text*",
+   "expect": "804"
   },
   {
    "id": "editor-field-back",
@@ -2753,7 +2740,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "the game is asked once*",
-   "expect": "Wrong\\(\\)\\.empty"
+   "expect": "Wrong\\(\\)\\.empty|保存済み"
   },
   {
    "id": "editor-game-twice",
@@ -2775,8 +2762,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "        games_ = std::move(problems);",
-   "replace": "        if (!problems.empty()) games_ = std::move(problems);",
+   "find": "        games_ = answer ? answer->problems : Problems{};",
+   "replace": "        if (answer && !answer->problems.empty()) games_ = answer->problems;",
    "target": "gyo_editor_window_tests",
    "cases": "the game is asked once*",
    "expect": "20|end|Until|now"
@@ -2866,11 +2853,11 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    if (io.WantTextInput) return; // the text's own\n",
+   "find": "    if (io.WantTextInput || ImGui::IsPopupOpen(\"\", ImGuiPopupFlags_AnyPopup)) return; // the text's own\n",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "the keys of a text*",
-   "expect": "slots"
+   "expect": "804"
   },
   {
    "id": "editor-save-typed",
@@ -2905,11 +2892,11 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, *theirs); !kept) return kept;",
-   "replace": "",
+   "find": "auto aside = SetAside(*theirs);",
+   "replace": "Result<std::string> aside{std::string()};",
    "target": "gyo_editor_tests",
    "cases": "another's version*",
-   "expect": "aside|has_value"
+   "expect": "AsideText|has_value|kept"
   },
   {
    "id": "editor-versions-theirs-aside",
@@ -2918,11 +2905,11 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, {mine->text, base_}); !kept) return Base::Err(std::move(kept).error());",
-   "replace": "",
+   "find": "auto aside = SetAside({mine->text, base_});",
+   "replace": "Result<std::string> aside{std::string()};",
    "target": "gyo_editor_tests",
    "cases": "another's version*",
-   "expect": "aside|has_value"
+   "expect": "AsideText|has_value|kept"
   },
   {
    "id": "editor-versions-ids",
@@ -2975,6 +2962,201 @@
    "target": "gyo_editor_tests",
    "cases": "beside a thing*",
    "expect": "beside\\(3\\)"
+  },
+  {
+   "id": "editor-versions-aside-one",
+   "what": "what is set aside takes the place of what was before",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "*map_.scene + \".\" + std::to_string(*VersionOf(kept.text))",
+   "replace": "*map_.scene",
+   "target": "gyo_editor_tests",
+   "cases": "another's version*",
+   "expect": "first"
+  },
+  {
+   "id": "editor-versions-stays",
+   "what": "another change takes the question of the two versions away",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (operation != op::kCheck) notice_.reset();",
+   "replace": "    if (operation != op::kCheck) twoVersions_.reset();",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save that finds*",
+   "expect": "別の下書き|notice"
+  },
+  {
+   "id": "editor-hold-keys",
+   "what": "Delete takes away what the mouse has hold of",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || view_.Held()",
+   "replace": "    if (hand_ || view_.Held()",
+   "target": "gyo_editor_window_tests",
+   "cases": "while the mouse has hold*",
+   "expect": "804"
+  },
+  {
+   "id": "editor-hold-undo",
+   "what": "a step is taken back while the mouse has hold of a thing",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return; // it has hold of something\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "while the mouse has hold*",
+   "expect": "803"
+  },
+  {
+   "id": "editor-save-unasked",
+   "what": "a save that did not ask the game takes away what it said",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (outcome.answer) heard(*outcome.answer);",
+   "replace": "    heard(outcome.answer.value_or(CheckAnswer{{*Document().Map().scene}, {}}));",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save with nothing*",
+   "expect": "Wrong\\(\\)\\.size"
+  },
+  {
+   "id": "editor-save-again",
+   "what": "a save asked for while another goes on is lost",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (again) Save();",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save with nothing*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-field-one-axis",
+   "what": "the axes that were not changed are written anew",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "if (number) written[i] = Digits(*number);",
+   "replace": "if (number) written = {Digits(three[0]), Digits(three[1]), Digits(three[2])};\n            if (number) written[i] = Digits(*number);",
+   "target": "gyo_editor_window_tests",
+   "cases": "a value that is typed*",
+   "expect": "3\\.0"
+  },
+  {
+   "id": "editor-versions-broken",
+   "what": "the draft goes though theirs cannot be read",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (const auto file = SceneFile::Read(*text); !file) return Base::Err(file.error());",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "when theirs cannot*",
+   "expect": "WhereKept|804|TakeTheirs"
+  },
+  {
+   "id": "editor-check-late",
+   "what": "a check of an older step says over a later save",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Operations.cpp",
+   "find": "if (check) late = std::exchange(check, std::nullopt);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a check that ends*",
+   "expect": "session\\.answer"
+  },
+  {
+   "id": "editor-undo-button",
+   "what": "the button does not take back what is being typed",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/include/editor/level/gui/LevelWindow.hpp",
+   "find": "return editing_ || Document().CanUndo();",
+   "replace": "return Document().CanUndo();",
+   "target": "gyo_editor_window_tests",
+   "cases": "the button takes back*",
+   "expect": "== before"
+  },
+  {
+   "id": "editor-keys-unseen",
+   "what": "the keys change a map that is not seen",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "if (!map_ || refused_ ||",
+   "replace": "if (!map_ ||",
+   "target": "gyo_editor_window_tests",
+   "cases": "the button takes back*",
+   "expect": "!= before"
+  },
+  {
+   "id": "editor-problem-other-map",
+   "what": "the thing of another map is taken for this map's of its number",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "(problem.path.empty() || problem.path == *Document().Map().scene)",
+   "replace": "true",
+   "target": "gyo_editor_window_tests",
+   "cases": "a problem of another*",
+   "expect": "other\\.json|Chosen"
+  },
+  {
+   "id": "editor-problem-field",
+   "what": "a click on a problem does not show its field",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "        revealField_ = problem.member;\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "a problem of another*",
+   "expect": "Scroll"
+  },
+  {
+   "id": "editor-draft-said",
+   "what": "a draft whose file has changed since is opened as if nothing was",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (Document().ChangedOutside()) twoVersions_",
+   "replace": "if (false) twoVersions_",
+   "target": "gyo_editor_window_tests",
+   "cases": "without a build*",
+   "expect": "外で変わって"
+  },
+  {
+   "id": "editor-snap",
+   "what": "things keep to half a metre whatever is chosen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "if (ImGui::Selectable(name(step).c_str(), step == step_)) step_ = step;",
+   "replace": "static_cast<void>(ImGui::Selectable(name(step).c_str(), step == step_));",
+   "target": "gyo_editor_window_tests",
+   "cases": "a thing dragged from the tray*",
+   "expect": "806|3, 1, 11"
   }
  ]
 }

@@ -21,6 +21,7 @@ struct FieldsShown final {
     std::optional<GYO::Engine::Json::ObjectView> saved;
     const Problems& problems;
     const ListIds& lists;
+    std::string reveal{}; // the path of a field to scroll to
 };
 
 struct FieldEdits final {

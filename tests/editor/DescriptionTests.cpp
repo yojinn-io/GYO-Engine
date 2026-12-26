@@ -167,6 +167,9 @@ TEST_CASE("an empty field is filled with a value of its own type and range, or n
     CHECK(StartValue(number, {}) == "1");
     number.min = 3;
     CHECK(StartValue(number, {}) == "3");
+    number.min.reset();
+    number.max = -2;
+    CHECK(StartValue(number, {}) == "-2");
     number.initial = "7.5";
     CHECK(StartValue(number, {}) == "7.5");
     Field table = field(FieldType::Reference);

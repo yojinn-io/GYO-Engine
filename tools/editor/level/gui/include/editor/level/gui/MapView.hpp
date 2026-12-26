@@ -44,6 +44,8 @@ public:
     void LookFrom(const editor::gui::FlyView& from, const Solid& walls);
     [[nodiscard]] const editor::gui::FlyView& Eye() const noexcept { return eye_; }
     // Before it was drawn once it has looked at nothing.
+    // What things are put to, in metres.
+    [[nodiscard]] double Step() const noexcept { return step_; }
     [[nodiscard]] bool HasLooked() const noexcept { return !lookAtAll_; }
     void Aim(const ObjectBox& box);
     // What is from this height up is not shown; kNoCut: all of it is.
@@ -93,6 +95,7 @@ private:
     ImVec2 corner_{};
     ImVec2 size_{1, 1};
     bool lookAtAll_ = true;
+    double step_ = 0.5;
     Hold hold_ = Hold::None;
     GYO::Engine::Math::Vec3 around_{};
 };

@@ -179,7 +179,8 @@ std::optional<std::string> StartValue(const Field& field, const ListIds& lists) 
     case FieldType::Integer:
     case FieldType::Angle: {
         const double least = field.min.value_or(field.above ? *field.above + 1 : 0);
-        return NumberText(field.nonzero && least == 0 ? 1 : least);
+        const double start = field.nonzero && least == 0 ? 1 : least;
+        return NumberText(field.max ? std::min(start, *field.max) : start);
     }
     case FieldType::Boolean: return "false";
     case FieldType::Text:

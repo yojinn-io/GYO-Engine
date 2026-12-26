@@ -17,8 +17,8 @@ constexpr float kOnFloor = 0.001F;
 } // namespace
 
 std::optional<float> DistanceTo(const ObjectBox& box, const Math::Ray& ray) {
-    const Math::Vec3 right{std::cos(box.yaw), 0, -std::sin(box.yaw)};
-    const Math::Vec3 forward{std::sin(box.yaw), 0, std::cos(box.yaw)};
+    const Math::Vec3 right = box.Right();
+    const Math::Vec3 forward = box.Forward();
     const auto own = [&](const Math::Vec3 v) { return Math::Vec3{Math::Dot(v, right), v.y, Math::Dot(v, forward)}; };
     return Math::Intersect(Math::Ray{own(ray.origin - box.center), own(ray.direction)}, Math::Aabb{box.half * -1.0F, box.half});
 }

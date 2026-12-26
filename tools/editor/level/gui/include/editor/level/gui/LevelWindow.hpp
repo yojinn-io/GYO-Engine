@@ -43,6 +43,7 @@ public:
     void Undo();
     void Redo();
     void Save();
+    [[nodiscard]] bool CanUndo() const { return editing_ || Document().CanUndo(); }
     // Until the game has answered.
     [[nodiscard]] bool Saving() const noexcept { return session_.level.Saving(); }
 
@@ -94,6 +95,7 @@ private:
 
     // Calls an operation; what it cannot do is said. The id of what it made or changed.
     std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
+    void Refused(const Error& error);
     void Remove();
     void UseKeys();
     void UseMouse(const MapView::Seen& seen);
@@ -110,6 +112,8 @@ private:
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
 
+    // Whether it is about a thing in this map: the game may name one of another map's.
+    [[nodiscard]] bool IsHere(const Problem& problem) const;
     [[nodiscard]] const editor::Kind* KindOf(const SceneObject& object) const;
     [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
     // In either language, or by its number.
@@ -138,6 +142,7 @@ private:
 
     std::optional<std::uint64_t> chosen_;
     bool reveal_ = false; // in the list
+    std::string revealField_;
     std::string filter_;
     std::optional<Picked> picked_;
     std::optional<Pressed> pressed_;
@@ -145,7 +150,9 @@ private:
     bool editing_ = false;
 
     std::optional<Notice> notice_;
-    bool twoVersions_ = false; // a save found another's
+    std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
+    std::optional<Phrase> twoVersions_; // a save found another's: said until one is chosen
+    bool saveAgain_ = false; // when the one that goes on has ended
 };
 
 } // namespace editor::level::gui

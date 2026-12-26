@@ -24,12 +24,7 @@ using Shell::Positional;
 using Shell::ValueShape;
 using Reply = Result<Shell::Reply>;
 
-constexpr std::string_view kId = "id";
-constexpr std::string_view kKind = "kind";
-constexpr std::string_view kField = "field";
-constexpr std::string_view kValue = "value";
-constexpr std::string_view kYaw = "yaw";
-constexpr std::string_view kAt[]{"x", "y", "z"};
+using namespace arg;
 
 template <class Write>
 Reply Answer(std::string text, Write&& write) {
@@ -108,6 +103,7 @@ Reply Check(Session& session, const Arguments&) {
 
 Reply Save(Session& session, const Arguments&) {
     session.saved.reset();
+    session.saving = session.level.StepNumber();
     if (auto begun = session.level.Save(session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Said("");
 }
@@ -187,7 +183,14 @@ void Session::Poll(const Clock::time_point now) {
             check.reset();
         }
     }
-    if (auto outcome = level.PollSave(now)) saved = std::move(outcome);
+    if (auto outcome = level.PollSave(now)) {
+        if (*outcome && (*outcome)->answer) {
+            checked = saving;
+            // One about a step before it has nothing newer to say.
+            if (check) late = std::exchange(check, std::nullopt);
+        }
+        saved = std::move(outcome);
+    }
 }
 
 PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
@@ -267,7 +270,7 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         if (!*session->saved) return Failed(err, session->saved->error(), 4);
         const SaveOutcome& saved = **session->saved;
         Print(out, session->level.Check());
-        Print(out, saved.problems);
+        if (saved.answer && *saved.answer) Print(out, (*saved.answer)->problems);
         out << AllWords().Text(saved.why, Language::English) << '\n';
         if (saved.state == SaveState::Saved) return 0;
         out << "the draft is " << session->level.DraftPath() << '\n';
