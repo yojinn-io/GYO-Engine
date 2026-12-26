@@ -12972,6 +12972,197 @@ TEST_CASE("client: extraction: survival: a single player's own game sends no cal
     CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-leave-only] its answer would find nobody");
 }
 
+// The way back of a team that goes on together (pvp-extraction-loop declaration 2.5; J15 to J17, J19): the shipped
+// cooperation, a trip of the test's own (the raid, then the safehouse, then the raid again), the Match moving on between
+// its frames. The other Client is connected and hands nothing in: it is still in the raid until it leaves (OtherLeaves).
+namespace {
+
+struct CoopGame {
+    std::shared_ptr<PW::ExpeditionProgress> progress;
+    std::shared_ptr<const PW::GameContent> content;
+    std::unique_ptr<Setup> setup;
+    const TempDirectory& directory;
+    std::uint64_t request = 0;  // the first raid's
+
+    // Handed in and played. room: the Gateway's room it came from (0: the Match's address).
+    explicit CoopGame(const TempDirectory& given, const std::uint64_t room = 0, const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect,
+                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) : directory(given) {
+        WriteStart(directory, MultiSave());
+        const auto raid = ShippedContent()->FindStage("raid");
+        const auto cooperation = ShippedContent()->FindTeamRules("cooperation");
+        REQUIRE((raid && cooperation));
+        auto [trip, expedition] = WithExpedition(HoldContent(30.0), {Leg{BareArena(), *raid}, Leg{SafehouseArena(), SafehouseStage()}});
+        content = std::move(trip);
+        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
+        PC::ScreenChange game = GameScreen();
+        game.room = room;
+        setup = std::make_unique<Setup>(1, 4, BareArena(), game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0, adjust, nullptr, content,
+                                        *cooperation, nullptr, [progress = progress](PW::WorldOptions& options) {
+                                            HandInMatch(600.0)(options);
+                                            options.expedition = progress;
+                                        });
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
+        REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+        request = ReadBack(directory).entry->request;
+    }
+    K::World& Match() { return GameWorld(*setup->match); }
+    std::string File() { return FileText(PC::SavePath(directory.Utf8())); }
+    void OtherLeaves() {
+        for (const K::EntityId id : Match().Keys<N::Peer>()) {
+            if (Match().Get<N::Peer>(id)->userId == 2) Match().ResourceMut<Leaves>()->sent.push_back(N::FromPeer<PW::LeaveMatch>{id, 2, {}});
+        }
+        REQUIRE(!Match().Resource<Leaves>()->sent.empty());
+    }
+    // The own player's round over, its Client on the page that waits.
+    void Extract() {
+        Match().ResourceMut<EndRounds>()->users.push_back(1);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "waiting"); }, 200), "[pvp-extract-coop-waits] " << Canvas(*setup));
+    }
+    bool InSafehouse() { return setup->Screen().screen == PC::Screen::MultiGame && setup->Screen().stage == "safehouse" && PC::StatusOf(setup->Client()).playing; }
+    void Home() {
+        OtherLeaves();
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return InSafehouse(); }, 3000), "[pvp-extract-coop-home] " << setup->Screen().stage);
+    }
+    void CutOff() {
+        CutLink(*setup, true);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400),
+                        "[pvp-extract-coop-resumes] " << setup->Screen().status);
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: extraction: cooperation: out before the others: written, then waiting; the way out of it is the lobby, and costs nothing") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    CoopGame game(directory, 3, QuickReconnect, gateway.Address());
+    Setup& setup = *game.setup;
+    KillAtMatch(setup);
+    setup.Frames(60);
+    game.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "waiting"); }, 200), "[pvp-extract-coop-waits] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("title") == "撤離できませんでした", "[pvp-extract-coop-waits] " << setup.Binding("title"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_wait") == "仲間を待っています（1/2）"; }, 60),
+                  "[pvp-extract-coop-count] " << setup.Binding("team_wait"));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((!save.entry && save.carried.empty() && save.record == PC::PlayerRecord{1, 1}), "[pvp-extract-coop-written] " << game.File());
+    const std::string before = game.File();
+    setup.Frames(120);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-waits] the other still plays");
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-coop-waits] still of the room");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-leave] at once");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-extract-coop-leave] the room too");
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-leave] nothing written: " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: home with the team, the box there; the next raid is entered with a new request and what the save carries") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-coop-waits] " << setup.Binding("title"));
+    const PC::PlayerSave out = ReadBack(directory);
+    CHECK_MESSAGE((!out.entry && out.carried == PlayerLoadout()), "[pvp-extract-coop-written]");
+    game.Home();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-box] " << Canvas(setup));
+    CHECK_MESSAGE(BoxItems(setup).size() == PlayerLoadout().size(), "[pvp-extract-coop-box]");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400),
+                  "[pvp-extract-coop-home] it wears what it carried out");
+    PressOn(setup, "round");
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-second]");
+    const PC::PlayerSave again = ReadBack(directory);
+    CHECK_MESSAGE(again.entry->request != game.request, "[pvp-extract-coop-second] another request");
+    CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-second] what the save carried");
+    CHECK_MESSAGE((again.carried.empty() && again.record == PC::PlayerRecord{2, 0}), "[pvp-extract-coop-second] " << game.File());
+    CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-second] seated");
+}
+
+TEST_CASE("client: extraction: cooperation: a settlement that comes together with the next leg is written before the leg is followed") {
+    TempDirectory directory;
+    CoopGame game(directory, 0, {});
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    CutLink(setup, false);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "safehouse"; }, 2000));
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[pvp-extract-coop-with-move] " << game.File());
+    CHECK_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-coop-with-move] and its box goes along");
+}
+
+TEST_CASE("client: extraction: cooperation: cut off before the settlement came: asked for again in the safehouse, written once") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    game.CutOff();
+    REQUIRE(game.progress->leg == 1);
+    CHECK(ReadBack(directory).entry.has_value());
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && !ReadBack(directory).entry; }, 4000), "[pvp-extract-coop-late] " << setup.Screen().status);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-late] " << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-late] the box: " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-late] worn");
+    const std::string before = game.File();
+    setup.Frames(200);
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late] once");
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the safehouse: back each time, the save untouched") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    const std::string before = game.File();
+    game.CutOff();
+    CHECK_MESSAGE(!setup.Screen().entry, "[pvp-extract-coop-resumes] with nothing to hand in");
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-back] " << setup.Binding("loading"));
+    setup.Frames(120);
+    CHECK_MESSAGE(PlayerOf(game.Match(), 1) == 0, "[pvp-extract-coop-back] not seated again");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-back]");
+    game.Home();
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back] " << game.File());
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse(); }, 3000), "[pvp-extract-coop-back-home] " << setup.Screen().status);
+    // It has joined: the flow's give-up (30 s) does not end it any more.
+    setup.Frames(64 * 35);
+    CHECK_MESSAGE(game.InSafehouse(), "[pvp-extract-coop-joined] " << setup.Screen().status);
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back-home] " << game.File());
+    // And it goes on to the next raid as any other.
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-back-second]");
+}
+
+TEST_CASE("client: extraction: cooperation: the reconnection given up with nothing in the save: the lobby, nothing written") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    const std::string before = game.File();
+    game.CutOff();
+    SUBCASE("by the player") {
+        PressOn(setup, "resume");
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "resume_cancel"); }, 60));
+        CHECK_MESSAGE((PageBinding<bool>(setup, "at_stake") == false && PageBinding<bool>(setup, "nothing_at_stake") == true), "[pvp-extract-coop-cancel-words]");
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-given-up]");
+    }
+    SUBCASE("by the seat rules' time") {
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 64 * 40), "[pvp-extract-coop-given-up]");
+    }
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-given-up] " << game.File());
+}
+
 // What the multiplayer's hand-in, leave and reconnection promise and nothing else here would notice broken (the gaps the
 // first pull request's mutation run found).
 TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not at their first resend; the resend gets through") {

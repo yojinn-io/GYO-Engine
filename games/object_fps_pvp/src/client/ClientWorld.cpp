@@ -24,6 +24,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
 #include "client/RoundPage.hpp"
+#include "client/WaitingPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
@@ -1355,7 +1356,7 @@ std::string AmmoText(const HeldView* held) {
 // cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
-                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
+                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules, K::Res<HandInState> handIn,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
                                  K::Read<PW::ShotRecord>> players,
                         K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>, K::Read<PW::CharacterKindId>> victims,
@@ -1440,7 +1441,8 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     } else if (!sim->connected) {
         status = "Match に接続しています…";
     } else if (body == nullptr) {
-        status = "参加しています…";
+        // Settled, the player is not joining any more: it waits for the others (the Waiting page says so).
+        if (!handIn->settled) status = "参加しています…";
     } else {
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
         if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);
@@ -2253,12 +2255,12 @@ K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState>
 // words and the bar are the departure's, and the page stays until the game ends.
 K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin,
                             K::Res<PW::GameRules> rules, K::Res<DeparturePhase> phase, K::Res<DepartureLoad> departure, K::Res<ReturnedRound> returned,
-                            K::Res<OverlayDocument> overlay, K::Query<K::Read<Ui::UiRoot>> pages, K::Query<K::Write<Ui::UiBindings>> roots,
+                            K::Res<HandInState> handIn, K::Res<InterfaceLines> lines, K::Res<OverlayDocument> overlay, K::Query<K::Read<Ui::UiRoot>> pages, K::Query<K::Write<Ui::UiBindings>> roots,
                             OverlayRoots put, K::ResMut<GamePageRequest> page) {
     const bool departing = phase->over;
     if (!departing && GameShows(*readiness, *sim)) {
         // Back from a round: its box first.
-        page->Request(returned->round ? GamePage::Round : GamePage::Playing);
+        page->Request(handIn->round ? GamePage::Waiting : returned->round ? GamePage::Round : GamePage::Playing);
         return {};
     }
     // Set off and over while the page was already the loading screen (a Client that came back with no cutscene to
@@ -2269,7 +2271,10 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
+    // Settled with no picture of the game to wait on (joined again): waited here, no player of its own to come.
+    const bool waiting = handIn->settled && sim->teamWait;
     const std::string text = departing ? DepartureText(*departure, rules->tables.departure.together)
+                             : waiting ? TeamWaitText(lines->lines, *sim->teamWait)
                                        : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
     const double share = departing ? departure->progress : readiness->progress;
     const auto* shown = bindings->Find("loading");
@@ -2674,6 +2679,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* info = Find<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
+        if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
     if (const auto* follow = Find<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
@@ -3135,6 +3141,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildGameEnd(setup);
     BuildWornSave(setup);
     BuildRoundPage(setup);
+    BuildWaitingPage(setup);
     BuildDeveloperConsole(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
@@ -3148,7 +3155,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .wearsCarried = tables.entry.Wears(),
                       .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
                       .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
-                      .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,
+                      .holdSeconds = tables.seat.holdSeconds, .staysTogether = tables.afterExtract.Waits(), .reconnect = start->config.reconnect, .resume = change.resume,
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;

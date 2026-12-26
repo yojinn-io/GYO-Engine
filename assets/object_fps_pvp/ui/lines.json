@@ -49,6 +49,7 @@
     { "line": "stash.put_away", "text": "{item} → 倉庫" },
     { "line": "stash.moved", "text": "{item} → {slot}" },
     { "line": "stash.count", "text": "{count} 個" },
+    { "line": "team.wait", "text": "仲間を待っています（{settled}/{connected}）" },
     { "line": "slot.primary", "text": "武器 1" },
     { "line": "slot.secondary", "text": "武器 2" },
     { "line": "slot.pocket_1", "text": "所持品 1" },

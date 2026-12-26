@@ -13,7 +13,9 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace object_fps_pvp::client {
 
@@ -24,8 +26,9 @@ namespace WT = GYO::Engine::WorldTime;
 
 // The hand-in of a multiplayer game, as the Frame World follows it: whether the first send was asked (the save's entry
 // written before it), when the first and the last were asked (RealTime), how many were asked (the Sim World sends one
-// for each), whether this connection's receipt came (no more sends), and whether the game was settled or its deaths
-// written (once).
+// for each), whether this connection's receipt came (no more sends), whether an attempt of a ResumeMatch has joined the
+// game again (its receipt came, or it has nothing to hand in: JoinAgain), whether the game was settled or its deaths
+// written (once), and the round settled here while the others are waited for (WriteOutcome).
 struct HandInState final {
     static constexpr bool kInSummary = false;
     bool sent = false;
@@ -33,8 +36,10 @@ struct HandInState final {
     WT::Nanoseconds lastSent = 0;
     std::uint64_t sends = 0;
     bool answered = false;
+    bool joined = false;
     bool settled = false;
     bool deathsWritten = false;
+    std::optional<RoundSummary> round;
 };
 
 // The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
@@ -47,6 +52,11 @@ struct LeaveState final {
     WT::Nanoseconds lastSent = 0;
     std::uint64_t sends = 0;
     std::string problem;
+};
+
+// Orders against the settlement's write.
+struct WriteOutcomeSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.WriteOutcome";
 };
 
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).

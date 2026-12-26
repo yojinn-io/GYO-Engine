@@ -1,12 +1,13 @@
 #pragma once
 
-// The box a single player's round ends with (pvp-extraction-loop declaration 2.6; GamePage::Round, canvas "round" of
+// The box a player's round ends with (a single player's, and a team's that goes on together; pvp-extraction-loop declaration 2.6; GamePage::Round, canvas "round" of
 // assets/object_fps_pvp/ui/pvp_game.json): how it ended, what was taken out, the deaths and whether the save was written,
 // shown once the game the player came back to is ready; a list longer than a page is turned with ▲ and ▼; 閉じる and Esc go
 // on to that game.
 //
 //   GamePage.Enter.Round  EnterRound
 //   Main/Update           RoundActions  on the page
+//                         OpenRound     while playing: a round whose settlement came after the game was back
 
 #include "object_fps_pvp/client/Screens.hpp"
 

@@ -46,6 +46,16 @@
       "id": "status",
       "type": "string",
       "preview": "対戦に戻ろうとしています（1 回目）"
+    },
+    {
+      "id": "at_stake",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "nothing_at_stake",
+      "type": "boolean",
+      "preview": false
     }
   ],
   "canvases": [
@@ -241,7 +251,48 @@
             "color": "accent"
           },
           "horizontal_align": "center",
-          "vertical_align": "center"
+          "vertical_align": "center",
+          "visible": {
+            "binding": "at_stake"
+          }
+        },
+        {
+          "type": "text",
+          "id": "title_safe",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              420,
+              224
+            ],
+            "size_delta": [
+              440,
+              64
+            ]
+          },
+          "text": {
+            "literal": "対戦に戻るのをやめます。持ち物は失いません"
+          },
+          "point_size": 20,
+          "text_color": {
+            "color": "accent"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "visible": {
+            "binding": "nothing_at_stake"
+          }
         },
         {
           "type": "button",

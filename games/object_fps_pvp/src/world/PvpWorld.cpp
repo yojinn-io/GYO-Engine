@@ -1584,7 +1584,7 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
 // yet is still in one. The next leg waits for the users connected; whoever is away then (a vacant seat) has failed.
 K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
                                K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
-    if (!WaitsAfterRounds(*rules, *seated)) return {};
+    if (!next.Read().exists || !WaitsAfterRounds(*rules, *seated)) return {};
     std::set<std::uint64_t> connected;
     peers.ForEach([&](K::EntityId, const N::Peer& peer) {
         if (!HasLeft(*seats, peer.userId)) connected.insert(peer.userId);
@@ -1595,7 +1595,7 @@ K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<SeatedPlayers> se
         info->connected = static_cast<std::uint32_t>(connected.size());
         info->settled = settled;
     }
-    if (!next.Read().exists || next.Read().due || seated->settled.empty() || settled != connected.size()) return {};
+    if (next.Read().due || seated->settled.empty() || settled != connected.size()) return {};
     next->due = true;
     next->expect.assign(connected.begin(), connected.end());
     for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user, RoundResult::Failed});

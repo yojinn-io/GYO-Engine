@@ -81,6 +81,7 @@ enum class UiLine : std::uint8_t {
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}
     StashCount,    // stash.count: {count}
+    TeamWait,      // team.wait: {settled}, {connected} (the others' rounds waited for)
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

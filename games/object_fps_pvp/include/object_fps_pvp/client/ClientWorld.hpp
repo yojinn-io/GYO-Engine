@@ -95,13 +95,16 @@
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
 //                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
+//                    JoinAgain      an attempt of ResumeMatch with nothing to hand in: joined once it plays the Match's leg
 //                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
 //                                   added, the entry cleared, in one write; then the room left and the expedition's
 //                                   safehouse as a single player, where the box says what came of it (pvp-extraction-loop
-//                                   declaration 2.4); an expedition without one, or a write that failed: the lobby
+//                                   declaration 2.4); an expedition without one, or a write that failed: the lobby. On a leg
+//                                   that waits for the others (ClientView::teamWait): the player stays, on the Waiting page
+//                                   (client/WaitingPage.hpp), until the Match moves on
 //                    SendGatewayCalls single player come from a multiplayer game: the call it left behind (the room's leave)
 //                                   goes on
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
@@ -393,6 +396,12 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    // Who the leg waits for (world::MatchInfo): of the users connected, how many rounds are settled. None: nobody waits on this leg.
+    struct TeamWait final {
+        std::uint32_t settled = 0;
+        std::uint32_t connected = 0;
+    };
+    std::optional<TeamWait> teamWait;
     // The leg to build the game on again (safehouse-phase2 declaration E2-e; world-generation-gate declaration revision
     // 2, 3): the Sim World's world::LegFollow::moveTo. None: it follows the Match World it mirrors.
     struct MatchLeg final {

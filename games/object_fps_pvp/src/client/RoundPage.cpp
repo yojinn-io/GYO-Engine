@@ -1,6 +1,7 @@
 #include "client/RoundPage.hpp"
 
 #include "client/ControlsState.hpp"
+#include "client/DepartureView.hpp"
 #include "client/Overlay.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
@@ -108,6 +109,11 @@ K::SystemResult RoundActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clie
     return {};
 }
 
+K::SystemResult OpenRound(K::Res<ReturnedRound> returned, K::ResMut<GamePageRequest> page) {
+    if (returned->round) page->Request(GamePage::Round);
+    return {};
+}
+
 } // namespace
 
 void BuildRoundPage(O::WorldSetup& setup) {
@@ -115,6 +121,7 @@ void BuildRoundPage(O::WorldSetup& setup) {
     r.Resource<ReturnedRound>({.name = "object_fps_pvp.ReturnedRound"});
     r.AddSystem<&EnterRound>(OnState("object_fps_pvp.EnterRound", SM::EnterScheduleName(GamePage::Round)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitRound", SM::ExitScheduleName(GamePage::Round)));
+    r.AddSystem<&OpenRound>(InUpdate("object_fps_pvp.OpenRound", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     r.AddSystem<&RoundActions>(InUpdate("object_fps_pvp.RoundActions", {}, {SM::InState<GamePage, GamePage::Round>()}));
 }
 
