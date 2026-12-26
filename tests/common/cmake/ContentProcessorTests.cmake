@@ -97,9 +97,9 @@ if(NOT bake_version EQUAL 1 OR NOT bake_product STREQUAL "alpha" OR NOT "gyo_alp
 endif()
 # It says where each recorded program is, by its role; a product with none does not have the member.
 file(READ "${source}/build/content/beta/bake.json" beta_bake)
-string(JSON programs LENGTH "${bake}" programs)
-string(JSON main_program GET "${bake}" programs main)
-string(JSON asked_program GET "${bake}" programs asked)
+string(JSON programs ERROR_VARIABLE without LENGTH "${bake}" programs)
+string(JSON main_program ERROR_VARIABLE without GET "${bake}" programs main)
+string(JSON asked_program ERROR_VARIABLE without GET "${bake}" programs asked)
 string(JSON beta_programs ERROR_VARIABLE beta_without GET "${beta_bake}" programs)
 if(NOT programs EQUAL 2 OR NOT main_program STREQUAL "${source}/bin/alpha-program"
    OR NOT asked_program STREQUAL "${source}/bin/alpha-asked" OR beta_without STREQUAL "NOTFOUND")

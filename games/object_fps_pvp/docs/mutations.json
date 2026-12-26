@@ -22153,15 +22153,15 @@
   },
   {
    "id": "pvp-field-undigested-dropped",
-   "what": "a door's own reach, which its digest leaves out, is read and not kept",
+   "what": "when a target's bar shows, which no digest holds, is read and not kept",
    "guards": [
     "tools-level-objects-declaration K-4"
    ],
-   "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "    if (read.reach) reach = InteractionReach{*read.reach};\n",
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "                            .bar = read.bar,\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: scene fields:*",
+   "cases": "world: scene fields: what the scene digest leaves out*",
    "expect": "pvp\\-field\\-picture"
   },
   {
@@ -22198,6 +22198,32 @@
     "tests/object_fps_pvp/inspect/DescriptionFileTests.cmake"
    ],
    "expect": "pvp\\-programs"
+  },
+  {
+   "id": "pvp-description-other-player",
+   "what": "the player's size is said to be in a file that is not the played character's",
+   "guards": [
+    "tools-level-objects-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"file\": \"characters/player/character.json\"",
+   "replace": "\"file\": \"characters/player/presentation.json\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: where it says*",
+   "expect": "pvp\\-description\\-content"
+  },
+  {
+   "id": "pvp-description-box-other-field",
+   "what": "a kind's box is as large as a field that is no size",
+   "guards": [
+    "tools-level-objects-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"size\": \"size\"",
+   "replace": "\"size\": \"color\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: the fields a kind is placed*",
+   "expect": "pvp\\-description\\-names"
   }
  ]
 }

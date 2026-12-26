@@ -7,6 +7,7 @@
 #include "SceneFieldSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/json/Document.hpp"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -262,6 +264,64 @@ TEST_CASE("world: description: what it says a field may be is what the game take
             CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << tried.value << ": the description says "
                                                                           << std::string(tried.taken ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
         }
+    }
+}
+
+TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {
+    // The way is from the game's folder, where the description is in editor/.
+    const Json::ObjectView root = Object(Description().Root());
+    const std::filesystem::path content = std::filesystem::path(PVP_DESCRIPTION).parent_path().parent_path() / Text(root, "content");
+    CHECK_MESSAGE(std::filesystem::equivalent(content, PVP_CONTENT_ROOT), "[pvp-description-content] the content is not at " << content.string());
+
+    std::string error;
+    const auto arenas = object_fps_pvp::sim::ParseArenaList(ContentFolder::ReadText(content / Text(root, "maps")), error);
+    REQUIRE_MESSAGE(arenas.has_value(), "[pvp-description-content] the maps: " << error);
+    CHECK(arenas->size() == ShippedContent()->arenas.size());
+
+    // The character the game plays, which the content names.
+    const auto& played = ShippedContent()->characters.Player();
+    const Json::ObjectView player = Object(The(root, "player"));
+    const std::string file = Text(player, "file");
+    CHECK_MESSAGE(file == "characters/" + played.name + "/character.json", "[pvp-description-content] the player's file is " << file);
+    const auto character = Json::Parse(ContentFolder::ReadText(content / file));
+    REQUIRE(character.has_value());
+    const auto size = [&](const std::string& way) {
+        Json::Value at = character.value().Root();
+        std::size_t from = 0;
+        while (from <= way.size()) {
+            const std::size_t dot = std::min(way.find('.', from), way.size());
+            at = The(Object(at), way.substr(from, dot - from));
+            from = dot + 1;
+        }
+        return static_cast<float>(at.AsDouble().value());
+    };
+    CHECK_MESSAGE(size(Text(player, "height")) == played.bodySize.height, "[pvp-description-content] the player's height");
+    CHECK_MESSAGE(size(Text(player, "radius")) == played.bodySize.radius, "[pvp-description-content] the player's radius");
+}
+
+TEST_CASE("world: description: the fields a kind is placed and drawn by are there, of the types the editor asks for") {
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    for (const auto item : kinds.value()) {
+        const Json::ObjectView kind = Object(item);
+        std::map<std::string, std::string> types;
+        for (const Json::ObjectView& field : Fields(kind)) types[Text(field, "name")] = Text(field, "type");
+        const auto names = [&](const std::string& member, const Json::Value& value, const std::string& type) {
+            const std::string field(value.AsString().value());
+            CHECK_MESSAGE(types[field] == type, "[pvp-description-names] " << Text(kind, "kind") << ": " << member << " names '" << field << "', no "
+                                                                          << type << " field of it");
+        };
+        names("at", The(kind, "at"), "position");
+        names("yaw", The(kind, "yaw"), "angle");
+        const Json::ObjectView box = Object(The(kind, "box"));
+        const Json::Value size = The(box, "size");
+        if (size.AsString()) names("box.size", size, "size");
+        if (const auto three = size.AsArray()) {
+            for (const auto one : three.value()) {
+                if (one.AsString()) names("box.size", one, "number");
+            }
+        }
+        if (The(box, "color").AsString()) names("box.color", The(box, "color"), "color");
     }
 }
 
