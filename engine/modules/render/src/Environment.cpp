@@ -12,6 +12,10 @@ std::optional<TextureId> CubeTextureOf(const ImageRef& image, const WorldAsset::
                                        RenderTextures& textures) {
     if (std::holds_alternative<std::monostate>(image)) return std::nullopt;
     ResolvedImage resolved = ResolveImage(image, TextureFilter::Linear, view);
+    if (std::holds_alternative<Camera::CameraTarget>(image)) {
+        images.Refuse(resolved.key, "a camera's picture as a sky or an environment's light: it is a plane, not a cube");
+        return std::nullopt;
+    }
     resolved.key.format = TextureFormat::Rgba8UnormSrgb;
     resolved.key.shape = TextureShape::Cube;
     Math::Vec2 size;

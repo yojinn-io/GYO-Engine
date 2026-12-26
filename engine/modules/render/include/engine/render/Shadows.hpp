@@ -61,7 +61,7 @@ struct ShadowCascade final {
 // kMaxCascadesPerLight (ShaderAbi.hpp; Bevy's MAX_CASCADES_PER_LIGHT, which takes the first ones as well). Cascade i
 // covers the camera's view-space distances from its near bound (the config's minimum distance for the first,
 // (1 - overlap) times the bound before for the others) to its far bound; its frustum slice's corners are the camera's
-// clipFromView taken back at those depths (any projection). Its diameter is the greater of the slice's body and
+// projection (ComputedCamera::ordinaryClipFromView: a nearClipPlane does not change them) taken back at those depths. Its diameter is the greater of the slice's body and
 // far-face diagonals, rounded up to a whole number; a texel is diameter / mapSize; the projection is orthographic
 // along the light, depth 0 at the box's near face. A bound at distance 0 is the camera's own point (all four corners
 // there, as Bevy's get_frustum_corners at 0). A cascade whose slice does not project (behind a perspective camera)

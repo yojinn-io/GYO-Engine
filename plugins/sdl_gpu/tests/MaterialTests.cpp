@@ -200,8 +200,9 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
                        r.storageBuffers == 0),
                       "[gm-abi-resources] " << e.name << (e.linear ? " (linear)" : "") << ": a sampler per texture, the parameters' uniform and the linear colour's");
     };
-    // The built-in unlit material's shaders, carried by the Plugin.
-    for (const Expected& e : {Expected{"mesh3d.frag", 1, false, false}, Expected{"mesh3d_linear.frag", 1, false, true}}) {
+    // The built-in unlit and screen texture materials' shaders, carried by the Plugin.
+    for (const Expected& e : {Expected{"mesh3d.frag", 1, false, false}, Expected{"mesh3d_linear.frag", 1, false, true},
+                              Expected{"screen_texture.frag", 1, false, false}, Expected{"screen_texture_linear.frag", 1, false, true}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gm-abi-carried] " << e.name);
         CHECK_MESSAGE(shader->stage == G::ShaderStage::Fragment, "[gm-abi-carried] " << e.name << " is a fragment shader");
