@@ -48,7 +48,7 @@ _gyo_content_processor_table(sdl_gpu_test "sdl_gpu" gyo_shader_content_table gyo
 _gyo_content_processor_table(sdl_gpu_test "" gyo_shader_required_table gyo_shader_required_depends)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json" CONTENT "${gyo_shader_content_table}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
-add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
+add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp UiFrameTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
                HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp SsaoTests.cpp DecalTests.cpp LodFadeTests.cpp EnvironmentTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp
                TaaTests.cpp DepthOfFieldTests.cpp MotionBlurTests.cpp LinkageTests.cpp TextureCompressTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
@@ -65,7 +65,7 @@ target_include_directories(gyo_sdl_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 # A failed SDL assertion ends the run, no dialog (plugins/sdl/tests/support/UnattendedAssertions.hpp).
 target_link_libraries(gyo_sdl_gpu_tests PRIVATE gyo_sdl_unattended_assertions)
 target_link_libraries(gyo_sdl_gpu_tests PRIVATE GYO::SDLGPU GYO::SDLWindow GYO::RenderWorld GYO::Render GYO::Input GYO::Window
-                      GYO::Camera GYO::Transform GYO::Visibility
+                      GYO::Camera GYO::Transform GYO::Visibility GYO::Ui GYO::UiRender
                       doctest::doctest)
 if(MSVC)
     target_compile_options(gyo_sdl_gpu_tests PRIVATE /W4 /permissive-)

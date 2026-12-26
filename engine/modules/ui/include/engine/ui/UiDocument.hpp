@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 8, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 9, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -24,8 +24,8 @@ inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // a rect's position read from a value source, fit_content and the size limits; version 5, pickable; version 6, a
 // background's hovered colour, a button's activate_on and a canvas's hover_moves_focus; version 7, the expand scale
 // mode; version 8, the color type and a colour read from a value source or selected by a list item field, in every
-// colour an element names.
-inline constexpr std::uint32_t kUiSchemaVersion = 8;
+// colour an element names; version 9, rounded corners, a border, a sliced image and a slider that hides its value.
+inline constexpr std::uint32_t kUiSchemaVersion = 9;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 // How the design canvas is fitted into the viewport; the scale is the same in both, the largest at which the design
@@ -188,6 +188,28 @@ struct UiButtonColors final {
     std::optional<UiColorSource> hovered;
 };
 
+// Version 9: a line along the inside of an element's edges. It takes no room: the children, the text and fit_content
+// are laid out as without it (the layout is anchors, not CSS's boxes, so a border added moves nothing).
+struct UiBorder final {
+    // Left, top, right, bottom, in design canvas units; 0: no line on that side.
+    std::array<float, 4> width{};
+    // panel: its colour, always written.
+    std::optional<UiColorSource> color;
+    // button, horizontal_slider, text_field: its colour in each state, normal always written. A state not written is
+    // left not written, unlike background's (composition falls back the same way).
+    UiButtonColors colors;
+};
+
+// Version 9: an image cut by four lines into nine parts (a 9-slice). The corners keep their shape, the edges stretch
+// along the element and the middle fills it.
+struct UiSlice final {
+    // How far each line is from the edge of the part source_uv selects: left, top, right, bottom, in the picture's
+    // pixels.
+    std::array<float, 4> insets{};
+    // The design canvas units a pixel of the picture is drawn at in the corners; none: not written, which is 1.
+    std::optional<float> scale;
+};
+
 // When a button acts on the pointer (version 6): on the press, or on the release over the button it was pressed on
 // (a click: picking's PointerClicked).
 enum class UiActivateOn : std::uint8_t {
@@ -225,12 +247,19 @@ struct UiElement final {
     // bring the pointer back. None: not written.
     std::optional<bool> pickable;
 
+    // Version 9, panel, button, horizontal_slider and text_field. The corners' radii: top left, top right, bottom
+    // right, bottom left, in design canvas units; none: not written, which is square.
+    std::optional<std::array<float, 4>> radius;
+    std::optional<UiBorder> border;
+
     // panel (its colour), image (its tint); none: not drawn
     std::optional<UiColorSource> color;
 
     // image
     std::string textureAsset;
     Math::Rect sourceUv{0.0F, 0.0F, 1.0F, 1.0F};
+    // Version 9; none: stretched whole.
+    std::optional<UiSlice> slice;
 
     // text / button
     UiTextSource text;
@@ -248,6 +277,8 @@ struct UiElement final {
     double maximum{1.0};
     double step{0.1};
     UiNumberFormat valueFormat{};
+    // Version 9: false leaves the value out and gives the label the whole line; none: not written, which is true.
+    std::optional<bool> showValue;
     std::optional<UiColorSource> trackColor;
     std::optional<UiColorSource> fillColor;
     std::optional<UiColorSource> thumbColor;
@@ -280,7 +311,7 @@ struct UiDocument final {
     // Written back as is; a document built in code stays version 1 unless it
     // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
     // fit_content or a size limit: 4; the expand scale mode: 7; the color type, a colour's value source or list item
-    // field selection, or a selection or value source in a colour written as a name before: 8).
+    // field selection, or a selection or value source in a colour written as a name before: 8; radius, border, slice or show_value: 9).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;
