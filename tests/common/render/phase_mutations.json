@@ -715,8 +715,8 @@
         "sdl SDL-5"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "        if (!drawn && textures->WasDrawn(texture)) retained.push_back(texture);",
-      "replace": "        if (!drawn && textures->HasPicture(texture)) retained.push_back(texture);",
+      "find": "if (!cleared && textures->WasDrawn(entry.texture)) retained",
+      "replace": "if (!cleared && textures->HasPicture(entry.texture)) retained",
       "target": "gyo_render_tests",
       "cases": "render_extract: an inactive camera's target after*",
       "expect": "\\[re\\-receipt\\-inactive\\-retained\\]"
