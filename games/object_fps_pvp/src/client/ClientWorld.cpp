@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
+#include "client/ModelDraw.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
@@ -42,6 +43,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
@@ -1304,7 +1306,7 @@ std::string AmmoText(const HeldView* held) {
 }
 
 // The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
-// cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
+// cutscene shows, the HUD camera draws only that: CoverHud).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
@@ -1994,8 +1996,8 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots,
-                               K::ResMut<GameReadiness> readiness) {
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned,
+                               K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
     next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
@@ -2017,6 +2019,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         add(a.font);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
+        add(returned->document);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
             if (const auto* document = std::get_if<A::Handle<Ui::UiAsset>>(&overlay->document)) add(*document);
         }
@@ -2097,11 +2100,14 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
     return {};
 }
 
-// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it).
-K::SystemResult CoverHudForCutscene(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Query<K::Write<R::RenderLayers>> cameras) {
+// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it); on
+// the round's page nothing but the page: it covers the whole game.
+K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
+                         K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
+    const std::uint32_t mask = page->Current() == GamePage::Round ? 0U : HudLayers(*departure);
     auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
-    if (layers && layers.Read().mask != HudLayers(*departure)) layers->mask = HudLayers(*departure);
+    if (layers && layers.Read().mask != mask) layers->mask = mask;
     return {};
 }
 
@@ -2670,7 +2676,16 @@ WorldSnapshot SnapshotOf(K::World& world) {
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
         view.carried = PW::CarriedOf(world, view.ownPlayer);
-        if (const auto* over = world.Get<PW::RoundOver>(view.ownPlayer)) view.roundOver = over->result;
+        const auto* over = world.Get<PW::RoundOver>(view.ownPlayer);
+        if (over != nullptr) view.roundOver = over->result;
+        // Only where the authority runs is the round counted: another Client is told by the settlement.
+        const auto* tally = world.Get<PW::RoundTally>(view.ownPlayer);
+        const auto* combat = world.Get<PW::PlayerCombat>(view.ownPlayer);
+        const auto* info = Find<PW::MatchInfo>(world);
+        if (tally != nullptr && combat != nullptr && info != nullptr) {
+            view.report = PW::ReportRound(over != nullptr ? over->result : PW::RoundResult::Failed, over, *combat, *tally, view.carried, *info,
+                                          view.tick, view.stepNanoseconds);
+        }
     }
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
@@ -3150,7 +3165,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildDeveloperConsole(setup);
-    r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
+    r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3171,10 +3186,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
-    setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        world.SetResource(ReturnedRound{change.round});
+        PrepareRoundPage(world, change.round, player);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
