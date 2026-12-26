@@ -193,6 +193,22 @@ TEST_CASE("pipeline2d: an item before the near plane or past the far plane is no
     CHECK_MESSAGE((pass->draws.size() == 1 && pass->draws[0].texture.value == 3), "[p2-near-far] only the item between the planes");
 }
 
+TEST_CASE("pipeline2d: an item behind the eye of a perspective camera with a slanted nearClipPlane is not drawn") {
+    C::PerspectiveProjection projection;
+    projection.nearClipPlane = M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, M::Vec3{0.6F, 0.0F, 0.8F});
+    const C::TargetSize size{{200, 100}, 1.0F};
+    R::ExtractedCamera camera = Camera2d();
+    camera.computed = C::Compute(C::Camera{}, C::Projection{projection}, &size);
+    REQUIRE(camera.computed.valid);
+    camera.view = C::ViewOf(camera.computed, T::GlobalTransform{});
+    const std::vector<R::Extracted2dItem> items{Square(1, 0, 0, -20.0F, R::TextureId{1}), Square(2, 0, 0, 20.0F, R::TextureId{2})};
+    const M::Vec4 behind = M::Multiply(camera.view.clipFromWorld, M::Vec4{0.0F, 0.0F, -20.0F, 1.0F});
+    REQUIRE_MESSAGE((behind.z / behind.w > 0.0F && behind.z / behind.w < 1.0F), "its depth alone does not tell");
+    const std::optional<R::Pass2D> pass = R::Queue2d(camera, items);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE((pass->draws.size() == 1 && pass->draws[0].texture.value == 2), "[p2-behind-eye] only the item in front");
+}
+
 TEST_CASE("pipeline2d: consecutive items with one texture and blend are one draw") {
     std::vector<R::Extracted2dItem> items{Square(1, 0, 0, 0), Square(2, 0, 0, 1), Square(3, 0, 0, 2, R::TextureId{7}), Square(4, 0, 0, 3),
                                           Square(5, 0, 0, 4)};
