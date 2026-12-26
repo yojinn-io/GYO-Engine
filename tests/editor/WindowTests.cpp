@@ -68,7 +68,7 @@ K::SystemResult BeforeWindow() {
     if (const auto press = std::exchange(toPress, {}); !press.empty()) {
         const auto& windows = ImGui::GetCurrentContext()->Windows;
         const auto part = std::find_if(windows.begin(), windows.end(), [&](const ImGuiWindow* window) {
-            return window->Active && std::string_view(window->Name).find("/" + press.front() + "_") != std::string_view::npos;
+            return window->WasActive && std::string_view(window->Name).find("/" + press.front() + "_") != std::string_view::npos;
         });
         REQUIRE(part != windows.end());
         ImGuiID id = (*part)->ID;
@@ -570,13 +570,13 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         CHECK(user.Window().Spoken() == Language::Japanese);
         user.Settle();
         CHECK(Says("宝箱 801"));
-        CHECK(Says("問題 "));
+        CHECK(Says("問題なし"));
         CHECK(Says("左クリック"));
         const auto objects = user.Map().Document().Objects().objects;
         user.Window().Speak(Language::English);
         user.Settle();
         CHECK(Says("Chest 801"));
-        CHECK(Says("Problems "));
+        CHECK(Says("No problems"));
         CHECK(Says("Left click"));
         CHECK_FALSE(Says("宝箱"));
         CHECK(user.Map().Document().Objects().objects == objects);
