@@ -2,6 +2,7 @@
 
 #include "data/JsonFields.hpp"
 
+#include <cmath>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
@@ -22,8 +23,15 @@ std::optional<AfterExtractRules> ParseAfterExtractRules(const std::string_view t
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the after-extract rules");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "after"}, "the after-extract rules");
-        return AfterExtractRules{AfterOf(data::String(data::Member(json, "after"), "after"))};
+        AfterExtractRules rules{.after = AfterOf(data::String(data::Member(json, "after"), "after"))};
+        if (!rules.Waits()) {
+            data::OnlyMembers(json, {"version", "after"}, "the after-extract rules");
+            return rules;
+        }
+        data::OnlyMembers(json, {"version", "after", "away_seconds"}, "the after-extract rules");
+        rules.awaySeconds = data::Number(data::Member(json, "away_seconds"), "away_seconds");
+        if (!std::isfinite(rules.awaySeconds) || rules.awaySeconds < 0) throw std::runtime_error("away_seconds is not a finite number of 0 or more");
+        return rules;
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;

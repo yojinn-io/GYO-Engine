@@ -38,6 +38,7 @@ TEST_CASE("world: the shipped team rules: survival first, the single player's, w
     const PW::RuleTables together = Multi(content, 1).tables;
     CHECK_MESSAGE((!together.teammates.friendlyFire && together.departure.together && together.afterExtract.Waits()),
                   "[pvp-extract-cooperation-shipped] no harm to teammates, set off together, wait for each other");
+    CHECK_MESSAGE(together.afterExtract.awaySeconds == 30.0, "[pvp-extract-cooperation-shipped] one cut off has 30 s to come back");
     CHECK_FALSE_MESSAGE(Multi(content, 0).tables.afterExtract.Waits(), "[pvp-extract-cooperation-shipped] survival leaves");
     const PW::TeamRulesContent& survival = content.rules.teamRules.front();
     CHECK(survival.id == "survival");
@@ -97,7 +98,8 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
 
 TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves; the value is in the rules digest") {
     std::string error;
-    CHECK_MESSAGE(sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait"})", error)->Waits(), "[pvp-extract-after-read]");
+    CHECK_MESSAGE(sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait", "away_seconds": 7})", error) == sim::AfterExtractRules{sim::AfterExtract::Wait, 7.0},
+                  "[pvp-extract-after-read]");
     CHECK_MESSAGE(!sim::ParseAfterExtractRules(R"({"version": 1, "after": "leave"})", error)->Waits(), "[pvp-extract-after-read]");
     const auto refused = [&](const std::string& text, const std::string& what) {
         CHECK_FALSE_MESSAGE(sim::ParseAfterExtractRules(text, error).has_value(), "[pvp-extract-after-read] " << text);
@@ -106,7 +108,10 @@ TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves
     refused(R"({"version": 2, "after": "wait"})", "version");
     refused(R"({"version": 1})", "after");
     refused(R"({"version": 1, "after": "stay"})", "'stay' is none of leave, wait");
-    refused(R"({"version": 1, "after": "wait", "seconds": 3})", "'seconds'");
+    refused(R"({"version": 1, "after": "wait", "away_seconds": 3, "seconds": 3})", "'seconds'");
+    refused(R"({"version": 1, "after": "wait"})", "away_seconds");
+    refused(R"({"version": 1, "after": "wait", "away_seconds": -1})", "away_seconds");
+    refused(R"({"version": 1, "after": "leave", "away_seconds": 3})", "'away_seconds'");
     RulesFolder folder;
     folder.TeamRules({{"a.json", TeamRulesFileText("a", "{}")},
                       {"b.json", TeamRulesFileText("b", R"({"after_extract": "rules/after_extract_leave.json"})", false)},

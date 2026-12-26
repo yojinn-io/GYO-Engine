@@ -1249,7 +1249,7 @@ struct CoopSession final : HandInSession {
         return *found;
     }
     static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip() {
-        const auto [content, expedition] = WithExpedition(HoldContent(30.0), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
+        const auto [content, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
         return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}}), content};
     }
     void Connect(const std::size_t endpoint, const std::uint64_t user) override {
@@ -1319,21 +1319,48 @@ TEST_CASE("world: cooperation: one that is connected and not seated yet is waite
     CHECK_MESSAGE(session.MovedTo(1, 200), "[pvp-extract-wait-unseated] its connection closed: nobody plays");
 }
 
-TEST_CASE("world: cooperation: a player that is away once the others are settled has failed; with nobody settled the raid goes on") {
-    CoopSession session(2);
+TEST_CASE("world: cooperation: one cut off has its 30 s to come back once the others are settled; with nobody settled the raid goes on") {
+    CoopSession session(3);
+    const int away = static_cast<int>(session.Match().Resource<PW::GameRules>()->tables.afterExtract.awaySeconds * 60.0);
     SeatUser(session, 0, 1, 321);
     SeatUser(session, 1, 2, 322);
     session.Close(1);
     REQUIRE(session.FramesUntil([&] { return Vacant(session.Match(), 2); }, 60));
-    SUBCASE("the other extracts") {
-        session.Match().ResourceMut<EndRounds>()->users.push_back(1);
-        REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-extract-wait-away] it is not waited for");
+    SUBCASE("it does not come back: failed after them") {
+        session.Extract(0, 1);
+        session.Frames(away - 120);
+        CHECK_MESSAGE((session.progress->leg == 0 && Vacant(session.Match(), 2)), "[pvp-extract-away-awaited]");
+        REQUIRE_MESSAGE(session.MovedTo(1, 180), "[pvp-extract-wait-away] it is not waited for any longer");
         CHECK_MESSAGE(session.seats->Left(2), "[pvp-extract-wait-away] failed: it does not come back to its player");
         CHECK(session.progress->expectUsers == std::vector<std::uint64_t>{1});
     }
+    SUBCASE("it comes back in time") {
+        session.Extract(0, 1);
+        bool waiting = true;
+        SUBCASE("the other waits") {}
+        SUBCASE("the other has left: nobody waits") {
+            waiting = false;
+            session.Close(0);
+        }
+        session.Frames(away / 2);
+        session.Connect(2, 2);
+        REQUIRE_MESSAGE(session.FramesUntil([&] { return session.Connected(2); }), "[pvp-extract-away-back] waiting " << waiting);
+        session.HandIn(2, 322);
+        session.Frames(away);
+        CHECK_MESSAGE((session.progress->leg == 0 && PlayersOf(session.Match(), 2) == 1 && !Vacant(session.Match(), 2)),
+                      "[pvp-extract-away-back] it plays on, waiting " << waiting);
+        session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+        CHECK_MESSAGE(session.MovedTo(1), "[pvp-extract-away-back] then the raid is over");
+    }
+    SUBCASE("it is away for longer already: not waited for anew") {
+        session.Frames(away + 60);
+        REQUIRE_MESSAGE(Vacant(session.Match(), 2), "[pvp-extract-away-long] its seat is kept as long as the other plays");
+        session.Match().ResourceMut<EndRounds>()->users.push_back(1);
+        CHECK_MESSAGE(session.MovedTo(1), "[pvp-extract-away-long]");
+    }
     SUBCASE("the other goes away too") {
         session.Close(0);
-        session.Frames(60);
+        session.Frames(away + 60);
         CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-wait-nobody]");
         CHECK_MESSAGE((Vacant(session.Match(), 1) && Vacant(session.Match(), 2)), "[pvp-extract-wait-nobody] their seats are kept");
     }

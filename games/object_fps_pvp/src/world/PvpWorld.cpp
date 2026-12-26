@@ -1583,8 +1583,11 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
 // Match, Main/Update after EndLeg and before SettleRounds, where the players wait after their rounds (waitsForTeam;
 // pvp-extraction-loop declaration 2.5): says how many of the users connected are settled (MatchInfo), and finds the next
 // leg due (once) when a round was settled and no connected user is still in one. One that is connected and not seated
-// yet is still in one. The next leg waits for the users connected; whoever is away then (a vacant seat) has failed.
-K::SystemResult MoveOnTogether(K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
+// yet is still in one. One that is away (a vacant seat) is waited for until the rules' away_seconds since its connection
+// ended are over -- long over already, it is not waited for anew -- and has failed then. The next leg waits for the users
+// connected.
+K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
+                               K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
                                K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
     if (!seated->waitsForTeam) return {};
     std::set<std::uint64_t> connected;
@@ -1598,9 +1601,18 @@ K::SystemResult MoveOnTogether(K::Res<SeatedPlayers> seated, K::Res<MatchSeats> 
         info->settled = settled;
     }
     if (next.Read().due || seated->settled.empty() || settled != connected.size()) return {};
+    const std::uint64_t limit = sim::TicksFor(rules->tables.afterExtract.awaySeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
+    bool awaited = false;
+    for (const auto& [user, seat] : seated->vacant) {
+        if (tick->value - seat.sinceTick < limit) {
+            awaited = true;
+        } else {
+            ends.Send(EndRound{user, RoundResult::Failed});
+        }
+    }
+    if (awaited) return {};
     next->due = true;
     next->expect.assign(connected.begin(), connected.end());
-    for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user, RoundResult::Failed});
     return {};
 }
 
