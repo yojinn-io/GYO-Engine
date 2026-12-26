@@ -1,3 +1,4 @@
+#include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
 
 #include "engine/base/Error.hpp"
@@ -19,7 +20,7 @@ constexpr std::string_view kHelp =
     "\n"
     "A game folder is one with editor/description.json, which the game's program writes.\n"
     "info lists the game's maps, what can be placed in them, what a reference can name\n"
-    "and what could not be read.\n"
+    "and what could not be read, and says whether the game is built.\n"
     "Exit status: 0 done, 2 usage, 3 the game cannot be opened.\n";
 
 int Usage(const std::string_view message) {
@@ -47,6 +48,8 @@ int Info(const std::string& folder) {
         if (!problem.detail.empty()) std::cout << ": " << problem.detail;
         std::cout << '\n';
     }
+    const auto build = editor::FindBuild(project->folder, description.product);
+    std::cout << "build " << (build ? build->directory : Base::Describe(build.error())) << '\n';
     return 0;
 }
 

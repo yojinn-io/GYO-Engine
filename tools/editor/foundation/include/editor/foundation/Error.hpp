@@ -11,16 +11,24 @@ namespace editor {
 
 enum class ErrorCode : std::uint8_t {
     ReadFailed = 1, // a file could not be read
+    WriteFailed,    // a file could not be written or replaced
     InvalidFormat,  // text that is not the format it should be, or not a version this editor reads
     NotAProject,    // a folder without a description of its game
+    NotBuilt,       // no build of the game has the program asked for
+    ProgramFailed,  // the game's program did not start, or ended without its answer
+    TimedOut,       // the game's program did not answer in time
     CannotPlace,    // a new one of the kind needs a value the editor cannot fill in
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
     switch (code) {
     case ErrorCode::ReadFailed: return "ReadFailed";
+    case ErrorCode::WriteFailed: return "WriteFailed";
     case ErrorCode::InvalidFormat: return "InvalidFormat";
     case ErrorCode::NotAProject: return "NotAProject";
+    case ErrorCode::NotBuilt: return "NotBuilt";
+    case ErrorCode::ProgramFailed: return "ProgramFailed";
+    case ErrorCode::TimedOut: return "TimedOut";
     case ErrorCode::CannotPlace: return "CannotPlace";
     }
     return "Unknown";
