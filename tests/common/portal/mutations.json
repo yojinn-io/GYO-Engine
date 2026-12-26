@@ -55,6 +55,19 @@
    "expect": "\\[pt\\-yaw\\-wrapped\\]"
   },
   {
+   "id": "pt-turn-rotation-order",
+   "what": "a rotation turned in its own directions, not the World's: right only for turns about +Y",
+   "guards": [
+    "portal PT-2"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "Math::Multiply(turn, rotation)",
+   "replace": "Math::Multiply(rotation, turn)",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-rotation\\-is\\-vector\\]"
+  },
+  {
    "id": "pt-emerge-as-it-is",
    "what": "what went through is not kept in front of the other opening",
    "guards": [
@@ -113,8 +126,8 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": "!(before >= 0.0F)",
-   "replace": "!(before > 0.0F)",
+   "find": "!(before >= 0.0F) || !(after",
+   "replace": "!(before > 0.0F) || !(after",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-from\\-plane\\]"
@@ -126,8 +139,8 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": "a + (b - a) * along - opening.position",
-   "replace": "b - opening.position",
+   "find": "IsWithinEdges(opening, a + (b - a) * along)",
+   "replace": "IsWithinEdges(opening, b)",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-cross\\-slant\\-in\\]"
@@ -139,8 +152,8 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": "opening.width * 0.5F)",
-   "replace": "opening.width)",
+   "find": "opening.width * 0.5F",
+   "replace": "opening.width",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-cross\\-right\\]"
@@ -152,7 +165,7 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": " || !(at.y >= 0.0F)",
+   "find": " && at.y >= 0.0F",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
@@ -165,24 +178,37 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": " || !(at.y <= opening.height)",
+   "find": " && at.y <= opening.height",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-cross\\-over\\]"
   },
   {
-   "id": "pt-ray-direction-units",
-   "what": "the range is in lengths of the direction",
+   "id": "pt-cross-no-left",
+   "what": "beside it on the left counts",
    "guards": [
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": "ray.direction * (range / length)",
-   "replace": "ray.direction * range",
+   "find": "std::abs(at.x) <= ",
+   "replace": "at.x <= ",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
-   "expect": "\\[pt\\-ray\\-range\\]"
+   "expect": "\\[pt\\-cross\\-left\\]"
+  },
+  {
+   "id": "pt-ray-direction-units",
+   "what": "the distance is in lengths of the direction",
+   "guards": [
+    "portal PT-3"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "const float distance = along * length;",
+   "replace": "const float distance = along;",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-ray\\-distance\\]"
   },
   {
    "id": "pt-ray-last",
@@ -191,8 +217,47 @@
     "portal PT-3"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": " && (!nearest || *along * range < nearest->distance)",
+   "find": "!nearest || distance < nearest->distance",
+   "replace": "true",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-ray\\-nearest\\]"
+  },
+  {
+   "id": "pt-ray-no-range",
+   "what": "an opening past the range is met",
+   "guards": [
+    "portal PT-3"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "!(distance <= range) || ",
    "replace": "",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-ray\\-range\\]"
+  },
+  {
+   "id": "pt-ray-from-behind",
+   "what": "an opening behind the ray's origin, facing away, is met going backwards",
+   "guards": [
+    "portal PT-3"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "!(before >= 0.0F) || !(towards > 0.0F)",
+   "replace": "!(towards > 0.0F)",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-ray\\-backwards\\]"
+  },
+  {
+   "id": "pt-ray-tie-later",
+   "what": "of two as near the later given is taken",
+   "guards": [
+    "portal PT-3"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "distance < nearest->distance",
+   "replace": "distance <= nearest->distance",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-ray\\-nearest\\]"
@@ -217,7 +282,7 @@
     "portal PT-4"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": "!IsNear(at.scale.x, 1.0F) || !IsNear(at.scale.y, 1.0F) || !IsNear(at.scale.z, 1.0F)",
+   "find": "!unscaled(at.scale.x) || !unscaled(at.scale.y) || !unscaled(at.scale.z)",
    "replace": "false",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
@@ -230,7 +295,7 @@
     "portal PT-4"
    ],
    "file": "engine/modules/portal/src/Portal.cpp",
-   "find": " || !IsNear(q.x, 0.0F) || !IsNear(q.z, 0.0F)",
+   "find": " || !IsNear(q.x, 0.0F, kUprightTolerance) || !IsNear(q.z, 0.0F, kUprightTolerance)",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal:*",
@@ -261,6 +326,71 @@
    "target": "gyo_portal_tests",
    "cases": "portal:*",
    "expect": "\\[pt\\-sizes\\]"
+  },
+  {
+   "id": "pt-refuse-endless-not",
+   "what": "a size without end is taken",
+   "guards": [
+    "portal PT-4"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": " || !std::isfinite(portal.width) || !std::isfinite(portal.height)",
+   "replace": "",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-width\\-finite\\]"
+  },
+  {
+   "id": "pt-refuse-nowhere-not",
+   "what": "a position that is no number is taken",
+   "guards": [
+    "portal PT-4"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "!Math::IsFinite(at.translation)",
+   "replace": "false",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-position\\]"
+  },
+  {
+   "id": "pt-refuse-no-rotation-not",
+   "what": "a rotation of no length is taken",
+   "guards": [
+    "portal PT-4"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "!IsNear(Math::LengthSquared(q), 1.0F, kUprightTolerance) || ",
+   "replace": "",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-no\\-rotation\\]"
+  },
+  {
+   "id": "pt-refuse-parent-not",
+   "what": "a portal under a parent is taken, its Transform for a place in the World",
+   "guards": [
+    "portal PT-4"
+   ],
+   "file": "engine/modules/portal/include/engine/portal/Portal.hpp",
+   "find": ", Kernel::Without<Kernel::ChildOf>>",
+   "replace": ">",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-world\\-parent\\]"
+  },
+  {
+   "id": "pt-refuse-which-this",
+   "what": "the other's fault is told of this one",
+   "guards": [
+    "portal PT-4"
+   ],
+   "file": "engine/modules/portal/src/Portal.cpp",
+   "find": "opening(*to, from->other)",
+   "replace": "opening(*to, portal)",
+   "target": "gyo_portal_tests",
+   "cases": "portal:*",
+   "expect": "\\[pt\\-world\\-which\\]"
   }
  ]
 }

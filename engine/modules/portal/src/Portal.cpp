@@ -11,32 +11,42 @@ namespace GYO::Engine::Portal {
 
 namespace {
 
-// How far a rotation's x and z, its length and a scale may be from an upright portal's: what composing and storing a
-// rotation loses, far below a tilt anyone means.
-constexpr float kTolerance = 1.0e-4F;
+// How far a rotation's x and z and its squared length, and a scale, may be from an upright portal's: what composing and
+// storing them loses, far below a tilt or a size anyone means.
+constexpr float kUprightTolerance = 1.0e-4F;
+constexpr float kScaleTolerance = 1.0e-4F;
 
-template <class T>
-PortalResult<T> Refused(const PortalErrorCode code, const char* why) {
-    return Base::Err(PortalError::Make(code, why));
+// How far in front Emerge puts what rounding left behind the plane: more than a float of the place's size can lose in the
+// sum and in the next InFrontOf (its share of the largest coordinate), and a tenth of a millimetre near the origin.
+constexpr float kEmergeAhead = 1.0e-4F;
+constexpr float kEmergeAheadShare = 1.0e-6F;
+
+auto Refused(const PortalErrorCode code, const char* why, std::string which = {}) {
+    return Base::Err(PortalError::Make(code, why, std::move(which)));
 }
 
-bool IsNear(const float a, const float b) noexcept { return std::abs(a - b) <= kTolerance; }
+bool IsNear(const float a, const float b, const float tolerance) noexcept { return std::abs(a - b) <= tolerance; }
+
+// Whether a point of the opening's plane is within its edges, or on them; not for a point that is no number.
+bool IsWithinEdges(const Opening& opening, const Math::Vec3 point) noexcept {
+    const Math::Vec3 at = Math::Rotate(Math::Conjugate(opening.rotation), point - opening.position);
+    return std::abs(at.x) <= opening.width * 0.5F && at.y >= 0.0F && at.y <= opening.height;
+}
 
 } // namespace
 
 PortalResult<Opening> OpeningOf(const Portal& portal, const Transform::Transform& at) {
     if (!(portal.width > 0.0F) || !(portal.height > 0.0F) || !std::isfinite(portal.width) || !std::isfinite(portal.height)) {
-        return Refused<Opening>(PortalErrorCode::InvalidPortal, "its width and height must be positive");
+        return Refused(PortalErrorCode::InvalidPortal, "its width and height must be positive and finite");
     }
-    if (!std::isfinite(Math::Dot(at.translation, at.translation))) {
-        return Refused<Opening>(PortalErrorCode::InvalidPortal, "its position must be finite");
-    }
-    if (!IsNear(at.scale.x, 1.0F) || !IsNear(at.scale.y, 1.0F) || !IsNear(at.scale.z, 1.0F)) {
-        return Refused<Opening>(PortalErrorCode::InvalidPortal, "it must not be scaled: width and height are its size");
+    if (!Math::IsFinite(at.translation)) return Refused(PortalErrorCode::InvalidPortal, "its position must be finite");
+    const auto unscaled = [](const float scale) { return IsNear(scale, 1.0F, kScaleTolerance); };
+    if (!unscaled(at.scale.x) || !unscaled(at.scale.y) || !unscaled(at.scale.z)) {
+        return Refused(PortalErrorCode::InvalidPortal, "it must not be scaled: width and height are its size");
     }
     const Math::Quaternion q = at.rotation;
-    if (!IsNear(Math::LengthSquared(q), 1.0F) || !IsNear(q.x, 0.0F) || !IsNear(q.z, 0.0F)) {
-        return Refused<Opening>(PortalErrorCode::InvalidPortal, "it must stand upright (turned about +Y only)");
+    if (!IsNear(Math::LengthSquared(q), 1.0F, kUprightTolerance) || !IsNear(q.x, 0.0F, kUprightTolerance) || !IsNear(q.z, 0.0F, kUprightTolerance)) {
+        return Refused(PortalErrorCode::InvalidPortal, "it must stand upright (turned about +Y only)");
     }
     return Opening{at.translation, Math::Normalize(Math::Quaternion{0.0F, q.y, 0.0F, q.w}), portal.width, portal.height};
 }
@@ -58,16 +68,15 @@ Math::Vec3 Passage::Emerge(const Math::Vec3 point) const noexcept {
     const Math::Vec3 out = Point(point);
     const float ahead = InFrontOf(to, out);
     if (ahead >= 0.0F) return out;
-    // Past the plane by more than a float of this size can lose in the sum and in the next InFrontOf.
-    const float reach = std::max({std::abs(out.x), std::abs(out.y), std::abs(out.z)});
-    return out + OutwardOf(to) * (kTolerance + reach * 1.0e-6F - ahead);
+    const float largest = std::max({std::abs(out.x), std::abs(out.y), std::abs(out.z)});
+    return out + OutwardOf(to) * (kEmergeAhead + largest * kEmergeAheadShare - ahead);
 }
 
 float Passage::Yaw() const noexcept { return Math::WrapRadians(2.0F * std::atan2(turn.y, turn.w)); }
 
 PortalResult<Passage> PassageOf(const Opening& from, const Opening& to) {
     if (from.width != to.width || from.height != to.height) {
-        return Refused<Passage>(PortalErrorCode::SizesDiffer, "the two portals must be of one size");
+        return Refused(PortalErrorCode::SizesDiffer, "the two portals must be of one size");
     }
     // Half a turn about +Y, exactly.
     constexpr Math::Quaternion around{0.0F, 1.0F, 0.0F, 0.0F};
@@ -79,33 +88,50 @@ std::optional<float> Crosses(const Opening& opening, const Math::Vec3 a, const M
     const float after = InFrontOf(opening, b);
     if (!(before >= 0.0F) || !(after < 0.0F)) return std::nullopt;
     const float along = before / (before - after);
-    const Math::Vec3 at = Math::Rotate(Math::Conjugate(opening.rotation), a + (b - a) * along - opening.position);
-    if (!(std::abs(at.x) <= opening.width * 0.5F) || !(at.y >= 0.0F) || !(at.y <= opening.height)) return std::nullopt;
+    if (!IsWithinEdges(opening, a + (b - a) * along)) return std::nullopt;
     return along;
 }
 
 std::optional<PortalHit> NearestPortal(const std::span<const Opening> openings, const Math::Ray& ray, const float range) noexcept {
     const float length = Math::Length(ray.direction);
-    if (!(length > 0.0F) || !std::isfinite(length)) return std::nullopt;
-    const Math::Vec3 end = ray.origin + ray.direction * (range / length);
     std::optional<PortalHit> nearest;
     for (std::size_t i = 0; i < openings.size(); ++i) {
-        const std::optional<float> along = Crosses(openings[i], ray.origin, end);
-        if (along && (!nearest || *along * range < nearest->distance)) nearest = PortalHit{i, *along * range};
+        // As Crosses, from in front (or on the plane) to behind; along the ray and not to its end, so a range may be
+        // infinite. A direction of no length goes towards no plane.
+        const float before = InFrontOf(openings[i], ray.origin);
+        const float towards = -Math::Dot(OutwardOf(openings[i]), ray.direction);
+        if (!(before >= 0.0F) || !(towards > 0.0F)) continue;
+        const float along = before / towards;
+        const float distance = along * length;
+        if (!(distance <= range) || !IsWithinEdges(openings[i], ray.origin + ray.direction * along)) continue;
+        if (!nearest || distance < nearest->distance) nearest = PortalHit{i, distance};
     }
     return nearest;
 }
 
-PortalResult<Passage> PassageFrom(Portals& portals, const Kernel::EntityId portal) {
+PortalResult<Passage> PassageFrom(const Portals& portals, const Kernel::EntityId portal) {
+    // Which of the two is at fault: what is told is told to whoever wrote the scene.
+    const auto entity = [](const Kernel::EntityId id) { return "entity " + std::to_string(id); };
+    const auto opening = [&](const Portal& of, const Kernel::EntityId id) -> PortalResult<Opening> {
+        auto made = OpeningOf(of, *portals.Get<Transform::Transform>(id));
+        if (!made) {
+            PortalError error = std::move(made).error();
+            error.detail = entity(id);
+            return Base::Err(std::move(error));
+        }
+        return made;
+    };
     const Portal* from = portals.Get<Portal>(portal);
-    if (from == nullptr) return Refused<Passage>(PortalErrorCode::InvalidPortal, "the entity has no Portal with a Transform");
+    if (from == nullptr) return Refused(PortalErrorCode::InvalidPortal, "it has no Portal with a Transform, or it has a parent", entity(portal));
     const Portal* to = from->other != portal ? portals.Get<Portal>(from->other) : nullptr;
-    if (to == nullptr) return Refused<Passage>(PortalErrorCode::NoOther, "other must be another portal of this World");
-    auto here = OpeningOf(*from, *portals.Get<Transform::Transform>(portal));
+    if (to == nullptr) return Refused(PortalErrorCode::NoOther, "other must be another portal of this World, without a parent", entity(portal));
+    auto here = opening(*from, portal);
     if (!here) return Base::Err(std::move(here).error());
-    auto there = OpeningOf(*to, *portals.Get<Transform::Transform>(from->other));
+    auto there = opening(*to, from->other);
     if (!there) return Base::Err(std::move(there).error());
-    return PassageOf(*here, *there);
+    auto passage = PassageOf(*here, *there);
+    if (!passage) return Refused(passage.error().code, "the two portals must be of one size", entity(portal));
+    return passage;
 }
 
 } // namespace GYO::Engine::Portal

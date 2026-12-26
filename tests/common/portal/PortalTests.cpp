@@ -53,13 +53,13 @@ P::Passage Between(const P::Opening& from, const P::Opening& to) {
 
 bool Near(const M::Vec3 a, const M::Vec3 b, const float within = 1.0e-4F) { return M::Length(a - b) <= within; }
 
-constexpr std::array<float, 6> kYaws{0.0F, 0.3F, 1.5707964F, 2.8F, 3.1415927F, -2.0F};
+constexpr std::array<float, 6> kYaws{0.0F, 0.3F, M::HalfPi, 2.8F, M::Pi, -2.0F};
 
 } // namespace
 
 TEST_CASE("portal: a point, a direction and a turn come out of the other opening as they went into this one") {
     // A shell facing +Z at the map's middle, a room's door facing +X.
-    const P::Passage in = Between(OpeningAt({10.0F, 1.0F, 5.0F}), OpeningAt({300.0F, 0.0F, 0.0F}, 1.5707964F));
+    const P::Passage in = Between(OpeningAt({10.0F, 1.0F, 5.0F}), OpeningAt({300.0F, 0.0F, 0.0F}, M::HalfPi));
     CHECK_MESSAGE(Near(in.Point({10.0F, 1.0F, 5.0F}), {300.0F, 0.0F, 0.0F}), "[pt-point] the opening's origin to the other's");
     CHECK_MESSAGE(Near(in.Point({10.0F, 2.5F, 4.0F}), {301.0F, 1.5F, 0.0F}), "[pt-point-behind] 1 m behind the opening is 1 m in front of the other, as high");
     // Facing the opening (-Z), the right hand side is -X; coming out facing +X it is -Z.
@@ -86,8 +86,13 @@ TEST_CASE("portal: there and back is where it was, whatever way the two face") {
             const float yaw = 0.7F;
             const M::Vec3 ahead = M::Rotate(Turned(yaw), {0.0F, 0.0F, 1.0F});
             CHECK_MESSAGE(Near(M::Rotate(Turned(yaw + there.Yaw()), {0.0F, 0.0F, 1.0F}), there.Vector(ahead), 1.0e-5F), "[pt-yaw-is-vector] a yaw");
-            CHECK_MESSAGE(Near(M::Rotate(there.Rotation(Turned(yaw)), {0.0F, 0.0F, 1.0F}), there.Vector(ahead), 1.0e-5F),
-                          "[pt-rotation-is-vector] a rotation");
+            // One that looks down and leans, as a camera's: turns about +Y alone would come out right in either order.
+            const M::Quaternion looking = M::Multiply(Turned(yaw), M::Multiply(M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, 0.4F),
+                                                                              M::MakeQuaternionFromAxisAngle({0.0F, 0.0F, 1.0F}, 0.2F)));
+            for (const M::Vec3 axis : {M::Vec3{0.0F, 0.0F, 1.0F}, M::Vec3{0.0F, 1.0F, 0.0F}}) {
+                CHECK_MESSAGE(Near(M::Rotate(there.Rotation(looking), axis), there.Vector(M::Rotate(looking, axis)), 1.0e-5F),
+                              "[pt-rotation-is-vector] a rotation");
+            }
         }
     }
 }
@@ -96,13 +101,13 @@ TEST_CASE("portal: a yaw is wrapped into one turn") {
     for (const float a : kYaws) {
         for (const float b : kYaws) {
             const float yaw = Between(OpeningAt({}, a), OpeningAt({}, b)).Yaw();
-            CHECK_MESSAGE((yaw > -3.1415930F && yaw <= 3.1415930F), "[pt-yaw-wrapped]");
+            CHECK_MESSAGE((yaw >= -M::Pi && yaw <= M::Pi), "[pt-yaw-wrapped]");
         }
     }
 }
 
 TEST_CASE("portal: a step goes through the opening from the front, within its edges, and at any speed") {
-    const P::Opening opening = OpeningAt({2.0F, 1.0F, 3.0F}, 1.5707964F);
+    const P::Opening opening = OpeningAt({2.0F, 1.0F, 3.0F}, M::HalfPi);
     // In the opening's own directions: right along its width, up, out of it.
     const auto at = [&](const float x, const float y, const float z) { return opening.position + M::Rotate(opening.rotation, {x, y, z}); };
     const auto crosses = [&](const M::Vec3 a, const M::Vec3 b) { return P::Crosses(opening, a, b); };
@@ -127,6 +132,7 @@ TEST_CASE("portal: a step goes through the opening from the front, within its ed
 
     CHECK_MESSAGE(crosses(at(0.0F, 1.0F, 500.0F), at(0.0F, 1.0F, -500.0F)).has_value(), "[pt-cross-long] a very long step");
     CHECK_MESSAGE(!crosses(at(0.0F, 1.0F, std::numeric_limits<float>::quiet_NaN()), at(0.0F, 1.0F, -1.0F)), "[pt-cross-nan] no number, no crossing");
+    CHECK_MESSAGE(!crosses(at(0.0F, 1.0F, 1.0F), at(0.0F, 1.0F, -std::numeric_limits<float>::quiet_NaN())), "[pt-cross-nan-end] nor to none");
 }
 
 TEST_CASE("portal: a step that ends on the plane goes through with the next, once") {
@@ -136,6 +142,35 @@ TEST_CASE("portal: a step that ends on the plane goes through with the next, onc
     CHECK_MESSAGE(P::Crosses(opening, on, {0.0F, 1.0F, -0.1F}) == std::optional<float>(0.0F), "[pt-from-plane] on from there is, at once");
     CHECK_MESSAGE(!P::Crosses(opening, on, {0.0F, 1.0F, 0.2F}), "[pt-from-plane-back] back from there is not");
     CHECK_MESSAGE(!P::Crosses(opening, on, on), "[pt-from-plane-still] nor is standing there");
+}
+
+TEST_CASE("portal: walking on step by step goes through once, there and, turned round, back") {
+    const P::Opening shell = OpeningAt({10.0F, 0.0F, 9.2F}, 0.3F);
+    const P::Opening room = OpeningAt({400.0F, 0.0F, 0.0F}, 2.8F);
+    const P::Passage in = Between(shell, room);
+    const P::Passage out = Between(room, shell);
+    // The body's middle, 1 m before the shell; 0.07 a step inwards.
+    M::Vec3 at = shell.position + M::Vec3{0.0F, 0.9F, 0.0F} + P::OutwardOf(shell);
+    M::Vec3 step = P::OutwardOf(shell) * -0.07F;
+    int entered = 0;
+    int left = 0;
+    const auto walk = [&](const int steps) {
+        for (int i = 0; i < steps; ++i) {
+            const M::Vec3 next = at + step;
+            const bool enters = P::Crosses(shell, at, next).has_value();
+            const bool leaves = P::Crosses(room, at, next).has_value();
+            entered += enters ? 1 : 0;
+            left += leaves ? 1 : 0;
+            at = enters ? in.Emerge(next) : (leaves ? out.Emerge(next) : next);
+            step = enters ? in.Vector(step) : (leaves ? out.Vector(step) : step);
+        }
+    };
+    walk(40);
+    CHECK_MESSAGE((entered == 1 && left == 0), "[pt-walk-once] entered " << entered << ", left " << left);
+    CHECK_MESSAGE(P::InFrontOf(room, at) == doctest::Approx(1.8F).epsilon(0.01), "[pt-walk-on] and walks on into the room");
+    step = step * -1.0F;
+    walk(40);
+    CHECK_MESSAGE((entered == 1 && left == 1), "[pt-walk-back] entered " << entered << ", left " << left);
 }
 
 TEST_CASE("portal: what went through is in front of the other opening, wherever and however turned") {
@@ -163,7 +198,7 @@ TEST_CASE("portal: what went through is in front of the other opening, wherever 
 }
 
 TEST_CASE("portal: a ray goes into the first opening on its way, within its range") {
-    const std::vector<P::Opening> openings{OpeningAt({0.0F, 0.0F, -8.0F}), OpeningAt({0.0F, 0.0F, -3.0F}), OpeningAt({0.0F, 0.0F, -1.0F}, 3.1415927F),
+    const std::vector<P::Opening> openings{OpeningAt({0.0F, 0.0F, -8.0F}), OpeningAt({0.0F, 0.0F, -3.0F}), OpeningAt({0.0F, 0.0F, -1.0F}, M::Pi),
                                            OpeningAt({5.0F, 0.0F, -2.0F}), OpeningAt({0.0F, 0.0F, -3.0F})};
     const M::Vec3 eye{0.0F, 1.0F, 0.0F};
     // A direction 2 long: the distances are the World's.
@@ -175,6 +210,14 @@ TEST_CASE("portal: a ray goes into the first opening on its way, within its rang
     CHECK_MESSAGE(P::NearestPortal(openings, {eye, {0.0F, 0.0F, -2.0F}}, 3.1F).has_value(), "[pt-ray-range-in] one within a longer");
     CHECK_MESSAGE(!P::NearestPortal(openings, {eye, {0.0F, 1.0F, 0.0F}}, 100.0F), "[pt-ray-miss] none that way");
     CHECK_MESSAGE(!P::NearestPortal(openings, {eye, {}}, 100.0F), "[pt-ray-no-direction] a direction of no length has none");
+    const float forever = std::numeric_limits<float>::infinity();
+    const auto far = P::NearestPortal(openings, {eye, {0.0F, 0.0F, -1.0F}}, forever);
+    CHECK_MESSAGE((far && far->index == 1 && far->distance == doctest::Approx(3.0F)), "[pt-ray-forever] a range without end");
+    // Behind the ray's origin: one that faces it, met going backwards.
+    CHECK_MESSAGE(!P::NearestPortal(openings, {eye, {0.0F, 0.0F, 1.0F}}, forever), "[pt-ray-backwards] none behind");
+    CHECK_MESSAGE(!P::NearestPortal(openings, {eye, {0.0F, 0.0F, 1.0F}}, -100.0F), "[pt-ray-range-below] nor with a range below 0");
+    CHECK_MESSAGE(!P::NearestPortal(openings, {eye, {0.0F, 0.0F, -1.0F}}, std::numeric_limits<float>::quiet_NaN()),
+                  "[pt-ray-range-nan] nor within no number");
     CHECK_MESSAGE(!P::NearestPortal({}, {eye, {0.0F, 0.0F, -1.0F}}, 100.0F), "[pt-ray-empty] no openings");
 }
 
@@ -221,14 +264,16 @@ struct Asked final {
     K::EntityId portal = 0;
     std::optional<P::PortalErrorCode> refused;
     M::Vec3 to{};
+    std::string which;
 };
 std::vector<Asked> asked;
+constexpr K::EntityId kLastAsked = 8;
 
 K::SystemResult Ask(P::Portals portals) {
     asked.clear();
-    for (K::EntityId id = 1; id <= 6; ++id) {
+    for (K::EntityId id = 1; id <= kLastAsked; ++id) {
         const auto passage = P::PassageFrom(portals, id);
-        asked.push_back(passage ? Asked{id, std::nullopt, passage->to.position} : Asked{id, passage.error().code, {}});
+        asked.push_back(passage ? Asked{id, std::nullopt, passage->to.position, {}} : Asked{id, passage.error().code, {}, passage.error().detail});
     }
     return {};
 }
@@ -280,20 +325,27 @@ TEST_CASE("portal: a World's portal leads to its other, or says why not; no came
     put(5, {1, 3.0F, 2.1F}, {5.0F, 0.0F, 0.0F});
     // 6: a Transform and no Portal.
     world.Insert(6, At({6.0F, 0.0F, 0.0F}));
+    // 7: under a parent, where its Transform is no place in the World; 8 leads to it.
+    put(7, Door(1), {7.0F, 0.0F, 0.0F});
+    world.Insert(7, K::ChildOf{6});
+    put(8, Door(7), {8.0F, 0.0F, 0.0F});
     auto ran = (*built)->RunFrame();
     REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message));
-    REQUIRE(asked.size() == 6);
+    REQUIRE(asked.size() == kLastAsked);
     CHECK_MESSAGE((!asked[0].refused && Near(asked[0].to, {2.0F, 0.0F, 0.0F})), "[pt-world] 1 leads to 2");
     CHECK_MESSAGE((!asked[1].refused && Near(asked[1].to, {1.0F, 0.0F, 0.0F})), "[pt-world-back] and 2 to 1");
     CHECK_MESSAGE(asked[2].refused == P::PortalErrorCode::NoOther, "[pt-world-self] not to itself");
     CHECK_MESSAGE(asked[3].refused == P::PortalErrorCode::NoOther, "[pt-world-no-other] nor to what is no portal");
     CHECK_MESSAGE(asked[4].refused == P::PortalErrorCode::SizesDiffer, "[pt-world-sizes] nor to one of another size");
     CHECK_MESSAGE(asked[5].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-none] what is no portal leads nowhere");
+    CHECK_MESSAGE(asked[6].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-parent] nor what has a parent");
+    CHECK_MESSAGE(asked[7].refused == P::PortalErrorCode::NoOther, "[pt-world-other-parent] nor to what has one");
 
     T::Transform leaning = At({2.0F, 0.0F, 0.0F});
     leaning.rotation = M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, 0.5F);
     world.Insert(2, leaning);
     REQUIRE(static_cast<bool>((*built)->RunFrame()));
     CHECK_MESSAGE(asked[0].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-other-invalid] the other has to be one too");
+    CHECK_MESSAGE((asked[0].which == "entity 2" && asked[1].which == "entity 2"), "[pt-world-which] told which of the two: " << asked[0].which);
     CHECK_MESSAGE(asked[1].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-invalid]");
 }
