@@ -71,6 +71,29 @@ Math::Matrix4 ProjectionMatrix(const Projection& projection, const float logical
                                   orthographic.nearClip, orthographic.farClip);
 }
 
+// ordinary (MakePerspective's, of this farClip) with plane in place of its near plane (Lengyel, "Oblique View Frustum
+// Depth Projection and Clipping", as Bevy's adjust_perspective_matrix_for_clip_plane, projection.rs:437-500, derived
+// again for GYO's clip space: depth 0 near to 1 far, a finite far plane, +Z forward). Clip z is 0 on the near plane, so
+// its row becomes a multiple of the plane: scale * (normal, -distance). The far plane is where clip z is w (w the view
+// z): the scale is the largest at which it still cuts nothing in front of the plane, the one that puts it through the
+// corner of the ordinary far plane furthest along the normal. nullopt: that corner lies behind the plane too, and with
+// it all of the view.
+std::optional<Math::Matrix4> WithNearPlane(const Math::Matrix4& ordinary, const float farClip, const Math::Plane& plane) {
+    if (!std::isfinite(plane.distance)) return std::nullopt;
+    if (plane.distance <= 0.0F) return ordinary;  // the eye is not behind it
+    const Math::Vec3 corner{std::copysign(farClip / ordinary.values[0], plane.normal.x),
+                            std::copysign(farClip / ordinary.values[5], plane.normal.y), farClip};
+    const float ahead = Math::SignedDistance(plane, corner);
+    if (!(ahead > 0.0F) || !std::isfinite(ahead)) return std::nullopt;
+    const float scale = farClip / ahead;
+    Math::Matrix4 out = ordinary;
+    out.values[2] = scale * plane.normal.x;
+    out.values[6] = scale * plane.normal.y;
+    out.values[10] = scale * plane.normal.z;
+    out.values[14] = -scale * plane.distance;
+    return out;
+}
+
 struct LogicalRect {
     Math::Vec2 minimum;
     Math::Vec2 size;
@@ -180,7 +203,13 @@ ComputedCamera Compute(const Camera& camera, const Projection& projection, const
     if (viewport.size.x <= 0 || viewport.size.y <= 0 || !(size->scaleFactor > 0.0F)) return out;
     const float logicalWidth = static_cast<float>(viewport.size.x) / size->scaleFactor;
     const float logicalHeight = static_cast<float>(viewport.size.y) / size->scaleFactor;
-    out.clipFromView = ProjectionMatrix(projection, logicalWidth, logicalHeight);
+    out.ordinaryClipFromView = ProjectionMatrix(projection, logicalWidth, logicalHeight);
+    out.clipFromView = out.ordinaryClipFromView;
+    if (const auto* perspective = std::get_if<PerspectiveProjection>(&projection); perspective != nullptr && perspective->nearClipPlane) {
+        const std::optional<Math::Matrix4> cut = WithNearPlane(out.ordinaryClipFromView, perspective->farClip, *perspective->nearClipPlane);
+        if (!cut) return out;
+        out.clipFromView = *cut;
+    }
     out.valid = true;
     return out;
 }

@@ -61,6 +61,20 @@ SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> sour
     return {};
 }
 
+// Each camera's ExtractedCamera::undrawnTargets, the cameras in the order they draw. A camera before it that clears drew
+// its target whatever it saw; one that does not clear may draw nothing, and so is not counted on.
+void FindUndrawnTargets(std::vector<Render::ExtractedCamera>& cameras, const std::vector<Render::TextureId>& retained,
+                        const Render::TargetTextures& mapped) {
+    std::vector<Render::TextureId> drawn = retained;
+    for (Render::ExtractedCamera& camera : cameras) {
+        for (const Render::TargetTextures::Entry& entry : mapped.entries) {
+            const bool ready = std::find(drawn.begin(), drawn.end(), entry.texture) != drawn.end();
+            if (!ready || camera.target == entry.texture) camera.undrawnTargets.push_back(entry.texture);
+        }
+        if (camera.target && camera.clear) drawn.push_back(*camera.target);
+    }
+}
+
 SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> cameras,
                             Kernel::Extract<Kernel::Read<Camera::ComputedCamera>> computed,
                             Kernel::Extract<Kernel::Read<Camera::CameraTarget>> targets,
@@ -145,10 +159,11 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     for (const auto& [texture, drawn] : named) {
         if (!drawn && textures->WasDrawn(texture)) retained.push_back(texture);
     }
-    out.Get().retained = std::move(retained);
     // Entities come in ascending order; a stable sort by order keeps the entity order among equal orders.
     std::stable_sort(drawing.begin(), drawing.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
+    FindUndrawnTargets(drawing, retained, *mapped);
     passes.Get().byCamera.assign(drawing.size(), {});
+    out.Get().retained = std::move(retained);
     out.Get().cameras = std::move(drawing);
     return {};
 }

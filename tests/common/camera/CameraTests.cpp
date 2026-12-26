@@ -9,6 +9,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -18,6 +19,8 @@
 #include "engine/camera/CameraModule.hpp"
 #include "engine/entity_ids/EntityIdsModule.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/math/geometry/Plane.hpp"
+#include "engine/math/linear/Vec4.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
@@ -606,6 +609,90 @@ TEST_CASE("camera: WriteTargetSize writes only a size that differs; RemoveTarget
     CHECK_MESSAGE(SizeChanges()[5] == 0, "[cm-size-remove-none] taking away a size that is not there is not");
 }
 
+// ---- The author's near plane (PerspectiveProjection::nearClipPlane)
+
+namespace {
+
+// A 90 degree camera on a 200 x 100 target, near 0.1, far 100, with this near plane.
+C::ComputedCamera WithNearPlane(const std::optional<M::Plane> plane) {
+    C::PerspectiveProjection projection;
+    projection.verticalFov = M::Pi / 2.0F;
+    projection.farClip = 100.0F;
+    projection.nearClipPlane = plane;
+    const C::TargetSize size = Size(200, 100);
+    return C::Compute(C::Camera{}, C::Projection{projection}, &size);
+}
+
+M::Vec4 Clip(const M::Matrix4& clipFromView, const M::Vec3 p) { return M::Multiply(clipFromView, M::Vec4{p.x, p.y, p.z, 1.0F}); }
+
+} // namespace
+
+TEST_CASE("camera: a nearClipPlane is the near plane: depth 0 on it, clipped behind it, x and y as without it, nothing before farClip cut") {
+    const C::ComputedCamera plain = WithNearPlane(std::nullopt);
+    CHECK_MESSAGE(SameMatrix(plain.clipFromView, plain.ordinaryClipFromView), "[cm-near-plane-none] none: the one projection");
+    // Turned to each side, in front of the camera at 4 to 6 along +Z.
+    for (const M::Vec3 normal : {M::Vec3{0.0F, 0.0F, 1.0F}, M::Vec3{0.6F, 0.0F, 0.8F}, M::Vec3{-0.6F, 0.0F, 0.8F}, M::Vec3{0.0F, 0.6F, 0.8F}, M::Vec3{0.0F, -0.6F, 0.8F}}) {
+        const M::Plane plane = M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, normal);
+        const C::ComputedCamera cut = WithNearPlane(plane);
+        REQUIRE(cut.valid);
+        CHECK_MESSAGE(SameMatrix(cut.ordinaryClipFromView, plain.clipFromView), "[cm-near-plane-ordinary] the projection without it is kept");
+        bool onPlane = true;
+        bool sides = true;
+        bool sameXy = true;
+        bool beforeFar = true;
+        float deepest = 0.0F;
+        // The view's points at 21 x 21 places of the picture (its corners among them) and depths up to farClip.
+        for (int i = -10; i <= 10; ++i) {
+            for (int j = -10; j <= 10; ++j) {
+                const M::Vec3 along{static_cast<float>(i) * 0.2F, static_cast<float>(j) * 0.1F, 1.0F};
+                const float facing = M::Dot(plane.normal, along);
+                if (facing > 0.01F) {
+                    const M::Vec4 at = Clip(cut.clipFromView, along * (plane.distance / facing));
+                    onPlane = onPlane && std::fabs(at.z / at.w) < 1e-4F;
+                }
+                for (const float z : {0.5F, 2.0F, 4.0F, 7.0F, 20.0F, 60.0F, 100.0F}) {
+                    const M::Vec3 p = along * z;
+                    const float distance = M::SignedDistance(plane, p);
+                    const M::Vec4 at = Clip(cut.clipFromView, p);
+                    const M::Vec4 without = Clip(plain.clipFromView, p);
+                    sameXy = sameXy && at.x == without.x && at.y == without.y && at.w == without.w;
+                    if (std::fabs(distance) < 1e-3F) continue;
+                    sides = sides && (at.z > 0.0F) == (distance > 0.0F);
+                    if (distance <= 0.0F) continue;
+                    beforeFar = beforeFar && at.z <= at.w * 1.0001F;
+                    deepest = std::fmax(deepest, at.z / at.w);
+                }
+            }
+        }
+        CHECK_MESSAGE(onPlane, "[cm-near-plane-depth] depth 0 on the plane");
+        CHECK_MESSAGE(sides, "[cm-near-plane-sides] in front of it kept, behind it clipped");
+        CHECK_MESSAGE(sameXy, "[cm-near-plane-xy] x, y and w as without it");
+        CHECK_MESSAGE(beforeFar, "[cm-near-plane-far] what is in front of it up to farClip is not cut");
+        CHECK_MESSAGE(Near(deepest, 1.0F), "[cm-near-plane-far-tight] the depths reach 1: none of their range is lost");
+    }
+    // The point behind the plane is past the near plane for the conversions too.
+    const auto hidden = C::WorldToViewport(WithNearPlane(M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, M::Vec3{0.0F, 0.0F, 1.0F})), At({}), {0.0F, 0.0F, 3.0F});
+    REQUIRE(!static_cast<bool>(hidden));
+    CHECK_MESSAGE(hidden.error().code == C::ViewportConversionFailureCode::PastNearPlane, "[cm-near-plane-conversion]");
+}
+
+TEST_CASE("camera: a nearClipPlane at nearClip changes nothing; one the eye is past is not used; one with the whole view behind it leaves the camera not valid") {
+    const C::ComputedCamera plain = WithNearPlane(std::nullopt);
+    const C::ComputedCamera same = WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, 0.1F});
+    bool close = same.valid;
+    for (std::size_t i = 0; i < 16; ++i) close = close && Near(same.clipFromView.values[i], plain.clipFromView.values[i], 1e-5F);
+    CHECK_MESSAGE(close, "[cm-near-plane-at-near] the plane at nearClip: the ordinary projection");
+    for (const float distance : {0.0F, -2.0F}) {
+        const C::ComputedCamera past = WithNearPlane(M::Plane{{0.6F, 0.0F, 0.8F}, distance});
+        CHECK_MESSAGE((past.valid && SameMatrix(past.clipFromView, plain.clipFromView)), "[cm-near-plane-eye-past] the eye on the plane or past it: the ordinary one");
+    }
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_MESSAGE(!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, 101.0F}).valid, "[cm-near-plane-nothing-seen] beyond farClip");
+    CHECK_MESSAGE(!WithNearPlane(M::Plane{{0.0F, 0.0F, -1.0F}, 1.0F}).valid, "[cm-near-plane-nothing-seen] facing away behind the eye");
+    CHECK_MESSAGE((!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, nan}).valid && !WithNearPlane(M::Plane{{nan, 0.0F, 1.0F}, 1.0F}).valid),
+                  "[cm-near-plane-not-finite]");
+}
+
 // ---- The summary (CM-3, CM-5)
 
 TEST_CASE("camera: the summary hashes the author's settings and nothing of ComputedCamera or the target sizes") {
@@ -628,6 +715,13 @@ TEST_CASE("camera: the summary hashes the author's settings and nothing of Compu
     CHECK_MESSAGE(text(*a) == text(*b), "[cm-hash-target-sizes-empty]");
     WorldOf(*b).Insert(1, C::Projection{C::PerspectiveProjection{1.0F}});
     CHECK_MESSAGE(text(*a) != text(*b), "[cm-hash-settings] Projection");
+    for (const M::Plane& plane : {M::Plane{{0.0F, 0.0F, 1.0F}, 5.0F}, M::Plane{{0.0F, 0.0F, 1.0F}, 6.0F}, M::Plane{{0.6F, 0.0F, 0.8F}, 5.0F}, M::Plane{{0.0F, 0.6F, 0.8F}, 5.0F}}) {
+        const std::string before = text(*b);
+        C::PerspectiveProjection cut;
+        cut.nearClipPlane = plane;
+        WorldOf(*b).Insert(1, C::Projection{cut});
+        CHECK_MESSAGE((text(*a) != text(*b) && text(*b) != before), "[cm-hash-near-plane] a nearClipPlane, its normal, its distance");
+    }
     WorldOf(*b).Insert(1, C::Projection{C::PerspectiveProjection{}});
     C::Camera ordered;
     ordered.order = 3;

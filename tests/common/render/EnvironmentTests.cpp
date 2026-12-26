@@ -164,6 +164,15 @@ TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, its ro
     for (std::size_t i = 0; i < 16; ++i) inverts = inverts && Near(identity.values[i], (i % 5 == 0) ? 1.0F : 0.0F, 1e-3F);
     CHECK_MESSAGE((inverts && Near(pass->worldFromView.values[12], 1.0F) && Near(pass->worldFromView.values[14], -2.0F)),
                   "[env-sky-matrices] clip to view space; the pass's view to world");
+
+    // A nearClipPlane tilts the near plane the sky's directions are taken on: the sky keeps the one without it.
+    const C::TargetSize size{{100, 100}, 1.0F};
+    C::PerspectiveProjection cut;
+    cut.nearClipPlane = GYO::Engine::Math::Plane{{0.6F, 0.0F, 0.8F}, 5.0F};
+    camera.computed = C::Compute(C::Camera{}, C::Projection{cut}, &size);
+    const std::optional<R::Pass3D> tilted = R::Queue3d(camera, {}, {}, {});
+    REQUIRE((tilted.has_value() && tilted->skybox.has_value()));
+    CHECK_MESSAGE(tilted->skybox->viewFromClip.values == sky.viewFromClip.values, "[env-sky-near-plane] the same directions with a nearClipPlane");
 }
 
 TEST_CASE("pipeline3d: the sky after the opaque depth-tested draws, before the blended and the not depth-tested") {

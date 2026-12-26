@@ -26,6 +26,7 @@
 #include "engine/asset/AssetRef.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
+#include "engine/camera/Camera.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
@@ -43,10 +44,19 @@ namespace GYO::Engine::Render {
 // The picture a drawable shows: none (the white texture: the vertex colours alone), an image asset (drawn once it is
 // loaded; until then the drawable is skipped, as Bevy skips a sprite whose image is not ready), an image the author
 // holds (a glyph atlas the game rasterizes into; a new ImageData is a new picture, the old one is let go when no
-// drawable shows it any more), or an image another asset refers to (a material file's texture: the store keeps it
-// while the referring asset lives; render-pipeline declaration 18.3 point 7).
+// drawable shows it any more), an image another asset refers to (a material file's texture: the store keeps it
+// while the referring asset lives; render-pipeline declaration 18.3 point 7), or what the cameras of a render target
+// draw (RenderTargets; a mirror, a monitor, a scope, a map: Bevy names the same Image as a camera's RenderTarget and a
+// material's texture).
+//
+// A camera's picture is bytes, sampled by its target's filter (SourceTargetDesc::filter, not the drawable's). A camera
+// shows it when a camera before it (by order) that clears drew the target this frame, or the target is retained with
+// the picture of an earlier frame (TargetUpdate); else, on the target itself, and when the id names no live target
+// (the main target among them), what shows it is not drawn on that camera this frame (ExtractedCamera::undrawnTargets).
+// A plane picture where a cube is needed (Skybox, EnvironmentMapLight), or bytes where a material asks its texture
+// decoded (MaterialTexture::format; StandardMaterial's colours), is refused and counted, and not drawn.
 using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, std::shared_ptr<const Image::ImageData>,
-                              Asset::AssetRef<Image::ImageData>>;
+                              Asset::AssetRef<Image::ImageData>, Camera::CameraTarget>;
 
 // Which cameras draw an entity: a camera draws it when their masks share a bit. No RenderLayers: layer 0 (mask 1),
 // as Bevy's default. 32 layers (Bevy's is unbounded); a HUD is a second camera on another layer.
@@ -612,6 +622,13 @@ struct Material3d final {
 // parameters). What a Mesh3d without a MeshMaterial3d draws, with its own image, filter, blend, depth and cull.
 [[nodiscard]] Material3d UnlitMaterial(ImageRef image, TextureFilter filter = TextureFilter::Linear, BlendMode blend = BlendMode::Opaque,
                                        bool depthTest = true, std::optional<bool> depthWrite = std::nullopt, CullMode cull = CullMode::None);
+
+// The built-in material that shows image where it lies on the screen: each pixel takes the image's pixel at the same
+// place of the target, whatever the mesh's shape and uv (Bevy's assets/shaders/screen_space_texture_material.wesl, its
+// mirror example's), times the instance's colour, opaque, unlit; decoded to linear light on a linear target. For the
+// picture of a camera placed to see what the mesh is an opening onto: the picture has to be of the size of the target it
+// is shown on, drawn through the same viewport.
+[[nodiscard]] Material3d ScreenTextureMaterial(ImageRef image);
 
 } // namespace GYO::Engine::Render
 

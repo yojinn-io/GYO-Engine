@@ -46,6 +46,9 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
             out.key.revision = view->Revision(*reference);
             out.data = view->Get(*reference);
         }
+    } else if (const auto* target = std::get_if<Camera::CameraTarget>(&image)) {
+        // Told from "?" so that a refusal (RenderImages::Refuse) counts each camera's picture once.
+        out.key.asset = "?camera target " + std::to_string(target->id);
     }
     return out;
 }
@@ -124,6 +127,12 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
     return found->second.texture;
 }
 
+void RenderImages::Refuse(const ImageKey& key, std::string why) {
+    if (!entries_.emplace(key, Entry{}).second) return;
+    ++refused_;
+    lastRefusal_ = std::move(why);
+}
+
 void RenderImages::EndFrame(RenderTextures& textures) {
     for (auto it = entries_.begin(); it != entries_.end();) {
         Entry& entry = it->second;
@@ -135,6 +144,26 @@ void RenderImages::EndFrame(RenderTextures& textures) {
         entry.used = false;
         ++it;
     }
+}
+
+std::optional<TextureId> TextureOf(const ImageRef& image, const TextureFilter filter, const TextureFormat format, const WorldAsset::AssetView* view,
+                                   RenderImages& images, RenderTextures& textures, const TargetTextures& targets, Math::Vec2& size) {
+    if (const auto* target = std::get_if<Camera::CameraTarget>(&image)) {
+        const TextureId* made = targets.Find(*target);
+        const std::optional<TargetSize> pixels = made != nullptr ? textures.SizeOf(*made) : std::nullopt;
+        if (!pixels) return std::nullopt;
+        size = Math::Vec2{static_cast<float>(pixels->width), static_cast<float>(pixels->height)};
+        return *made;
+    }
+    ResolvedImage resolved = ResolveImage(image, filter, view);
+    resolved.key.format = format;
+    return images.Use(resolved.key, resolved.data, std::move(resolved.holder), textures, size);
+}
+
+bool SamplesUndrawn(const ExtractedCamera& camera, const std::span<const TextureId> textures) noexcept {
+    return std::any_of(textures.begin(), textures.end(), [&camera](const TextureId texture) {
+        return std::find(camera.undrawnTargets.begin(), camera.undrawnTargets.end(), texture) != camera.undrawnTargets.end();
+    });
 }
 
 Math::Rect SpriteBounds(const Sprite& sprite, const Math::Vec2 pictureSize) noexcept {
@@ -207,6 +236,7 @@ std::optional<Pass2D> Queue2d(const ExtractedCamera& camera, const std::span<con
     order.reserve(items.size());
     for (std::size_t i = 0; i < items.size(); ++i) {
         if ((items[i].layers & camera.layers) == 0 || items[i].indices.empty()) continue;
+        if (SamplesUndrawn(camera, {&items[i].texture, 1})) continue;
         order.push_back(i);
     }
     const auto zOf = [&](std::size_t i) { return items[i].world.values[14]; };

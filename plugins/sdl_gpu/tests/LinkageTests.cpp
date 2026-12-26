@@ -232,7 +232,9 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
                            Abi::kStandardLinearDitherFragmentSource, Abi::kStandardUnlitDitherFragmentSource,
                            Abi::kStandardUnlitLinearDitherFragmentSource, Abi::kStandardDecalFragmentSource,
                            Abi::kStandardDecalLinearFragmentSource, Abi::kStandardUnlitDecalFragmentSource,
-                           Abi::kStandardUnlitDecalLinearFragmentSource});
+                           Abi::kStandardUnlitDecalLinearFragmentSource, Abi::kScreenTextureFragmentSource,
+                           Abi::kScreenTextureLinearFragmentSource, Abi::kScreenTextureDitherFragmentSource,
+                           Abi::kScreenTextureLinearDitherFragmentSource});
     AddTests(material,
              {"test_material_tint", "test_material_two", "test_material_swap", "test_material_view", "test_material_vertex", "test_layout",
               "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_view_slot_5", "test_reads_colour"},

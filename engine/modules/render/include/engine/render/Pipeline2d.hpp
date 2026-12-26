@@ -124,6 +124,11 @@ struct ExtractedCamera final {
     std::uint32_t layers = 1;
     // The camera's CulledEntities (ascending EntityId; empty when it has none): Queue3d leaves out their items.
     std::vector<std::uint64_t> culled;
+    // The source's render targets with no picture this camera can sample (camera_render): none of the cameras before it
+    // that clear draws on it this frame and it is not retained, or the camera draws on it itself. The pipelines leave
+    // out what samples one (SamplesUndrawn): sampling it is a Programmer Error (RP-3), and a camera waiting for its
+    // first picture is not.
+    std::vector<TextureId> undrawnTargets;
 };
 
 // render's Resource in the render World (camera_render): the active, valid cameras of this frame, by order, then by
@@ -176,7 +181,8 @@ struct ImageKey final {
 };
 
 // A picture as this frame shows it: its key, its pixels (null: an asset not loaded yet, or no source asset view), and
-// for an image the author holds, the holder that keeps it alive. No picture: an empty key, null data.
+// for an image the author holds, the holder that keeps it alive. No picture: an empty key, null data. A camera's picture
+// has no pixels here: null data (TextureOf gives its texture).
 struct ResolvedImage final {
     ImageKey key;
     const Image::ImageData* data = nullptr;
@@ -215,6 +221,8 @@ public:
     // changes. The size of the picture in pixels in size (a cube's face; 1 x 1 for none).
     std::optional<TextureId> Use(const ImageKey& key, const Image::ImageData* data, std::shared_ptr<const Image::ImageData> holder,
                                  RenderTextures& textures, Math::Vec2& size);
+    // Refuses the picture of this key for why, as Use does one it cannot sample: counted once.
+    void Refuse(const ImageKey& key, std::string why);
     // After a frame's extract: lets go of the textures of held images no drawable showed this frame.
     void EndFrame(RenderTextures& textures);
     [[nodiscard]] std::size_t Count() const noexcept { return entries_.size(); }
@@ -235,6 +243,15 @@ private:
     std::string lastRefusal_;
 };
 
+// The texture a drawable's picture is sampled from this frame, by this filter and format, and its size in pixels: an
+// image's through images (ResolveImage, RenderImages::Use), a camera's picture the render target made for it (its own
+// filter and format, SourceTargetDesc). nullopt: not ready yet, refused, or no live target; the drawable is skipped.
+[[nodiscard]] std::optional<TextureId> TextureOf(const ImageRef& image, TextureFilter filter, TextureFormat format, const WorldAsset::AssetView* view,
+                                                 RenderImages& images, RenderTextures& textures, const TargetTextures& targets, Math::Vec2& size);
+
+// Whether one of these textures is a render target with no picture camera can sample (ExtractedCamera::undrawnTargets).
+[[nodiscard]] bool SamplesUndrawn(const ExtractedCamera& camera, std::span<const TextureId> textures) noexcept;
+
 // The rectangle a sprite is drawn on, in its entity's local units (its GlobalTransform places it): its size is
 // customSize, else the size of rect, else pictureSize; anchor puts the entity's position in it. SpriteGeometry draws
 // this one; sprite_picking hits it.
@@ -252,7 +269,8 @@ void SpriteGeometry(const Sprite& sprite, Math::Vec2 pictureSize, std::vector<Ve
 // The 2D pass one camera draws: its viewport and the items whose layers it draws, back to front by the
 // z of their position (smaller z first, as Bevy's Transparent2d sort key, bevy_sprite_render/src/render/mod.rs:504;
 // ties by source entity), each vertex taken through the item's world matrix and the camera's clip-from-world matrix
-// to pixels of the viewport. An item whose position lies before the near or past the far plane is not drawn.
+// to pixels of the viewport. An item whose position lies before the near or past the far plane is not drawn, nor one of
+// a camera's picture this camera cannot sample (SamplesUndrawn).
 // Consecutive items with the same texture and blend become one draw (Bevy batches such sprites). The pass clears
 // nothing: the camera's clear is composed before it (Compose.hpp). nullopt: the camera is not valid (no target size)
 // or not a 2D camera.
