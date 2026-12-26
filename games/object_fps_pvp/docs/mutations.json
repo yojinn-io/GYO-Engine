@@ -22913,6 +22913,175 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: multiplayer*",
    "expect": "pvp-depart-surround-off"
+  },
+  {
+   "id": "pvp-sky-in-digest",
+   "what": "the arena digest has the sky: another picture is another content",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.killHeight);\n",
+   "replace": "    HashValue(h, v.killHeight);\n    HashValue(h, v.sky.value_or(std::string()));\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the arena digest follows the arena's own values*",
+   "expect": "pvp\\-sky\\-digest"
+  },
+  {
+   "id": "pvp-sky-empty-name",
+   "what": "an arena's empty sky name is read",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/Arena.cpp",
+   "find": "            if (arena.sky->empty()) throw std::runtime_error(\"sky is empty\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP arena: what an arena file says*",
+   "expect": "pvp\\-sky\\-arena"
+  },
+  {
+   "id": "pvp-sky-twice",
+   "what": "an id written twice is read",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S3"
+   ],
+   "file": "games/object_fps_pvp/src/present/Skies.cpp",
+   "find": "            if (Find(settings.skies, sky.id) != nullptr) throw std::runtime_error(\"the sky '\" + sky.id + \"' is written twice\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP skies: what the file may not say*",
+   "expect": "pvp\\-sky\\-refused"
+  },
+  {
+   "id": "pvp-sky-first-when-none",
+   "what": "an arena that names no sky stands under the first of the list",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S7"
+   ],
+   "file": "games/object_fps_pvp/src/present/Skies.cpp",
+   "find": "Find(settings.skies, *arena.sky) : nullptr;",
+   "replace": "Find(settings.skies, *arena.sky) : (settings.skies.empty() ? nullptr : &settings.skies.front());",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP skies: an arena stands under*",
+   "expect": "pvp\\-sky\\-of"
+  },
+  {
+   "id": "pvp-sky-weapon-camera",
+   "what": "the weapon's camera has the sky too: it covers the world",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        world.Insert(kViewCamera, EyeCamera{});\n",
+   "replace": "        world.Insert(kViewCamera, EyeCamera{});\n        if (sky) world.Insert(kViewCamera, *sky);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-cameras"
+  },
+  {
+   "id": "pvp-sky-picture-early",
+   "what": "the world camera has the picture from the start: the sky shows before the loading screen",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            covered.image = R::ImageRef{};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-covered"
+  },
+  {
+   "id": "pvp-sky-picture-never",
+   "what": "the world camera is not given the picture once the loading screen covers the game",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (auto box = skies.GetMut<R::Skybox>(kCamera)) box->image = sky->image;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-shown"
+  },
+  {
+   "id": "pvp-sky-cutscene-none",
+   "what": "the cutscene's camera has no sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (sky) world.Insert(kCutsceneCamera, *sky);\n",
+   "replace": "    static_cast<void>(sky);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-cameras"
+  },
+  {
+   "id": "pvp-sky-brightness-left",
+   "what": "the brightness the file writes is not taken",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    if (sky->brightness) box.brightness = *sky->brightness;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-brightness"
+  },
+  {
+   "id": "pvp-sky-rotation-left",
+   "what": "the turn the file writes is not taken",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    box.rotation = Math::MakeQuaternionFromAxisAngle({0, 1, 0}, Math::DegreesToRadians(sky->rotationDegrees));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-rotation"
+  },
+  {
+   "id": "pvp-sky-no-loader",
+   "what": "the game has no loader for a processed sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (refused(\"ktx2\", registry->template Register<IM::Ktx2Loader>())) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-loads"
+  },
+  {
+   "id": "pvp-sky-not-waited",
+   "what": "the loading screen does not wait for the sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        add(sky->image);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the loading screen waits for the sky*",
+   "expect": "pvp\\-sky\\-waits"
+  },
+  {
+   "id": "pvp-sky-failure-again",
+   "what": "a sky that did not load is told every frame",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S8"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    state->told = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: a sky that does not load holds nothing*",
+   "expect": "pvp\\-sky\\-failed\\-told"
   }
  ]
 }
