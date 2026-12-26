@@ -67,7 +67,7 @@ struct SaveOutcome final {
     Problems problems;
 };
 
-// A document on its way to its file.
+// A document on its way to its file; contentPath and file name the same one.
 struct SaveRequest final {
     std::string contentPath;
     std::string file; // the native path
@@ -82,7 +82,7 @@ public:
     // CheckGame with the build and the project; on a thread of its own.
     using Ask = std::function<Result<CheckAnswer>(const Candidate&)>;
 
-    // The text is a draft before the game is asked. own: the editor's problems with the document.
+    // The text is a draft before the game is asked. own: the editor's problems with that text, not with a later one.
     [[nodiscard]] static Result<PendingSave> Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
                                                    Clock::time_point now);
 

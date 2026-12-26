@@ -18,7 +18,7 @@ template <std::copyable State>
     requires std::equality_comparable<State>
 class History final {
 public:
-    // Every step's number is its own, also when a later one takes its place.
+    // Every step's number is its own in this history, also when a later one takes its place.
     struct Step final {
         std::uint64_t number = 0;
         State state;

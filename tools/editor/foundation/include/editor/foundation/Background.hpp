@@ -3,6 +3,7 @@
 #include "editor/foundation/Error.hpp"
 
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -14,8 +15,8 @@
 namespace editor {
 
 // Work on a thread of its own, for asking the game's program. The program cannot be stopped, so nothing waits for it:
-// past the limit the answer is TimedOut and a later one is dropped, and destroying this leaves the program to end by
-// itself.
+// a Poll past the limit that finds no answer says TimedOut, and what comes after that is dropped; destroying this leaves
+// the program to end by itself. One moved from is over.
 template <class T>
 class Background final {
 public:
@@ -24,7 +25,13 @@ public:
     Background(std::function<Result<T>()> work, const Clock::duration limit, const Clock::time_point now)
         : shared_(std::make_shared<Shared>()), until_(now + limit) {
         try {
-            std::thread([to = shared_, work = std::move(work)] { to->Put(work()); }).detach();
+            std::thread([to = shared_, work = std::move(work)] {
+                try {
+                    to->Put(work());
+                } catch (const std::exception& error) { // out of memory: the document is still there to save
+                    to->Put(GYO::Engine::Base::Err(Error::Make(ErrorCode::ProgramFailed, "asking the game failed", error.what())));
+                }
+            }).detach();
         } catch (const std::system_error& error) {
             shared_->Put(GYO::Engine::Base::Err(Error::Make(ErrorCode::ProgramFailed, "no thread to ask the game on", error.what())));
         }
@@ -36,7 +43,7 @@ public:
 
     // None while it runs; the answer once, and none after it.
     [[nodiscard]] std::optional<Result<T>> Poll(const Clock::time_point now) {
-        if (told_) return std::nullopt;
+        if (told_ || !shared_) return std::nullopt;
         std::optional<Result<T>> answer;
         {
             const std::scoped_lock lock(shared_->mutex);
@@ -51,6 +58,7 @@ public:
 
     // Whether the work still goes on, also after its time: a program that hangs is not to be started again and again.
     [[nodiscard]] bool Running() const {
+        if (!shared_) return false;
         const std::scoped_lock lock(shared_->mutex);
         return !shared_->ended;
     }

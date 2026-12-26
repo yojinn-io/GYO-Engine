@@ -28,6 +28,12 @@ Problem ErrorIn(const std::string& path) {
     return {.path = path, .message = Phrase{"check.game", {}}, .detail = "said"};
 }
 
+Result<SaveOutcome> End(PendingSave save) {
+    std::optional<Result<SaveOutcome>> outcome;
+    while (!outcome) outcome = save.Poll({});
+    return std::move(*outcome);
+}
+
 // A game's scene file and the editor's own folder beside it.
 struct Fixture final {
     fs::path root;
@@ -45,11 +51,7 @@ struct Fixture final {
 
     // The whole of a save, the game answering that.
     [[nodiscard]] Result<SaveOutcome> Save(const SaveRequest& request, const Problems& own, const Result<CheckAnswer>& answer) const {
-        PendingSave save = Need(PendingSave::Begin(workspace, request, own, [answer](const Candidate&) { return answer; }, {}));
-        while (true) {
-            if (auto outcome = save.Poll({})) return std::move(*outcome);
-            std::this_thread::yield();
-        }
+        return End(Need(PendingSave::Begin(workspace, request, own, [answer](const Candidate&) { return answer; }, {})));
     }
 };
 
@@ -88,11 +90,22 @@ TEST_CASE("a save is a draft before the game is asked, and what the game was ask
     REQUIRE(fixture.Draft().has_value());
     CHECK(fixture.Draft()->text == kMine);
     *open = true;
-    std::optional<Result<SaveOutcome>> outcome;
-    while (!outcome) outcome = save.Poll({});
-    CHECK(Need(*outcome).state == SaveState::Saved);
+    CHECK(Need(End(std::move(save))).state == SaveState::Saved);
     CHECK(asked->path == kScene);
     CHECK(ReadFile(fixture.file) == asked->text);
+}
+
+TEST_CASE("a save that ends well leaves the draft of a later one") {
+    const Fixture fixture("save-overlap");
+    const auto clean = [](const Candidate&) { return Result<CheckAnswer>(Clean()); };
+    PendingSave first = Need(PendingSave::Begin(fixture.workspace, fixture.Request(), {}, clean, {}));
+    SaveRequest later = fixture.Request();
+    later.document.text = kTheirs;
+    PendingSave second = Need(PendingSave::Begin(fixture.workspace, later, {ErrorIn(kScene)}, clean, {}));
+    CHECK(Need(End(std::move(first))).state == SaveState::Saved);
+    CHECK(Need(End(std::move(second))).state == SaveState::Draft);
+    REQUIRE(fixture.Draft().has_value());
+    CHECK(fixture.Draft()->text == kTheirs);
 }
 
 TEST_CASE("with an error, or without the game's check, the game's file is not touched and the draft has the change") {

@@ -110,9 +110,14 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     const GameBuild build = Need(FindBuild(folder, "object_fps_pvp"));
     CHECK(build.directory == Utf8(builds / "b"));
     // A checkout inside this one, not built: the other's program would answer for another version of the game.
-    WriteFile(root / "inner/.git", "gitdir: elsewhere\n");
-    fs::create_directories(root / "inner/games/object_fps_pvp");
-    CHECK_FALSE(FindBuild(Utf8(root / "inner/games/object_fps_pvp"), "object_fps_pvp").has_value());
+    // A linked worktree's .git is a file, a clone's a folder.
+    WriteFile(root / "inner/worktree/.git", "gitdir: elsewhere\n");
+    fs::create_directories(root / "inner/clone/.git");
+    for (const std::string checkout : {"worktree", "clone"}) {
+        CAPTURE(checkout);
+        const auto inner = root / "inner" / checkout / "games/object_fps_pvp";
+        CHECK_FALSE(FindBuild(Utf8(inner), "object_fps_pvp").has_value());
+    }
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
@@ -143,6 +148,8 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
     CHECK_FALSE(reads("5"));
     CHECK_FALSE(reads("\"scenes/../scenes/town.json\""));
     CHECK_FALSE(reads("\"scenes/town.json\", \"message\": 5"));
+    CHECK_FALSE(ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"],
+        "problems": [{"object": 802, "detail": "width is not positive"}]})").has_value());
 }
 
 TEST_CASE("a program that gives no answer is a failure with what it said") {
