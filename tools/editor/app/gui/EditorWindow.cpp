@@ -172,7 +172,7 @@ void EditorWindow::DrawStart(const gui::Speech& speech, Frame& frame) {
         ImGui::Separator();
         gui::Colored(color::kMuted, speech("start.recent"));
         for (const std::string& folder : std::vector(settings_.recent)) {
-            if (ImGui::Selectable(folder.c_str())) OpenGame(folder);
+            if (gui::WrappedChoice(folder)) OpenGame(folder);
         }
     }
     ImGui::Separator();

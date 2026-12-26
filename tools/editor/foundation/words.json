@@ -34,7 +34,7 @@
     {"word": "field.none", "ja": "なし", "en": "None"},
     {"word": "field.yes", "ja": "はい", "en": "Yes"},
     {"word": "field.no", "ja": "いいえ", "en": "No"},
-    {"word": "field.position", "ja": "X {x}　高さ {y}　Z {z}", "en": "X {x}  height {y}  Z {z}"},
+    {"word": "field.position", "ja": "X\u00a0{x}  高さ\u00a0{y}  Z\u00a0{z}", "en": "X\u00a0{x}  height\u00a0{y}  Z\u00a0{z}"},
     {"word": "field.unknown", "ja": "説明ファイルにない項目です。書かれているまま残します", "en": "Not in the description; it is kept as written"},
     {"word": "start.title", "ja": "ゲームを開く", "en": "Open a game"},
     {"word": "start.what", "ja": "ゲームのフォルダーを選んでください。", "en": "Choose the folder of a game."},

@@ -16,6 +16,8 @@ namespace Json = GYO::Engine::Json;
 
 // Where the values begin, in parts of the pane's width.
 constexpr float kValuesAt = 0.38F;
+// A space that a line does not end at: a number is never on another line than its letter or its unit.
+constexpr std::string_view kKeptTogether = "\xC2\xA0";
 
 std::string Short(const double number) {
     // To a tenth of a millimetre, as positions are written; an angle in degrees comes out whole: 90, not 89.9999954.
@@ -107,8 +109,9 @@ void Draw(const Speech& speech, const std::vector<Field>& fields, const Json::Ob
 
 std::string TextOfValue(const Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
     if (!value) return speech("field.none");
-    if (auto known = Known(speech, field, *value)) return std::move(*known) + (field.unit.empty() ? "" : " " + field.unit);
-    return detail::TextOf(*value) + (field.unit.empty() ? "" : " " + field.unit);
+    std::string text = Known(speech, field, *value).value_or(detail::TextOf(*value));
+    if (!field.unit.empty()) text.append(kKeptTogether).append(field.unit);
+    return text;
 }
 
 void DrawFields(const Speech& speech, const std::vector<Field>& fields, const Json::ObjectView& data, const Problems& problems) {

@@ -85,7 +85,9 @@ private:
     [[nodiscard]] GYO::Engine::Math::Ray Ahead() const;
     // How far what is in the middle of the view is.
     [[nodiscard]] float Distance() const;
-    void StandPerson() { person_ = level_.Walls().GroundAt(Ahead(), cut_); }
+    // On the ground in the middle of the view; none where it has none.
+    void StandPerson();
+    [[nodiscard]] bool PersonShown() const;
 
     Level level_;
     MapShape shape_;

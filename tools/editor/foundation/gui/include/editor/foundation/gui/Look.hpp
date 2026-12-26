@@ -47,6 +47,9 @@ struct Speech final {
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
 void Title(std::string_view text);
+// A line to click whose text goes on below when it is too long, as a path is.
+[[nodiscard]] bool WrappedChoice(const std::string& text);
+
 // White text on a dark plate, the middle of its foot at a point of the screen.
 struct Plate final {
     ImVec2 low;

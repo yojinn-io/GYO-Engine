@@ -162,6 +162,15 @@ float LevelWindow::Distance() const {
     return std::clamp(level_.Walls().SolidAt(Ahead(), cut_).value_or(kFarthest), kNearest, kFarthest);
 }
 
+void LevelWindow::StandPerson() {
+    person_ = level_.Walls().GroundAt(Ahead(), cut_);
+    personChanged_ = true;
+}
+
+bool LevelWindow::PersonShown() const {
+    return person_ && Shown(ObjectBox{*person_, {}, 0}, cut_);
+}
+
 void LevelWindow::Refresh() {
     const Scene& scene = level_.Objects();
     if (checked_ && followed_ == scene.objects) return;
@@ -219,7 +228,7 @@ void LevelWindow::ShowThings(Picture& picture) {
 void LevelWindow::ShowPerson(Picture& picture) {
     picture.HideAll(PieceKind::Person);
     const auto& size = level_.Game().player;
-    if (!person_ || !size || person_->y > cut_) return;
+    if (!size || !PersonShown()) return;
     const auto height = static_cast<float>(size->height);
     const auto wide = static_cast<float>(size->radius) * 2;
     const float head = height / 7;
@@ -348,7 +357,7 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const Seen& seen) const 
         label(box->center + Math::Vec3{0, box->half.y + kOverGround, 0}, NameOf(speech, *object), isChosen);
     }
     const auto& player = level_.Game().player;
-    if (person_ && player && person_->y <= cut_) {
+    if (player && PersonShown()) {
         label(*person_ + Math::Vec3{0, static_cast<float>(player->height) + kOverGround, 0},
               speech("level.person", {{"height", Metres(player->height)}}), false);
     }
@@ -404,10 +413,7 @@ void LevelWindow::DrawTools(const Gui::Speech& speech) {
     ImGui::PopStyleVar(2);
     if (const auto& player = level_.Game().player) {
         ImGui::SetCursorScreenPos({viewCorner_.x + kMargin, viewCorner_.y + kMargin});
-        if (ImGui::Button((speech("level.person_here", {{"height", Metres(player->height)}}) + "###person").c_str())) {
-            StandPerson();
-            personChanged_ = true;
-        }
+        if (ImGui::Button((speech("level.person_here", {{"height", Metres(player->height)}}) + "###person").c_str())) StandPerson();
     }
 }
 

@@ -58,6 +58,17 @@ void Title(const std::string_view text) {
     ImGui::PopFont();
 }
 
+bool WrappedChoice(const std::string& text) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    const ImVec2 at = ImGui::GetCursorPos();
+    const bool chosen = ImGui::Selectable(("##" + text).c_str(), false, 0, {width, ImGui::CalcTextSize(text.c_str(), nullptr, false, width).y});
+    const ImVec2 next = ImGui::GetCursorPos();
+    ImGui::SetCursorPos(at);
+    ColoredWrapped(color::kInk, text);
+    ImGui::SetCursorPos(next);
+    return chosen;
+}
+
 Plate::Plate(const ImVec2 foot, std::string words) : text(std::move(words)) {
     const ImVec2 size = ImGui::CalcTextSize(text.c_str());
     low = {foot.x - size.x / 2 - kAroundPlate.x, foot.y - size.y - 2 * kAroundPlate.y};
