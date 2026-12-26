@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "cases": [
+    {"file": "description.json", "format": "gyo.game_description", "reads": true, "why": "every kind of the game"},
+    {"file": "description_one_language.json", "format": "gyo.game_description", "reads": true, "why": "a label in one language: shown in it, and said"},
+    {"file": "description_newer.json", "format": "gyo.game_description", "reads": true, "why": "a type and members this reader does not know: the field is shown as raw"},
+    {"file": "bad/description_version.json", "format": "gyo.game_description", "reads": false, "why": "a version this reader does not know"},
+    {"file": "bad/description_schema.json", "format": "gyo.game_description", "reads": false, "why": "another format"},
+    {"file": "bad/description_no_label.json", "format": "gyo.game_description", "reads": false, "why": "a kind without a label"},
+    {"file": "bad/description_empty_label.json", "format": "gyo.game_description", "reads": false, "why": "a label in no language"},
+    {"file": "bad/description_box_member.json", "format": "gyo.game_description", "reads": false, "why": "the box names a field the kind does not have"},
+    {"file": "bad/description_unknown_list.json", "format": "gyo.game_description", "reads": false, "why": "a reference to a list that is not there"},
+    {"file": "bad/description_kind_twice.json", "format": "gyo.game_description", "reads": false, "why": "one kind twice"},
+    {"file": "bad/description_field_twice.json", "format": "gyo.game_description", "reads": false, "why": "one field twice"},
+    {"file": "bad/description_content_absolute.json", "format": "gyo.game_description", "reads": false, "why": "content is not relative to the project folder"},
+    {"file": "bad/description_initial_out_of_range.json", "format": "gyo.game_description", "reads": false, "why": "an initial value outside the field's own range"},
+    {"file": "check_request.json", "format": "gyo.check_request", "reads": true, "why": "one scene replaced"},
+    {"file": "bad/check_request_version.json", "format": "gyo.check_request", "reads": false, "why": "a version this reader does not know"},
+    {"file": "bad/check_request_path_up.json", "format": "gyo.check_request", "reads": false, "why": "a path that leaves the content root"},
+    {"file": "check_answer_clean.json", "format": "gyo.check_answer", "reads": true, "why": "checked, nothing wrong"},
+    {"file": "check_answer_problems.json", "format": "gyo.check_answer", "reads": true, "why": "two objects: one with a field and a message, one with neither"},
+    {"file": "check_answer_not_checked.json", "format": "gyo.check_answer", "reads": true, "why": "another file is broken: the scene was not checked"},
+    {"file": "bad/check_answer_no_checked.json", "format": "gyo.check_answer", "reads": false, "why": "does not say what was checked"},
+    {"file": "bad/check_answer_no_detail.json", "format": "gyo.check_answer", "reads": false, "why": "a problem without its detail"},
+    {"file": "play_request.json", "format": "gyo.play_request", "reads": true, "why": "from the inn's upper floor"},
+    {"file": "bad/play_request_at.json", "format": "gyo.play_request", "reads": false, "why": "a position of two numbers"},
+    {"file": "bad/play_request_no_answer.json", "format": "gyo.play_request", "reads": false, "why": "nowhere to answer"},
+    {"file": "play_answer.json", "format": "gyo.play_answer", "reads": true, "why": "started where it was asked to"},
+    {"file": "play_answer_moved.json", "format": "gyo.play_answer", "reads": true, "why": "no room there: started at a spawn point"}
+  ]
+}

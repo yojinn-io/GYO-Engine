@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-tools-level-objects -->
 # 事前宣告：工具第 1 步，關卡的物件（`v8-arch-gyo2-tools-level-objects`）
 
-2026-12-26。作者 Opus 5.6。查證基底 master `ed1be2762`（#635）。只寫宣告；**動工前核准**由主會話交使用者，核准前不寫程式。
+2026-12-26。作者 Opus 5.6。查證基底 master `ed1be2762`（#635）。**動工前已核准**：使用者 2026-12-26「核准動工，兩條線並行開」，問的是 `db85ab1b4` 與第 13 節的範圍。之後的改動都列在第 17 節。
 **上段**：有新的資料契約（說明檔、檢查的問與答、試玩的要求與回答）。
 **已用 Fable／high 審過一遍**，逐條處置在第 16 節。
 
@@ -137,8 +137,8 @@ const FieldTable<ChestFields>& ChestTable() {
     static const auto table = FieldTable<ChestFields>("a loot chest")
         .Part(&ChestFields::box, FixtureTable())
         .Integer("slots", &ChestFields::slots, {.min = 1, .max = kMaxChestSlots, .initial = 12}, {"枠", "Slots"})
-        .Reference("table", &ChestFields::table, "loot_tables", {"ドロップ表", "Drop table"})
-        .Rule("slots", {"枠が足りません。ドロップ表から出る数が入りません", "Too few slots for what the drop table can give"},
+        .Reference("table", &ChestFields::table, "loot_tables", {"ドロップ表", "Loot table"})
+        .Rule("slots", {"枠が足りません。ドロップ表から出る数が入りません", "Too few slots for what the loot table can give"},
               &ChestHoldsItsTable);
     return table;
 }
@@ -172,7 +172,7 @@ const FieldTable<ChestFields>& ChestTable() {
   "maps": "maps/arenas.json",
   "player": {"file": "characters/player/character.json", "height": "body.height", "radius": "body.radius"},
   "lists": {
-    "loot_tables": {"label": {"ja": "ドロップ表", "en": "Drop tables"},
+    "loot_tables": {"label": {"ja": "ドロップ表", "en": "Loot tables"},
                     "index": "loot/loot.json", "member": "tables", "id": "id"},
     "timelines": {"label": {"ja": "カットシーン", "en": "Cutscenes"}, "catalog_type": "timeline"}
   },
@@ -202,7 +202,7 @@ const FieldTable<ChestFields>& ChestTable() {
         {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "unit": "m", "above": 0, "optional": true,
          "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}},
         {"name": "slots", "type": "integer", "label": {"ja": "枠", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
-        {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Drop table"}, "list": "loot_tables",
+        {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables",
          "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}}
       ]
     }
@@ -234,7 +234,7 @@ const FieldTable<ChestFields>& ChestTable() {
 | 拾取物與怪物點的 `respawn: {"seconds": …}` | 選填的 `group` |
 | 怪物點的 `spawn`（怪物本體分支） | `reference`，清單 `spawns/spawns.json` |
 | 寶箱的 `name`（#628） | 選填的 `id`＋`max_bytes` |
-| 拾取物的 `content`（一件物品，或一張表） | `raw`。唯一一個；第 2 步做物品與表時再展開 |
+| 拾取物的 `content`（一件物品，或一張表） | `raw`。唯一一個；工具不能從盤子放新的拾取物，只能複製現有的。第 2 步做物品與表時再展開 |
 
 工具遇到不認得的 `type`：那一欄當 `raw` 顯示，不拒收整份。所以遊戲之後加新型別，舊的工具仍打得開。格式寫在 `tools/editor/docs/game-contract.zh-Hant.md`。
 
@@ -294,7 +294,7 @@ gyo_object_fps_pvp-inspect check <問的檔> <答的檔>
  "checked": ["scenes/kiriyu_extraction_250m.json"],
  "problems": [
    {"path": "scenes/kiriyu_extraction_250m.json", "object": 802, "member": "slots",
-    "message": {"ja": "枠が足りません。ドロップ表から出る数が入りません", "en": "Too few slots for what the drop table can give"},
+    "message": {"ja": "枠が足りません。ドロップ表から出る数が入りません", "en": "Too few slots for what the loot table can give"},
     "detail": "object 1 (id 802): kind 'chests': …"}]}
 ```
 
@@ -545,7 +545,7 @@ tools/editor/
 
 | # | 判定 | 在哪個 PR | 突變條款 |
 |---|---|---|---|
-| K-1 | 工具讀得進遊戲進 GitHub 的說明檔，並用每一種的 `initial` 造出一個通過自己檢查的物件（`reference` 填清單第一筆，`raw` 用它的 `initial`） | T1 寫，G1 合併起生效 | 有 |
+| K-1 | 工具讀得進遊戲進 GitHub 的說明檔，並用每一種的 `initial` 造出一個通過自己檢查的物件（`reference` 填清單第一筆；有必填 `raw` 的種類略過，它本來就不能從盤子放） | T1 寫，G1 合併起生效 | 有 |
 | K-2 | 說明檔由程式重寫後，和進 GitHub 的逐位元組相同 | G1 | 有 |
 | K-3 | 說明檔寫的範圍，就是遊戲收的範圍：給邊界值，遊戲收；給界外一步，拒收；拿掉必填，拒收；拿掉選填，照收。對說明檔的**每一欄**自動產生，`group` 進到裡面，`raw` 只驗必填與否 | G1、G2 | 有 |
 | K-4 | 改成欄位表前後 `sceneDigest` 相同：G1 的**第一個 commit** 在舊程式上，用測試自己的一份場景（每種至少一個，選填欄位有寫與沒寫各一）記下數值，之後不准動它。三份出貨場景的前後數值另外寫進 PR，不進測試 | G1、G2 | 有 |
@@ -580,6 +580,7 @@ tools/editor/
 
 - **用測試卡自己的工作樹**，不動你的檔。存檔會真的寫進那個工作樹的 `scenes/kiriyu_extraction_250m.json`，試完丟掉。
 - **那時遊戲的「只檢查」（G2）可能還沒好**，而沒檢查過的一律留草稿（第 8.2 節）。所以這次用測試的替身：一個照 C 的格式回答「檢查過、沒有問題」的小程式，放在 `tests/editor/`，由測試卡在那個工作樹的 `bake.json` 指過去。說明檔也用 C 的範例。替身只在測試裡，工具沒有「跳過檢查」的開關。
+- 步驟開頭先告訴你：「這次遊戲的檢查是替身，存進去的檔只丟棄、不進 master」。T4 時 G2 已經合併的話，就用真的 `check`，不用替身。
 - 因此第一次試的是工具自己查得出來的錯（枠最多 24）；遊戲才查得出來的，在第二次試。
 
 **第二次在 T5**：用真的遊戲。
@@ -747,3 +748,13 @@ tools/editor/
 | N1～N8 | 用詞、執行檔名字只差一個連字號、訊息來源、理由矛盾、草稿檔名、換行、靜默略過、命令列 | 全部改 |
 | 可拿掉的 | 打開時重寫說明檔、算式、打包、觸控板 | 全部拿掉 |
 | 可拿掉的 | 門、靶子、拾取物；只做寶箱那一組 | **不照改**，理由見第 3.2 節最後一條與 J12。它自己也標明是提出來判斷，不是結論 |
+
+---
+
+## 17. 核准之後的改動
+
+| 日期 | 改了什麼 | 為什麼 |
+|---|---|---|
+| 2026-12-26 | 「ドロップ表」的英文改成 Loot table（第 3 節） | 照設計附錄 E |
+| 2026-12-26 | T4 試用開頭要說檢查是替身；G2 先合併就用真的（第 9 節） | 主會話的條件 |
+| 2026-12-26 | 拾取物不能從盤子放新的，只能複製（第 3.3 節、K-1） | 寫 C 時發現：它必填的 `content` 要有預設值，就得把物品的代號寫進 C++，和 S8 的處置矛盾 |
