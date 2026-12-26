@@ -1,0 +1,91 @@
+{
+  "schema": "gyo.game_description",
+  "version": 1,
+  "product": "object_fps_pvp",
+  "title": "Object_FPS_PVP",
+  "content": "../../assets/object_fps_pvp",
+  "maps": "maps/arenas.json",
+  "player": {
+    "file": "characters/player/character.json",
+    "height": "body.height",
+    "radius": "body.radius"
+  },
+  "lists": {},
+  "placeable": [
+    {
+      "kind": "doors",
+      "label": {
+        "ja": "扉",
+        "en": "Door"
+      },
+      "first_id": 1,
+      "at": "hinge",
+      "yaw": "yaw",
+      "box": {
+        "size": ["width", "height", "thickness"],
+        "pivot": [0.0, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "hinge", "type": "position", "label": {"ja": "蝶番の位置", "en": "Hinge"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "width", "type": "number", "label": {"ja": "幅", "en": "Width"}, "unit": "m", "above": 0.0, "initial": 1.0},
+        {"name": "height", "type": "number", "label": {"ja": "高さ", "en": "Height"}, "unit": "m", "above": 0.0, "initial": 2.1},
+        {"name": "thickness", "type": "number", "label": {"ja": "厚さ", "en": "Thickness"}, "unit": "m", "above": 0.0, "initial": 0.1},
+        {"name": "swing", "type": "angle", "label": {"ja": "開く角度", "en": "Swing"}, "help": {"ja": "マイナスなら反対側に開きます", "en": "Negative: opens the other way"}, "min": -3.1415927, "max": 3.1415927, "nonzero": true, "initial": 1.5707963},
+        {"name": "open", "type": "boolean", "label": {"ja": "最初から開いている", "en": "Open at the start"}, "initial": false},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.55, 0.35, 0.2]},
+        {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0}
+      ]
+    },
+    {
+      "kind": "targets",
+      "label": {
+        "ja": "的",
+        "en": "Target"
+      },
+      "first_id": 101,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": "size",
+        "pivot": [0.5, 0.0, 0.5],
+        "color": "color"
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "size", "type": "size", "label": {"ja": "大きさ", "en": "Size"}, "unit": "m", "initial": [0.6, 1.8, 0.3]},
+        {"name": "health", "type": "integer", "label": {"ja": "体力", "en": "Health"}, "min": 1, "max": 1000000, "initial": 150},
+        {"name": "reset_seconds", "type": "number", "label": {"ja": "元に戻るまで", "en": "Resets after"}, "unit": "s", "min": 0.0, "initial": 3.0},
+        {"name": "overhead", "type": "choice", "label": {"ja": "頭の上の体力", "en": "Health bar"}, "choices": [{"value": "engaged", "label": {"ja": "撃たれたとき", "en": "When shot"}}, {"value": "always", "label": {"ja": "いつも", "en": "Always"}}], "initial": "engaged"},
+        {"name": "name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "optional": true, "max_bytes": 64},
+        {"name": "color", "type": "color", "label": {"ja": "色", "en": "Color"}, "initial": [0.8, 0.2, 0.2]}
+      ]
+    },
+    {
+      "kind": "pickups",
+      "label": {
+        "ja": "拾う物",
+        "en": "Pickup"
+      },
+      "first_id": 201,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [0.4, 0.2, 0.4],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.9, 0.8, 0.3]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Content"}},
+        {"name": "respawn", "type": "group", "label": {"ja": "また出てくる", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "何秒後", "en": "After"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
+      ]
+    }
+  ]
+}

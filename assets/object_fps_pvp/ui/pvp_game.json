@@ -46,7 +46,7 @@
       "payload": "none"
     },
     {
-      "id": "pvp.pause_performance_overlay",
+      "id": "pvp.settings",
       "payload": "none"
     },
     {
@@ -130,11 +130,6 @@
       "id": "resume_label",
       "type": "string",
       "preview": "続ける"
-    },
-    {
-      "id": "performance_overlay",
-      "type": "string",
-      "preview": "パフォーマンス表示: オフ"
     },
     {
       "id": "evacuate_label",
@@ -2083,7 +2078,7 @@
       "default_focus": "resume",
       "focus_order": [
         "resume",
-        "performance_overlay",
+        "settings",
         "evacuate"
       ],
       "children": [
@@ -2431,7 +2426,7 @@
             },
             {
               "type": "button",
-              "id": "performance_overlay",
+              "id": "settings",
               "rect": {
                 "anchor_min": [
                   0,
@@ -2455,7 +2450,7 @@
                 ]
               },
               "text": {
-                "binding": "performance_overlay"
+                "literal": "設定"
               },
               "point_size": 30,
               "text_color": {
@@ -2463,7 +2458,7 @@
               },
               "horizontal_align": "center",
               "vertical_align": "center",
-              "action": "pvp.pause_performance_overlay",
+              "action": "pvp.settings",
               "background": {
                 "normal": "slot",
                 "focused": "pick",

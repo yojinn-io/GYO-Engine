@@ -136,7 +136,8 @@ struct WorldSnapshot final {
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
-    std::vector<InteractableSnapshot> interactables;  // every Interactable with a collider, while the console shows them
+    // Every Interactable with a collider, while the console shows them (none: not gathered).
+    std::optional<std::vector<InteractableSnapshot>> interactables;
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
     // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for what the Frame
