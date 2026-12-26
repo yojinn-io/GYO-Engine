@@ -110,6 +110,14 @@ K::SystemResult Record(K::Res<R::RenderCommands> commands) {
     return {};
 }
 
+std::vector<R::Mesh3d> meshes;
+
+K::SystemResult RecordMeshes(K::Query<K::Read<R::Mesh3d>> all) {
+    meshes.clear();
+    all.ForEach([](K::EntityId, const R::Mesh3d& mesh) { meshes.push_back(mesh); });
+    return {};
+}
+
 K::SystemOptions At(std::string name, const std::string_view stage, std::vector<K::OrderTarget> before = {},
                     std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
@@ -135,6 +143,7 @@ std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
         build(setup);
         setup.Registrar().AddSystem<&SendEvents>(At("TestSendEvents", O::DefaultSchedules::preUpdate, {I::InputSet{}}));
         setup.Registrar().AddSystem<&BeforeWindow>(At("TestBeforeWindow", O::DefaultSchedules::update, {level::gui::WindowSystem{}}));
+        setup.Registrar().AddSystem<&RecordMeshes>(At("TestRecordMeshes", O::DefaultSchedules::preUpdate));
         setup.Registrar().AddSystem<&AfterWindow>(At("TestAfterWindow", O::DefaultSchedules::update, {}, {level::gui::WindowSystem{}}));
     };
     description.worlds[1].build = [](O::WorldSetup& setup) {
@@ -279,8 +288,10 @@ TEST_CASE("a game's first map is shown with all that is in it, after a frame tha
     CHECK(piecesDrawn == 4);
     // Opening the list of the maps opens none of them.
     user.Activate({"list", "##map"});
-    user.Settle();
-    CHECK(user.Map().Document().Map().id == "wide");
+    for (int frame = 0; frame < 5; ++frame) {
+        user.Frames(1);
+        CHECK(user.Map().Document().Map().id == "wide");
+    }
     user.Activate({"##Combo_00", "town"});
     user.Settle();
     CHECK(user.Map().Document().Map().id == "town");
@@ -317,6 +328,23 @@ TEST_CASE("each thing is drawn where it is with an arrow from its front, and the
     CHECK(Math::TransformPoint(body.front(), {0, -0.5F, 0}).y == doctest::Approx(1));
     CHECK(Math::TransformPoint(body.front(), {0, 0.5F, 0}).y == doctest::Approx(Math::TransformPoint(head.front(), {0, -0.5F, 0}).y));
     CHECK(Math::TransformPoint(head.front(), {0, 0.5F, 0}).y == doctest::Approx(2.8));
+    // A thing is a box: six sides of 1 by 1 that look outward, those of one axis in one shade.
+    const auto chest = std::ranges::find_if(meshes, [](const R::Mesh3d& one) { return one.color.r == 115 && one.color.g == 82; });
+    REQUIRE(chest != meshes.end());
+    const auto& mesh = std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(chest->model)->meshes.front();
+    float area = 0;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const std::array corners{mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]};
+        REQUIRE(std::ranges::all_of(corners, [&](const std::uint32_t corner) { return corner < mesh.positions.size(); }));
+        const Math::Vec3 a = mesh.positions[corners[0]];
+        const Math::Vec3 across = Math::Cross(mesh.positions[corners[1]] - a, mesh.positions[corners[2]] - a);
+        const Math::Vec3 normal = mesh.normals[corners[0]];
+        CHECK(Math::Length(across) == doctest::Approx(std::abs(Math::Dot(across, normal))));
+        CHECK(Math::Dot(a, normal) == doctest::Approx(0.5));
+        CHECK(mesh.uvs[corners[0]].x == doctest::Approx(normal.x != 0 ? 1.0 / 6 : normal.y != 0 ? 0.5 : 5.0 / 6));
+        area += Math::Length(across) / 2;
+    }
+    CHECK(area == doctest::Approx(6));
 }
 
 TEST_CASE("a map without a ground of its own is drawn with its floor, at its height") {
@@ -540,7 +568,6 @@ TEST_CASE("the list finds a thing in either language, and choosing in it is choo
     CHECK(Says("宝箱"));
     CHECK(Says("portals")); // only the scene has it
     CHECK(Says("804"));
-    CHECK_FALSE(Says("宝箱 801")); // the other kinds stay shut
     const auto eye = user.Map().View().eye;
     user.Activate({"list", "##filter"});
     user.Tap(KeyCode::F);
@@ -569,6 +596,7 @@ TEST_CASE("a thing chosen in the view is brought into the list once, and the lis
     CHECK(scrolled() == 0);
     user.Map().Choose(1060);
     user.Settle();
+    CHECK_FALSE(Says("    撤離地点 804")); // the other kinds stay shut
     const float there = scrolled();
     CHECK(there > 500);
     user.MoveTo(-600, 0);
