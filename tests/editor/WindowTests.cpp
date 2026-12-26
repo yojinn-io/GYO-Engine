@@ -1266,7 +1266,7 @@ TEST_CASE("the window closes on what is in the game's file; a draft says why fir
         remove(803);
         user.Map().Save();
         user.Settle();
-        remove(802);
+        remove(801);
         REQUIRE(user.Map().Saving());
         fs::remove(WaitOf(root));
         user.Until([&] { return !user.Map().Saving(); });
