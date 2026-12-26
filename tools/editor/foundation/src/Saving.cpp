@@ -137,8 +137,9 @@ std::optional<Result<SaveOutcome>> PendingSave::Poll(const Clock::time_point now
         return outcome;
     }
     if (auto written = WriteTextReplacing(request_.file, text); !written) return Base::Err(std::move(written).error());
-    // The file is saved whatever becomes of the draft.
-    static_cast<void>(workspace_.Drop(KeptKind::Draft, request_.contentPath));
+    // The draft may be a later save's by now. The file is saved whatever becomes of it.
+    const auto draft = workspace_.Read(KeptKind::Draft, request_.contentPath);
+    if (draft && *draft && (*draft)->text == text) static_cast<void>(workspace_.Drop(KeptKind::Draft, request_.contentPath));
     outcome.state = SaveState::Saved;
     outcome.why = {"save.done", {}};
     outcome.base = VersionOf(text);

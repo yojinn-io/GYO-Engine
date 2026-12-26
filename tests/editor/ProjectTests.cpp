@@ -149,6 +149,8 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
     CHECK_FALSE(reads("5"));
     CHECK_FALSE(reads("\"scenes/../scenes/town.json\""));
     CHECK_FALSE(reads("\"scenes/town.json\", \"message\": 5"));
+    CHECK_FALSE(ParseCheckAnswer(R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"],
+        "problems": [{"object": 802, "detail": "width is not positive"}]})").has_value());
 }
 
 TEST_CASE("a program that gives no answer is a failure with what it said") {

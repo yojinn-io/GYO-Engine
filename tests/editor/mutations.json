@@ -753,29 +753,16 @@
   },
   {
    "id": "editor-check-problem-path",
-   "what": "a problem that names its file another way is read",
+   "what": "a problem that does not name its file, or names it another way, is read",
    "guards": [
     "tools-level-objects-declaration K-11"
    ],
    "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "if (path && !Asset::IsRelativeContentPath(*path))",
-   "replace": "if (path && path->empty())",
+   "find": "if (path ? !Asset::IsRelativeContentPath(*path) : problem.object.has_value()) {",
+   "replace": "if (path && path->empty()) {",
    "target": "gyo_editor_tests",
    "cases": "an answer whose problem names*",
    "expect": "scenes/\\.\\./scenes"
-  },
-  {
-   "id": "editor-check-problem-type",
-   "what": "a problem whose path is no text is read as one of no file",
-   "guards": [
-    "tools-level-objects-declaration K-11"
-   ],
-   "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "if (auto read = detail::Optional(*object, \"path\", \"problems\", path); !read) return Base::Err(std::move(read).error());",
-   "replace": "static_cast<void>(detail::Optional(*object, \"path\", \"problems\", path));",
-   "target": "gyo_editor_tests",
-   "cases": "an answer whose problem names*",
-   "expect": "reads\\(\"5\"\\)"
   },
   {
    "id": "editor-check-silent",
@@ -789,6 +776,46 @@
    "target": "gyo_editor_tests",
    "cases": "a program that gives no answer*",
    "expect": "silent\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-save-later-draft",
+   "what": "a save takes a later one's draft away",
+   "guards": [
+    "tools-level-objects-declaration 第 8.2 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (draft && *draft && (*draft)->text == text) static_cast",
+   "replace": "static_cast",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends well leaves*",
+   "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-save-asked-text",
+   "what": "the game is asked about another text than the one written",
+   "guards": [
+    "tools-level-objects-declaration K-11",
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "WriteTextReplacing(text, candidate.text)",
+   "replace": "WriteTextReplacing(text, candidate.path)",
+   "target": "gyo_editor_tests",
+   "cases": "the game is asked in the contract*",
+   "expect": "asked_about\\.json"
+  },
+  {
+   "id": "editor-history-number",
+   "what": "a step gets the number of the one it replaced",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "steps_.end());\n        steps_.push_back({next_++, std::move(state)});",
+   "replace": "steps_.end());\n        steps_.push_back({current_ + 2, std::move(state)});",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends after other steps*",
+   "expect": "history\\.Unsaved\\(\\)"
   }
  ]
 }
