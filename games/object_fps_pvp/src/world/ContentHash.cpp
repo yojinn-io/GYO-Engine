@@ -120,6 +120,8 @@ void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v) {
     if (v.seconds) HashValue(h, *v.seconds);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v) { HashValue(h, static_cast<std::uint8_t>(v.after)); }
+
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
     if (v.holdSeconds) HashValue(h, *v.holdSeconds);

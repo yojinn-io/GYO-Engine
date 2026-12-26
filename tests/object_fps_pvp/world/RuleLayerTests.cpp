@@ -30,9 +30,15 @@ PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW
 
 } // namespace
 
-TEST_CASE("world: the shipped team rules: survival only, the single player's, with the shipped tables at both ends") {
+TEST_CASE("world: the shipped team rules: survival first, the single player's, with the shipped tables at both ends; then cooperation") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.rules.teamRules.size() == 1);
+    REQUIRE(content.rules.teamRules.size() == 2);
+    CHECK(content.rules.teamRules.back().id == "cooperation");
+    CHECK(content.rules.teamRules.back().name == "協力");
+    const PW::RuleTables together = Multi(content, 1).tables;
+    CHECK_MESSAGE((!together.teammates.friendlyFire && together.departure.together && together.afterExtract.Waits()),
+                  "[pvp-extract-cooperation-shipped] no harm to teammates, set off together, wait for each other");
+    CHECK_FALSE_MESSAGE(Multi(content, 0).tables.afterExtract.Waits(), "[pvp-extract-cooperation-shipped] survival leaves");
     const PW::TeamRulesContent& survival = content.rules.teamRules.front();
     CHECK(survival.id == "survival");
     CHECK(survival.name == "生存");
@@ -87,6 +93,28 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     CHECK(Multi(*content, 1).digest == Multi(*content, 0).digest);
     CHECK(Multi(*content, 2).tables.movement.gravity == 9.0F);
     CHECK(Multi(*content, 2).digest != Multi(*content, 0).digest);
+}
+
+TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves; the value is in the rules digest") {
+    std::string error;
+    CHECK_MESSAGE(sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait"})", error)->Waits(), "[pvp-extract-after-read]");
+    CHECK_MESSAGE(!sim::ParseAfterExtractRules(R"({"version": 1, "after": "leave"})", error)->Waits(), "[pvp-extract-after-read]");
+    const auto refused = [&](const std::string& text, const std::string& what) {
+        CHECK_FALSE_MESSAGE(sim::ParseAfterExtractRules(text, error).has_value(), "[pvp-extract-after-read] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-extract-after-read] expected '" << what << "', read: " << error);
+    };
+    refused(R"({"version": 2, "after": "wait"})", "version");
+    refused(R"({"version": 1})", "after");
+    refused(R"({"version": 1, "after": "stay"})", "'stay' is none of leave, wait");
+    refused(R"({"version": 1, "after": "wait", "seconds": 3})", "'seconds'");
+    RulesFolder folder;
+    folder.TeamRules({{"a.json", TeamRulesFileText("a", "{}")},
+                      {"b.json", TeamRulesFileText("b", R"({"after_extract": "rules/after_extract_leave.json"})", false)},
+                      {"c.json", TeamRulesFileText("c", R"({"after_extract": "rules/after_extract_wait.json"})", false)}});
+    const auto content = Load(folder, error);
+    REQUIRE_MESSAGE(content != nullptr, error);
+    CHECK_MESSAGE(Multi(*content, 0).digest == Multi(*content, 1).digest, "[pvp-extract-after-default] unsaid: leave");
+    CHECK_MESSAGE(Multi(*content, 0).digest != Multi(*content, 2).digest, "[pvp-extract-after-digest]");
 }
 
 TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's or a team rule's; each end composes its own") {

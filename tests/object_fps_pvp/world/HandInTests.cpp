@@ -5,6 +5,7 @@
 #include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -91,8 +92,11 @@ struct HandInSession {
         match = BuildMatch(content, std::make_shared<HubLink>(serverEnds), seats, [c = clock] { return *c; }, 0, {}, 60, 0, {}, {}, adjust);
         clients.resize(static_cast<std::size_t>(endpoints));
     }
+    HandInSession(const HandInSession&) = delete;
+    HandInSession& operator=(const HandInSession&) = delete;
+    virtual ~HandInSession() = default;
     // The Client is built on the Match's stage (a Client World joins the Match World of its own leg).
-    void Connect(const std::size_t endpoint, const std::uint64_t user) {
+    virtual void Connect(const std::size_t endpoint, const std::uint64_t user) {
         const std::optional<std::size_t> stage = content->FindStage(Match().Resource<PW::ThisLeg>()->leg.stageId);
         REQUIRE(stage.has_value());
         clients[endpoint] = BuildClient(content, std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; },
@@ -111,11 +115,14 @@ struct HandInSession {
     void HandIn(const std::size_t endpoint, const std::uint64_t request, std::vector<PW::CarriedItem> items = PlayerLoadout()) {
         Driver(endpoint).send.push_back(PW::HandInCarried{request, std::move(items)});
     }
+    // What the programs do between two frames.
+    virtual void BetweenFrames() {}
     void Frame() {
         REQUIRE(static_cast<bool>(match->RunFrame()));
         for (auto& client : clients) {
             if (client) REQUIRE(static_cast<bool>(client->RunFrame()));
         }
+        BetweenFrames();
         for (auto& link : links) link.first.Advance();
         *clock += Ms(16);
     }
@@ -1210,6 +1217,193 @@ TEST_CASE("world: hand-in: a user settled in one World of the match hands anothe
     REQUIRE_MESSAGE(carried.size() == 1, "[pvp-extract-second-request] with the second list, not the first");
     CHECK(carried.front().count == 42);
     CHECK_FALSE(session.seats->Left(1));
+}
+
+// ---- The shipped cooperation: the players wait for each other after their rounds (pvp-extraction-loop declaration 2.5)
+
+namespace {
+
+std::size_t ShippedStage(const std::string& id) {
+    const auto stage = ShippedContent()->FindStage(id);
+    REQUIRE_MESSAGE(stage.has_value(), id);
+    return *stage;
+}
+
+// A Match of the shipped cooperation on a trip of the test's own (the raid, the safehouse, the raid again), its program
+// moving on between frames; its Clients follow it. A gate's leg ends when the test says so (SetOff).
+struct CoopSession final : HandInSession {
+    std::shared_ptr<PW::ExpeditionProgress> progress;
+    std::size_t teamRules = 0;
+    std::vector<std::shared_ptr<Leg>> legs;
+
+    explicit CoopSession(const int endpoints, const double handInSeconds = 15.0) : CoopSession(endpoints, handInSeconds, Trip()) {}
+    CoopSession(const int endpoints, const double handInSeconds, const std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>>& trip)
+        : HandInSession(endpoints, trip.second, [handInSeconds, progress = trip.first](PW::WorldOptions& options) {
+              HandInMatch(handInSeconds)(options);
+              options.teamRules = Cooperation();
+              options.expedition = progress;
+          }), progress(trip.first), teamRules(Cooperation()), legs(static_cast<std::size_t>(endpoints)) {}
+    static std::size_t Cooperation() {
+        const auto found = ShippedContent()->FindTeamRules("cooperation");
+        REQUIRE(found.has_value());
+        return *found;
+    }
+    static std::pair<std::shared_ptr<PW::ExpeditionProgress>, std::shared_ptr<const PW::GameContent>> Trip() {
+        const auto [content, expedition] = WithExpedition(HoldContent(30.0), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
+        return {std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}}), content};
+    }
+    void Connect(const std::size_t endpoint, const std::uint64_t user) override {
+        const PW::ExpeditionContent::Leg& leg = content->expeditions[progress->expedition].legs[progress->leg];
+        legs[endpoint] = std::make_shared<Leg>(Leg{leg.arena, leg.stage});
+        clients[endpoint] = BuildClient(content, std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; },
+                                        0, teamRules, AddDriver, 0, LegOf(legs[endpoint]));
+    }
+    void BetweenFrames() override {
+        REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*match, *content, *progress)));
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+            if (!clients[i]) continue;
+            const std::optional<PW::WorldLeg> next = Client(i).Resource<PW::LegFollow>()->moveTo;
+            if (!next) continue;
+            *legs[i] = LegNamed(*content, *next).value();
+            REQUIRE(static_cast<bool>(clients[i]->ReplaceWorld("Game", {})));
+        }
+    }
+    bool MovedTo(const std::size_t leg, const int most = 60) {
+        return FramesUntil([&] { return progress->leg == leg; }, most);
+    }
+    // The user's round is over, its settlement at its Client.
+    void Extract(const std::size_t endpoint, const std::uint64_t user) {
+        Match().ResourceMut<EndRounds>()->users.push_back(user);
+        REQUIRE(FramesUntil([&] { return !Driver(endpoint).outs.empty(); }, 60));
+    }
+    // From the raid to the safehouse, seated there: the only user's round over.
+    void Home(const std::size_t endpoint, const std::uint64_t user) {
+        Match().ResourceMut<EndRounds>()->users.push_back(user);
+        REQUIRE(MovedTo(1));
+        REQUIRE(FramesUntil([&] { return PlayersOf(Match(), user) == 1 && Connected(endpoint); }));
+    }
+    // From the safehouse to the raid.
+    void SetOff() {
+        Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE(MovedTo(0));
+    }
+};
+
+} // namespace
+
+TEST_CASE("world: cooperation: the raid is over once no connected player is still in it; the safehouse is next, with every one of them") {
+    CoopSession session(2);
+    SeatUser(session, 0, 1, 301);
+    SeatUser(session, 1, 2, 302);
+    session.Extract(0, 1);
+    session.Frames(60);
+    CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-wait] user 2 still plays");
+    CHECK_MESSAGE(PlayersOf(session.Match(), 2) == 1, "[pvp-extract-wait]");
+    const PW::MatchInfo& told = *session.Client(0).Resource<PW::MatchInfo>();
+    CHECK_MESSAGE((told.settled == 1 && told.connected == 2), "[pvp-extract-wait-count] " << told.settled << " / " << told.connected);
+    session.Match().ResourceMut<EndRounds>()->failed.push_back(2);
+    REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-extract-wait-over]");
+    CHECK_MESSAGE(session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}, "[pvp-extract-wait-expects] the settled too");
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1 && PlayersOf(session.Match(), 2) == 1; }), "[pvp-extract-wait-over]");
+    CHECK_FALSE_MESSAGE((session.seats->Left(1) || session.seats->Left(2)), "[pvp-extract-wait-over] neither left the match");
+}
+
+TEST_CASE("world: cooperation: one that is connected and not seated yet is waited for, until its hand-in is late") {
+    CoopSession session(2, 2.0);
+    SeatUser(session, 0, 1, 311);
+    session.Connect(1, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(1); }));
+    session.Extract(0, 1);
+    session.Frames(30);
+    CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-wait-unseated] user 2 is about to play");
+    CHECK_MESSAGE(session.MovedTo(1, 200), "[pvp-extract-wait-unseated] its connection closed: nobody plays");
+}
+
+TEST_CASE("world: cooperation: a player that is away once the others are settled has failed; with nobody settled the raid goes on") {
+    CoopSession session(2);
+    SeatUser(session, 0, 1, 321);
+    SeatUser(session, 1, 2, 322);
+    session.Close(1);
+    REQUIRE(session.FramesUntil([&] { return Vacant(session.Match(), 2); }, 60));
+    SUBCASE("the other extracts") {
+        session.Match().ResourceMut<EndRounds>()->users.push_back(1);
+        REQUIRE_MESSAGE(session.MovedTo(1), "[pvp-extract-wait-away] it is not waited for");
+        CHECK_MESSAGE(session.seats->Left(2), "[pvp-extract-wait-away] failed: it does not come back to its player");
+        CHECK(session.progress->expectUsers == std::vector<std::uint64_t>{1});
+    }
+    SUBCASE("the other goes away too") {
+        session.Close(0);
+        session.Frames(60);
+        CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-wait-nobody]");
+        CHECK_MESSAGE((Vacant(session.Match(), 1) && Vacant(session.Match(), 2)), "[pvp-extract-wait-nobody] their seats are kept");
+    }
+}
+
+TEST_CASE("world: cooperation: a settled user back in the raid waits there: its connection is not closed for a hand-in that does not come") {
+    CoopSession session(3, 1.0);
+    SeatUser(session, 0, 1, 331);
+    SeatUser(session, 1, 2, 332);
+    session.Extract(0, 1);
+    session.Close(0);
+    session.Connect(2, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+    session.Frames(150);
+    CHECK_MESSAGE(session.Connected(2), "[pvp-extract-wait-no-limit]");
+    session.Match().ResourceMut<EndRounds>()->users.push_back(2);
+    CHECK_MESSAGE(session.MovedTo(1), "[pvp-extract-wait-no-limit] and it goes on with the others");
+    CHECK(session.progress->expectUsers == std::vector<std::uint64_t>{1, 2});
+}
+
+TEST_CASE("world: cooperation: a settlement is kept for the legs after it: sent again when asked, never seated again, forgotten once another request comes") {
+    CoopSession session(1);
+    SeatUser(session, 0, 1, 341);
+    session.Home(0, 1);
+    // In the safehouse nothing is handed in, but a settlement that did not come is sent again.
+    session.HandIn(0, 999);
+    session.HandIn(0, 341);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 60), "[pvp-extract-settled-next-leg]");
+    CHECK_MESSAGE(session.Driver(0).outs.size() == 1, "[pvp-extract-settled-next-leg] of that request only");
+    CHECK(session.Driver(0).outs.front().request == 341);
+    CHECK_FALSE(session.Driver(0).outs.front().items.empty());
+    session.SetOff();
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    session.HandIn(0, 341);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 60), "[pvp-extract-settled-not-seated]");
+    session.Frames(10);
+    CHECK_MESSAGE(PlayersOf(session.Match(), 1) == 0, "[pvp-extract-settled-not-seated] the first raid's request seats nobody in the second");
+    session.HandIn(0, 342);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 60), "[pvp-extract-settled-forgotten]");
+    CHECK(PlayersOf(session.Match(), 1) == 1);
+    CHECK_MESSAGE(Seated(session.Match()).settledBefore.empty(), "[pvp-extract-settled-forgotten]");
+}
+
+TEST_CASE("world: cooperation: one that is not connected as the others set off again does not come in the middle of the raid") {
+    CoopSession session(2);
+    SeatUser(session, 0, 1, 351);
+    SeatUser(session, 1, 2, 352);
+    session.Extract(1, 2);
+    session.Close(1);
+    session.Home(0, 1);
+    CHECK_FALSE_MESSAGE(session.seats->Left(2), "[pvp-extract-gone] until then it may come back to the safehouse");
+    session.SetOff();
+    CHECK_MESSAGE(session.seats->Left(2), "[pvp-extract-gone]");
+    CHECK_MESSAGE(session.seats->Take(2) == object_fps_pvp::match::AdmissionRefusal::LeftMatch, "[pvp-extract-gone] its connection is refused");
+    CHECK_FALSE(session.seats->Left(1));
+}
+
+TEST_CASE("world: cooperation: the next leg waits until the World has sent every message it holds") {
+    CoopSession session(1);
+    SeatUser(session, 0, 1, 361);
+    K::World& match = session.Match();
+    match.ResourceMut<PW::NextLeg>()->due = true;
+    match.ResourceMut<N::NetOutbox>()->messages.push_back({});
+    const auto held = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    REQUIRE(static_cast<bool>(held));
+    CHECK_MESSAGE((!*held && session.progress->leg == 0), "[pvp-extract-outbox] one would be lost with the World");
+    match.ResourceMut<N::NetOutbox>()->messages.clear();
+    const auto moved = PW::MoveOnToNextLeg(*session.match, *session.content, *session.progress);
+    REQUIRE(static_cast<bool>(moved));
+    CHECK((*moved && session.progress->leg == 1));
 }
 
 // ---- What is inside a container (inventory-i4-data declaration 4.5, 4.8, 4.10; 7.2)

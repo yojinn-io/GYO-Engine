@@ -49,6 +49,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/RoundTexts.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
+    src/sim/AfterExtractRules.cpp
     src/sim/Arena.cpp
     src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp

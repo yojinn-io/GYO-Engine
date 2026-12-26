@@ -223,6 +223,8 @@ public:
     void Unhold(std::uint64_t userId);
     // The user left the match: a connection of theirs is refused from now on.
     void Leave(std::uint64_t userId);
+    // Everyone else left the match, also a user never seen: the match goes on with users only.
+    void LeaveAllBut(const std::vector<std::uint64_t>& users);
     [[nodiscard]] bool Left(std::uint64_t userId) const;
     // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
@@ -230,6 +232,8 @@ public:
 private:
     // Taken, under the lock.
     [[nodiscard]] std::uint32_t Count() const;
+    // Left, under the lock.
+    [[nodiscard]] bool HasLeft(std::uint64_t userId) const;
 
     std::uint32_t capacity_;
     mutable std::mutex mutex_;
@@ -237,6 +241,8 @@ private:
     std::map<std::uint64_t, std::uint32_t> connections_;
     std::set<std::uint64_t> held_;
     std::set<std::uint64_t> left_;
+    // Set (LeaveAllBut): the users the match goes on with.
+    std::optional<std::set<std::uint64_t>> stayed_;
 };
 
 // A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
@@ -283,6 +289,8 @@ struct SeatedPlayers final {
     std::map<K::EntityId, PendingHandIn> pending;
     std::map<std::uint64_t, HandInEntry> entries;
     std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
+    // ExpeditionProgress::settled, as this World found it, less those whose users handed another request in since.
+    std::map<std::uint64_t, CarriedOut> settledBefore;
     std::vector<K::EntityId> leavingAsDead;
 };
 
@@ -329,6 +337,9 @@ struct ExpeditionProgress final {
     std::vector<std::uint64_t> expectUsers;
     // How many times the Match moved on: each World rolls its own loot, also one that plays a leg again (LootSeedOf).
     std::uint64_t moves = 0;
+    // Each user's last settlement in an earlier World of the match (its CarriedOut may not have come: the connection ended
+    // first), until the user hands another request in (SeatedPlayers::settledBefore).
+    std::map<std::uint64_t, CarriedOut> settled;
 };
 
 struct WorldOptions final {
@@ -376,7 +387,8 @@ struct WorldOptions final {
     // and how many times the Match moved on (LootSeedOf).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
-    // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).
+    // and this leg's stage does not take the carried items, or its players wait for each other after their rounds
+    // (sim::AfterExtract::Wait); else a leg that takes them ends each player's match.
     bool movesOn = false;
 };
 
@@ -464,7 +476,8 @@ struct LegFollow final {
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
 // (WorldOptions::movesOn), to (the Peer aside: which one).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
-// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
+// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. Where the
+// players wait after their rounds, MoveOnTogether sets it once nobody connected is still in one. The Match's
 // program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
 // each Peer its leg (WorldLeg).
 struct NextLeg final {
