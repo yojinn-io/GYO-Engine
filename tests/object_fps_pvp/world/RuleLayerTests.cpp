@@ -120,6 +120,12 @@ TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves
     REQUIRE_MESSAGE(content != nullptr, error);
     CHECK_MESSAGE(Multi(*content, 0).digest == Multi(*content, 1).digest, "[pvp-extract-after-default] unsaid: leave");
     CHECK_MESSAGE(Multi(*content, 0).digest != Multi(*content, 2).digest, "[pvp-extract-after-digest]");
+    const auto hashed = [](const double awaySeconds) {
+        GYO::Kernel::Hasher h;
+        PW::HashValue(h, sim::AfterExtractRules{sim::AfterExtract::Wait, awaySeconds});
+        return std::vector<std::byte>(h.Data().begin(), h.Data().end());
+    };
+    CHECK_MESSAGE((hashed(30.0) != hashed(20.0)), "[pvp-extract-away-digest]");
 }
 
 TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's or a team rule's; each end composes its own") {

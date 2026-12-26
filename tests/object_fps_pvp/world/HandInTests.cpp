@@ -1364,6 +1364,18 @@ TEST_CASE("world: cooperation: one cut off has its 30 s to come back once the ot
         REQUIRE_MESSAGE((session.progress->leg == 0 && Vacant(session.Match(), 2)), "[pvp-extract-away-again]");
         CHECK_MESSAGE(session.MovedTo(1, 180), "[pvp-extract-away-again]");
     }
+    SUBCASE("two cut off one after the other: each its own 30 s") {
+        SeatUser(session, 2, 3, 323);
+        session.Frames(600);
+        session.Close(2);
+        session.Extract(0, 1);
+        session.Frames(away - 500);
+        CHECK_MESSAGE((session.seats->Left(2) && !session.seats->Left(3)), "[pvp-extract-away-each] the first has failed, not the second");
+        CHECK_MESSAGE((session.progress->leg == 0 && Vacant(session.Match(), 3)), "[pvp-extract-away-each] the second is waited for");
+        REQUIRE_MESSAGE(session.MovedTo(1, 560), "[pvp-extract-away-each]");
+        CHECK_MESSAGE(session.seats->Left(3), "[pvp-extract-away-each]");
+        CHECK(session.progress->expectUsers == std::vector<std::uint64_t>{1});
+    }
     SUBCASE("it is away for longer already: not waited for anew") {
         session.Frames(away + 60);
         REQUIRE_MESSAGE(Vacant(session.Match(), 2), "[pvp-extract-away-long] its seat is kept as long as the other plays");
