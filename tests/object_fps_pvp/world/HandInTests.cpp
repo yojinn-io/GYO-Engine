@@ -1321,7 +1321,7 @@ TEST_CASE("world: cooperation: one that is connected and not seated yet is waite
 
 TEST_CASE("world: cooperation: one cut off has its 30 s to come back once the others are settled; with nobody settled the raid goes on") {
     CoopSession session(3);
-    const int away = static_cast<int>(session.Match().Resource<PW::GameRules>()->tables.afterExtract.awaySeconds * 60.0);
+    const int away = static_cast<int>(session.Match().Resource<PW::GameRules>()->tables.afterExtract.awaySeconds * 1000.0 / 16.0);  // frames of 16 ms
     SeatUser(session, 0, 1, 321);
     SeatUser(session, 1, 2, 322);
     session.Close(1);

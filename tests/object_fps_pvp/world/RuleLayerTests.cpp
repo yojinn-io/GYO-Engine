@@ -98,7 +98,7 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
 
 TEST_CASE("world: the after-extract rules read strictly; unsaid, a player leaves; the value is in the rules digest") {
     std::string error;
-    CHECK_MESSAGE(sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait", "away_seconds": 7})", error) == sim::AfterExtractRules{sim::AfterExtract::Wait, 7.0},
+    CHECK_MESSAGE((sim::ParseAfterExtractRules(R"({"version": 1, "after": "wait", "away_seconds": 7})", error) == sim::AfterExtractRules{sim::AfterExtract::Wait, 7.0}),
                   "[pvp-extract-after-read]");
     CHECK_MESSAGE(!sim::ParseAfterExtractRules(R"({"version": 1, "after": "leave"})", error)->Waits(), "[pvp-extract-after-read]");
     const auto refused = [&](const std::string& text, const std::string& what) {
