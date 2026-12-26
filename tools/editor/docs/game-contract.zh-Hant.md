@@ -26,7 +26,13 @@
 ## 2. 說明檔 `gyo.game_description`
 
 放在 `<專案資料夾>/editor/description.json`。有這個檔的資料夾，就是工具打得開的遊戲。
-由遊戲的程式寫：`gyo_<product>-inspect describe <寫到哪個檔>`。不手改。
+由遊戲的程式寫，不手改：
+
+```text
+gyo_<product>-inspect describe <寫到哪個檔>
+```
+
+結束碼：0＝寫好了；1＝寫不出去，原因在 stderr；2＝參數不對。它不讀內容，所以說明檔裡沒有要讀內容才知道的值。
 
 | 成員 | 意思 |
 |---|---|
@@ -34,7 +40,7 @@
 | `content` | 內容根，相對於**專案資料夾**，可以有 `..` |
 | `maps` | 地圖清單的檔 |
 | `player` | 人的大小寫在哪：`file` 是檔，`height`、`radius` 是成員，用 `.` 走進裡面 |
-| `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節） |
+| `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
 | `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
 
 ### 2.1 清單
@@ -63,7 +69,7 @@
 | `type` | 檔裡是 | 自己的成員 |
 |---|---|---|
 | `number` | 數 | `min`、`max`（含）、`above`（不含）、`nonzero` |
-| `integer` | 整數 | 同上 |
+| `integer` | 整數，**不寫小數點**：`150.0` 遊戲不收 | 同上 |
 | `angle` | 弧度；畫面上是度 | 同上 |
 | `boolean` | `true`／`false` | |
 | `text` | 字串 | `min_bytes`、`max_bytes` |
@@ -94,8 +100,9 @@ gyo_<product>-inspect check <問的檔> <答的檔>
 | 成員 | 意思 |
 |---|---|
 | `checked` | `replace` 裡真的讀到、檢查過的 `path`。前面的檔（物品、掉落表…）壞了就輪不到場景，這時不在裡面 |
-| `problems[].path` | 哪個檔 |
-| `problems[].object`、`member` | 選填：場景裡那個東西的編號、哪一欄 |
+| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫。沒有時工具直接顯示 `detail` |
+| `problems[].object` | 選填：場景裡那個東西的編號 |
+| `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
 | `problems[].message` | 選填：給作者看的一句。沒有時由工具說一句通用的 |
 | `problems[].detail` | 遊戲原本的英文訊息，不含檔名 |
 
