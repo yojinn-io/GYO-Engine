@@ -5,6 +5,7 @@
 #include "client/GameOrigin.hpp"
 #include "client/GameReadiness.hpp"
 #include "client/Pages.hpp"
+#include "client/RoomChoices.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
@@ -277,7 +278,7 @@ K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     return {};
 }
 
-// The Leaving page (the game's leave confirmed: "この対戦を離れます。持ち物は全部失います") and the leave that follows
+// The Leaving page (the game's leave confirmed, in the words of EnterLeaving) and the leave that follows
 // (disconnect-keep-seat declaration 4.11): pvp.leave_cancel goes back (to the pause, or the loading screen); pvp.leave
 // first writes the save on a stage that takes the carried items (on one that takes nothing, nothing) -- the entry cleared and the leaving counted, with the game's deaths (AbandonEntry: a crash from
 // here on does not join the game again); a write that fails is said and the player stays, nothing sent -- then asks the
