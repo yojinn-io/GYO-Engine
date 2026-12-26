@@ -5,6 +5,9 @@
 
 #include "engine/base/Assert.hpp"
 
+#include <algorithm>
+#include <cstddef>
+
 namespace editor {
 namespace {
 
@@ -64,15 +67,21 @@ std::string Words::Text(const std::string_view word, const Language language) co
 }
 
 std::string Words::Text(const Phrase& phrase, const Language language) const {
-    std::string text = Text(phrase.word, language);
-    for (const auto& [name, value] : phrase.values) {
-        const std::string place = "{" + name + "}";
-        // From after what was put in, so a value holding a place is not filled again.
-        for (std::size_t at = text.find(place); at != std::string::npos; at = text.find(place, at + value.size())) {
-            text.replace(at, place.size(), value);
+    const std::string text = Text(phrase.word, language);
+    std::string filled;
+    // Once through the sentence: a value that looks like a place is not filled again.
+    for (std::size_t at = 0; at < text.size();) {
+        const auto value = std::ranges::find_if(phrase.values, [&](const auto& one) {
+            return text.compare(at, one.first.size() + 2, "{" + one.first + "}") == 0;
+        });
+        if (value == phrase.values.end()) {
+            filled += text[at++];
+        } else {
+            filled += value->second;
+            at += value->first.size() + 2;
         }
     }
-    return text;
+    return filled;
 }
 
 } // namespace editor

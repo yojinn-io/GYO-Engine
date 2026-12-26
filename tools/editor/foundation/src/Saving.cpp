@@ -86,7 +86,8 @@ Result<std::optional<Kept>> Workspace::Read(const KeptKind kind, const std::stri
     const auto document = detail::ReadFormat(**text, kSchema, path);
     if (!document) return Base::Err(document.error());
     const Json::ObjectView root = *document->Root().AsObject();
-    const auto kept = detail::StringOf(root, "text");
+    std::optional<std::string> kept;
+    if (auto read = detail::Optional(root, "text", path, kept); !read) return Base::Err(std::move(read).error());
     const auto base = root.Find("base");
     const bool none = base && base->GetKind() == Json::Kind::Null;
     if (!kept || !base || (!none && !base->AsUint64())) return Base::Err(detail::Invalid("not a kept document", path));

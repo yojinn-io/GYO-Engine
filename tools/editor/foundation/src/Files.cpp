@@ -1,8 +1,8 @@
 #include "editor/foundation/Files.hpp"
 
+#include "engine/asset/ReadWholeFile.hpp"
 #include "engine/base/Fnv1a.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
-#include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/io/helpers/WriteFileAtomically.hpp"
 #include "engine/os/Files.hpp"
 
@@ -12,6 +12,7 @@
 namespace editor {
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 namespace Io = GYO::Engine::IO;
 namespace Os = GYO::Engine::OS;
@@ -37,23 +38,16 @@ Result<FileVersion> VersionOfFile(const std::string& path) {
 }
 
 Result<std::string> ReadText(const std::string& path) {
-    Io::FS::NativeFileSystem files;
-    auto uri = Io::FS::NativeFileUri(path);
-    if (!uri) return Fail(ErrorCode::ReadFailed, "cannot open", uri.error(), path);
-    Io::Helpers::ReadAllOptions read;
-    read.maxBytes = kMaxReadBytes;
-    auto bytes = Io::Helpers::ReadAllBytes(files, uri.value(), read);
+    const auto bytes = Asset::ReadWholeFile(path, kMaxReadBytes);
     if (!bytes) return Fail(ErrorCode::ReadFailed, "cannot read", bytes.error(), path);
     return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 }
 
 Result<std::optional<std::string>> ReadTextIfPresent(const std::string& path) {
-    auto present = Os::Files::Exists(path);
-    if (!present) return Fail(ErrorCode::ReadFailed, "cannot look at", present.error(), path);
-    if (!present.value()) return std::optional<std::string>{};
-    auto text = ReadText(path);
-    if (!text) return Base::Err(std::move(text).error());
-    return std::optional<std::string>(std::move(*text));
+    const auto bytes = Asset::ReadWholeFile(path, kMaxReadBytes);
+    if (!bytes && bytes.error().code == Asset::FileReadFailureCode::NotFound) return std::optional<std::string>{};
+    if (!bytes) return Fail(ErrorCode::ReadFailed, "cannot read", bytes.error(), path);
+    return std::optional(std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
 }
 
 Result<void> WriteTextReplacing(const std::string& path, const std::string_view text) {

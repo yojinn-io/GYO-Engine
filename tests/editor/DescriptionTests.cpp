@@ -7,8 +7,9 @@
 #include "TestSupport.hpp"
 
 #include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 
-#include <algorithm>
+#include <set>
 
 using namespace editor;
 using namespace editor_tests;
@@ -22,28 +23,45 @@ Description Example(const std::string& name = "description.json") {
     return Need(ParseDescription(ReadFile(kContract / name)));
 }
 
-// "member: message" of each problem of a kind's data, in English.
-std::vector<std::string> Wrong(const Kind& kind, const std::string& data) {
+// "member word value" of each problem of a kind's data; every word is one the editor has.
+std::vector<std::string> Wrong(const Kind& kind, const std::string& data, const ListIds& lists = kLists) {
     const auto document = Need(Json::Parse(data));
     std::vector<std::string> wrong;
-    for (const Problem& problem : CheckValues(kind.fields, *document.Root().AsObject(), kLists)) {
-        wrong.push_back(problem.member + ": " + problem.Message(Words::Foundation(), Language::English));
+    for (const Problem& problem : CheckValues(kind.fields, *document.Root().AsObject(), lists)) {
+        const Phrase& phrase = std::get<Phrase>(problem.message);
+        CHECK(Words::Foundation().Has(phrase.word));
+        wrong.push_back(problem.member + " " + phrase.word);
+        for (const auto& value : phrase.values) wrong.back() += " " + value.second;
     }
     return wrong;
 }
 
-// The data with one member's value replaced, or without it when value is empty.
-std::string With(const std::string& data, const std::string_view member, const std::string_view value) {
+// The places a sentence has for values.
+std::multiset<std::string> Places(const std::string_view text) {
+    std::multiset<std::string> places;
+    for (std::size_t at = text.find('{'); at != std::string_view::npos; at = text.find('{', at + 1)) {
+        places.emplace(text.substr(at, text.find('}', at) - at));
+    }
+    return places;
+}
+
+// The data with one member's value replaced (or added), or without it.
+std::string With(const std::string& data, const std::string_view member, const std::optional<std::string>& value) {
     const auto document = Need(Json::Parse(data));
-    std::string text = "{";
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginObject();
     for (const Json::Member one : *document.Root().AsObject()) {
         if (one.key == member) continue;
-        const auto start = data.find("\"" + std::string(one.key) + "\":");
-        const auto next = data.find(",\"", start);
-        text += data.substr(start, (next == std::string::npos ? data.size() - 1 : next) - start) + ",";
+        writer.Key(one.key);
+        Json::WriteValue(writer, one.value);
     }
-    if (!value.empty()) return text + "\"" + std::string(member) + "\":" + std::string(value) + "}";
-    text.back() = '}';
+    if (value) {
+        writer.Key(member);
+        Json::WriteValue(writer, Need(Json::Parse(*value)).Root());
+    }
+    writer.EndObject();
+    REQUIRE(writer.Finish());
     return text;
 }
 
@@ -63,11 +81,32 @@ TEST_CASE("the contract's examples read, or do not, as its list says") {
         } else if (format == "gyo.check_answer") {
             CHECK(ParseCheckAnswer(text).has_value() == *one.Find("reads")->AsBool());
         } else {
+            CHECK((format == "gyo.check_request" || format == "gyo.play_request" || format == "gyo.play_answer"));
             continue; // the game reads it
         }
         ++read;
     }
     CHECK(read > 0);
+}
+
+TEST_CASE("a member of the wrong kind or outside what the contract allows is refused, not dropped") {
+    const std::string good = ReadFile(kContract / "description.json");
+    const auto reads = [&](const std::string& written, const std::string& instead) {
+        std::string text = good;
+        REQUIRE(text.find(written) != std::string::npos);
+        return ParseDescription(text.replace(text.find(written), written.size(), instead)).has_value();
+    };
+    CHECK(reads("\"min\": 0", "\"min\": 1"));
+    CHECK_FALSE(reads("\"min\": 0", "\"min\": \"0\""));
+    CHECK_FALSE(reads("\"optional\": true", "\"optional\": \"true\""));
+    CHECK_FALSE(reads("\"first_id\": 1,", "\"first_id\": 0,"));
+    CHECK_FALSE(reads("\"first_id\": 1,", "\"first_id\": 100000,"));
+    CHECK_FALSE(reads("\"pivot\": [0, 0, 0.5]", "\"pivot\": [5, 0, 0.5]"));
+    CHECK_FALSE(reads("\"size\": [0.4, 0.2, 0.4]", "\"size\": [0.4, 0, 0.4]"));
+    CHECK_FALSE(reads("\"color\": [0.9, 0.8, 0.3]", "\"color\": [9, 0.8, 0.3]"));
+    CHECK_FALSE(reads("maps/arenas.json", "../maps/arenas.json"));
+    CHECK_FALSE(reads("\"object_fps_pvp\"", "\"../object_fps_pvp\""));
+    CHECK_FALSE(reads("\"catalog_type\"", "\"index\": \"a.json\", \"member\": \"a\", \"catalog_type\""));
 }
 
 TEST_CASE("a description's kinds, fields and lists are there to use") {
@@ -99,18 +138,20 @@ TEST_CASE("a new thing has the values the description starts it with, and they p
     const Description description = Example();
     for (const Kind& kind : description.kinds) {
         CAPTURE(kind.kind);
-        const auto values = NewValues(kind, {1.5, 2, -3}, kLists);
+        const auto values = NewValues(kind, {.at = {1.5, 2, -3}}, kLists);
         if (kind.kind == "pickups") { // its content is raw: only the game knows one
             REQUIRE_FALSE(values.has_value());
             CHECK(values.error().code == ErrorCode::CannotPlace);
             CHECK(values.error().detail == "pickups.content");
+            CHECK(std::get<Phrase>(WhyNoNew(kind, kLists)->message).word == "place.copy");
             continue;
         }
         CHECK(Wrong(kind, Need(values)).empty());
     }
-    CHECK(Need(NewValues(*description.FindKind("chests"), {1.5, 2, -3}, kLists)) ==
-          R"({"at":[1.5,2.0,-3.0],"yaw":0,"size":[1.0,0.6,0.6],"color":[0.45,0.32,0.18],"slots":12,"table":"crate_common"})");
-    CHECK_FALSE(NewValues(*description.FindKind("chests"), {}, {}).has_value());
+    CHECK(Need(NewValues(*description.FindKind("chests"), {.at = {1.5, 2, -3}, .yaw = 0.5}, kLists)) ==
+          R"({"at":[1.5,2.0,-3.0],"yaw":0.5,"size":[1.0,0.6,0.6],"color":[0.45,0.32,0.18],"slots":12,"table":"crate_common"})");
+    CHECK_FALSE(WhyNoNew(*description.FindKind("chests"), kLists).has_value());
+    CHECK(std::get<Phrase>(WhyNoNew(*description.FindKind("chests"), {})->message) == Phrase{"place.list", {{"list", "loot_tables"}}});
 }
 
 #ifdef GYO_EDITOR_GAME_DESCRIPTION
@@ -122,16 +163,11 @@ TEST_CASE("the game's own description reads, and each kind it can start a new on
     for (const ListSource& list : description.lists) lists[list.name] = {"first"};
     for (const Kind& kind : description.kinds) {
         CAPTURE(kind.kind);
-        const auto values = NewValues(kind, {}, lists);
-        if (!values && values.error().code == ErrorCode::CannotPlace) {
-            const std::string member = values.error().detail.substr(kind.kind.size() + 1);
-            const Field* field = kind.FindField(member);
-            REQUIRE(field != nullptr);
-            CHECK(field->type == FieldType::Raw);
+        if (const auto why = WhyNoNew(kind, lists)) {
+            CHECK(std::get<Phrase>(why->message).word == "place.copy"); // a raw one with nothing to start with
             continue;
         }
-        const auto document = Need(Json::Parse(Need(values)));
-        CHECK(CheckValues(kind.fields, *document.Root().AsObject(), lists).empty());
+        CHECK(Wrong(kind, Need(NewValues(kind, {}, lists)), lists).empty());
     }
 }
 #endif
@@ -141,38 +177,63 @@ TEST_CASE("a value is checked by its field: there, its type, its range, its list
     const Kind& chest = *description.FindKind("chests");
     const std::string good = Need(NewValues(chest, {}, kLists));
     using Said = std::vector<std::string>;
-    CHECK(Wrong(chest, With(good, "slots", "")) == Said{"slots: Not filled in"});
-    CHECK(Wrong(chest, With(good, "slots", "99")) == Said{"slots: Must be 24 or less"});
+    CHECK(Wrong(chest, With(good, "slots", {})) == Said{"slots check.missing"});
+    CHECK(Wrong(chest, With(good, "slots", "99")) == Said{"slots check.max 24"});
     CHECK(Wrong(chest, With(good, "slots", "24")).empty());
-    CHECK(Wrong(chest, With(good, "slots", "0")) == Said{"slots: Must be 1 or more"});
-    CHECK(Wrong(chest, With(good, "slots", "12.0")) == Said{"slots: Must be a whole number"});
-    CHECK(Wrong(chest, With(good, "slots", "\"12\"")) == Said{"slots: Not a value this takes"});
-    CHECK(Wrong(chest, With(good, "reach", "0")) == Said{"reach: Must be more than 0"});
-    CHECK(Wrong(chest, With(good, "size", "[1, 0, 1]")) == Said{"size: Must be more than 0"});
-    CHECK(Wrong(chest, With(good, "color", "[0, 1, 1.5]")) == Said{"color: Must be 1 or less"});
-    CHECK(Wrong(chest, With(good, "at", "[1, 2]")) == Said{"at: Not a value this takes"});
-    CHECK(Wrong(chest, With(good, "table", "\"gone\"")) == Said{"table: There is no \"gone\""});
+    CHECK(Wrong(chest, With(good, "slots", "1")).empty());
+    CHECK(Wrong(chest, With(good, "slots", "0")) == Said{"slots check.min 1"});
+    CHECK(Wrong(chest, With(good, "slots", "12.0")) == Said{"slots check.whole"});
+    CHECK(Wrong(chest, With(good, "slots", "\"12\"")) == Said{"slots check.type"});
+    CHECK(Wrong(chest, With(good, "reach", "0")) == Said{"reach check.above 0"});
+    CHECK(Wrong(chest, With(good, "size", "[1, 0, 1]")) == Said{"size check.above 0"});
+    CHECK(Wrong(chest, With(good, "color", "[0, 1, 1.5]")) == Said{"color check.max 1"});
+    CHECK(Wrong(chest, With(good, "at", "[1, 2]")) == Said{"at check.type"});
+    CHECK(Wrong(chest, With(good, "table", "\"gone\"")) == Said{"table check.reference gone"});
+    // A list that could not be read says nothing about its references.
+    CHECK(Wrong(chest, good, {}).empty());
     // What the description does not have is not the editor's to judge.
     CHECK(Wrong(chest, With(good, "newer", "1")).empty());
 
     const Kind& door = *description.FindKind("doors");
-    CHECK(Wrong(door, With(Need(NewValues(door, {}, kLists)), "swing", "0")) == Said{"swing: Cannot be 0"});
+    const std::string shut = Need(NewValues(door, {}, kLists));
+    CHECK(Wrong(door, With(shut, "swing", "0")) == Said{"swing check.nonzero"});
+    // The author sees degrees.
+    CHECK(Wrong(door, With(shut, "swing", "3.5")) == Said{"swing check.max 180°"});
     const Kind& target = *description.FindKind("targets");
     const std::string standing = Need(NewValues(target, {}, kLists));
-    CHECK(Wrong(target, With(standing, "overhead", "\"never\"")) == Said{"overhead: Not one of the choices"});
-    CHECK(Wrong(target, With(standing, "name", "\"" + std::string(65, 'a') + "\"")) == Said{"name: Too long"});
+    CHECK(Wrong(target, With(standing, "overhead", "\"never\"")) == Said{"overhead check.choice"});
+    CHECK(Wrong(target, With(standing, "name", "\"" + std::string(65, 'a') + "\"")) == Said{"name check.long"});
+    CHECK(Wrong(target, With(standing, "name", "\"" + std::string(64, 'a') + "\"")).empty());
+
+    const Field id{.name = "key", .type = FieldType::Id, .minBytes = 2, .maxBytes = 3};
+    const auto word = [&](const std::string& value) {
+        const Problems wrong = CheckValue(id, Need(Json::Parse(value)).Root(), {});
+        return wrong.empty() ? "" : std::get<Phrase>(wrong.front().message).word;
+    };
+    CHECK(word("\"a_1\"") == "");
+    CHECK(word("\"a\"") == "check.short");
+    CHECK(word("\"a.b\"") == "check.id");
+
     const Kind& pickup = *description.FindKind("pickups");
     CHECK(Wrong(pickup, R"({"at":[0,0,0],"yaw":0,"content":{"item":"x"},"respawn":{"seconds":0}})") ==
-          Said{"respawn.seconds: Must be more than 0"});
+          Said{"respawn.seconds check.above 0"});
 }
 
 TEST_CASE("the editor's own text has both languages, and one without is refused by name") {
+    const std::string own = ReadFile(GYO_EDITOR_WORDS);
+    (void)Need(Words::Parse(own)); // names the word when one is wrong
+    const auto document = Need(Json::Parse(own));
+    for (const Json::Value value : *document.Root().AsObject()->Find("words")->AsArray()) {
+        CAPTURE(*value.AsObject()->Find("word")->AsString());
+        CHECK(Places(*value.AsObject()->Find("ja")->AsString()) == Places(*value.AsObject()->Find("en")->AsString()));
+    }
     const Words& words = Words::Foundation();
     CHECK(words.Text("check.missing", Language::Japanese) == "まだ入っていません");
     CHECK(words.Text(Phrase{"check.max", {{"max", "24"}}}, Language::Japanese) == "24 以下にしてください");
     CHECK(words.Text("no.such.word", Language::English) == "no.such.word");
     // A value that looks like a place is not filled again.
-    CHECK(words.Text(Phrase{"check.reference", {{"id", "{id}"}}}, Language::English) == "There is no \"{id}\"");
+    const Words two = Need(Words::Parse(R"({"schema": "gyo.editor_words", "version": 1, "words": [{"word": "two", "ja": "{a}{b}", "en": "{a}{b}"}]})"));
+    CHECK(two.Text(Phrase{"two", {{"a", "{b}"}, {"b", "{a}"}}}, Language::English) == "{b}{a}");
 
     const auto file = [](const std::string& entries) {
         return Words::Parse(R"({"schema": "gyo.editor_words", "version": 1, "words": [)" + entries + "]}");

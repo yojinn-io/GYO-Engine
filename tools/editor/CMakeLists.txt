@@ -7,6 +7,7 @@ add_library(gyo_editor_foundation STATIC
     foundation/src/Files.cpp
     foundation/src/GameProgram.cpp
     foundation/src/JsonRead.cpp
+    foundation/src/Problems.cpp
     foundation/src/Project.cpp
     foundation/src/Saving.cpp
     foundation/src/Values.cpp
@@ -18,8 +19,8 @@ target_include_directories(gyo_editor_foundation
 target_compile_features(gyo_editor_foundation PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(gyo_editor_foundation
-    PUBLIC GYO::Base GYO::Json
-    PRIVATE GYO::Asset GYO::IO GYO::OS Threads::Threads
+    PUBLIC GYO::Asset GYO::Base GYO::Json
+    PRIVATE GYO::IO GYO::OS Threads::Threads
 )
 # The text people see, in both languages.
 gyo_embed_text(gyo_editor_foundation FILE foundation/words.json NAMESPACE editor::detail

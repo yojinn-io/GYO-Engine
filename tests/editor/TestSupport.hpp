@@ -47,10 +47,12 @@ auto Need(R result) {
     return std::move(*result);
 }
 
+inline std::filesystem::path ContentFolder(const std::filesystem::path& root) { return root / "assets/object_fps_pvp"; }
+
 // A project of two maps (one without a scene) with the contract's description: every list and the player's size.
 inline std::filesystem::path MakeProject(const std::string& name) {
     const auto root = WorkFolder(name);
-    const auto content = root / "assets/object_fps_pvp";
+    const auto content = ContentFolder(root);
     WriteFile(root / "games/object_fps_pvp/editor/description.json", ReadFile(kContract / "description.json"));
     WriteFile(content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "bare.json"]})");
     WriteFile(content / "maps/town.json", R"({"id": "town", "map": "sample.map.town", "scene": "scenes/town.json"})");

@@ -189,13 +189,13 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
         auto said = detail::RequireString(*object, "detail", "problems");
         if (!said) return Base::Err(std::move(said).error());
         problem.detail = std::move(*said);
-        problem.path = detail::StringOf(*object, "path").value_or("");
-        problem.member = detail::StringOf(*object, "member").value_or("");
-        if (object->Find("object")) {
-            const auto id = detail::RequireUint(*object, "object", "problems");
-            if (!id) return Base::Err(id.error());
-            problem.object = *id;
-        }
+        std::optional<std::string> path;
+        std::optional<std::string> member;
+        if (auto read = detail::Optional(*object, "path", "problems", path); !read) return Base::Err(std::move(read).error());
+        if (auto read = detail::Optional(*object, "member", "problems", member); !read) return Base::Err(std::move(read).error());
+        if (auto read = detail::Optional(*object, "object", "problems", problem.object); !read) return Base::Err(std::move(read).error());
+        problem.path = path.value_or("");
+        problem.member = member.value_or("");
         const auto message = object->Find("message");
         LocalText sentence = message ? detail::LocalTextOf(*message) : LocalText{};
         if (sentence.Empty()) {

@@ -27,10 +27,14 @@ namespace Json = GYO::Engine::Json;
 [[nodiscard]] Result<Json::ObjectView> RequireObject(const Json::ObjectView& object, std::string_view key, std::string_view where);
 [[nodiscard]] Result<std::uint64_t> RequireUint(const Json::ObjectView& object, std::string_view key, std::string_view where);
 
-// None when the member is missing or of another kind.
-[[nodiscard]] std::optional<std::string> StringOf(const Json::ObjectView& object, std::string_view key);
-[[nodiscard]] std::optional<double> NumberOf(const Json::ObjectView& object, std::string_view key);
-[[nodiscard]] bool TrueOf(const Json::ObjectView& object, std::string_view key);
+// A member that need not be there: into stays as it was without it. One of another kind fails as a Require* does.
+[[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where, bool& into);
+[[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
+                                    std::optional<double>& into);
+[[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
+                                    std::optional<std::uint64_t>& into);
+[[nodiscard]] Result<void> Optional(const Json::ObjectView& object, std::string_view key, std::string_view where,
+                                    std::optional<std::string>& into);
 
 // Exactly three numbers; none for anything else.
 [[nodiscard]] std::optional<std::array<double, 3>> ThreeNumbers(const Json::Value& value);

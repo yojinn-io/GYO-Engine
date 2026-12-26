@@ -4,6 +4,8 @@
 #include "editor/foundation/Problems.hpp"
 #include "editor/foundation/Values.hpp"
 
+#include "engine/asset/Catalog.hpp"
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +31,8 @@ struct Project final {
     std::string content; // the content root, absolute
     Description description;
     std::vector<MapEntry> maps;
+    // Which content each id is; none when it cannot be read.
+    std::optional<GYO::Engine::Asset::Content> catalogs;
     ListIds lists;
     std::optional<PlayerSize> player;
     // What could not be read of the above; the rest is there.

@@ -23,8 +23,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "return !path.starts_with('/') &&",
-   "replace": "return !path.empty() &&",
+   "find": "return !reference.starts_with('/') &&",
+   "replace": "return !reference.empty() &&",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_content_absolute"
@@ -88,8 +88,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "if (CheckValues({field}, *document->Root().AsObject(), {}).empty()) return {};",
-   "replace": "if (CheckValues({field}, *document->Root().AsObject(), {}).size() < 2) return {};",
+   "find": "if (!CheckValue(field, *initial, {}).empty()) {",
+   "replace": "if (CheckValue(field, *initial, {}).size() > 1) {",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_initial_out_of_range"
@@ -199,7 +199,7 @@
    "replace": "} else if (!field.optional && field.name.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
-   "expect": "\"slots\", \"\""
+   "expect": "\"slots\", \\{\\}"
   },
   {
    "id": "editor-value-group",
@@ -208,11 +208,11 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "} else if (value && field.type == FieldType::Group) {",
-   "replace": "} else if (value && field.type == FieldType::Group && field.fields.empty()) {",
+   "find": "} else if (field.type == FieldType::Group) {\n        Check(",
+   "replace": "} else if (field.type == FieldType::Group && field.fields.empty()) {\n        Check(",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
-   "expect": "respawn\\.seconds: Must be more than 0"
+   "expect": "respawn\\.seconds check\\.above 0"
   },
   {
    "id": "editor-value-reference",
@@ -235,8 +235,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "if (field.optional && !placed) continue;",
-   "replace": "if (field.optional && placed) continue;",
+   "find": "if (field.optional && !at && !yaw) continue;",
+   "replace": "if (field.optional && at) continue;",
    "target": "gyo_editor_tests",
    "cases": "a new thing has the values*",
    "expect": "CannotPlace: a new one needs a value"
@@ -266,6 +266,177 @@
    "target": "gyo_editor_tests",
    "cases": "what cannot be read is said*",
    "expect": "project\\.lists\\.contains\\(\"loot_tables\"\\)"
+  },
+  {
+   "id": "editor-format-schema",
+   "what": "another format's file is read",
+   "guards": [
+    "tools-level-objects-declaration 第 6 節"
+   ],
+   "file": "tools/editor/foundation/src/JsonRead.cpp",
+   "find": "if (StringOr(*root, \"schema\") != schema)",
+   "replace": "if (StringOr(*root, \"schema\").empty())",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_schema"
+  },
+  {
+   "id": "editor-optional-kind",
+   "what": "an optional member of the wrong kind is dropped",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 6 節"
+   ],
+   "file": "tools/editor/foundation/src/JsonRead.cpp",
+   "find": "if (!read) return Base::Err(Missing(kind, key, where));",
+   "replace": "if (!read) return {};",
+   "target": "gyo_editor_tests",
+   "cases": "a member of the wrong kind or outside*",
+   "expect": "\\\\?\"min\\\\?"
+  },
+  {
+   "id": "editor-desc-first-id",
+   "what": "an id no object can have is taken as the first",
+   "guards": [
+    "tools-level-objects-declaration 第 8.5 節"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "*first < 1 || *first > kMaxObjectId",
+   "replace": "*first < 1 || *first > kMaxObjectId * 2",
+   "target": "gyo_editor_tests",
+   "cases": "a member of the wrong kind or outside*",
+   "expect": "100000"
+  },
+  {
+   "id": "editor-desc-content-path",
+   "what": "a path that leaves the content root is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 6 節"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (GYO::Engine::Asset::IsRelativeContentPath(path)) return {};",
+   "replace": "if (!path.empty()) return {};",
+   "target": "gyo_editor_tests",
+   "cases": "a member of the wrong kind or outside*",
+   "expect": "\\.\\./maps/arenas\\.json"
+  },
+  {
+   "id": "editor-value-min",
+   "what": "the smallest value itself is refused",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "*number < *field.min",
+   "replace": "*number <= *field.min",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"1\"\\)\\)\\.empty\\(\\)"
+  },
+  {
+   "id": "editor-value-long",
+   "what": "a text of the most bytes is refused",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "text.size() > *field.maxBytes",
+   "replace": "text.size() >= *field.maxBytes",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "64, 'a'"
+  },
+  {
+   "id": "editor-value-id",
+   "what": "an id may have any character",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "if (id && text.find_first_not_of(",
+   "replace": "if (!id && text.find_first_not_of(",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"check\\.id\""
+  },
+  {
+   "id": "editor-value-unread-list",
+   "what": "a reference to a list that could not be read is a problem",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "const bool known = list == lists.end() ||",
+   "replace": "const bool known = list != lists.end() &&",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "Wrong\\(chest, good, \\{\\}\\)\\.empty\\(\\)"
+  },
+  {
+   "id": "editor-value-degrees",
+   "what": "a bound of an angle is said in radians",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "if (field.type != FieldType::Angle) return NumberText(bound);",
+   "replace": "if (field.type != FieldType::Number) return NumberText(bound);",
+   "target": "gyo_editor_tests",
+   "cases": "a value is checked by its field*",
+   "expect": "\"swing\", \"3\\.5\""
+  },
+  {
+   "id": "editor-new-reference",
+   "what": "a new thing refers to the last of the list",
+   "guards": [
+    "tools-level-objects-declaration K-1",
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Values.cpp",
+   "find": "list->second.front()",
+   "replace": "list->second.back()",
+   "target": "gyo_editor_tests",
+   "cases": "a new thing has the values*",
+   "expect": "NewValues\\(\\*description\\.FindKind\\(\"chests\"\\)"
+  },
+  {
+   "id": "editor-words-other",
+   "what": "a text in one language is empty in the other",
+   "guards": [
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "tools/editor/foundation/src/Words.cpp",
+   "find": "return asked.empty() ? other : asked;",
+   "replace": "return asked.empty() ? asked : asked;",
+   "target": "gyo_editor_tests",
+   "cases": "a type this editor does not know*",
+   "expect": "label\\.In\\(Language::English\\)"
+  },
+  {
+   "id": "editor-list-type",
+   "what": "a list of one catalog type has every id",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Project.cpp",
+   "find": "if (entry.type == type) ids",
+   "replace": "if (!entry.type.empty()) ids",
+   "target": "gyo_editor_tests",
+   "cases": "a game opens from its content files*",
+   "expect": "project\\.lists\\.at\\(\"timelines\"\\)"
+  },
+  {
+   "id": "editor-not-a-project",
+   "what": "a folder without a description is a file that cannot be read",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/src/Project.cpp",
+   "find": "Error::Make(ErrorCode::NotAProject,",
+   "replace": "Error::Make(ErrorCode::ReadFailed,",
+   "target": "gyo_editor_tests",
+   "cases": "what cannot be read is said*",
+   "expect": "none\\.error\\(\\)\\.code == ErrorCode::NotAProject"
   },
   {
    "id": "editor-save-own-error",
@@ -325,7 +496,7 @@
    "guards": [
     "tools-level-objects-declaration 第 4 節"
    ],
-   "file": "tools/editor/foundation/src/Values.cpp",
+   "file": "tools/editor/foundation/src/Problems.cpp",
    "find": "return problem.severity == Severity::Error && problem.path == path;",
    "replace": "return problem.path == path;",
    "target": "gyo_editor_tests",

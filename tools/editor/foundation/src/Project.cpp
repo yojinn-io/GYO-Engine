@@ -19,8 +19,8 @@ namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
 // A content file's JSON object.
-Result<Json::Document> ReadObject(const Project& project, const std::string& path) {
-    auto text = ReadText(project.PathOf(path));
+Result<Json::Document> ReadObject(const std::string& content, const std::string& path) {
+    auto text = ReadText(Asset::JoinContentRoot(content, path));
     if (!text) return Base::Err(std::move(text).error());
     auto document = Json::Parse(*text);
     if (!document) return Base::Err(detail::Invalid("not JSON", Base::CauseDetail(document.error(), path)));
@@ -29,8 +29,9 @@ Result<Json::Document> ReadObject(const Project& project, const std::string& pat
 }
 
 // The content paths an index's member lists, each relative to the index's own folder.
-Result<std::vector<std::string>> IndexedFiles(const Project& project, const std::string& index, const std::string& member) {
-    auto document = ReadObject(project, index);
+Result<std::vector<std::string>> IndexedFiles(const std::string& content, const std::string& index,
+                                              const std::string& member) {
+    auto document = ReadObject(content, index);
     if (!document) return Base::Err(std::move(document).error());
     const auto names = detail::RequireArray(*document->Root().AsObject(), member, index);
     if (!names) return Base::Err(names.error());
@@ -44,24 +45,22 @@ Result<std::vector<std::string>> IndexedFiles(const Project& project, const std:
     return files;
 }
 
-Result<std::vector<std::string>> IdsOf(const Project& project, const ListSource& list) {
+std::vector<std::string> IdsOfType(const Asset::Content& catalogs, const std::string& type) {
     std::vector<std::string> ids;
-    if (!list.catalogType.empty()) {
-        const auto content = Asset::ReadContent(project.content);
-        if (!content) {
-            return Base::Err(Error::Make(ErrorCode::ReadFailed, "the catalog cannot be read", Base::CauseDetail(content.error())));
+    for (const Asset::Catalog& catalog : catalogs.catalogs) {
+        for (const Asset::CatalogEntry& entry : catalog.assets) {
+            if (entry.type == type) ids.push_back(entry.id.Text());
         }
-        for (const Asset::Catalog& catalog : content->catalogs) {
-            for (const Asset::CatalogEntry& entry : catalog.assets) {
-                if (entry.type == list.catalogType) ids.push_back(entry.id.Text());
-            }
-        }
-        return ids;
     }
-    const auto files = IndexedFiles(project, list.index, list.member);
+    return ids;
+}
+
+Result<std::vector<std::string>> IdsOfIndex(const std::string& content, const ListSource& list) {
+    const auto files = IndexedFiles(content, list.index, list.member);
     if (!files) return Base::Err(files.error());
+    std::vector<std::string> ids;
     for (const std::string& file : *files) {
-        const auto document = ReadObject(project, file);
+        const auto document = ReadObject(content, file);
         if (!document) return Base::Err(document.error());
         auto id = detail::RequireString(*document->Root().AsObject(), "id", file);
         if (!id) return Base::Err(std::move(id).error());
@@ -70,15 +69,16 @@ Result<std::vector<std::string>> IdsOf(const Project& project, const ListSource&
     return ids;
 }
 
-Result<MapEntry> ReadMap(const Project& project, const std::string& file) {
-    const auto document = ReadObject(project, file);
+Result<MapEntry> ReadMap(const std::string& content, const std::string& file) {
+    const auto document = ReadObject(content, file);
     if (!document) return Base::Err(document.error());
     const Json::ObjectView object = *document->Root().AsObject();
     auto id = detail::RequireString(object, "id", file);
     if (!id) return Base::Err(std::move(id).error());
     auto map = detail::RequireString(object, "map", file);
     if (!map) return Base::Err(std::move(map).error());
-    auto scene = detail::StringOf(object, "scene");
+    std::optional<std::string> scene;
+    if (auto read = detail::Optional(object, "scene", file, scene); !read) return Base::Err(std::move(read).error());
     if (scene && !Asset::IsRelativeContentPath(*scene)) {
         return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
     }
@@ -93,12 +93,13 @@ std::optional<double> NumberAt(Json::ObjectView object, std::string_view member)
         object = *inner->AsObject();
         member.remove_prefix(dot + 1);
     }
-    return detail::NumberOf(object, member);
+    std::optional<double> number;
+    (void)detail::Optional(object, member, "", number);
+    return number;
 }
 
-Result<PlayerSize> ReadPlayer(const Project& project) {
-    const PlayerSource& source = project.description.player;
-    const auto document = ReadObject(project, source.file);
+Result<PlayerSize> ReadPlayer(const std::string& content, const PlayerSource& source) {
+    const auto document = ReadObject(content, source.file);
     if (!document) return Base::Err(document.error());
     const auto height = NumberAt(*document->Root().AsObject(), source.height);
     const auto radius = NumberAt(*document->Root().AsObject(), source.radius);
@@ -123,7 +124,7 @@ std::string DescriptionPath(const std::string& folder) {
 Result<Project> OpenProject(const std::string& folder) {
     Project project;
     auto absolute = GYO::Engine::IO::FS::AbsoluteNativePath(folder);
-    if (!absolute) return Base::Err(Error::Make(ErrorCode::ReadFailed, "not a folder", Base::CauseDetail(absolute.error(), folder)));
+    if (!absolute) return Base::Err(Error::Make(ErrorCode::ReadFailed, "not a path of a folder", Base::CauseDetail(absolute.error(), folder)));
     project.folder = std::move(*absolute);
     const std::string path = DescriptionPath(project.folder);
     const auto text = ReadTextIfPresent(path);
@@ -132,32 +133,42 @@ Result<Project> OpenProject(const std::string& folder) {
     auto description = ParseDescription(**text);
     if (!description) return Base::Err(std::move(description).error());
     project.description = std::move(*description);
-    auto content = GYO::Engine::IO::FS::AbsoluteNativePath(project.folder + "/" + project.description.content);
-    if (!content) return Base::Err(detail::Invalid("content names no folder", Base::CauseDetail(content.error(), project.description.content)));
+    auto content = GYO::Engine::IO::FS::ResolveNativeReference(project.folder + "/project", project.description.content);
+    if (!content) return Base::Err(detail::Invalid("not relative to the project's folder", Base::CauseDetail(content.error(), "content")));
     project.content = std::move(*content);
 
     for (const std::string& where : project.description.untranslated) {
         project.problems.push_back({.severity = Severity::Warning, .message = Phrase{"project.language", {{"where", where}}}});
     }
-    const auto maps = IndexedFiles(project, project.description.maps, "arenas");
+    const auto maps = IndexedFiles(project.content, project.description.maps, "arenas");
     if (!maps) return Base::Err(maps.error());
     for (const std::string& file : *maps) {
-        auto map = ReadMap(project, file);
+        auto map = ReadMap(project.content, file);
         if (map) {
             project.maps.push_back(std::move(*map));
         } else {
             project.problems.push_back(Unread(file, {"project.map", {{"file", file}}}, map.error()));
         }
     }
+    if (auto catalogs = Asset::ReadContent(project.content)) {
+        project.catalogs = std::move(*catalogs);
+    } else {
+        project.problems.push_back({.severity = Severity::Warning, .path = "content.json",
+                                    .message = Phrase{"project.catalog", {}}, .detail = Base::Describe(catalogs.error())});
+    }
     for (const ListSource& list : project.description.lists) {
-        auto ids = IdsOf(project, list);
+        if (!list.catalogType.empty()) {
+            if (project.catalogs) project.lists.emplace(list.name, IdsOfType(*project.catalogs, list.catalogType));
+            continue;
+        }
+        auto ids = IdsOfIndex(project.content, list);
         if (ids) {
             project.lists.emplace(list.name, std::move(*ids));
         } else {
             project.problems.push_back(Unread(list.index, {"project.list", {{"list", list.name}}}, ids.error()));
         }
     }
-    if (const auto player = ReadPlayer(project)) {
+    if (const auto player = ReadPlayer(project.content, project.description.player)) {
         project.player = *player;
     } else {
         project.problems.push_back(Unread(project.description.player.file, {"project.player", {}}, player.error()));
