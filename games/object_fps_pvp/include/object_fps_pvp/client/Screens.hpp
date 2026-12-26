@@ -21,6 +21,7 @@
 #include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -83,14 +84,28 @@ struct ResumeState final {
 enum class ResumeVerdict : std::uint8_t { Ended, Retry };
 [[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
-// What a single player's round came to (pvp-extraction-loop declaration 2.6), for the box the game shows once the player
-// is back on a leg: how it ended, in the player's words; what the save's carried list was written with (empty: nothing was
-// taken out); the round's deaths; and whether the save was written (or why not).
+// One kind of item on the round's page: how many of it, and how many places it took (a stack is one).
+struct RoundItem final {
+    std::string item;
+    std::uint64_t quantity = 0;
+    std::uint64_t pieces = 0;
+    friend bool operator==(const RoundItem&, const RoundItem&) = default;
+};
+
+// What a round came to (pvp-result-page declaration), for the page the game shows once the player is back on a leg: how
+// it ended, in the player's words for a status line and as its cause; how long it was played and whom it killed; what
+// was taken out, or when it failed what is gone (packs' contents too, a kind once); the round's deaths; whether the save
+// was written, or why not; and whether a failed round left the player what it set out with.
 struct RoundSummary final {
     std::string title;
-    std::vector<world::CarriedItem> items{};
+    world::RoundCause cause = world::RoundCause::Extracted;
+    std::uint32_t seconds = 0;
+    std::uint32_t playersKilled = 0;
+    std::vector<RoundItem> items{};
     std::uint64_t deaths = 0;
     std::string record{};
+    bool recorded = false;
+    bool kept = false;
 };
 
 // A screen to go to and what it needs.

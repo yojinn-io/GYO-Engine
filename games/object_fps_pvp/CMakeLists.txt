@@ -122,6 +122,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Interaction.cpp
     src/world/Pickups.cpp
     src/world/RoundEnd.cpp
+    src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -167,6 +168,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/RoomScreen.cpp
     src/client/RoomChoices.cpp
     src/client/RoomWords.cpp
+    src/client/RoundFigure.cpp
     src/client/RoundPage.cpp
     src/client/Save.cpp
     src/client/ScreenFigures.cpp
