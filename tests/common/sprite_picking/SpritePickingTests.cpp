@@ -292,4 +292,13 @@ TEST_CASE("sprite_picking: a sprite of a camera's picture is hit on its target's
     sprite.image = C::kMainTarget;
     world.World().Insert(60, sprite);
     CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-target-main] the main target is no picture");
+    // With a size of its own the sprite would still have a rectangle: it is the picture that is missing.
+    sprite.image = monitor;
+    sprite.customSize = M::Vec2{40.0F, 20.0F};
+    world.World().Insert(60, sprite);
+    CHECK_MESSAGE((HitBy(world, Down(0.0F, 0.0F)) == Ids{60}), "[spk-target-empty] a target with a size: hit");
+    for (const M::Vec2i none : {M::Vec2i{0, 20}, M::Vec2i{40, 0}}) {
+        world.World().ResourceMut<C::CameraTargetSizes>()->Set(monitor, C::TargetSize{none, 1.0F});
+        CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-target-empty] one side is 0: not drawn, not hit");
+    }
 }
