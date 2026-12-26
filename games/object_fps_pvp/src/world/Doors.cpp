@@ -2,10 +2,11 @@
 
 #include "object_fps_pvp/world/Sight.hpp"
 
-#include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "world/FieldTable.hpp"
+#include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -99,28 +100,60 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
     return {};
 }
 
-// A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
-// none: the interaction rules').
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables&, std::string& error) {
-    DoorShape shape;
-    DoorState state;
-    std::optional<InteractionReach> reach;
+// A door's data; an optional reach (metres from the eye; none: the interaction rules').
+struct DoorFields final {
+    Math::Vec3 hinge{};
+    float yaw = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+    float thickness = 0.0F;
+    float swing = 0.0F;
+    bool open = false;
+    Math::Vec3 color{};
+    std::optional<float> reach;
+};
+
+const FieldTable<DoorFields>& DoorTable() {
+    // The seven digits of pi whose float is pi's (a double pi written whole reads back as another number).
+    constexpr double pi = 3.1415927;
+    static_assert(static_cast<float>(pi) == std::numbers::pi_v<float>);
+    static const FieldTable<DoorFields> table =
+        FieldTable<DoorFields>()
+            .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge"})
+            .Angle("yaw", &DoorFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Number("width", &DoorFields::width, {"幅", "Width"}, {.range = {.above = 0.0}, .initial = 1.0, .unit = "m"})
+            .Number("height", &DoorFields::height, {"高さ", "Height"}, {.range = {.above = 0.0}, .initial = 2.1, .unit = "m"})
+            .Number("thickness", &DoorFields::thickness, {"厚さ", "Thickness"}, {.range = {.above = 0.0}, .initial = 0.1, .unit = "m"})
+            .Angle("swing", &DoorFields::swing, {"開く角度", "Swing"},
+                   {.range = {.min = -pi, .max = pi, .nonzero = true},
+                    .initial = 1.5707963,
+                    .refusal = "swing is not 0 < |swing| <= pi",
+                    .help = Words{"マイナスなら反対側に開きます", "Negative: opens the other way"}})
+            .Boolean("open", &DoorFields::open, {"最初から開いている", "Open at the start"}, false)
+            .Color("color", &DoorFields::color, {"色", "Color"}, {0.55, 0.35, 0.2})
+            .Number("reach", &DoorFields::reach, {"届く距離", "Reach"},
+                    {.range = {.above = 0.0}, .unit = "m", .help = Words{"空なら、ルールの距離を使います", "Empty: the rules' distance"}});
+    return table;
+}
+
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    DoorFields read;
     try {
-        data::OnlyMembers(data, {"hinge", "yaw", "width", "height", "thickness", "swing", "open", "color", "reach"}, "a door");
-        shape.hinge = data::Vector3(data::Member(data, "hinge"), "hinge");
-        shape.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        shape.width = data::Positive(data::Member(data, "width"), "width");
-        shape.height = data::Positive(data::Member(data, "height"), "height");
-        shape.thickness = data::Positive(data::Member(data, "thickness"), "thickness");
-        shape.swing = data::Finite(data::Member(data, "swing"), "swing");
-        if (shape.swing == 0.0F || std::abs(shape.swing) > std::numbers::pi_v<float>) throw std::runtime_error("swing is not 0 < |swing| <= pi");
-        state.open = data::Boolean(data::Member(data, "open"), "open") ? 1 : 0;
-        shape.color = data::Color(data::Member(data, "color"), "color");
-        if (data::HasMember(data, "reach")) reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
+        read = DoorTable().Read(data, tables, "a door");
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
     }
+    const DoorShape shape{.hinge = read.hinge,
+                          .yaw = read.yaw,
+                          .width = read.width,
+                          .height = read.height,
+                          .thickness = read.thickness,
+                          .swing = read.swing,
+                          .color = read.color};
+    const DoorState state{static_cast<std::uint8_t>(read.open ? 1 : 0)};
+    std::optional<InteractionReach> reach;
+    if (read.reach) reach = InteractionReach{*read.reach};
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.door/1"));
     HashValue(h, shape);
@@ -141,6 +174,16 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
 }
 
 } // namespace
+
+Placeable PlaceableDoor() {
+    return {.kind = kDoorsKind,
+            .label = {"扉", "Door"},
+            .firstId = 1,
+            .at = "hinge",
+            .yaw = "yaw",
+            .box = {.size = std::array<std::string, 3>{"width", "height", "thickness"}, .pivot = {0.0, 0.0, 0.5}, .color = "color"},
+            .fields = DoorTable().Notes()};
+}
 
 SceneKind DoorsKind() {
     SceneKind kind;
