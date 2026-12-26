@@ -28,6 +28,8 @@
 #include "client/RoomChoices.hpp"
 #include "client/RoomWords.hpp"
 #include "client/RoundPage.hpp"
+#include "client/SettingsInForce.hpp"
+#include "client/SettingsPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
@@ -111,6 +113,7 @@
 #include <numbers>
 #include <mutex>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -750,6 +753,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
     frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
+    frame.mouseVerticalScale = static_cast<float>(settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale);
     const bool before = c.controls.Captured();
     // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
     present::InteractHold::Frame hold;
@@ -2133,18 +2137,26 @@ bool GameShowsNow(K::Res<GameReadiness> readiness, K::Res<ClientView> sim) { ret
 std::string_view LoadingCanvas(const DeparturePhase& departure) { return departure.over ? "departing" : "loading"; }
 
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
-// layer; nothing while none is asked for.
+// layer; nothing while none is asked for. And whether there is anything to outline, for the console to say.
 K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<DeveloperRights> rights, K::Res<ClientCharacters> characters,
                              K::Res<ShownInteractables> interactables, K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
-                             K::Query<K::Write<R::Shape2d>> shapes) {
+                             K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<CheckTargets> there) {
     constexpr float kThickness = 1.5F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
     std::vector<OccluderBox> boxes;
+    CheckTargets found;
     if (ShowsCheck(*settings, *rights, &ClientSettings::showHitShapes)) {
         targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) { boxes.push_back(BoxOf(id, target)); });
+        found.hitShapes = !boxes.empty() || !characters->shapes.empty();
     }
-    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, interactables->things, card->target);
+    std::span<const InteractableSnapshot> usable;
+    if (ShowsCheck(*settings, *rights, &ClientSettings::showInteractables) && interactables->things) {
+        usable = *interactables->things;
+        found.interactables = !usable.empty();
+    }
+    there.Get() = found;
+    const std::vector<Outline> outlines = OutlinesOf(*settings, *rights, characters->shapes, boxes, usable, card->target);
     const C::CameraView* world = views.Get<C::CameraView>(kCamera);
     const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;
@@ -2194,7 +2206,7 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, K::Res<DeparturePh
     PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings(*overlay));
     return {};
 }
-K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettings> settings, K::Res<ClientView> sim, OverlayRoots roots) {
+K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientView> sim, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
     bindings.Set("note", overlay->note);
@@ -2203,7 +2215,6 @@ K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettin
     bindings.Set("solo", overlay->solo);
     ShowTimeLeft(*sim, bindings);
     bindings.Set("resume_label", std::string("続ける"));
-    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings->performanceOverlay));
     bindings.Set("evacuate_label", overlay->evacuate);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
@@ -2286,21 +2297,15 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<GamePag
     return {};
 }
 
-// The pause's switch of the performance overlay (pvp.pause_performance_overlay): the settings in force change at once and
-// are saved (a write that fails is in the game's log; the switch holds for this run). The settings page's switch
-// (pvp.performance_overlay) changes only what is chosen there, until it is applied.
-K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientSettings> settings, K::Res<SettingsFile> file,
-                                         K::Query<K::Write<Ui::UiBindings>> roots) {
+// The settings, from the pause (pvp.settings) and back to it. The page takes the pause's place on kOverlay.
+K::SystemResult OpenSettings(K::MessageReader<Ui::UiAction> actions, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action != "pvp.pause_performance_overlay") continue;
-        settings->performanceOverlay = !settings.Read().performanceOverlay;
-        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {
-            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
-        }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(action->root)) {
-            bindings->Set("performance_overlay", PerformanceOverlayLabel(settings.Read().performanceOverlay));
-        }
+        if (action->action == "pvp.settings") page->Request(GamePage::Settings);
     }
+    return {};
+}
+K::SystemResult LeaveSettings(K::Res<SettingsPage> settings, K::ResMut<GamePageRequest> page) {
+    if (settings->closing) page->Request(GamePage::Paused);
     return {};
 }
 
@@ -3121,8 +3126,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", {SM::InState<GamePage, GamePage::Playing>()}));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", {SM::InState<GamePage, GamePage::Paused>()}));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", {SM::InState<GamePage, GamePage::Paused>()}));
+    r.AddSystem<&OpenSettings>(inPage("object_fps_pvp.OpenSettings", {SM::InState<GamePage, GamePage::Paused>()}));
+    const K::ConditionRef inSettings = SM::InState<GamePage, GamePage::Settings>();
+    BuildPictureSettings(setup);
+    BuildSettingsPage(setup, SM::EnterScheduleName(GamePage::Settings), SM::ExitScheduleName(GamePage::Settings), inSettings);
+    r.AddSystem<&LeaveSettings>(inPage("object_fps_pvp.LeaveSettings", {inSettings}, {SettingsActionsSystem{}}));
     r.AddSystem<&ShowPauseTime>(inPage("object_fps_pvp.ShowPauseTime", {SM::InState<GamePage, GamePage::Paused>()}));
-    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", {SM::InState<GamePage, GamePage::Paused>()}));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
     r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
     // Not once the own player has set off (its departure closes the merchant's pages: DeparturePhase).
@@ -3298,6 +3307,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
                                           solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
                                           solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
+        PlaceSettingsPage(world, kOverlay, kHudCamera, true);
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3324,9 +3334,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
         exchange->AskItemOps(TakeInventoryOps(world));
         AskWornSave(*exchange, world);
-        // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
+        // Single player's pause: the Solo World stops on the pause page and the settings opened from it (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
-        exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
+        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));
         exchange->SetShowsInteractables(ShowsCheck(*world.Resource<ClientSettings>(), *world.Resource<DeveloperRights>(), &ClientSettings::showInteractables));
         // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
         if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
