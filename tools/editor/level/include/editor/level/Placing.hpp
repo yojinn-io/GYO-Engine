@@ -1,13 +1,14 @@
 #pragma once
 
-#include "editor/foundation/Project.hpp"
 #include "editor/foundation/Values.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Ray.hpp"
 
+#include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // Where things can be in a map: the box a thing fills, the map's solid boxes, the ground, a wall to stand against.
@@ -28,6 +29,10 @@ struct ObjectBox final {
 // The box the description gives the data; none while a value it needs is not one.
 [[nodiscard]] std::optional<ObjectBox> BoxOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 
+// A map can be shown cut at a height: what is from there up is not there, a thing that stands at it is on the floor there
+// and is. The height of a map shown whole.
+inline constexpr float kNoCut = std::numeric_limits<float>::infinity();
+
 // What a map stops bodies with.
 class Solid final {
 public:
@@ -40,8 +45,13 @@ public:
     // Whether something is right under some of it.
     [[nodiscard]] bool Holds(ObjectBox box) const;
 
-    // The ground a ray meets: the first thing it hits, when it hits it from above; not what is behind a wall.
-    [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> GroundAt(const GYO::Engine::Math::Ray& ray) const;
+    // A ray that begins in a wall leaves it first, as one sees out of it.
+
+    // The ground a ray meets: the first thing it hits, when it hits it from above; not what is behind a wall. The top of
+    // a wall that was cut is no ground.
+    [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> GroundAt(const GYO::Engine::Math::Ray& ray, float cut = kNoCut) const;
+    // How far along a ray the first wall, roof or ground is, in the ray's own lengths.
+    [[nodiscard]] std::optional<float> SolidAt(const GYO::Engine::Math::Ray& ray, float cut = kNoCut) const;
 
     // Where a thing goes that is held over a point of the ground: on the step's grid along the ground, and for a kind
     // that stands against walls with its back flat on a wall near enough, along which it keeps to the grid. Its yaw is
@@ -50,11 +60,14 @@ public:
                                    double step) const;
 
 private:
+    struct Met final {
+        float t;
+        bool onTop;
+    };
+    [[nodiscard]] std::optional<Met> FirstMet(const GYO::Engine::Math::Ray& ray, float cut) const;
+
     std::vector<GYO::Engine::Math::Aabb> boxes_;
     std::optional<float> floor_;
 };
-
-// The map's own boxes, through the catalog. An error when a file of the map cannot be read.
-[[nodiscard]] Result<Solid> ReadSolid(const Project& project, const MapEntry& map);
 
 } // namespace editor::level

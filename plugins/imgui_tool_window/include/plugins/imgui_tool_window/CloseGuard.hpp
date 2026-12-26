@@ -23,6 +23,15 @@ enum class CloseAnswer : std::uint8_t {
     KeepEditing, // do not go on ("Cancel")
 };
 
+// What the prompt says, for a tool in another language or in several.
+struct PromptText final {
+    std::string message = "There are changes that are not saved.";
+    std::string title = "Unsaved changes";
+    std::string save = "Save";
+    std::string discard = "Don't Save";
+    std::string cancel = "Cancel";
+};
+
 class CloseGuard final {
 public:
     static constexpr bool kInSummary = false;
@@ -30,8 +39,11 @@ public:
     // The tool's: whether going on now would lose something, and what the prompt says about it.
     void SetUnsaved(const bool unsaved) noexcept { unsaved_ = unsaved; }
     [[nodiscard]] bool Unsaved() const noexcept { return unsaved_; }
-    void SetMessage(std::string message) { message_ = std::move(message); }
-    [[nodiscard]] const std::string& Message() const noexcept { return message_; }
+    void SetMessage(std::string message) { text_.message = std::move(message); }
+    [[nodiscard]] const std::string& Message() const noexcept { return text_.message; }
+    // The tool's, at any time: the prompt that is up changes with it.
+    void SetText(PromptText text) { text_ = std::move(text); }
+    [[nodiscard]] const PromptText& Text() const noexcept { return text_; }
     // The tool's: the prompt offers Save, and the tool saves when TakeSaveRequest says so.
     void OfferSave(const bool offered) noexcept { saveOffered_ = offered; }
     [[nodiscard]] bool SaveOffered() const noexcept { return saveOffered_; }
@@ -105,7 +117,7 @@ private:
     enum class State : std::uint8_t { Idle, Asking, Saving, Closing, Replacing };
     bool unsaved_ = false;
     bool saveOffered_ = false;
-    std::string message_ = "There are changes that are not saved.";
+    PromptText text_;
     State state_ = State::Idle;
     // What the question is for: a replacement (true) or the window's close.
     bool forReplace_ = false;

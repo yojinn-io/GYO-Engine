@@ -2,6 +2,7 @@
 
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
+#include "editor/level/MapShape.hpp"
 
 #include "LevelWordsText.hpp"
 
@@ -63,6 +64,13 @@ Error UnknownOne(std::string message, std::string detail) {
     return Error::Make(ErrorCode::Unknown, std::move(message), std::move(detail));
 }
 
+Result<const MapEntry*> MapWithScene(const Project& project, const std::string_view map) {
+    const auto entry = std::ranges::find(project.maps, map, &MapEntry::id);
+    if (entry == project.maps.end()) return Base::Err(UnknownOne("the game has no such map", std::string(map)));
+    if (!entry->scene) return Base::Err(UnknownOne("the map names no scene file, so nothing can be placed in it", entry->file));
+    return &*entry;
+}
+
 } // namespace
 
 const Words& AllWords() {
@@ -84,11 +92,17 @@ Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEnt
 }
 
 Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string_view map) {
-    const auto entry = std::ranges::find(project->maps, map, &MapEntry::id);
-    if (entry == project->maps.end()) return Base::Err(UnknownOne("the game has no such map", std::string(map)));
-    if (!entry->scene) return Base::Err(UnknownOne("the map names no scene file, so nothing can be placed in it", entry->file));
-    auto solid = ReadSolid(*project, *entry);
-    if (!solid) return Base::Err(std::move(solid).error());
+    const auto entry = MapWithScene(*project, map); // before its files are read: there may be much of them
+    if (!entry) return Base::Err(entry.error());
+    const auto shape = ReadShape(*project, **entry);
+    if (!shape) return Base::Err(shape.error());
+    return Open(std::move(project), std::move(workspace), map, SolidOf(*shape));
+}
+
+Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string_view map, Solid walls) {
+    const auto found = MapWithScene(*project, map);
+    if (!found) return Base::Err(found.error());
+    const MapEntry* const entry = *found;
     const auto text = ReadText(project->PathOf(*entry->scene));
     if (!text) return Base::Err(text.error());
     auto file = SceneFile::Read(*text);
@@ -110,7 +124,7 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
         file = std::move(kept);
         base = (*draft)->base;
     }
-    return Level(std::move(project), std::move(workspace), *entry, std::move(*solid), std::move(*file), base, version);
+    return Level(std::move(project), std::move(workspace), *entry, std::move(walls), std::move(*file), base, version);
 }
 
 Result<Object> Level::Find(const std::uint64_t id) const {
