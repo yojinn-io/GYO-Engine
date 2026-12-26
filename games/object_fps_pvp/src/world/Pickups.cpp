@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "object_fps_pvp/world/Sight.hpp"
+#include "world/FieldTable.hpp"
 #include "world/ItemContentJson.hpp"
 #include "world/Overloaded.hpp"
 
@@ -143,7 +144,8 @@ namespace {
 
 // A point's content: {item, rounds (a weapon with a magazine), count (an item that stacks)}, or {table}: the id of a loot
 // table that gives at most one item (a point has one place).
-std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::ObjectView& what, const SceneTables& tables) {
+std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::Value& value, const std::string&, const SceneTables& tables) {
+    const Json::ObjectView what = data::AsObject(value, "content");
     if (!data::HasMember(what, "table")) return ReadItemContent(what, tables.items, "content");
     data::OnlyMembers(what, {"table"}, "content with a table");
     const std::string id = data::String(data::Member(what, "table"), "content.table");
@@ -155,23 +157,39 @@ std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::ObjectView&
     return PickupLoot{*table};
 }
 
-// A point's data: at, yaw, content (ReadPointContent), and an optional respawn {seconds}.
+// A point's data; an optional respawn.
+struct RespawnFields final {
+    float seconds = 0.0F;
+};
+struct PointFields final {
+    Math::Vec3 at{};
+    float yaw = 0.0F;
+    std::variant<PickupContent, PickupLoot> content;
+    std::optional<RespawnFields> respawn;
+};
+
+const FieldTable<PointFields>& PointTable() {
+    static const FieldTable<PointFields> table =
+        FieldTable<PointFields>()
+            .Position("at", &PointFields::at, {"位置", "Position"})
+            .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Raw("content", &PointFields::content, {"中身", "Content"}, &ReadPointContent)
+            .Group("respawn", &PointFields::respawn, {"また出てくる", "Respawn"},
+                   FieldTable<RespawnFields>().Number("seconds", &RespawnFields::seconds, {"何秒後", "After"},
+                                                      {.range = {.above = 0.0}, .initial = 30.0, .unit = "s"}));
+    return table;
+}
+
 std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    PickupPoint point;
+    PointFields read;
     try {
-        data::OnlyMembers(data, {"at", "yaw", "content", "respawn"}, "a pickup point");
-        point.at = data::Vector3(data::Member(data, "at"), "at");
-        point.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        point.content = ReadPointContent(data::AsObject(data::Member(data, "content"), "content"), tables);
-        if (data::HasMember(data, "respawn")) {
-            const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
-            data::OnlyMembers(respawn, {"seconds"}, "respawn");
-            point.respawn = PickupRespawn{data::Positive(data::Member(respawn, "seconds"), "respawn.seconds")};
-        }
+        read = PointTable().Read(data, tables, "a pickup point");
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
     }
+    PickupPoint point{.at = read.at, .yaw = read.yaw, .content = read.content, .respawn = {}};
+    if (read.respawn) point.respawn = PickupRespawn{read.respawn->seconds};
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.pickup_point/2"));
     HashValue(h, point);

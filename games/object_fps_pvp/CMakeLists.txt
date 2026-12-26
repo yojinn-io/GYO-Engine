@@ -98,6 +98,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
+    src/world/FieldTable.cpp
     src/world/Fixtures.cpp
     src/world/FinalStats.cpp
     src/world/Targets.cpp
