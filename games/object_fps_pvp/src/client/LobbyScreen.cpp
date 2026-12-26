@@ -244,7 +244,7 @@ void OpenCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     ClearStatus(lobby);
     Ui::UiBindings bindings;
     ShowState(lobby, bindings);
-    PutPageRoot(roots, kCreateRoot, lobby.document, "create", std::move(bindings), 1);
+    PutPageRoot(roots, kCreateRoot, lobby.document, "create", std::move(bindings), kScreenCamera, 1);
 }
 void CloseCreate(LobbyState& lobby, Ui::UiRoot& page, PageRoots& roots) {
     lobby.creating = false;

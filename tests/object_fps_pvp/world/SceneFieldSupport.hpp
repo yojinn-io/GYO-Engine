@@ -1,0 +1,42 @@
+#pragma once
+
+// Scene files written by a test, and the tables their objects name something of: the test's own, so the shipped content
+// may change without what the test keeps.
+
+#include "object_fps_pvp/world/SceneKinds.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace object_fps_pvp::test {
+
+// A gun with a magazine of 12, nails that stack to 60, and a table that gives at most one item.
+struct OwnTables final {
+    std::vector<object_fps_pvp::sim::WeaponDefinition> weapons;
+    std::vector<object_fps_pvp::sim::ItemDefinition> items;
+    std::vector<object_fps_pvp::world::LootTable> loot;
+
+    OwnTables() {
+        weapons.resize(1);
+        weapons[0].rules.magazine = object_fps_pvp::sim::MagazineRules{.capacity = 12, .reloadSeconds = 1.0, .caliber = "nail"};
+        items.resize(2);
+        items[0].id = "nails";
+        items[0].stack = 60;
+        items[1].id = "gun";
+        items[1].weapon = 0;
+        loot.resize(2);
+        loot[0].id = "other";
+        loot[0].maxItems = 1;
+        loot[1].id = "supply";
+        loot[1].maxItems = 1;
+    }
+    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot}; }
+};
+
+inline std::string SceneOf(const std::string& objects) { return R"({"version": 1, "id": "kept", "objects": [)" + objects + "]}"; }
+inline std::string ObjectOf(const std::uint32_t id, const std::string& set, const std::string& data) {
+    return R"({"id": )" + std::to_string(id) + R"(, "set": ")" + set + R"(", "data": )" + data + "}";
+}
+
+} // namespace object_fps_pvp::test

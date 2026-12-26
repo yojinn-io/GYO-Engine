@@ -21,6 +21,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
@@ -49,6 +50,7 @@
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
+#include "engine/picking/PickingState.hpp"
 #include "engine/asset/AssetId.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
@@ -3905,6 +3907,15 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         const std::uint64_t pausedAt = TickOf(setup.Solo());
         setup.Frames(10);
         CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-pause-stops] the single player's game stands still");
+        // The settings from the pause: it stands still there too, and is back at the pause.
+        setup.Load();
+        TabTo(setup, "settings");
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400));
+        setup.Frames(10);
+        CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-settings-solo-stops] and in the settings");
+        setup.Press(I::KeyCode::Escape);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
         for (int i = 0; i < 400; ++i) {
             const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
             if (state != nullptr && state->shown) break;
@@ -6840,9 +6851,53 @@ const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui
     return nullptr;
 }
 
+// The settings page from the menu's 設定 (its third button).
+void OpenMenuSettings(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400), "[pvp-settings-shown] the menu's 設定");
+}
+// The pause, by the window's focus lost and back; then the settings page from its 設定.
+void OpenPause(Setup& setup) {
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;
+    setup.Frames(2);
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+}
+void OpenPauseSettings(Setup& setup) {
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, ElementCentre(setup, "settings"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400), "[pvp-settings-from-pause] the pause's 設定");
+}
+// 適用, by the pointer.
+void ApplySettings(Setup& setup) {
+    ClickAt(setup, ElementCentre(setup, "apply"));
+    setup.Frames(2);
+}
+// The settings page's 操作 tab.
+void ControlsTab(Setup& setup) {
+    ClickAt(setup, ElementCentre(setup, "tab_controls"));
+    setup.Frames(1);
+    REQUIRE(setup.Binding("tab") == "controls");
+}
+// The element with the focus (empty: none).
+std::string FocusedElement(Setup& setup) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    if (state == nullptr || !state->focused) return {};
+    for (const auto& [id, node] : state->nodes) {
+        if (node == *state->focused) return id;
+    }
+    return {};
+}
+
 } // namespace
 
-TEST_CASE("client: the pause's switch shows or hides the engine's performance overlay at once, and saves the settings") {
+TEST_CASE("client: the pause's settings: the performance overlay shown or hidden once applied, and saved") {
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
@@ -6851,20 +6906,16 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
     const GYO::Engine::Ui::UiRootState* state = nullptr;
     CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
-    auto* window = setup.Client().ResourceMut<W::WindowState>();
-    window->known = true;
-    window->physicalSize = {1280, 720};
-    window->focused = false;  // the pause
-    setup.Frames(2);
-    setup.Client().ResourceMut<W::WindowState>()->focused = true;
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
-    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
-    setup.Frames(2);
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    ControlsTab(setup);
+    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
+    ClickAt(setup, ElementCentre(setup, "row_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン", "[pvp-pause-overlay-label] " << setup.Binding("value_3"));
+    ApplySettings(setup);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown at once");
-    CHECK_MESSAGE(setup.Binding("performance_overlay") == "パフォーマンス表示: オン", "[pvp-pause-overlay-label] " << setup.Binding("performance_overlay"));
-    CHECK_MESSAGE(CanvasShown(setup, "pause"), "[pvp-pause-overlay-stays] the pause stays");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown");
+    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-pause-overlay-stays] the page stays");
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
     // Its root shows the numbers in the game's font.
@@ -6876,8 +6927,8 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
     CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
     CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
-    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
-    setup.Frames(2);
+    ClickAt(setup, ElementCentre(setup, "row_3"));
+    ApplySettings(setup);
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
     CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
     CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
@@ -6948,24 +6999,22 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
         keep.mounts.push_back(std::move(mount));
         r.AddSystem<&KeepResizes>(std::move(keep));
     })));
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();                     // the page's request is applied next frame; its root is laid out then
-    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "settings", "[pvp-settings-shown]");
-    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    CHECK((setup.Binding("name_1") == "解像度" && setup.Binding("value_1") == "1280 × 720"));
     setup.Press(I::KeyCode::Enter);
     setup.Press(I::KeyCode::Enter);  // 1600, then 1920
-    CHECK(setup.Binding("resolution") == "解像度: 1920 × 1080");
-    setup.Press(I::KeyCode::Tab);
+    CHECK(setup.Binding("value_1") == "1920 × 1080");
+    TabTo(setup, "row_0");
     setup.Press(I::KeyCode::Enter);  // borderless
-    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1920 × 1080（ウィンドウ時）", "fullscreen has the screen's size: " << setup.Binding("value_1"));
+    TabTo(setup, "row_3");
     setup.Press(I::KeyCode::Enter);  // VSync off
-    setup.Press(I::KeyCode::Tab);
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    ControlsTab(setup);
+    TabTo(setup, "row_3");
+    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
     setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
+    CHECK(setup.Binding("value_3") == "オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
@@ -6995,22 +7044,16 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == saved, "[pvp-settings-start] the settings the program read");
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-start-vsync] ... their VSync from the first frames");
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    CHECK(setup.Binding("value_1") == "2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
-    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
+    CHECK(setup.Binding("value_1") == "1280 × 720");
     TabTo(setup, "settings_back");
     setup.Press(I::KeyCode::Enter);
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定 again
-    setup.Load();
-    CHECK_MESSAGE(setup.Binding("resolution") == "解像度: 2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("resolution"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "menu"); }, 400), "[pvp-settings-back-menu] キャンセル: the menu");
+    OpenMenuSettings(setup);
+    CHECK_MESSAGE(setup.Binding("value_1") == "2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("value_1"));
 }
 
 TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it reads 1, and the page's slider changes it when applied") {
@@ -7046,30 +7089,31 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
-    const auto sensitivity = [&setup]() -> double {
-        const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-        const auto* value = bindings != nullptr ? bindings->Find("mouse_sensitivity") : nullptr;
-        const auto* number = value != nullptr ? std::get_if<double>(value) : nullptr;
-        return number != nullptr ? *number : -1.0;
-    };
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    CHECK_MESSAGE(sensitivity() == 1.0, "[pvp-settings-sensitivity-shown] " << sensitivity());
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);  // the slider
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    CHECK(setup.Binding("name_0") == "マウス感度");
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.00", "[pvp-settings-sensitivity-shown] " << setup.Binding("value_0"));
     setup.Press(I::KeyCode::ArrowLeft);
     setup.Press(I::KeyCode::ArrowLeft);
-    CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
+    CHECK_MESSAGE(setup.Binding("value_0") == "0.90", "[pvp-settings-sensitivity-keys] " << setup.Binding("value_0"));
+    // The pointer on the slider's middle: the middle of its range, on the setting's step; the slider has the focus then,
+    // and an arrow key is one step of the setting, not world_ui's of the slider as well.
+    ClickAt(setup, ElementCentre(setup, "slider_0"));
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.55", "[pvp-settings-sensitivity-slider] " << setup.Binding("value_0"));
+    CHECK(FocusedElement(setup) == "slider_0");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-key] " << setup.Binding("value_0"));
+    TabTo(setup, "row_0");
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-enter] Enter changes nothing on a slider: " << setup.Binding("value_0"));
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(1.6),
                   "[pvp-settings-sensitivity-applied] " << setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
-    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(0.9)), "[pvp-settings-sensitivity-saved] " << saved.problem);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(1.6)), "[pvp-settings-sensitivity-saved] " << saved.problem);
 }
 
 TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half of it, half the turn at the Match") {
@@ -7085,6 +7129,175 @@ TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==
                       doctest::Approx(GYO::Engine::Math::WrapRadians(before + 200.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F)),
                   "[pvp-settings-sensitivity-turn]");
+}
+
+TEST_CASE("client: settings: the scale and the inversion of the turn up and down are in force on it alone") {
+    PC::ClientSettings settings;
+    settings.mouseVerticalScale = 0.5;
+    settings.mouseInvertY = true;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const PW::PlayerBody before = *GameWorld(*setup.match).Get<PW::PlayerBody>(own);
+    setup.Next().motions.push_back(I::MouseMotion{{200.0F, 100.0F}, {}});
+    setup.Frames(20);
+    const PW::PlayerBody after = *GameWorld(*setup.match).Get<PW::PlayerBody>(own);
+    CHECK_MESSAGE(after.pitch == doctest::Approx(before.pitch - 100.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F),
+                  "[pvp-settings-vertical-turn] " << after.pitch);
+    CHECK_MESSAGE(after.yaw == doctest::Approx(GYO::Engine::Math::WrapRadians(before.yaw + 200.0F * object_fps_pvp::present::MouseRadiansPerCount)),
+                  "[pvp-settings-vertical-only] " << after.yaw);
+}
+
+TEST_CASE("client: settings: the picture, the volume and the turn up and down are saved; a file without them reads as before, a bad one is not read") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.mouseVerticalScale = 1.35;
+    chosen.mouseInvertY = true;
+    chosen.antiAliasing = 4;
+    chosen.brightness = 0.75;
+    chosen.masterVolume = 0.0;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen));
+    const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
+    const auto without = PC::DecodeSettings(old + "}", error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE((without->mouseVerticalScale == 1.0 && !without->mouseInvertY && without->antiAliasing == 1 && without->brightness == 1.0 &&
+                   without->masterVolume == 1.0),
+                  "[pvp-settings-items-old] as an earlier Client played");
+    for (const std::string_view bad :
+         {"\"mouseVerticalScale\":0", "\"mouseVerticalScale\":-1", "\"mouseInvertY\":1", "\"antiAliasing\":3", "\"antiAliasing\":8", "\"antiAliasing\":4294967298", "\"brightness\":0",
+          "\"brightness\":1e39", "\"masterVolume\":-0.1", "\"masterVolume\":1.5", "\"masterVolume\":true"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + "," + std::string(bad) + "}", error).has_value(), "[pvp-settings-items-bad]");
+    }
+}
+
+namespace {
+
+// The loudest sample the mixer renders of a sound of 10'000, played now by a submitter of the test's (one for the whole
+// test: a mixer does not take a submitter's place back).
+int Loudness(GYO::Engine::Audio::Mixer& mixer, GYO::Engine::Audio::Submitter& submitter) {
+    namespace AU = GYO::Engine::Audio;
+    auto clip = AU::Clip::Make(std::vector<std::int16_t>(4800U, 10'000), 1, AU::kSampleRate);
+    REQUIRE(static_cast<bool>(clip));
+    // Left at its default time: it starts with the block (Mixer.hpp, PlayRequest::at).
+    REQUIRE(static_cast<bool>(submitter.Play(AU::PlayRequest{.clip = *clip})));
+    std::vector<std::int16_t> heard(2U * 4800U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(heard.data(), heard.size()), GYO::Engine::Time::MonotonicClock::now());
+    return *std::max_element(heard.begin(), heard.end());
+}
+
+} // namespace
+
+TEST_CASE("client: settings: the volume is in force from the start, by the page once applied, and on the next screen") {
+    PC::ClientSettings settings;
+    settings.masterVolume = 0.5;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-start]");
+    OpenMenuSettings(setup);
+    TapE(setup);  // サウンド
+    CHECK((setup.Binding("name_0") == "全体の音量" && setup.Binding("value_0") == "50%"));
+    for (int i = 0; i < 11; ++i) setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_0") == "0%", "[pvp-settings-volume-end] " << setup.Binding("value_0"));
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-not-applied]");
+    ApplySettings(setup);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-silent]");
+    // The mixer is the Product's: set to something else here, so that what is heard is what the next screen gives it.
+    mixer->SetMasterGain(1.0F);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-carried]");
+}
+
+TEST_CASE("client: settings: the volume at its default leaves a sound as it is") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 10'000, "[pvp-settings-volume-full]");
+}
+
+TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the menu are on the cameras of the game entered next") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "next_2"));
+    TabTo(setup, "row_4");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "105%"));
+    ApplySettings(setup);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    setup.Frames(3);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    int cameras = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        ++cameras;
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-carried]");
+        CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.05))), "[pvp-settings-picture-carried]");
+    }
+    CHECK(cameras == 4);
+}
+
+TEST_CASE("client: settings: the anti-aliasing and the brightness are on every camera of the game's world, and off it again; at the defaults on none") {
+    PC::ClientSettings settings;
+    settings.antiAliasing = 4;
+    settings.brightness = 1.5;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) cameras.push_back(id);
+    }
+    REQUIRE_MESSAGE(cameras.size() == 4, "the world's, the held weapon's, the cutscene's and the one of the colour around it");
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample4), "[pvp-settings-picture-samples]");
+        const auto* curve = setup.Client().Get<R::Tonemapping>(id);
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        REQUIRE_MESSAGE((setup.Client().Get<R::Hdr>(id) != nullptr && curve != nullptr && grading != nullptr), "[pvp-settings-picture-bright]");
+        CHECK_MESSAGE(curve->method == R::Tonemapping::Method::Linear, "[pvp-settings-picture-curve] the colours of 100 % are the plain camera's");
+        CHECK_MESSAGE(grading->global.exposure == doctest::Approx(std::log2(1.5)), "[pvp-settings-picture-bright] " << grading->global.exposure);
+    }
+    // Changed by the page, then back at the defaults.
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    CHECK((setup.Binding("name_2") == "アンチエイリアス" && setup.Binding("value_2") == "4x"));
+    CHECK((setup.Binding("name_4") == "明るさ" && setup.Binding("value_4") == "150%"));
+    ClickAt(setup, ElementCentre(setup, "prev_2"));
+    TabTo(setup, "row_4");
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "145%"));
+    ApplySettings(setup);
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-changed]");
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.45))), "[pvp-settings-picture-changed]");
+    }
+    ClickAt(setup, ElementCentre(setup, "defaults"));
+    CHECK((setup.Binding("value_2") == "オフ" && setup.Binding("value_4") == "100%"));
+    ApplySettings(setup);
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        CHECK_MESSAGE((setup.Client().Get<R::Msaa>(id) == nullptr && setup.Client().Get<R::Hdr>(id) == nullptr &&
+                       setup.Client().Get<R::Tonemapping>(id) == nullptr && setup.Client().Get<R::ColorGrading>(id) == nullptr),
+                      "[pvp-settings-picture-plain] nothing on the camera, as without the settings");
+    }
 }
 
 TEST_CASE("client: settings: the resolution is physical pixels: the window is given the logical size at its scale factor") {
@@ -7117,11 +7330,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-physical] once, when the scale is said");
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-physical] " << resized.front().x);
     // Applied from the settings page: at the same scale.
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
+    OpenMenuSettings(setup);
     TabTo(setup, "apply");
     resized.clear();
     setup.Press(I::KeyCode::Enter);
@@ -7322,21 +7531,248 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    CHECK(setup.Binding("developer_mode") == "開発者モード: オフ（押すとオン）");
-    TabTo(setup, "developer_mode");
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    TabTo(setup, "row_4");
+    CHECK((setup.Binding("name_4") == "開発者モード" && setup.Binding("value_4") == "オフ（押すとオン）"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_4"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_4"));
+    // By the pointer on its words: they lie over the row's button and leave the press to it.
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
+    ClickAt(setup, ElementCentre(setup, "name_4"));
+    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
     CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; the focus is on the first row, which the arrow keys then change") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    CHECK(setup.Binding("tab") == "display");
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "false", "[pvp-settings-behind] over the menu: no game shows beside it");
+    TabTo(setup, "row_3");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK((setup.Binding("name_3") == "垂直同期（VSync）" && setup.Binding("value_3") == "オフ"));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "on_3") == "true" && PageBinding(setup, "settings", "on_0") == "false"),
+                  "[pvp-settings-row-lit] the row with the focus, and no other");
+    TapE(setup);
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
+    CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "range_0") == "true" && PageBinding(setup, "settings", "choice_0") == "false"),
+                  "[pvp-settings-row-kind] a number is a slider only, not a choice under it");
+    // The tab has one row: the rows left out take no focus and no press.
+    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(FocusedElement(setup) == "defaults", "[pvp-settings-tab-rows] after the last row, the buttons: " << FocusedElement(setup));
+    TapE(setup);
+    CHECK_MESSAGE(setup.Binding("tab") == "controls", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
+    CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.05", "[pvp-settings-tab-focus] the first row, as shown: " << setup.Binding("value_0"));
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ", "[pvp-settings-tab-keeps] " << setup.Binding("value_3"));
+    // Round, and by the pointer.
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "controls", "[pvp-settings-tab-round] " << setup.Binding("tab"));
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.05", "[pvp-settings-tab-keeps] " << setup.Binding("value_0"));
+    ClickAt(setup, ElementCentre(setup, "tab_display"));
+    CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+    ClickAt(setup, ElementCentre(setup, "tab_sound"));
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+}
+
+TEST_CASE("client: settings page: a key of the frame that puts the page, before it is shown, does nothing on it") {
+    // Which frame that is, counted from the press on 設定, is the engine's to say: the one after which the page is shown.
+    bool met = false;
+    for (int wait = 0; wait < 6 && !met; ++wait) {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        TabTo(setup, "settings");
+        setup.Press(I::KeyCode::Enter);
+        setup.Frames(wait);
+        REQUIRE_MESSAGE(!CanvasShown(setup, "settings"), "no frame of the page before it is shown takes the key");
+        setup.Press(I::KeyCode::E);
+        met = CanvasShown(setup, "settings");
+        if (!met) continue;
+        CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-unseen-keys] " << setup.Binding("tab"));
+        CHECK_MESSAGE((PageBinding(setup, "settings", "on_0") == "true" && PageBinding(setup, "settings", "on_1") == "false"),
+                      "[pvp-settings-row-lit] the first row, from the first frame shown");
+    }
+    CHECK_MESSAGE(met, "[pvp-settings-unseen-keys] the page is shown");
+}
+
+TEST_CASE("client: settings page: the pointer reaches all that can be pressed, on every tab") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    const std::string first = setup.Binding("tab");
+    int tabs = 0;
+    int bars = 0;
+    do {
+        ++tabs;
+        // What the page shows with an action, whatever the document lists: a button added later is asked too.
+        std::vector<std::pair<K::EntityId, std::string>> pressed;
+        for (const K::EntityId entity : setup.Client().Entities()) {
+            const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+            const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+            if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->action.empty()) continue;
+            pressed.emplace_back(entity, node->element->id);
+        }
+        for (const auto& [entity, id] : pressed) {
+            setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, id), {}});
+            setup.Frame();
+            const auto hovered = setup.Client().Resource<GYO::Engine::Picking::PickingState>()->Hovered(GYO::Engine::Picking::kMousePointer);
+            const auto* top = hovered.empty() ? nullptr : setup.Client().Get<GYO::Engine::Ui::UiNode>(hovered.front().entity);
+            CHECK_MESSAGE((!hovered.empty() && hovered.front().entity == entity), "[pvp-settings-pointer-reaches] " << setup.Binding("tab") << ": " << id
+                          << " is under " << (top != nullptr ? top->element->id : std::string("nothing")));
+            if (id == "keys_back") ++bars;
+        }
+        TapE(setup);
+    } while (setup.Binding("tab") != first && tabs < 10);
+    CHECK_MESSAGE(tabs == 3, "[pvp-settings-pointer-reaches] every tab once: " << tabs);
+    CHECK_MESSAGE(bars == tabs, "[pvp-settings-pointer-reaches] the bottom bar, on each tab: " << bars);
+}
+
+TEST_CASE("client: settings page: the arrows change a row's value both ways, round; an arrow pressed by the pointer leaves the keys on its row") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_1") == "2560 × 1440", "[pvp-settings-arrows-back] before the first, the last: " << setup.Binding("value_1"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1280 × 720", "[pvp-settings-arrows-round] " << setup.Binding("value_1"));
+    ClickAt(setup, ElementCentre(setup, "next_1"));
+    CHECK_MESSAGE(setup.Binding("value_1") == "1600 × 900", "[pvp-settings-arrows-click] " << setup.Binding("value_1"));
+    ClickAt(setup, ElementCentre(setup, "prev_1"));
+    CHECK_MESSAGE(setup.Binding("value_1") == "1280 × 720", "[pvp-settings-arrows-click] " << setup.Binding("value_1"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1600 × 900", "[pvp-settings-arrows-same-row] " << setup.Binding("value_1"));
+    // On a button the keys change no row.
+    TabTo(setup, "apply");
+    const std::string mode = setup.Binding("value_0");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE((setup.Binding("value_0") == mode && setup.Binding("value_1") == "1600 × 900"), "[pvp-settings-arrows-button]");
+}
+
+TEST_CASE("client: settings page: a sensitivity past the page's range stays by a step further out, and comes to the range by one inwards") {
+    PC::ClientSettings written;
+    written.mouseSensitivity = 7.5;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&written](PC::ClientStart& start) { start.settings = written; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "7.50", "[pvp-settings-past-range] " << setup.Binding("value_0"));
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_0") == "3.00", "[pvp-settings-past-range-in] " << setup.Binding("value_0"));
+}
+
+TEST_CASE("client: settings page: 初期値に戻す sets back the tab shown, in force once applied; the name and the other tab stay") {
+    PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::Windowed, false};
+    chosen.name = "kuro";
+    chosen.mouseSensitivity = 2.0;
+    chosen.mouseVerticalScale = 0.5;
+    chosen.mouseInvertY = true;
+    chosen.brightness = 1.2;
+    chosen.masterVolume = 0.4;
+    chosen.performanceOverlay = true;
+    chosen.developerMode = true;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&chosen](PC::ClientStart& start) { start.settings = chosen; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    ClickAt(setup, ElementCentre(setup, "defaults"));
+    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3"),
+                                          setup.Binding("value_4")};
+    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-defaults-not-applied]");
+    ApplySettings(setup);
+    PC::ClientSettings expected = chosen;
+    expected.mouseSensitivity = PC::ClientSettings{}.mouseSensitivity;
+    expected.mouseVerticalScale = PC::ClientSettings{}.mouseVerticalScale;
+    expected.mouseInvertY = false;
+    expected.performanceOverlay = false;
+    expected.developerMode = false;
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected, "[pvp-settings-defaults-tab] the name, the picture and the volume stay");
+}
+
+TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and キャンセル; the Match goes on, and the player does nothing by the page's keys") {
+    Setup setup;
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "true", "[pvp-settings-behind] the game shows beside the page");
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const GYO::Engine::Math::Vec3 feet = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
+    const std::uint64_t before = TickOf(GameWorld(*setup.match));
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    TapE(setup);
+    setup.Frames(20);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frames(1);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - feet) < 0.01F,
+                  "[pvp-settings-game-keys] the page has the keys");
+    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-settings-game-keys] no other page by them");
+    CHECK_MESSAGE(TickOf(GameWorld(*setup.match)) > before, "[pvp-settings-match-goes-on]");
+    Tap(setup, I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] Esc: the pause, not the game");
+    OpenPauseSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "settings_back"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] キャンセル");
+    // The bottom bar's Esc can be pressed too, as it lights up under the pointer.
+    OpenPauseSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "keys_back"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-bar] the bar's Esc");
+}
+
+namespace {
+
+// The shipped content with a settings page that is no document, the Client's assets read from it while this lives.
+struct BrokenSettingsPage final {
+    TempDirectory root;
+    BrokenSettingsPage() {
+        std::filesystem::copy(std::filesystem::path(PVP_CONTENT_ROOT), root.path, std::filesystem::copy_options::recursive);
+        std::ofstream(root.path / "ui" / "pvp_settings.json", std::ios::binary | std::ios::trunc) << "not a document";
+        setupContentRoot = root.Utf8();
+    }
+    ~BrokenSettingsPage() { setupContentRoot.reset(); }
+    BrokenSettingsPage(const BrokenSettingsPage&) = delete;
+    BrokenSettingsPage& operator=(const BrokenSettingsPage&) = delete;
+};
+
+} // namespace
+
+TEST_CASE("client: settings page: its document not loading, the menu says so and a game's pause is back: the player is not stuck") {
+    const BrokenSettingsPage broken;
+    SUBCASE("the menu") {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "menu") && setup.Binding("status") == "設定画面を表示できません"; }, 400),
+                        "[pvp-settings-broken-menu] " << setup.Binding("status"));
+    }
+    SUBCASE("a game's pause") {
+        Setup setup;
+        REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+        setup.Frames(3);
+        OpenPause(setup);
+        ClickAt(setup, ElementCentre(setup, "settings"));
+        setup.Frames(2);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400), "[pvp-settings-broken-pause] the pause again");
+        ClickAt(setup, ElementCentre(setup, "resume"));
+        setup.Frames(2);
+        CHECK_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-settings-broken-pause] and the game");
+    }
 }
 
 namespace {
@@ -7557,6 +7993,52 @@ TEST_CASE("client: the developer console: the things E can use are outlined, the
     setup.Client().ResourceMut<PC::ClientSettings>()->showInteractables = false;
     setup.Frames(3);
     CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-interactables] off: nothing");
+}
+
+TEST_CASE("client: the developer console: a check turned on where the game has nothing for it says so, and shows what comes later") {
+    TempDirectory directory;
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    PlaySolo(setup);
+    REQUIRE_MESSAGE(TargetVertices(setup) == 0, "the premise: no target, and the player alone");
+    const auto run = [&setup](const std::string& line) {
+        TypeText(setup, line);
+        setup.Press(I::KeyCode::Enter);
+        setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+        setup.Frames(20);
+        return setup.Binding("output");
+    };
+    const auto& lines = setup.presentation->lines;
+    const std::string noHitShapes = "show_hitboxes = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoHitShapes, {}).value();
+    const std::string noUsables = "show_usables = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoUsables, {}).value();
+    OpenConsole(setup);
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] " << setup.Binding("output"));
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-nothing] the player's own body has no outline");
+    CHECK_MESSAGE(run("show_hitboxes 0").ends_with("show_hitboxes = 0"), "[pvp-console-nothing] off: nothing to say: " << setup.Binding("output"));
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] on again, again: " << setup.Binding("output"));
+    // The merchant and the others are known a while after the line: not taken for none.
+    CHECK_MESSAGE(run("show_usables 1").ends_with("show_usables = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    CHECK(Outlines(setup).interactable + Outlines(setup).focus > 0);
+    // A target comes: outlined with no line typed, and no longer said to be missing.
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody own = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    const K::EntityId target = 4'900'001;
+    solo.Insert(target, PW::TargetShape{.at = own.feet + GroundForward(setup.Client()) * 2.0F, .health = 100, .name = "target"});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit > 0; }, 60), "[pvp-console-something-later] the target's box");
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with("show_hitboxes = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    // Nothing to use any more.
+    const std::vector<K::EntityId> all(solo.Entities().begin(), solo.Entities().end());
+    for (const K::EntityId id : all) solo.Remove<PW::Interactable>(id);
+    CHECK_MESSAGE(run("show_usables 1").ends_with(noUsables), "[pvp-console-nothing] " << setup.Binding("output"));
+    // Closed before it is known: the console opened again does not answer a line of before.
+    run("show_usables 0");
+    TypeText(setup, "show_usables 1");
+    setup.Press(I::KeyCode::Enter);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Root() == 0; }, 20));
+    OpenConsole(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(setup.Binding("output").ends_with("show_usables = 1"), "[pvp-console-nothing-late] " << setup.Binding("output"));
 }
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
@@ -9926,14 +10408,24 @@ K::EntityId Bound(K::World& world, const std::string_view name) {
     const auto* bindings = id != 0 ? world.Get<WTL::TimelineBindings>(id) : nullptr;
     return bindings != nullptr ? bindings->Find(name).value_or(0) : 0;
 }
-// The cameras on that draw the world (3D): before a departure, the own player's eye's (EyeCameras).
+// The cameras on that draw the world (3D, seeing a layer): before a departure, the own player's eye's (EyeCameras).
 std::vector<K::EntityId> WorldCamerasOn(K::World& world) {
     std::vector<K::EntityId> cameras;
     for (const K::EntityId id : world.Entities()) {
         const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
-        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active) cameras.push_back(id);
+        const auto* layers = world.Get<R::RenderLayers>(id);
+        const bool sees = layers == nullptr || layers->mask != 0;
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active && sees) cameras.push_back(id);
     }
     return cameras;
+}
+// The camera of the colour around the cutscene's picture: the 3D one drawn before the others (0: none).
+K::EntityId SurroundCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->order < 0) return id;
+    }
+    return 0;
 }
 // The cameras at the own player's eye, on or not.
 std::vector<K::EntityId> EyeCameras(K::World& world) {
@@ -10322,6 +10814,25 @@ TEST_CASE("client: departure cutscene: its timeline failed to load: told once, n
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-depart-failed-without] the leg ends");
 }
 
+TEST_CASE("client: departure cutscene: a single player's settings, opened from the pause while it plays, stop it as the pause does") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    Tap(setup, I::KeyCode::Escape);
+    OpenPauseSettings(setup);
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    const float at = PlayingCutscene(setup.Client())->playhead.time;
+    setup.Frames(10);
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    CHECK_MESSAGE(PlayingCutscene(setup.Client())->playhead.time == at, "[pvp-settings-stops-cutscene] " << PlayingCutscene(setup.Client())->playhead.time);
+    held.Release();
+}
+
 // The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
 // the gate's) and only slides along +Z while it plays.
 TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its floor while its cutscene plays") {
@@ -10385,6 +10896,9 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     const std::vector<K::EntityId> eyes = EyeCameras(setup->Client());
     REQUIRE(!eyes.empty());
     REQUIRE(WorldCamerasOn(setup->Client()) == eyes);
+    const K::EntityId surround = SurroundCamera(setup->Client());
+    REQUIRE(surround != 0);
+    CHECK_MESSAGE(!setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-off] nothing but the game before the cutscene");
     HeldAssetThreads held(*setup);
     TapE(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120), "[pvp-depart-shot-plays] the gate's cutscene plays");
@@ -10397,6 +10911,15 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     REQUIRE(camera != 0);
     CHECK_MESSAGE(WorldCamerasOn(setup->Client()) == std::vector<K::EntityId>{camera},
                   "[pvp-depart-eyes-off] only the cutscene's camera draws the world, the cameras at the eye off");
+    // Around its letterboxed picture: the same colour, by a camera over the whole window which sees nothing.
+    CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-on]");
+    const auto* around = setup->Client().Get<R::ClearColorConfig>(surround);
+    const auto* behind = setup->Client().Get<R::ClearColorConfig>(camera);
+    REQUIRE((around != nullptr && behind != nullptr));
+    CHECK_MESSAGE((around->mode == R::ClearColorConfig::Mode::Custom && around->mode == behind->mode && around->color == behind->color),
+                  "[pvp-depart-surround-colour] the picture's own");
+    CHECK_MESSAGE((setup->Client().Get<R::RenderLayers>(surround)->mask == 0 && setup->Client().Get<GYO::Engine::Camera::Letterbox>(surround) == nullptr),
+                  "[pvp-depart-surround-whole] no layer, no letterbox");
     const K::EntityId shown = PlayerOf(setup->Client(), 1);
     REQUIRE(shown != 0);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return BodiesAt(setup->Client(), setup->Client().Get<PW::PlayerBody>(shown)->feet) > 0; }, 30),
@@ -11142,8 +11665,10 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     setup.Frame();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kPackPrompt; }), Prompt(setup));
     TapE(setup);
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }));
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
+    // E opens the page at once, so the search goes on under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }), "[pvp-i4u-solo-not-paused] the search begins");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400),
+                    "[pvp-i4u-solo-not-paused] the search goes on");
     REQUIRE(!solo.Get<PW::Revealed>(own)->Has(pack, second));
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
