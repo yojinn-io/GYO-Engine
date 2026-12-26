@@ -19,6 +19,7 @@
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
 #include "client/TargetView.hpp"
+#include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
@@ -3171,7 +3172,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
-    setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    std::string developerNote = DeveloperModeNote(options.content->presentation->lines, start->settingsPath);
+    setup.Prepare([options, port, origin, change, user, played, tables, map, here, developerNote = std::move(developerNote)](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
         world.SetResource(ReturnedRound{change.round});
@@ -3307,7 +3309,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
                                           solo ? "一時停止" : "メニュー", solo ? here : "対戦は続いています",
                                           solo ? SoloWayOut(origin) : "この対戦を離れる", map, solo});
-        PlaceSettingsPage(world, kOverlay, kHudCamera, true);
+        PlaceSettingsPage(world, kOverlay, kHudCamera, true, developerNote);
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3923,7 +3925,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const std::string& directory = start->dataDirectory;
         const auto& content = options.content->game;  // (not in the start screen: it is loaded there)
         switch (screen.screen) {
-        case Screen::Menu: BuildMenu(setup, screen, content->characters.Player()); break;
+        case Screen::Menu: BuildMenu(setup, screen, content->characters.Player(), options.content->presentation->lines); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
         case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, RoomChoicesOf(*content), content); break;
         case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, RoomChoicesOf(*content)}); break;

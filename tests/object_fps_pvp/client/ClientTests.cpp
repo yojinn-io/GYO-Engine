@@ -6885,6 +6885,8 @@ void ControlsTab(Setup& setup) {
     setup.Frames(1);
     REQUIRE(setup.Binding("tab") == "controls");
 }
+// Defined with the inventory's page.
+GYO::Engine::Math::Rect PixelsOf(Setup& setup, std::string_view id, std::optional<std::size_t> row);
 // The element with the focus (empty: none).
 std::string FocusedElement(Setup& setup) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
@@ -7550,6 +7552,89 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
     CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+TEST_CASE("client: settings: turning the developer mode on says that it records from the next start, and where; whole on the page") {
+    const auto status = [](Setup& setup) {
+        ApplySettings(setup);
+        return setup.Binding("settings_status");
+    };
+    TempDirectory directory;
+    // As long as a player's own may be.
+    const std::string place = directory.Utf8() + "/Library/Application Support/GYO/object_fps_pvp";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/settings.json"; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    const std::string on = status(setup);
+    CHECK_MESSAGE(on == "適用しました。次の起動から記録を残します（送信なし）\n" + place + "/logs", "[pvp-dev-note] " << on);
+    // Every character of it is drawn, its middle inside its place.
+    const GYO::Engine::Math::Rect in = PixelsOf(setup, "settings_status", std::nullopt);
+    std::ptrdiff_t drawn = 0;
+    for (const auto& command : setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands) {
+        const auto* glyph = std::get_if<GYO::Engine::Ui::UiGlyphDraw>(&command);
+        if (glyph == nullptr) continue;
+        const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+        const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+        drawn += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+    }
+    const std::ptrdiff_t characters = std::count_if(on.begin(), on.end(), [](const char c) { return (c & 0xC0) != 0x80 && c != ' ' && c != '\n'; });
+    CHECK_MESSAGE(drawn == characters, "[pvp-dev-note-whole] " << drawn << " of " << characters);
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] it was on already");
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] turned off");
+
+    // Not saved, it is off at the next start.
+    Setup nowhere(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(nowhere);
+    ControlsTab(nowhere);
+    ClickAt(nowhere, ElementCentre(nowhere, "value_4"));
+    CHECK_MESSAGE(status(nowhere) == "適用しました（保存先がないため、保存していません）", "[pvp-dev-note-unsaved]");
+
+    // From a game's pause too.
+    Setup game(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/of-a-game.json"; });
+    REQUIRE(FramesUntil(game, [&] { return PC::StatusOf(game.Client()).started && PC::StatusOf(game.Client()).ready; }));
+    game.Frames(3);
+    OpenPause(game);
+    OpenPauseSettings(game);
+    ControlsTab(game);
+    ClickAt(game, ElementCentre(game, "value_4"));
+    CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+}
+
+TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    const LogNotes notes("");
+    std::string logged;
+    {
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address(), {}, 0,
+                    [](PC::ClientStart& start) { start.name = "KUROKO-PC"; });
+        setup.Load();
+        ReadyInRoom(setup, gateway);
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
+        setup.Frames(5);
+        // What the developer mode logs of each exchange is made of its record (client_main's WatchFrame).
+        for (const PC::GatewayCallRecord& call : setup.Client().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
+            logged += call.tag + " " + call.method + " " + call.target + " " + call.errorCode + "\n";
+        }
+    }
+    CHECK_MESSAGE(logged.find("/v1/session") != std::string::npos, "the sign-in is among them: " << logged);
+    {
+        const std::lock_guard lock(LogNotes::mutex);
+        for (const std::string& line : LogNotes::lines) logged += line + "\n";
+    }
+    const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
+    REQUIRE((device && device->has_value()));
+    // The FakeGateway's session token is "t1" (too short to look for): it comes as these two only.
+    std::vector<std::string> secrets{**device, "Bearer", "sessionToken", "00ff", "KUROKO"};
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (!seen.key.empty()) secrets.push_back(seen.key);
+    }
+    CHECK(secrets.size() > 5);
+    for (const std::string& secret : secrets) CHECK_MESSAGE(logged.find(secret) == std::string::npos, "[pvp-dev-log-secrets] " << secret);
 }
 
 TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; the focus is on the first row, which the arrow keys then change") {
