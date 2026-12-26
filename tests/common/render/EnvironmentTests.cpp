@@ -166,7 +166,7 @@ TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, its ro
                   "[env-sky-matrices] clip to view space; the pass's view to world");
 
     // A nearClipPlane tilts the near plane the sky's directions are taken on: the sky keeps the one without it.
-    const C::TargetSize size{{100, 100}, 1.0F};
+    const C::TargetSize size{{40, 24}, 1.0F};  // Camera3d's
     C::PerspectiveProjection cut;
     cut.nearClipPlane = GYO::Engine::Math::Plane{{0.6F, 0.0F, 0.8F}, 5.0F};
     camera.computed = C::Compute(C::Camera{}, C::Projection{cut}, &size);
