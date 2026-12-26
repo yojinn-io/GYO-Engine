@@ -13258,6 +13258,30 @@ TEST_CASE("client: rooms: the figures are drawn over the backdrop and under the 
     CHECK_MESSAGE(lastPicture.order == "2c232", "[pvp-figure-order] " << lastPicture.order);
 }
 
+TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the figures' camera shows as much of the canvas as the page does") {
+    namespace C = GYO::Engine::Camera;
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setup.Load();
+    REQUIRE(FiguresDrawn(setup, 1));
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(setup, size);
+        setup.Frames(2);
+        // The pages are laid out on 1920 x 1080 units, more of them where the window is higher or wider than that.
+        const float units = std::max(1080.0F, 1920.0F * size.y / size.x);
+        int cameras = 0;
+        for (const K::EntityId id : setup.Client().Entities()) {
+            if (setup.Client().Get<C::Camera3d>(id) == nullptr) continue;
+            ++cameras;
+            // The figures stand at z = 0, the camera before them.
+            const float distance = -setup.Client().Get<T::Transform>(id)->translation.z;
+            const float fov = std::get<C::PerspectiveProjection>(*setup.Client().Get<C::Projection>(id)).verticalFov;
+            const float seen = 2.0F * distance * std::tan(fov / 2.0F);
+            CHECK_MESSAGE(seen == doctest::Approx(units).epsilon(0.001), "[pvp-figure-fit] " << size.x << " x " << size.y << ": " << seen << " of " << units);
+        }
+        CHECK_MESSAGE(cameras == 1, "[pvp-figure-fit] the figures' camera");
+    }
+}
+
 TEST_CASE("client: rooms: a figure and a plate for each member, the player's own in its place; who leaves goes") {
     TempDirectory directory;
     FakeGateway gateway;
