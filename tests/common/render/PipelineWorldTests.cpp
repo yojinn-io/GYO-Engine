@@ -2751,6 +2751,17 @@ TEST_CASE("render_extract: DepthOfField alone gives a 3D camera a picture; on a 
                   "[dof-world-msaa-skipped] Msaa: no depth of field (SDL samples no multisampled depth), counted");
 
     game.Remove<R::Msaa>(2);
+    for (const bool slanted : {true, false}) {
+        C::PerspectiveProjection projection;
+        projection.nearClipPlane = M::Plane{slanted ? M::Vec3{0.28F, 0.0F, 0.96F} : M::Vec3{0.0F, 0.0F, 1.0F}, 1.0F};
+        game.Insert(2, C::Projection{projection});
+        Frames(*p);
+        camera = ExtractedOf(*p, 2);
+        REQUIRE(camera != nullptr);
+        CHECK_MESSAGE((camera->depthOfField.has_value() != slanted && camera->depthOfFieldSkipped == slanted && status->DepthOfFieldSkipped() == (slanted ? 1U : 0U)),
+                      "[dof-world-near-plane] a slanted nearClipPlane: not drawn, counted; one across the view: drawn");
+    }
+
     game.Remove<C::Camera3d>(2);
     game.Insert(2, C::Camera2d{});
     Frames(*p);
@@ -2980,11 +2991,30 @@ TEST_CASE("render_extract: a mesh shows a camera's picture once an earlier camer
     const Monitor after(1);
     Frames(*after.product, 2);
     CHECK_MESSAGE(after.Shown() == 0, "[ct-order] drawn after the main camera: no picture for it, not drawn");
-    after.World().Insert(1, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
-    after.World().Insert(1, after.target);
-    after.World().Insert(2, C::kMainTarget);
-    Frames(*after.product);
-    CHECK_MESSAGE(after.Shown() == 0, "[ct-no-clear] an earlier camera that does not clear may leave its target without a picture");
+}
+
+TEST_CASE("render_extract: the picture of a camera that does not clear is shown from the frame after it first drew") {
+    const Monitor c(-1);
+    K::World& game = c.World();
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    // Something of its own to draw: the mesh that shows its picture is not drawn on it.
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(4, mesh);
+    Place(game, 4, 0.0F, 0.0F, 0.0F);
+    Frames(*c.product);
+    CHECK_MESSAGE(c.Shown() == 0, "[ct-no-clear] an earlier camera that does not clear may leave its target without a picture");
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Shown() == 1 && PassesOn(seen.back().all, c.Texture()) > 0), "[ct-no-clear-next] what is there is a frame's picture, drawn over again");
+}
+
+TEST_CASE("render_extract: a camera's picture stays when the camera is gone and its target is not") {
+    const Monitor c(-1);
+    Frames(*c.product);
+    REQUIRE(c.Shown() == 1);
+    c.World().Despawn(2);
+    Frames(*c.product);
+    CHECK_MESSAGE((c.Shown() == 1 && Retains(seen.back(), c.Texture())), "[ct-camera-gone] no camera names the target: its last picture stands");
 }
 
 TEST_CASE("render_extract: a second camera on a target does not draw the target's own picture on it") {

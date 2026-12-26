@@ -73,8 +73,8 @@ struct ExtractedCamera final {
     // (BloomTargets, Bloom.hpp; mip 0 first), which ComposePasses' bloom passes draw on.
     std::optional<Bloom> bloom;
     std::vector<TextureId> bloomMips;
-    // A 3D camera with DepthOfField drawing it this frame (DepthOfField.hpp; none on a camera with Msaa above Off): its
-    // passes' values. depthOfFieldSkipped: one with DepthOfField that does not draw it (DepthOfFieldSkipped), for
+    // A 3D camera with DepthOfField drawing it this frame (DepthOfField.hpp; none on a camera with Msaa above Off
+    // or a slanted nearClipPlane): its passes' values. depthOfFieldSkipped: one with DepthOfField that does not draw it (DepthOfFieldSkipped), for
     // mesh_render's count (MeshRenderStatus::DepthOfFieldSkipped).
     std::optional<ViewDepthOfField> depthOfField;
     bool depthOfFieldSkipped = false;
@@ -136,7 +136,7 @@ struct ExtractedCamera final {
 struct ExtractedCameras final {
     static constexpr bool kInSummary = false;
     std::vector<ExtractedCamera> cameras;
-    // The render targets none of whose cameras draws this frame, with a picture: ComposePasses retains them
+    // The source's render targets no camera clears this frame, drawn on in an earlier one: ComposePasses retains them
     // (RenderCommands::retained; render-pipeline declaration 14.11).
     std::vector<TextureId> retained;
 };

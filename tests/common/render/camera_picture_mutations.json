@@ -181,8 +181,8 @@
    "find": "if (camera.target && camera.clear) drawn",
    "replace": "if (camera.target) drawn",
    "target": "gyo_render_tests",
-   "cases": "render_extract: a mesh shows a camera's picture once*",
-   "expect": "\\[ct\\-"
+   "cases": "render_extract: the picture of a camera that does not clear*",
+   "expect": "\\[ct\\-no\\-clear\\]"
   },
   {
    "id": "ct-retained-not-counted",
@@ -351,6 +351,160 @@
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a queued draw whose material samples*",
    "expect": "\\[ct\\-queued\\-undrawn\\]"
+  },
+  {
+   "id": "cm-near-plane-corner-y",
+   "what": "the far corner nearest along the normal's y, not the furthest",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "                            std::copysign(farClip / ordinary.values[5], plane.normal.y), farClip};\n",
+   "replace": "                            std::copysign(farClip / ordinary.values[5], -plane.normal.y), farClip};\n",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-far\\]"
+  },
+  {
+   "id": "cm-near-plane-ray-slanted-far",
+   "what": "a ray aimed at the slanted far plane: backwards on many lines of sight",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "NdcToView(camera.ordinaryClipFromView, ndc, 1.0F)",
+   "replace": "NdcToView(camera.clipFromView, ndc, 1.0F)",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-ray\\]"
+  },
+  {
+   "id": "cm-near-plane-ray-unchecked",
+   "what": "a ray where the plane leaves nothing to see",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    if (!(clip.w > 0.0F) || clip.z >= clip.w) return Base::Err(Fail(Code::PastNearPlane));\n",
+   "replace": "    static_cast<void>(clip);\n",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-ray\\-none\\]"
+  },
+  {
+   "id": "cm-near-plane-behind-eye",
+   "what": "a point behind the eye has a place on the picture",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    if (clip.w < 0.0F) return Base::Err(Fail(Code::PastFarPlane));\n",
+   "replace": "",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-behind\\-eye\\]"
+  },
+  {
+   "id": "cm-near-plane-ordinary-stale",
+   "what": "a change of ordinaryClipFromView alone is not written",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/CameraModule.cpp",
+   "find": " && SameMatrix(a.ordinaryClipFromView, b.ordinaryClipFromView);",
+   "replace": ";",
+   "target": "gyo_camera_tests",
+   "cases": "camera: UpdateCameras writes ordinaryClipFromView*",
+   "expect": "\\[cm\\-near\\-plane\\-ordinary\\-written\\]"
+  },
+  {
+   "id": "p2-behind-eye-drawn",
+   "what": "a 2D item behind the eye is drawn",
+   "guards": [
+    "render RD-7",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": " || origin.w < 0.0F) continue;",
+   "replace": ") continue;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline2d: an item behind the eye*",
+   "expect": "\\[p2\\-behind\\-eye\\]"
+  },
+  {
+   "id": "ct-no-clear-never-shown",
+   "what": "a target drawn over without a clear is not retained: its picture is never shown",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "return e.clear && e.target == entry.texture;",
+   "replace": "return e.target == entry.texture;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: the picture of a camera that does not clear*",
+   "expect": "\\[ct\\-no\\-clear\\-next\\]"
+  },
+  {
+   "id": "dof-near-plane-drawn",
+   "what": "depth of field drawn through a slanted near plane",
+   "guards": [
+    "render RD-34",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "        camera.depthOfFieldSkipped = camera.depthOfFieldSkipped || HasSlantedDepth(camera.computed);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: DepthOfField alone*",
+   "expect": "\\[dof\\-world\\-near\\-plane\\]"
+  },
+  {
+   "id": "imgui-preview-undrawn",
+   "what": "the UI samples a target not drawn yet",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
+   "find": "if (!texture || R::SamplesUndrawn(camera, {&*texture, 1})) continue;",
+   "replace": "if (!texture) continue;",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_preview: a preview whose camera draws after*",
+   "expect": "\\[imgui\\-preview\\-undrawn\\]"
+  },
+  {
+   "id": "gd-near-plane-middle",
+   "what": "a decal takes the depth as if it lay in the picture's middle",
+   "guards": [
+    "render RD-29",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/ForwardDecal.hlsli",
+   "find": "    const float surfaceDepth = surfaceView.x / surfaceView.y;",
+   "replace": "    const float4 middle = mul(float4(0.0f, 0.0f, depth, 1.0f), view.viewFromClip);\n    const float surfaceDepth = middle.z / middle.w;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: a camera's slanted nearClipPlane*",
+   "expect": "\\[gd\\-near\\-plane\\]"
+  },
+  {
+   "id": "ss-near-plane-middle",
+   "what": "the occlusion takes a depth as if it lay in the picture's middle",
+   "guards": [
+    "render RD-28",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/Ssao.hlsli",
+   "find": "mul(float4(ndc, depth, 1.0f), viewFromClip)",
+   "replace": "mul(float4(0.0f, 0.0f, depth, 1.0f), viewFromClip)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: a camera's slanted nearClipPlane*",
+   "expect": "\\[ss\\-near\\-plane\\]"
   }
  ]
 }

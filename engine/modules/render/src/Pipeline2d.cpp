@@ -254,7 +254,7 @@ std::optional<Pass2D> Queue2d(const ExtractedCamera& camera, const std::span<con
         // The item's position against the near and far planes (clip depth 0 to 1, math.md).
         const Math::Vec4 origin = Math::Multiply(clipFromLocal, Math::Vec4{0.0F, 0.0F, 0.0F, 1.0F});
         const float depth = origin.z / origin.w;
-        if (!(depth >= 0.0F && depth <= 1.0F)) continue;
+        if (!(depth >= 0.0F && depth <= 1.0F) || origin.w < 0.0F) continue;  // w below 0: behind a perspective camera's eye
         const auto base = static_cast<std::uint32_t>(pass.vertices.size());
         for (const Vertex2D& v : item.vertices) {
             const Math::Vec4 clip = Math::Multiply(clipFromLocal, Math::Vec4{v.position.x, v.position.y, 0.0F, 1.0F});

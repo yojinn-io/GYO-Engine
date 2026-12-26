@@ -73,11 +73,13 @@ struct PerspectiveProjection final {
     // 312-334; a mirror's or a second view's camera stands behind the surface it looks through, and what is between
     // the two must not hide the view). nearClip is then not used. The eye lies behind the plane (its signed distance
     // below 0); with the eye on the plane or past it the plane separates nothing the camera could look through, and
-    // the projection is the ordinary one. A plane not finite, or with everything the camera sees behind it, leaves the
+    // the projection is the ordinary one: an author whose camera reaches the plane keeps it a little in front of the eye
+    // or takes it away, as an eye just behind it has its depths as coarse as a nearClip as small. A plane not finite, or with everything the camera sees behind it, leaves the
     // camera not valid.
     // The far plane tilts with it and cuts nothing nearer than farClip that is in front of the plane, so a depth no
-    // longer tells a view-space z by itself. Two passes that read a depth so are wrong on such a camera and stay so:
-    // depth of field (ViewDepthOfFieldOf) and the forward decals (ForwardDecal.hlsli).
+    // longer tells a view-space z by itself: depth of field, whose shader reads it so, is not drawn on such a camera
+    // (ExtractedCamera::depthOfFieldSkipped). Motion blur and temporal anti-aliasing compare the depths of neighbouring
+    // pixels to tell which is in front, and may tell it wrongly where they are nearly alike.
     std::optional<Math::Plane> nearClipPlane = std::nullopt;
 };
 
@@ -229,11 +231,12 @@ static_assert(Base::CodedError<ViewportConversionFailure>);
                                      const Letterbox* letterbox = nullptr);
 
 // Bevy's world_to_viewport: the point's position in the target's logical pixels. NDC depth below 0 is PastNearPlane,
-// above 1 PastFarPlane (so a point behind a perspective camera is PastFarPlane, as in Bevy).
+// above 1 PastFarPlane; a point behind a perspective camera is PastFarPlane (as in Bevy).
 [[nodiscard]] Base::Result<Math::Vec2, ViewportConversionFailure> WorldToViewport(
     const ComputedCamera& camera, const Transform::GlobalTransform& view, Math::Vec3 world);
-// Bevy's viewport_to_world: the ray from the near plane through the position (direction toward the far plane,
-// not normalized).
+// Bevy's viewport_to_world: the ray from the near plane through the position (direction as far as the plane at farClip,
+// not normalized). PastNearPlane: a nearClipPlane leaves nothing to see there (its near plane, behind the eye or beyond
+// farClip on that line).
 [[nodiscard]] Base::Result<Math::Ray, ViewportConversionFailure> ViewportToWorld(
     const ComputedCamera& camera, const Transform::GlobalTransform& view, Math::Vec2 position);
 // Bevy's viewport_to_world_2d: the position on the near plane, x and y.

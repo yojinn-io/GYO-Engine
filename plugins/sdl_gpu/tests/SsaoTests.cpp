@@ -77,10 +77,12 @@ struct Picture {
 
 // The camera: at the origin looking along +Z, perspective (a quarter turn of view: a point at height y and depth z is
 // at y / z of the picture's half height above its middle); on the whole picture or a viewport of it, turned by turn.
-R::ExtractedCamera Camera(const std::optional<C::Viewport>& viewport = std::nullopt, const M::Matrix4& turn = M::Matrix4{}) {
+R::ExtractedCamera Camera(const std::optional<C::Viewport>& viewport = std::nullopt, const M::Matrix4& turn = M::Matrix4{},
+                          const std::optional<M::Plane>& nearPlane = std::nullopt) {
     const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
     C::PerspectiveProjection perspective;
     perspective.verticalFov = 3.14159265F / 2.0F;
+    perspective.nearClipPlane = nearPlane;
     C::Camera settings;
     settings.viewport = viewport;
     R::ExtractedCamera camera;
@@ -447,6 +449,33 @@ TEST_CASE("sdl_gpu ssao: a camera on part of its target: its occlusion read and 
         for (std::uint32_t x = 0; x < 16; ++x) untouched = untouched && p.At(x, y).r == 255;
     }
     CHECK_MESSAGE(untouched, "[ss-viewport-outside] the occlusion outside the viewport is not written");
+}
+
+TEST_CASE("sdl_gpu ssao: a camera's slanted nearClipPlane in front of all it sees leaves the occlusion as it is") {
+    SsaoCase c;
+    const R::TextureId depth = c.Target(R::RenderTargetFormat::Depth);
+    const R::TextureId normals = c.Target(R::RenderTargetFormat::Rgb10a2Unorm);
+    const R::SsaoPictures pictures = c.SsaoTargets();
+    const auto occlusion = [&](const std::optional<M::Plane>& nearPlane) {
+        R::ExtractedCamera camera = Camera(std::nullopt, M::Matrix4{}, nearPlane);
+        camera.depth = depth;
+        camera.normals = normals;
+        camera.ssao = R::ScreenSpaceAmbientOcclusion{};
+        camera.ssaoPictures = pictures;
+        R::RenderCommands commands = SsaoFrame(camera);
+        commands.passes.push_back(Fullscreen(CopyShader(), {pictures.occlusion}));
+        return c.Frame(commands);
+    };
+    const Picture plain = occlusion(std::nullopt);
+    const Picture slanted = occlusion(M::MakePlane(M::Vec3{0.0F, 0.0F, 0.4F}, M::Vec3{0.28F, 0.0F, 0.96F}));
+    REQUIRE_MESSAGE((slanted.tally.skippedDraws == 0 && slanted.tally.unmappedPasses == 0), slanted.tally.lastRefusal);
+    long total = 0;
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+        for (std::uint32_t x = 0; x < kSize.width; ++x) total += std::abs(int(plain.At(x, y).r) - int(slanted.At(x, y).r));
+    }
+    // The two depths round apart: the mean, not each texel.
+    const double mean = double(total) / (kSize.width * kSize.height);
+    CHECK_MESSAGE(mean <= 2.0, "[ss-near-plane] mean " << mean);
 }
 
 TEST_CASE("sdl_gpu ssao: the camera and the world turned together: the same occlusion (the normals taken to view space)") {

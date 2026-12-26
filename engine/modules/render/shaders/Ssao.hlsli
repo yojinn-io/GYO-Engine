@@ -35,17 +35,18 @@ static const float kSsaoHalfPi = 1.5707963267948966192313216916398f;
 static const float kSsaoFarthest = 65000.0f;
 
 // The view-space position on the ray through uv (0, 0 the viewport's top left, 1, 1 its bottom right) at view-space
-// depth viewZ: the ray's points at the depth target's values 0 and 0.5, taken back to view space, and the point between
-// them at that depth (a perspective's ray through the eye, an orthographic's parallel to z alike).
+// depth viewZ: the points of its line at the depth target's values 0 and 0.5, taken back to view space, and the point
+// of that line at that depth (a perspective's ray through the eye, an orthographic's parallel to z alike). With a slanted
+// near plane (PerspectiveProjection::nearClipPlane) one of the two may lie at infinity (w 0): the line's direction is
+// taken before the division by w, and its start is the one farther from that.
 float3 SsaoViewPositionAt(float2 uv, float viewZ)
 {
     const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
-    float4 a = mul(float4(ndc, 0.0f, 1.0f), viewFromClip);
-    float4 b = mul(float4(ndc, 0.5f, 1.0f), viewFromClip);
-    a.xyz /= a.w;
-    b.xyz /= b.w;
-    const float t = (viewZ - a.z) / (b.z - a.z);
-    return lerp(a.xyz, b.xyz, t);
+    const float4 a = mul(float4(ndc, 0.0f, 1.0f), viewFromClip);
+    const float4 b = mul(float4(ndc, 0.5f, 1.0f), viewFromClip);
+    const float3 along = b.xyz * a.w - a.xyz * b.w;
+    const float3 start = abs(a.w) >= abs(b.w) ? a.xyz / a.w : b.xyz / b.w;
+    return start + along * ((viewZ - start.z) / along.z);
 }
 
 // The view-space depth of the depth target's value depth at uv.

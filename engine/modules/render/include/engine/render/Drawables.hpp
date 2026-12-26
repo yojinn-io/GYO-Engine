@@ -50,9 +50,10 @@ namespace GYO::Engine::Render {
 // material's texture).
 //
 // A camera's picture is bytes, sampled by its target's filter (SourceTargetDesc::filter, not the drawable's). A camera
-// shows it when a camera before it (by order) that clears drew the target this frame, or the target is retained with
-// the picture of an earlier frame (TargetUpdate); else, on the target itself, and when the id names no live target
-// (the main target among them), what shows it is not drawn on that camera this frame (ExtractedCamera::undrawnTargets).
+// shows it when a camera before it (by order) that clears drew the target this frame, or no camera clears the target this
+// frame and an earlier frame drew it (TargetUpdate; of a camera that draws over what is there, a camera before it shows
+// the frame before). Else, on the target itself, and when the id names no live target (the main target among them), what
+// shows it is not drawn on that camera this frame (ExtractedCamera::undrawnTargets).
 // A plane picture where a cube is needed (Skybox, EnvironmentMapLight), or bytes where a material asks its texture
 // decoded (MaterialTexture::format; StandardMaterial's colours), is refused and counted, and not drawn.
 using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, std::shared_ptr<const Image::ImageData>,
@@ -121,8 +122,8 @@ struct ClearColorConfig final {
 // When a camera on a render target draws (render-pipeline declaration 14.11; after Godot's SubViewport
 // render_target_update_mode, scene/main/viewport.h:917-921, which is the viewport's: here it is the camera's and the
 // decision is the target's). No component: Always. A Disabled camera waits while its target has a picture; a target
-// none of whose cameras draws this frame (waiting, inactive, not valid) and that has a picture is retained
-// (RenderCommands::retained: its last picture stands for this frame's); if any camera draws it, its waiting cameras
+// no camera clears this frame (each waiting, inactive, not valid, drawing over what is there, or gone) and that has a
+// picture is retained (RenderCommands::retained: its last picture stands for this frame's); if any camera draws it, its waiting cameras
 // draw too. A target with no picture (made, or its size changed, and not drawn on since) is drawn by its cameras. A
 // camera on the main target always draws (the window's picture is not kept from frame to frame).
 struct TargetUpdate final {
@@ -372,7 +373,8 @@ struct Bloom final {
 // defaults, :330-342; render-pipeline G declaration 1.2): each pixel of its picture is blurred by its circle of
 // confusion, from its distance against focalDistance, in its PostProcess phase after the bloom and before the
 // tonemapping. The camera draws on a picture of its own for it (its depth read there). Not drawn on a camera with Msaa
-// above Off (counted: SDL samples no multisampled depth). Not looked at on a camera that is not a Camera3d.
+// above Off (counted: SDL samples no multisampled depth), nor on one whose nearClipPlane is not across its view direction
+// (counted: a depth is then no distance by itself). Not looked at on a camera that is not a Camera3d.
 struct DepthOfField final {
     static constexpr bool kInSummary = false;
     // How the blur looks (Bevy's DepthOfFieldMode, :150-167).

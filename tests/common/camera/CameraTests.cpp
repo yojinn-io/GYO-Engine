@@ -630,8 +630,9 @@ M::Vec4 Clip(const M::Matrix4& clipFromView, const M::Vec3 p) { return M::Multip
 TEST_CASE("camera: a nearClipPlane is the near plane: depth 0 on it, clipped behind it, x and y as without it, nothing before farClip cut") {
     const C::ComputedCamera plain = WithNearPlane(std::nullopt);
     CHECK_MESSAGE(SameMatrix(plain.clipFromView, plain.ordinaryClipFromView), "[cm-near-plane-none] none: the one projection");
-    // Turned to each side, in front of the camera at 4 to 6 along +Z.
-    for (const M::Vec3 normal : {M::Vec3{0.0F, 0.0F, 1.0F}, M::Vec3{0.6F, 0.0F, 0.8F}, M::Vec3{-0.6F, 0.0F, 0.8F}, M::Vec3{0.0F, 0.6F, 0.8F}, M::Vec3{0.0F, -0.6F, 0.8F}}) {
+    // Turned to each side, a little and more, in front of the camera at 4 to 6 along +Z.
+    for (const M::Vec3 normal : {M::Vec3{0.0F, 0.0F, 1.0F}, M::Vec3{0.28F, 0.0F, 0.96F}, M::Vec3{0.0F, 0.28F, 0.96F}, M::Vec3{0.48F, 0.36F, 0.8F}, M::Vec3{-0.48F, 0.36F, 0.8F},
+                                 M::Vec3{0.6F, 0.0F, 0.8F}, M::Vec3{-0.6F, 0.0F, 0.8F}, M::Vec3{0.0F, 0.6F, 0.8F}, M::Vec3{0.0F, -0.6F, 0.8F}}) {
         const M::Plane plane = M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, normal);
         const C::ComputedCamera cut = WithNearPlane(plane);
         REQUIRE(cut.valid);
@@ -691,6 +692,62 @@ TEST_CASE("camera: a nearClipPlane at nearClip changes nothing; one the eye is p
     CHECK_MESSAGE(!WithNearPlane(M::Plane{{0.0F, 0.0F, -1.0F}, 1.0F}).valid, "[cm-near-plane-nothing-seen] facing away behind the eye");
     CHECK_MESSAGE((!WithNearPlane(M::Plane{{0.0F, 0.0F, 1.0F}, nan}).valid && !WithNearPlane(M::Plane{{nan, 0.0F, 1.0F}, 1.0F}).valid),
                   "[cm-near-plane-not-finite]");
+}
+
+TEST_CASE("camera: the conversions with a nearClipPlane: rays forward from the plane, there and back; none where the plane leaves nothing to see, nor behind the eye") {
+    for (const M::Vec3 normal : {M::Vec3{0.6F, 0.0F, 0.8F}, M::Vec3{-0.48F, 0.36F, 0.8F}, M::Vec3{0.0F, 0.0F, 1.0F}}) {
+        const M::Plane plane = M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, normal);
+        const C::ComputedCamera cut = WithNearPlane(plane);
+        REQUIRE(cut.valid);
+        bool seen = true;
+        bool forward = true;
+        bool back = true;
+        bool flat = true;
+        for (float x = 5.0F; x < 200.0F; x += 10.0F) {
+            for (float y = 5.0F; y < 100.0F; y += 10.0F) {
+                // The line of sight through (x, y) at view depth 1; it meets the plane at view depth distance / facing.
+                const M::Vec3 along{x / 50.0F - 2.0F, 1.0F - y / 50.0F, 1.0F};
+                const float facing = M::Dot(plane.normal, along);
+                const float meets = plane.distance / facing;
+                if (std::fabs(facing) < 1e-3F || std::fabs(meets - 100.0F) < 1.0F) continue;
+                const auto ray = C::ViewportToWorld(cut, At({}), {x, y});
+                const auto point = C::ViewportToWorld2d(cut, At({}), {x, y});
+                const bool open = meets > 0.0F && meets < 100.0F;
+                seen = seen && static_cast<bool>(ray) == open && static_cast<bool>(point) == open &&
+                       (open || (ray.error().code == C::ViewportConversionFailureCode::PastNearPlane && point.error().code == C::ViewportConversionFailureCode::PastNearPlane));
+                if (!open || !ray || !point) continue;
+                forward = forward && ray->direction.z > 0.0F && Near(ray->origin.z / meets, 1.0F) && Near((ray->origin.z + ray->direction.z) / 100.0F, 1.0F);
+                flat = flat && point->x == ray->origin.x && point->y == ray->origin.y;
+                const auto there = C::WorldToViewport(cut, At({}), ray->origin + ray->direction * 0.5F);
+                back = back && static_cast<bool>(there) && Near(there->x, x, 0.05F) && Near(there->y, y, 0.05F);
+            }
+        }
+        CHECK_MESSAGE(seen, "[cm-near-plane-ray-none] no ray where the plane is behind the eye or beyond farClip on that line, a ray elsewhere");
+        CHECK_MESSAGE(forward, "[cm-near-plane-ray] from the plane to the ordinary far plane");
+        CHECK_MESSAGE(flat, "[cm-near-plane-ray-2d] the point on the plane");
+        CHECK_MESSAGE(back, "[cm-near-plane-ray-back] a point of the ray is back at its position");
+    }
+    // Behind the eye, where the slanted projection's depth is between 0 and 1.
+    const auto behind = C::WorldToViewport(WithNearPlane(M::MakePlane(M::Vec3{0.0F, 0.0F, 5.0F}, M::Vec3{0.6F, 0.0F, 0.8F})), At({}), {0.0F, 0.0F, -20.0F});
+    REQUIRE_MESSAGE(!static_cast<bool>(behind), "[cm-near-plane-behind-eye] a point behind the eye has no place on the picture");
+    CHECK_MESSAGE(behind.error().code == C::ViewportConversionFailureCode::PastFarPlane, "[cm-near-plane-behind-eye] as without a plane");
+}
+
+TEST_CASE("camera: UpdateCameras writes ordinaryClipFromView when it alone changes") {
+    auto p = Make([](O::WorldSetup& s) { s.Registrar().AddSystem<&Spawn3d>(In("Spawn3d", "Main", "Update")); });
+    Frames(*p);
+    const K::EntityId id = WorldOf(*p).Keys<C::Camera3d>().at(0);
+    WorldOf(*p).ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, Size(200, 100));
+    C::PerspectiveProjection projection;
+    projection.nearClipPlane = M::Plane{{0.0F, 0.0F, 1.0F}, 5.0F};
+    for (const float nearClip : {0.1F, 0.2F}) {
+        projection.nearClip = nearClip;
+        WorldOf(*p).Insert(id, C::Projection{projection});
+        Frames(*p);
+        const C::ComputedCamera& computed = *WorldOf(*p).Get<C::ComputedCamera>(id);
+        CHECK_MESSAGE((computed.valid && SameMatrix(computed.ordinaryClipFromView, M::MakePerspective(projection.verticalFov, 2.0F, nearClip, projection.farClip))),
+                      "[cm-near-plane-ordinary-written] nearClip " << nearClip);
+    }
 }
 
 // ---- The summary (CM-3, CM-5)
