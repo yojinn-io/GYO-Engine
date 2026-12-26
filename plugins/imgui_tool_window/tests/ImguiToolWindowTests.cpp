@@ -364,6 +364,28 @@ TEST_CASE("The Save answer goes on only when the save succeeded") {
     }
 }
 
+TEST_CASE("A prompt that is up speaks the language the tool changes to") {
+    auto product = Make("");
+    Guard(*product).SetUnsaved(true);
+    Guard(*product).OfferSave(true);
+    CHECK_FALSE(Guard(*product).ReplaceRequested());
+    // Each of the texts, longer than it was; two buttons may say the same.
+    PromptText text{"m", "t", "b", "b", "b"};
+    const auto drawn = [&] {
+        Guard(*product).SetText(text);
+        Frames(*product, 3);
+        CHECK(Guard(*product).Asking());
+        return observed.uiVertices;
+    };
+    std::size_t before = drawn();
+    for (std::string PromptText::* one : {&PromptText::message, &PromptText::title, &PromptText::save, &PromptText::discard, &PromptText::cancel}) {
+        text.*one += "longer";
+        const std::size_t after = drawn();
+        CHECK_MESSAGE(after > before, "[tools-window-prompt-text] a longer text was not drawn");
+        before = after;
+    }
+}
+
 TEST_CASE("Save is no answer for a tool that does not offer it") {
     CloseGuard guard;
     guard.SetUnsaved(true);

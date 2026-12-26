@@ -495,6 +495,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.fly", {}) == 2);
-    CHECK(run("level.list", {}, "bare") == 3); // no scene file
+    CHECK(run("level.list", {}, "bare") == 3); // it has no map file either, and that is not what is said
+    CHECK(said.find("names no scene file") != std::string::npos);
     CHECK(run("level.list", {}, "nowhere") == 3);
 }

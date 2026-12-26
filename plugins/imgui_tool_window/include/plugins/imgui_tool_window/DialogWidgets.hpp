@@ -9,13 +9,15 @@
 
 namespace GYO::Plugins::ImguiToolWindow {
 
-// Draws nothing while the book is not waiting. True when the operator stopped waiting this frame.
+// Draws nothing while the book is not waiting. True when the operator stopped waiting this frame. The texts are the
+// tool's when it speaks another language.
 template <class Purpose>
-bool DrawDialogWaiting(DialogBook<Purpose>& book) {
+bool DrawDialogWaiting(DialogBook<Purpose>& book, const char* waiting = "Waiting for the system dialog.",
+                       const char* stop = "Stop waiting") {
     if (!book.Waiting()) return false;
-    ImGui::TextUnformatted("Waiting for the system dialog.");
+    ImGui::TextUnformatted(waiting);
     ImGui::SameLine();
-    if (!ImGui::SmallButton("Stop waiting")) return false;
+    if (!ImGui::SmallButton(stop)) return false;
     book.StopWaiting();
     return true;
 }

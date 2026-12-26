@@ -35,14 +35,6 @@ std::string_view FolderOf(const KeptKind kind) {
     return "";
 }
 
-// The folder as the system spells it, so that a link or another case does not lead to other drafts; as given when the
-// system does not say.
-std::string OneSpelling(const std::string& folder) {
-    const auto resolved = Os::Files::ResolvedPath(folder);
-    const auto stored = Os::Files::PathAsStored(resolved ? *resolved : folder);
-    return stored ? *stored : folder;
-}
-
 // Why the text may not go into the game's file; none when the game has read it and nothing is wrong with it.
 std::optional<Phrase> Withheld(const std::string& path, const Problems& own, const Result<CheckAnswer>& answer) {
     if (HasErrorIn(own, path)) return Phrase{"save.draft_errors", {}};
@@ -57,6 +49,12 @@ std::optional<Phrase> Withheld(const std::string& path, const Problems& own, con
 }
 
 } // namespace
+
+std::string OneSpelling(const std::string& folder) {
+    const auto resolved = Os::Files::ResolvedPath(folder);
+    const auto stored = Os::Files::PathAsStored(resolved ? *resolved : folder);
+    return stored ? *stored : folder;
+}
 
 Workspace::Workspace(const std::string& userFolder, const std::string& product, const std::string& projectFolder)
     : folder_(userFolder + "/projects/" + product + "-" + Hex(Base::Fnv1a64(OneSpelling(projectFolder)))) {}

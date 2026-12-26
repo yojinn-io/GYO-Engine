@@ -28,6 +28,9 @@ enum class KeptIn : std::uint8_t {
 class Level final {
 public:
     // The draft when there is one. Unknown for a map the game does not have, or one without a scene file.
+    // walls: SolidOf the map's shape.
+    [[nodiscard]] static Result<Level> Open(std::shared_ptr<const Project> project, Workspace workspace, std::string_view map,
+                                            Solid walls);
     [[nodiscard]] static Result<Level> Open(std::shared_ptr<const Project> project, Workspace workspace, std::string_view map);
 
     [[nodiscard]] const Project& Game() const noexcept { return *project_; }
