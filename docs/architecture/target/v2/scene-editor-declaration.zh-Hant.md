@@ -1,6 +1,8 @@
 <!-- batch: v8-arch-gyo2-scene-editor -->
 # 事前宣告：場景編輯器（`v8-arch-gyo2-scene-editor`）
 
+> **已被取代**（2026-12-26）：工具整體設計定案後，改由 [tools-level-objects-declaration.zh-Hant.md](tools-level-objects-declaration.zh-Hant.md) 接手。本文的四題不用再答，留作操作研究與量測的出處。
+
 2026-12-26。作者 Opus 5.6。基底 master `7d816b702`。只寫宣告與畫面示意圖；**動工前核准**由主會話交使用者，核准前不寫程式。
 **上段**：有新的資料契約（工作檔 `gyo.scene_workspace`，第 4 節）。
 
