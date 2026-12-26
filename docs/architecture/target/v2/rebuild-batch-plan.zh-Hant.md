@@ -355,6 +355,7 @@ Engine 機制
 | **門 T4：怪物看得到門裡、走得過門**。放進正式地圖之前必做，否則房間是怪物進不來的安全屋；另要等尋路接上怪物（M3） | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 | **門的外觀**：外殼與房間的模型，要原創，不能照抄警亭（`art-gap-research.zh-Hant.md` 的 PT1、PT2）；使用者看過「門-1」之後再開 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 | **燈光接門**：房間自己的燈；相機畫的圖可以是 HDR（`SourceTargetDesc` 加格式，約 250 行）；燈光那張卡合併後才有用 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **工具第 1 步留下的 5 件**：(1) 移動出生點、替沒有場景檔的圖建一份；(2) `check` 也說「從出生點走不到」（把 `ExtractionTests` 的走法搬進遊戲程式）；(3) 寫死 `pvp_arena`、`safehouse_team` 數值的測試改成讀測試自己的場景；(4) 外面與工具都改了檔時逐個物件合併；(5) 把 `gyo_editor` 放進下載檔〔會動到：`tools/editor/`、`games/object_fps_pvp/`、`tests/object_fps_pvp/`〕 | 宣告 #636 第 12 節（2026-12-26；其餘待開卡掛在工具設計第 2、3、8 步的宣告） | `v8-arch-gyo2-tools-level-objects` 合併後：逐件判，(1) 最晚在設計第 8 步、(3) 最晚在第 2 步 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
