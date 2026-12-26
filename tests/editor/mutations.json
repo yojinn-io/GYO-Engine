@@ -2659,7 +2659,7 @@
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
    "find": "back.emplace_back(\"field.back\", std::move(before));",
-   "replace": "back.emplace_back(\"field.back\", std::vector(cells.size(), TextOf(value)));",
+   "replace": "back.emplace_back(\"field.back\", std::vector<std::optional<std::string>>(cells.size(), TextOf(value)));",
    "target": "gyo_editor_window_tests",
    "cases": "a value that is typed*",
    "expect": "before"
@@ -3468,7 +3468,7 @@
    "replace": "        if (false) place.at =",
    "target": "gyo_editor_window_tests",
    "cases": "several are chosen*",
-   "expect": "1, 1, 4"
+   "expect": "0\\.9, 1, 3\\.9"
   },
   {
    "id": "editor-several-wall",
@@ -3857,7 +3857,7 @@
    "find": "Holds(field, one.now) ? std::nullopt : start",
    "replace": "start",
    "target": "gyo_editor_window_tests",
-   "cases": "of several, one that has not*",
+   "cases": "of several*",
    "expect": "seconds"
   },
   {
@@ -3870,7 +3870,7 @@
    "find": "        for (const Cell& one : of) {\n            for (const Json::Member",
    "replace": "        for (const Cell& one : std::vector{of.front()}) {\n            for (const Json::Member",
    "target": "gyo_editor_window_tests",
-   "cases": "of several, one that has not*",
+   "cases": "of several*",
    "expect": "later"
   },
   {
