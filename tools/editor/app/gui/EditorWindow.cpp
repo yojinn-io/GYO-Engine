@@ -53,6 +53,7 @@ void EditorWindow::OpenGame(const std::string& folder) {
     notOpened_.reset();
     project_ = std::make_shared<const Project>(std::move(*project));
     workspace_.emplace(paths_.userFolder, project_->description.product, project_->folder);
+    dialogError_.reset();
     settings_.Opened(project_->folder);
     KeepSettings();
     const auto last = ReadLastView(*workspace_);
@@ -93,11 +94,12 @@ void EditorWindow::Remember() {
 
 void EditorWindow::KeepSettings() {
     if (!settingsUnread_.empty() && !settingsAside_) {
-        if (const auto aside = SetSettingsAside(paths_.userFolder); !aside) {
+        auto aside = SetSettingsAside(paths_.userFolder);
+        if (!aside) {
             settingsError_ = Base::Describe(aside.error());
             return;
         }
-        settingsAside_ = true;
+        settingsAside_ = std::move(*aside);
     }
     const auto kept = WriteSettings(paths_.userFolder, settings_);
     settingsError_ = kept ? settingsUnread_ : Base::Describe(kept.error());
@@ -111,6 +113,7 @@ void EditorWindow::Speak(const Language language) {
 void EditorWindow::AskFolder(Frame& frame) {
     W::ShowFileDialog request;
     request.kind = W::FileDialogKind::OpenFolder;
+    dialogError_.reset();
     frame.dialogs.Send(dialogs_.Ask(frame.tags, Purpose::GameFolder, std::move(request)));
 }
 
@@ -174,7 +177,7 @@ void EditorWindow::DrawStart(const gui::Speech& speech, Frame& frame) {
     if (ImGui::Button(speech("start.choose").c_str())) AskFolder(frame);
     static_cast<void>(TW::DrawDialogWaiting(dialogs_, speech("start.waiting").c_str(), speech("start.stop").c_str()));
     if (dialogError_) gui::ColoredWrapped(color::kError, speech("start.dialog_failed", {{"why", *dialogError_}}));
-    if (!settingsError_.empty()) gui::ColoredWrapped(color::kWarning, speech("window.settings", {{"why", settingsError_}}));
+    if (!settingsError_.empty()) gui::ColoredWrapped(color::kWarning, SettingsTrouble(speech));
     if (!settings_.recent.empty()) {
         ImGui::Separator();
         gui::Colored(color::kMuted, speech("start.recent"));
@@ -210,12 +213,17 @@ void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
         gui::Colored(color::kWarning, speech(inShort));
         ImGui::SetItemTooltip("%s", all.c_str());
     };
-    if (!settingsError_.empty()) trouble("window.settings_short", speech("window.settings", {{"why", settingsError_}}));
+    if (!settingsError_.empty()) trouble("window.settings_short", SettingsTrouble(speech));
     if (dialogError_) trouble("window.dialog_short", speech("start.dialog_failed", {{"why", *dialogError_}}));
     if (dialogs_.Waiting()) ImGui::SameLine(0, 18);
     static_cast<void>(TW::DrawDialogWaiting(dialogs_, speech("start.waiting").c_str(), speech("start.stop").c_str()));
     DrawState(speech);
     ImGui::EndChild();
+}
+
+std::string EditorWindow::SettingsTrouble(const gui::Speech& speech) const {
+    const std::string trouble = speech("window.settings", {{"why", settingsError_}});
+    return settingsAside_ ? trouble + "\n" + speech("window.settings_aside", {{"file", *settingsAside_}}) : trouble;
 }
 
 void EditorWindow::DrawState(const gui::Speech& speech) {
@@ -229,7 +237,9 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const level::KeptIn kept = map_ ? map_->Document().WhereKept() : level::KeptIn::File;
     const std::string where = !map_ ? std::string() : speech(kept == level::KeptIn::File ? "save.done" : kept == level::KeptIn::Draft ? "window.draft" : "window.unsaved");
     const float width = ImGui::CalcTextSize(problems.c_str()).x + kApart + ImGui::CalcTextSize(where.c_str()).x;
-    ImGui::SameLine(ImGui::GetWindowWidth() - width - ImGui::GetStyle().WindowPadding.x);
+    // At the right, or after what is said at the left when that reaches so far.
+    ImGui::SameLine(0, kApart);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - width - ImGui::GetStyle().WindowPadding.x));
     gui::Colored(count == 0 ? color::kGreen : severe(project_->problems) || (map_ && severe(map_->Wrong())) ? color::kError : color::kWarning, problems);
     if (!project_->problems.empty() && ImGui::BeginItemTooltip()) {
         ImGui::Dummy({kTooltipWidth, 0});

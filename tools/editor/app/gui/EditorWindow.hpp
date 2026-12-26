@@ -79,6 +79,7 @@ private:
     void DrawStart(const gui::Speech& speech, Frame& frame);
     void DrawBar(const gui::Speech& speech, Frame& frame);
     void DrawState(const gui::Speech& speech);
+    [[nodiscard]] std::string SettingsTrouble(const gui::Speech& speech) const;
     void DrawProjectProblems(const gui::Speech& speech) const;
     void DrawGameMenu(const gui::Speech& speech, Frame& frame);
     void DrawLanguages();
@@ -90,7 +91,7 @@ private:
     Settings settings_;
     std::string settingsError_;
     std::string settingsUnread_; // why; said until the window closes
-    bool settingsAside_ = false;
+    std::optional<std::string> settingsAside_; // where they are kept
     GYO::Plugins::ImguiToolWindow::DialogBook<Purpose> dialogs_;
     std::optional<std::string> dialogError_;
 

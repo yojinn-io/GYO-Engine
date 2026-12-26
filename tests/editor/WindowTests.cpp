@@ -416,6 +416,8 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     std::string scene = kScene;
     scene.replace(scene.find("\"slots\": 12"), 11, "\"slots\": 99");
     const std::string last = "{\"id\": 804,";
+    scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    )");
     scene.insert(scene.find(last), R"({"id": 201, "set": "pickups", "data": {"at": [9.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 0}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
@@ -431,6 +433,16 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     user.Settle();
     CHECK(Says("何秒後"));
     CHECK(Says("0 より大きくしてください"));
+    // A value is beside its label, and under one that is too long for that.
+    user.Map().Choose(1);
+    user.Settle();
+    const auto apart = [&](const std::string_view label, const std::string_view value) {
+        const std::size_t from = said.find(label);
+        REQUIRE(from != std::string::npos);
+        return std::string_view(said).substr(from, said.find(value, from) - from).find('\n') != std::string_view::npos;
+    };
+    CHECK_FALSE(apart("厚さ", "0.1"));
+    CHECK(apart("最初から開いている", "いいえ"));
     user.Map().Choose(990);
     user.Settle();
     CHECK(Says("説明ファイルにない種類です"));
@@ -477,6 +489,9 @@ TEST_CASE("the answer to the folder's window opens a game, or is said wherever t
     CHECK(Says("フォルダーを選ぶ窓が開いています"));
     answer(2, W::FileDialogOutcome::Failed, {});
     CHECK(Says("フォルダーを選ぶ窓を開けません"));
+    user.Window().OpenGame(ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(Says("フォルダーを選ぶ窓を開けません"));
     // Another way of the system's may still answer.
     answer(2, W::FileDialogOutcome::Chosen, Utf8(root / "user"));
     CHECK(Says("ゲームの説明ファイルがありません"));
@@ -492,6 +507,9 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
         user.Window().Speak(Language::English);
         user.Settle();
         CHECK(Says("Trouble with this computer's settings"));
+        user.Window().OpenGame(Utf8(root / "user"));
+        user.Settle();
+        CHECK(Says("settings.unread.json"));
     }
     CHECK(ReadFile(root / "user/settings.unread.json") == newer);
     CHECK(User(root).Window().Spoken() == Language::English);
@@ -587,6 +605,20 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
     }
     CHECK(User(root).Window().Spoken() == Language::English);
+}
+
+TEST_CASE("a map that was read but not seen is seen whole the next time") {
+    const auto root = MakeTown("window-unseen");
+    {
+        User user(root, ProjectFolder(root));
+        user.Frames(1);
+        user.Window().OpenGame(Utf8(root / "user"));
+        user.Settle();
+        CHECK(user.Map().Document().Map().id == "town");
+    }
+    User user(root);
+    user.Settle();
+    CHECK(user.Map().View().eye.y > 4);
 }
 
 TEST_CASE("the next time the last game opens, its map seen from where it was") {

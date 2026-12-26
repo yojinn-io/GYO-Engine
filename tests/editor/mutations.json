@@ -2455,6 +2455,45 @@
    "target": "gyo_editor_window_tests",
    "cases": "a name is over*",
    "expect": "宝箱 803"
+  },
+  {
+   "id": "editor-field-over-label",
+   "what": "a value is drawn over a label that is too long",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "    else ImGui::SetCursorPosX(at);",
+   "replace": "    else ImGui::SameLine(at);",
+   "target": "gyo_editor_window_tests",
+   "cases": "the properties show*",
+   "expect": "最初から開いている"
+  },
+  {
+   "id": "editor-view-unseen",
+   "what": "where a map that was not seen would be looked at from is kept",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (lookAtAll_) return false;",
+   "replace": "if (lookAtAll_ && viewSize_.x < 0) return false;",
+   "target": "gyo_editor_window_tests",
+   "cases": "a map that was read*",
+   "expect": "eye\\.y > 4"
+  },
+  {
+   "id": "editor-window-dialog-stays",
+   "what": "a folder's window that failed is said after a game was opened",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    dialogError_.reset();\n    settings_.Opened",
+   "replace": "    settings_.Opened",
+   "target": "gyo_editor_window_tests",
+   "cases": "the answer to the folder*",
+   "expect": "開けません"
   }
  ]
 }

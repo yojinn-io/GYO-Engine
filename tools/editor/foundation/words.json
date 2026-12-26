@@ -55,6 +55,7 @@
     {"word": "window.draft", "ja": "下書き（このパソコンだけ）", "en": "Draft (on this computer only)"},
     {"word": "window.unsaved", "ja": "まだ保存していません", "en": "Not saved yet"},
     {"word": "window.settings_short", "ja": "このパソコンの設定に問題があります", "en": "Trouble with this computer's settings"},
+    {"word": "window.settings_aside", "ja": "前の設定は {file} に残しました", "en": "What was there is kept in {file}"},
     {"word": "window.dialog_short", "ja": "フォルダーを選ぶ窓を開けません", "en": "The folder window does not open"},
     {"word": "window.settings", "ja": "このパソコンの設定を読み書きできません：{why}", "en": "The settings of this computer cannot be read or written: {why}"}
   ]

@@ -68,10 +68,14 @@ Result<Settings> ReadSettings(const std::string& userFolder) {
     return settings;
 }
 
-Result<void> SetSettingsAside(const std::string& userFolder) {
+Result<std::string> SetSettingsAside(const std::string& userFolder) {
     const auto text = ReadTextIfPresent(SettingsPath(userFolder));
     if (!text) return Base::Err(text.error());
-    return *text ? WriteTextReplacing(userFolder + "/settings.unread.json", **text) : Result<void>{};
+    std::string aside = userFolder + "/settings.unread.json";
+    if (*text) {
+        if (auto kept = WriteTextReplacing(aside, **text); !kept) return Base::Err(std::move(kept).error());
+    }
+    return aside;
 }
 
 Result<void> WriteSettings(const std::string& userFolder, const Settings& settings) {
