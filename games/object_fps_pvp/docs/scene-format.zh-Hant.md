@@ -48,6 +48,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 撤離點（`extracts`）從 601 起（撤離與回程宣告）。
   - 寶箱（`chests`）從 801 起（寶箱與戰利品表宣告；701 起留給怪物）。
   - 之後由工具負責分配。
+- **`last_ids`**：檔案頂層的選填成員，例 `"last_ids": { "chests": 809 }`：這一種曾經用到幾號。只有刪掉的正好是這一種最大的號時才寫，否則看現有的物件就知道。寫檔的人（工具或手寫）分配新號時要跳過它。Game 不讀它，也不進 `sceneDigest`（[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 8.5 節）。
 
 ## 4. 比對（兩端是否讀同一份）
 
