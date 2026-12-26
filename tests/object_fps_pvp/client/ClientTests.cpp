@@ -33,9 +33,11 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "engine/asset/AssetStore.hpp"
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/Clip.hpp"
@@ -46,6 +48,8 @@
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
+#include "engine/image/Ktx2Loader.hpp"
+#include "engine/image/PngLoader.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/net/NetService.hpp"
@@ -75,6 +79,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -122,6 +127,8 @@ std::function<PC::ClientContent::Loaded()> setupLoad;
 std::function<void(PC::PresentationContent&)> setupPresentation;
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
+// What a test adds to the Product after the game's own configure (none: nothing).
+std::function<void(O::ProductSetup&)> setupConfigure;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -453,6 +460,7 @@ struct Setup final {
             REQUIRE(static_cast<bool>(mixer));
             setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
             PC::ConfigureClient(setup);
+            if (setupConfigure) setupConfigure(setup);
         };
         WA::AssetOptions assets;
         assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
@@ -2534,10 +2542,10 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 }
 
 // The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
-// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+// and the shipped sounds' folder, the interface's files, the skies, the controls and the content's index.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
-    for (const char* sub : {"audio", "ui", "controls"}) {
+    for (const char* sub : {"audio", "ui", "skies", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
@@ -6055,6 +6063,10 @@ struct LogNotes {
     [[nodiscard]] std::string Last() const {
         const std::lock_guard lock(mutex);
         return lines.empty() ? std::string() : lines.back();
+    }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
     }
 };
 // The pages' lines ("items: ...").
@@ -10345,14 +10357,38 @@ struct TestCutsceneOptions final {
     std::optional<std::string> timeline = std::nullopt;
 };
 
-// A content root of the test's own, the shipped one with kTestCutscene in its catalog, the Client's assets read from it
-// while this lives; and the shipped content with the safehouse's gate naming it.
-struct TestCutscene final {
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
     TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.
+struct TestCutscene final : TestContentRoot {
     std::shared_ptr<const PW::GameContent> game;
     explicit TestCutscene(const TestCutsceneOptions& options = {}) {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        std::filesystem::copy(shipped, root.path, std::filesystem::copy_options::recursive);
         Catalog(R"({"id": ")" + std::string(kTestCutscene) + R"(", "type": "timeline", "path": "timelines/test_cutscene.json"})");
         Write("timelines/test_cutscene.json", options.timeline.value_or(TestCutsceneText()));
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
@@ -10369,24 +10405,6 @@ struct TestCutscene final {
         copy->scenes[SafehouseArena()] = std::move(*read);
         copy->rules.teamRules[Survival()].layer.tables.departure.together = options.together;
         game = std::move(copy);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestCutscene() { setupContentRoot.reset(); }
-    TestCutscene(const TestCutscene&) = delete;
-    TestCutscene& operator=(const TestCutscene&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
     }
 };
 
@@ -14988,4 +15006,302 @@ TEST_CASE("client: inventory: a split's count box shows the count alone: no numb
     }
     CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
                       << counts[0] << ", " << counts[1] << ", " << counts[2]);
+}
+
+// The sky (pvp-map-sky declaration 6.1): the arena the game plays names one, skies/skies.json says what it looks like.
+namespace {
+
+namespace IM = GYO::Engine::Image;
+
+// An image that finishes loading once it is let go: a sky slower than everything else the game loads.
+std::shared_ptr<std::latch> heldImage;
+struct HeldImageLoader final {
+    using Output = IM::ImageData;
+    using Settings = IM::PngSettings;
+    using Code = IM::PngLoaderCode;
+    static constexpr std::string_view kTypeName = "image";
+    static constexpr std::array<std::string_view, 1> kFormats{"held"};
+    static constexpr std::size_t kDefaultMaxBytes = 1024;
+    [[nodiscard]] GYO::Engine::Base::Result<Settings, GYO::Engine::Asset::LoaderFailure<Code>> ParseSettings(std::optional<std::string_view>) const {
+        return Settings{};
+    }
+    [[nodiscard]] GYO::Engine::Base::Result<IM::ImageData, GYO::Engine::Asset::LoaderFailure<Code>> Load(std::span<const std::byte>, const Settings&,
+                                                                                                       GYO::Engine::Asset::LoadContext&) const {
+        heldImage->wait();
+        return IM::ImageData(1, 1, IM::ColorSpace::Srgb, std::vector<std::uint8_t>(4, 255));
+    }
+};
+
+// The skies of the test's own: "first" and "second", each a cube of one texel a face (KTX 2.0, as the sky's processor
+// writes), "unread" (a file no loader reads, as a sky's recipe is before it is processed) and "held" (HeldImageLoader).
+struct TestSkies final : TestContentRoot {
+    TestSkies() {
+        const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
+                                 IM::ImageShape::Cube);
+        const std::vector<std::byte> bytes = IM::WriteKtx2(cube);
+        const std::string file(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
+                 {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
+            Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
+            Write(path, text);
+        }
+        setupPresentation = [](PC::PresentationContent& presentation) {
+            presentation.skies.skies = {{"first", "test.sky.first", 250.0F, 90.0F},
+                                        {"second", "test.sky.second", std::nullopt, 0.0F},
+                                        {"unread", "test.sky.unread", std::nullopt, 0.0F},
+                                        {"held", "test.sky.held", std::nullopt, 0.0F}};
+        };
+    }
+    ~TestSkies() { setupPresentation = nullptr; }
+};
+
+// The Setups made while it lives can read "held", which waits until LetGo (at the latest when this goes).
+struct HeldImage final {
+    HeldImage() {
+        heldImage = std::make_shared<std::latch>(1);
+        setupConfigure = [](O::ProductSetup& setup) {
+            const auto* registry = setup.Buffer().Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+            REQUIRE(registry != nullptr);
+            REQUIRE(registry->Register<HeldImageLoader>().has_value());
+        };
+    }
+    ~HeldImage() {
+        setupConfigure = nullptr;
+        LetGo();
+    }
+    void LetGo() {
+        if (!heldImage->try_wait()) heldImage->count_down();
+    }
+    HeldImage(const HeldImage&) = delete;
+    HeldImage& operator=(const HeldImage&) = delete;
+};
+
+// The shipped content with these arenas (by id) under these skies, the others under none.
+std::shared_ptr<const PW::GameContent> UnderSkies(const std::map<std::string, std::string>& skies) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ArenaContent& arena : content->arenas) arena.sky.reset();
+    for (const auto& [arena, sky] : skies) {
+        const auto index = content->FindArena(arena);
+        REQUIRE(index.has_value());
+        content->arenas[*index].sky = sky;
+    }
+    return content;
+}
+
+// The arena a Setup plays when it is told no other.
+std::shared_ptr<const PW::GameContent> TrainingUnder(const std::string& sky) { return UnderSkies({{"pvp_training_v1", sky}}); }
+
+std::unique_ptr<Setup> SkyGame(std::shared_ptr<const PW::GameContent> content) {
+    return std::make_unique<Setup>(1, 4, 0, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+}
+
+// The world camera: of the cameras at the own player's eye, the one that draws first (0: none yet).
+K::EntityId WorldCamera(K::World& world) {
+    for (const K::EntityId id : EyeCameras(world)) {
+        if (world.Get<GYO::Engine::Camera::Camera>(id)->order == 0) return id;
+    }
+    return 0;
+}
+
+// The departure's cutscene's camera, before it plays too (Bound finds it only then): the one with a letterbox (0: none).
+K::EntityId CutsceneCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Letterbox>(id) != nullptr) return id;
+    }
+    return 0;
+}
+
+std::vector<K::EntityId> WithSkybox(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::Skybox>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+// The asset a camera's sky shows (empty: it has no sky, or one without a picture).
+std::string SkyOn(K::World& world, const K::EntityId camera) {
+    const auto* sky = camera != 0 ? world.Get<R::Skybox>(camera) : nullptr;
+    const auto* image = sky != nullptr ? std::get_if<GYO::Engine::Asset::Handle<IM::ImageData>>(&sky->image) : nullptr;
+    return image != nullptr ? image->Id().Text() : std::string();
+}
+
+GYO::Engine::Asset::AssetState SkyState(Setup& setup, const std::string& id) {
+    const auto handle = setup.Client().Resource<WA::AssetRequests>()->Load<IM::ImageData>(GYO::Engine::Asset::AssetId(id));
+    setup.Frames(2);
+    return setup.Client().Resource<WA::AssetView>()->State(handle);
+}
+
+bool ClearsTo(K::World& world, const K::EntityId camera, const R::Color8 color) {
+    const auto* clear = world.Get<R::ClearColorConfig>(camera);
+    return clear != nullptr && clear->mode == R::ClearColorConfig::Mode::Custom && clear->color == color;
+}
+
+// The world's clear colour before the loading screen covers it, and after.
+constexpr R::Color8 kCoveredBlack{0, 0, 0, 255};
+constexpr R::Color8 kNoSkyColor{120, 150, 180, 255};
+
+} // namespace
+
+TEST_CASE("client: sky: the arena's sky is on the world camera and the cutscene's, never the weapon's or the HUD's, its picture once the loading screen covers the game") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("first"));
+    K::EntityId camera = 0;
+    int before = 0;
+    const bool revealed = FramesUntil(*setup, [&] {
+        camera = WorldCamera(setup->Client());
+        if (camera == 0) return false;
+        if (!ClearsTo(setup->Client(), camera, kCoveredBlack)) return true;
+        ++before;
+        REQUIRE_MESSAGE(setup->Client().Get<R::Skybox>(camera) != nullptr, "[pvp-sky-covered]");
+        CHECK_MESSAGE(SkyOn(setup->Client(), camera).empty(), "[pvp-sky-covered] no picture before the loading screen covers the game");
+        return false;
+    }, 4000);
+    REQUIRE_MESSAGE((revealed && before > 0), "[pvp-sky-covered] frames before it was covered: " << before);
+    setup->Shown();
+    K::World& world = setup->Client();
+    camera = WorldCamera(world);
+    const K::EntityId cutscene = CutsceneCamera(world);
+    REQUIRE(cutscene != 0);
+    std::vector<K::EntityId> expected{camera, cutscene};
+    std::ranges::sort(expected);
+    std::vector<K::EntityId> with = WithSkybox(world);
+    std::ranges::sort(with);
+    CHECK_MESSAGE(with == expected, "[pvp-sky-cameras] only the cameras that draw the world: " << with.size());
+    for (const K::EntityId id : expected) {
+        CAPTURE(id);
+        const auto* sky = world.Get<R::Skybox>(id);
+        REQUIRE_MESSAGE(sky != nullptr, "[pvp-sky-cameras]");
+        CHECK_MESSAGE(SkyOn(world, id) == "test.sky.first", "[pvp-sky-shown] " << SkyOn(world, id));
+        CHECK_MESSAGE(sky->brightness == 250.0F, "[pvp-sky-brightness] " << sky->brightness);
+        // A quarter turn about +Y takes +Z to +X.
+        const GYO::Engine::Math::Vec3 turned = GYO::Engine::Math::Rotate(sky->rotation, {0, 0, 1});
+        CHECK_MESSAGE(GYO::Engine::Math::Length(turned - GYO::Engine::Math::Vec3{1, 0, 0}) < 1e-5F, "[pvp-sky-rotation] " << turned.x << ", " << turned.z);
+    }
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.first") == GYO::Engine::Asset::AssetState::Loaded, "[pvp-sky-loads] the game reads a processed sky");
+}
+
+TEST_CASE("client: sky: a sky that does not write its brightness has render's; an arena that names none, or one that is not there, shows the clear colour") {
+    const TestSkies skies;
+    {
+        const auto setup = SkyGame(TrainingUnder("second"));
+        setup->Shown();
+        const auto* sky = setup->Client().Get<R::Skybox>(WorldCamera(setup->Client()));
+        REQUIRE(sky != nullptr);
+        CHECK_MESSAGE(sky->brightness == R::kDefaultEnvironmentLuminance, "[pvp-sky-default-brightness] " << sky->brightness);
+    }
+    for (const bool named : {false, true}) {
+        CAPTURE(named);
+        const auto setup = SkyGame(named ? TrainingUnder("no_such_sky") : UnderSkies({}));
+        setup->Shown();
+        CHECK_MESSAGE(WithSkybox(setup->Client()).empty(), "[pvp-sky-none]");
+        CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-none] the clear colour");
+    }
+}
+
+TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, over the clear colour, and it is told once") {
+    const TestSkies skies;
+    LogNotes notes("the sky ");
+    const auto setup = SkyGame(TrainingUnder("unread"));
+    setup->Shown();
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.unread") == GYO::Engine::Asset::AssetState::Failed, "[pvp-sky-failed]");
+    CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-failed] the clear colour under it");
+    setup->Frames(10);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-sky-failed-told] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with("test.sky.unread did not load ("), "[pvp-sky-failed-told] " << notes.Last());
+}
+
+TEST_CASE("client: sky: the loading screen waits for the sky") {
+    const TestSkies skies;
+    std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
+    HeldImage held;
+    setup = SkyGame(TrainingUnder("held"));
+    setup->Loaded();
+    const auto reading = [&] {
+        const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
+        REQUIRE(store != nullptr);
+        return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
+    };
+    const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
+    // More frames than the game takes to show once its assets are there, as the end of the case checks.
+    constexpr int kFrames = 60;
+    CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
+    held.LetGo();
+    REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
+    CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
+}
+
+TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to one, and one to none") {
+    const TestSkies skies;
+    for (const bool toSky : {true, false}) {
+        CAPTURE(toSky);
+        TempDirectory directory;
+        REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
+                    UnderSkies({{toSky ? "kiriyu_extraction_250m" : "safehouse_team", "first"}}));
+        SoloSafehouse(setup);
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "" : "test.sky.first"), "[pvp-sky-leg] in the safehouse");
+        static_cast<void>(IntoRaid(setup));
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "test.sky.first" : ""), "[pvp-sky-leg] in the raid");
+        CHECK_MESSAGE(WithSkybox(setup.Client()).size() == (toSky ? 2U : 0U), "[pvp-sky-leg] nothing left of the leg before");
+    }
+}
+
+TEST_CASE("client: sky: without skies.json the presentation reads, told once; a file there that is wrong is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "skies" / "skies.json");
+    std::string error;
+    const auto without = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(without.has_value(), "[pvp-sky-file-absent] " << error);
+    CHECK(without->skies.skies.empty());
+    REQUIRE_MESSAGE(without->leftOut.size() == 1, "[pvp-sky-file-absent]");
+    CHECK_MESSAGE(without->leftOut.front() == folder.root.string() + "/skies/skies.json is not there (the skies are left out)",
+                  "[pvp-sky-file-absent] " << without->leftOut.front());
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a", "image": "a"}]})");
+    const auto with = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(with.has_value(), error);
+    CHECK_MESSAGE((with->skies.skies.size() == 1 && with->leftOut.empty()), "[pvp-sky-file-read]");
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a"}]})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[pvp-sky-file-wrong]");
+    CHECK_MESSAGE(error.find("skies/skies.json") != std::string::npos, "[pvp-sky-file-wrong] " << error);
+}
+
+// Both ways to lose the sky look like an arena that has none: an arena that names none, and an image the catalog does not
+// have. The arenas without a floor of their own to look at (the sky would show under the feet) and the trial map have none.
+TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its image is the catalog's; the arenas that draw no floor name none") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const PW::GameContent& content = *ShippedContent();
+    CHECK_MESSAGE(object_fps_pvp::present::SkyProblems(content.arenas, presentation->skies).empty(), "[pvp-sky-shipped]");
+    for (const char* id : {"kiriyu_extraction_250m", "kiriyu_incident_250m", "kiriyu_town_graybox"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        CAPTURE(sky.id);
+        const GYO::Engine::Asset::CatalogEntry* image = nullptr;
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == sky.image) image = &entry;
+            }
+        }
+        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << sky.image);
+        CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
+        CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
+    }
+    for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "safehouse_team"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
 }

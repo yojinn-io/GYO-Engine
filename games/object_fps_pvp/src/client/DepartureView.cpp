@@ -106,9 +106,10 @@ K::SystemResult ClosePages(K::Res<DeparturePhase> phase, K::ResMut<GamePageReque
     return {};
 }
 
-// The cutscene's camera, off until a cutscene plays: the world camera's projection and clear colour, letterboxed by the
+// The cutscene's camera, off until a cutscene plays: the world camera's projection, clear colour and sky, letterboxed by the
 // timeline (camera.letterbox), seeing no layer until the game shows (RenderLayers 0, as the other cameras).
-void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R::ClearColorConfig& clear) {
+void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R::ClearColorConfig& clear,
+                       const std::optional<R::Skybox>& sky) {
     const T::Transform at{};
     world.Insert(kCutsceneCamera, at);
     world.Insert(kCutsceneCamera, T::GlobalTransform{T::ToMatrix(at)});
@@ -122,6 +123,7 @@ void PutCutsceneCamera(K::World& world, const C::Projection& projection, const R
     world.Insert(kCutsceneCamera, C::ComputedCamera{});
     world.Insert(kCutsceneCamera, C::CameraView{});
     world.Insert(kCutsceneCamera, clear);
+    if (sky) world.Insert(kCutsceneCamera, *sky);
     world.Insert(kCutsceneCamera, C::Letterbox{});
     // Around the letterboxed picture the window has the first camera's clear colour as it is, and the picture has its own
     // through the brightness (SettingsInForce.hpp). So a camera of the world's kind goes first, over the whole window: it
@@ -289,7 +291,7 @@ void PrepareDepartureView(K::World& world, DepartureViewSetup setup) {
     CutsceneAssets assets;
     const WA::AssetRequests& requests = *world.Resource<WA::AssetRequests>();
     for (const std::string& id : setup.timelines) assets.timelines.emplace(id, requests.Load<TL::Timeline>(A::AssetId(id)));
-    PutCutsceneCamera(world, setup.projection, setup.clear);
+    PutCutsceneCamera(world, setup.projection, setup.clear, setup.sky);
     // The cutscene's player, its camera bound from the start; BeginCutscene binds the gate and gives it the timeline.
     WTL::TimelineBindings bindings;
     bindings.Set(std::string(kCutsceneCameraBinding), kCutsceneCamera);

@@ -106,7 +106,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "[lt-digest-none] no HP of its own, or none left");
 }
 
-TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id or scene") {
+TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id, scene or sky") {
     const auto& content = *ShippedContent();
     const std::uint64_t base = PW::ArenaDigest(content.arenas[0]);
     const auto changed = [&](const auto& change) {
@@ -128,6 +128,8 @@ TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds
     // Its id is compared on its own; its scene's content is (the scene's own comparison).
     CHECK(changed([](auto& a) { a.id += "_other"; }) == base);
     CHECK(changed([](auto& a) { a.scene = "scenes/other.json"; }) == base);
+    // Its sky is the picture's: another one is still the same arena to play on.
+    CHECK_MESSAGE(changed([](auto& a) { a.sky = "other"; }) == base, "[pvp-sky-digest]");
 }
 
 TEST_CASE("world: a Client whose arena has another spawn than the Match's, with the same id and walls, is a content mismatch (arena data)") {

@@ -32,6 +32,9 @@ struct ArenaContent final {
     std::string map;
     // The scene file, relative to the content root (scene; absent: the arena is not furnished).
     std::optional<std::string> scene;
+    // The sky it stands under, by its id in skies/skies.json (sky; absent: none). The picture's alone: the Client looks
+    // it up (present/Skies.hpp), the Match carries it unread, and the digest leaves it out.
+    std::optional<std::string> sky;
     std::vector<SpawnPoint> spawns;
     // The floor plane's height (floor; absent: the map's own ground holds the bodies).
     std::optional<float> floor;
@@ -46,8 +49,8 @@ inline constexpr std::size_t kMinimumSpawns = 2;
 inline constexpr std::size_t kMaximumSpawns = 64;
 
 // Reads an arena file. nullopt with error when a member is missing or of the wrong kind, the version is not 5, the id
-// is not 1 to 64 characters, a size is not finite and positive, the map is empty, the scene is not a path inside the
-// content, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below the
+// is not 1 to 64 characters, a size is not finite and positive, the map or the sky is empty, the scene is not a path
+// inside the content, the kill height is not finite or not below the floor, there are not 2 to 64 spawns, or a spawn is below the
 // floor, not above the kill height or outside [0, width] x [0, depth]. Whether a spawn leaves room for the character's
 // radius to the bounds is LoadGameContent's to say (it has the character); whether it is free of the walls and of the
 // other spawns needs the geometry: the World checks it when it builds the arena.
