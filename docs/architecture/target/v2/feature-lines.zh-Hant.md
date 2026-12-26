@@ -418,24 +418,20 @@
 ```text
 門（portal）線
 ├─ 已合併
-│  └─ （無；研究 #429 還沒合併）
+│  └─ 研究與 T0、T1 的宣告 #429（2026-12-26）
 ├─ 進行中
-│  └─ 研究 #429｜室內比外面大的門：三種放法比較、各面歸屬、T0～T5 分批（draft；Q1～Q5 已定 A）
+│  └─ T0 渲染機制（`v8-arch-gyo2-portal-render`：斜裁切近平面、材質引用相機畫的圖；Engine）
 ├─ 排隊
-│  └─ （無；使用者 12-04「單純研究卡，我還不確定如何用」）
-└─ 更後面（開不開、何時開等使用者）
-   ├─ T0 渲染機制（斜裁切近平面、材質引用 render target、HDR render target；Engine）→〈機制層總覽〉
-   ├─ T1 最小可行版（新 Engine Module portal；固定外殼、看得到兩側、走得過、子彈過得去）
+│  └─ T1 最小可行版：`v8-arch-gyo2-portal-modules` → `v8-product-pvp-portal-walk` → `v8-product-pvp-portal-view`（固定外殼、看得到兩側、走得過、子彈過得去；放在另開的試驗場）
+└─ 更後面（觸發見批次表〈後續小事〉）
    ├─ T2 外殼瞬移
    ├─ T3 分身與 clip plane（補穿門缺半身）
-   └─ T4 怪物穿門
+   ├─ T4 怪物穿門（放進正式地圖前必做）
+   └─ 門的外觀、燈光接門
 ```
 
 依據：
-- #429 OPEN、draft（gh）；`research/portals-research.zh-Hant.md` 不在 `origin/gyo2`（`git ls-tree` 沒有）。
-- HANDOFF：`-portals-research-held`、`-portals-q1-q5`（「#429 本身合不合併，也等使用者說」）。
-- **衝突（說法）**：批次表〈機制層總覽〉第 59 行寫「研究 #429」與 Q1～Q5 已定，沒寫 #429 仍是未合併的 draft；git 上研究文件不在 gyo2。
-- 分批名稱：`-portals-q1-q5`「研究第 11 節的分批（T0 → T1 → T2、T3 → T4）」；#429 PR 說明寫「分批 T0〜T5」。**未確認** T5 的內容（研究文件只在 PR 分支，沒有讀）。
+- `portal-declaration.zh-Hant.md`、`research/portals-research.zh-Hant.md`（#429）；HANDOFF `v8-arch-gyo2-portal-approved`、`-portals-q1-q5`。
 
 ---
 

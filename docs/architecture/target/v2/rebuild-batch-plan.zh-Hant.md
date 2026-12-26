@@ -56,7 +56,7 @@ Engine 機制
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 高度圖，第 2 輪之後、第 3 輪之前（`v8-research-genre-feature-gap-q1-q3`）；光合併後先試作外觀；轉換歸工具，格式與碰撞歸 Engine，材質與移動歸遊戲（宣告時確認）
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
 ├─ gyo.ui 框的繪製：9-slice、邊框、圓角已完成（#632，2026-12-26）；陰影與漸層未排，見〈後續小事〉
-└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；12-26 使用者說可以實作（`v8-research-portals-implement`）；研究卡先跟上 master，寫 T0、T1 的宣告
+└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`、`portal_view`（研究與宣告 #429 已合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；12-26 使用者核准動工（`v8-arch-gyo2-portal-approved`），HDR render target 移到燈光那張卡；正在做 T0（`v8-arch-gyo2-portal-render`）
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -350,6 +350,11 @@ Engine 機制
 | **選單畫面的 16 條自動突變補判定**：`ModelDraw.cpp` 的 `FromSimilarity` 10 條、`ScreenFigures.cpp` 3 條、`RoomScreen.cpp`、`LobbyScreen.cpp`、`ResumeScreen.cpp` 各 1 條 | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 改到 `FromSimilarity` 或那幾行時 |
 | **每張地圖自己的圖與日文名稱、標題與背景的圖**：現在是色塊。有日文名稱後，`pvp-picked-map-no-place`、`pvp-map-id-shown` 兩條突變的測試要跟著改 | #633 核准頁（`v8-product-pvp-lobby-screens`，2026-12-26） | 使用者提供圖或名稱時 |
 | **工具設計附錄 D 的 13 項，遊戲還沒有的數值**：例如怪物的名字、補血物品、一個怪物點出幾隻與機率；要不要做由各自的卡決定，錢、補血、遠距減傷問使用者 | 工具設計 #635（`v8-arch-gyo2-tools-design`，2026-12-26） | 工具第 2 步（資料）寫宣告時 |
+| **門 T2：箱子瞬移到別的地方**，門外的景色跟著換〔會動到：`portal`、遊戲的外殼〕 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **門 T3：補穿門時少掉的半截身體**（別人穿門時約 0.3 秒；倒在門口的屍體會一直少一截）〔會動到：`PoseCharacters`、角色的裁切面〕 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **門 T4：怪物看得到門裡、走得過門**。放進正式地圖之前必做，否則房間是怪物進不來的安全屋；另要等尋路接上怪物（M3） | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **門的外觀**：外殼與房間的模型，要原創，不能照抄警亭（`art-gap-research.zh-Hant.md` 的 PT1、PT2）；使用者看過「門-1」之後再開 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **燈光接門**：房間自己的燈；相機畫的圖可以是 HDR（`SourceTargetDesc` 加格式，約 250 行）；燈光那張卡合併後才有用 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
