@@ -23,6 +23,7 @@
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
 #include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
@@ -217,6 +218,37 @@ TEST_CASE("After a failed dialog nothing waits, and a fallback dialog's answer s
     CHECK(book.Take(Result(again.tag, W::FileDialogOutcome::Failed)));
     CHECK(book.Take(Result(again.tag, W::FileDialogOutcome::Failed)));
     CHECK_FALSE(book.Take(Result(again.tag, W::FileDialogOutcome::Chosen, "late.wav")));
+}
+
+TEST_CASE("A tool waits for its dialog until the operator stops it") {
+    ImGuiContext* before = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {900, 600};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    DialogTags tags;
+    DialogBook<Purpose> book;
+    static_cast<void>(book.Ask(tags, Purpose::Open, {}));
+    const auto stopped = [&](const bool pressed) {
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, pressed);
+        ImGui::NewFrame();
+        ImGui::Begin("tool");
+        const bool stop = DrawDialogWaiting(book, "w", "s");
+        const ImVec2 button = ImGui::GetItemRectMin();
+        ImGui::End();
+        ImGui::EndFrame();
+        io.AddMousePosEvent(button.x + 2, button.y + 2);
+        return stop;
+    };
+    for (int frame = 0; frame < 3; ++frame) CHECK_FALSE(stopped(false));
+    CHECK_FALSE(stopped(true));
+    CHECK(book.Waiting());
+    CHECK(stopped(false));
+    CHECK_FALSE(book.Waiting());
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(before);
 }
 
 TEST_CASE("With unsaved changes a close request asks; the window closes on the answer that discards") {

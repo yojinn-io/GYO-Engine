@@ -16253,8 +16253,8 @@
     "pvp-extraction-loop declaration 5.1 J3, J4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (!failed) out.items = CarriedOf(*rules, held, items, states, player);",
-   "replace": "        out.items = CarriedOf(*rules, held, items, states, player);",
+   "find": "        if (!failed) out.items = carried;\n",
+   "replace": "        out.items = carried;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a failed round*",
    "expect": "pvp\\-extract\\-failed\\-empty"
@@ -16331,7 +16331,7 @@
     "pvp-extraction-loop declaration 5.1 J8"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = settled->carried;\n",
+   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->carried);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player goes round twice*",
@@ -16703,7 +16703,7 @@
   },
   {
    "id": "pvp-extract-survival-failed-says-out",
-   "what": "the box of a failed multiplayer round says the player got out",
+   "what": "what a failed multiplayer round is called (a status line, not the page) says the player got out",
    "guards": [
     "pvp-extraction-loop declaration 5.1 J10"
    ],
@@ -20707,6 +20707,357 @@
    "expect": "pvp\\-hitbox\\-measure"
   },
   {
+   "id": "pvp-result-died-is-late",
+   "what": "a death is reported as the time limit's",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "dead ? RoundCause::Died : RoundCause::TimeUp",
+   "replace": "RoundCause::TimeUp",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the report:*",
+   "expect": "pvp\\-result\\-report\\-died"
+  },
+  {
+   "id": "pvp-result-death-wait-played",
+   "what": "the wait after a death counts as played",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "        if (dead) end = combat.lifeTick;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the report:*",
+   "expect": "pvp\\-result\\-report\\-died"
+  },
+  {
+   "id": "pvp-result-lost-now",
+   "what": "what a dead player lost is read when its round is settled",
+   "guards": [
+    "pvp-result-page declaration section 8 R2"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "dead ? tally.carriedAtDeath : std::move(carried)",
+   "replace": "std::move(carried)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the report of a death*",
+   "expect": "pvp\\-result\\-lost"
+  },
+  {
+   "id": "pvp-result-at-death-not-noted",
+   "what": "what a player had as it died is not noted",
+   "guards": [
+    "pvp-result-page declaration section 8 R2"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "        if (auto own = tallies.GetMut<RoundTally>(id)) own->carriedAtDeath = CarriedOf(*rules, held, items, states, id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a death counts once*",
+   "expect": "pvp\\-result\\-at\\-death"
+  },
+  {
+   "id": "pvp-result-kill-every-step",
+   "what": "a death counts in each step its player lies dead",
+   "guards": [
+    "pvp-result-page declaration section 8 R4"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "combat.life != sim::LifeState::Dead || combat.lifeTick != tick->value",
+   "replace": "combat.life != sim::LifeState::Dead",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a death counts once*",
+   "expect": "pvp\\-result\\-kill\\-once"
+  },
+  {
+   "id": "pvp-result-kill-by-older-hit",
+   "what": "a fall counts for who struck the player before it",
+   "guards": [
+    "pvp-result-page declaration section 8 R4"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "last == nullptr || last->tick != combat.lifeTick",
+   "replace": "last == nullptr",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a death counts once*",
+   "expect": "pvp\\-result\\-kill\\-fallen"
+  },
+  {
+   "id": "pvp-result-kill-uncounted",
+   "what": "a death counts for nobody",
+   "guards": [
+    "pvp-result-page declaration section 8 R4"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": "++killer->playersKilled;",
+   "replace": "static_cast<void>(killer);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a death counts once*",
+   "expect": "pvp\\-result\\-kill\\]"
+  },
+  {
+   "id": "pvp-result-again-no-report",
+   "what": "a settlement kept for a hand-in of it has no report",
+   "guards": [
+    "pvp-result-page declaration section 8 R5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            state.settled[end->userId][out.request] = out;\n",
+   "replace": "            state.settled[end->userId][out.request] = out;\n            state.settled[end->userId][out.request].report = {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the report of a death*",
+   "expect": "pvp\\-result\\-again"
+  },
+  {
+   "id": "pvp-result-wire-unknown-cause",
+   "what": "a cause the reader does not know reads",
+   "guards": [
+    "pvp-result-page declaration section 8 R5"
+   ],
+   "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+   "find": "!r.Value(cause) || cause > static_cast<std::uint8_t>(RoundCause::TimeUp)",
+   "replace": "!r.Value(cause)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the codecs read back what they write*",
+   "expect": "pvp\\-result\\-wire"
+  },
+  {
+   "id": "pvp-result-gave-up-is-late",
+   "what": "a round given up says the time was up",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives*",
+   "expect": "pvp\\-extract\\-box"
+  },
+  {
+   "id": "pvp-result-solo-lost-all",
+   "what": "a failed single player is told it lost what the save still carries",
+   "guards": [
+    "pvp-result-page declaration section 8 R3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "Without(ItemsOf(sim.report->lost), ItemsOf(settled->carried))",
+   "replace": "ItemsOf(sim.report->lost)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives*",
+   "expect": "pvp\\-result\\-lost\\-solo"
+  },
+  {
+   "id": "pvp-result-multi-lost-unsaid",
+   "what": "a failed round of a room's lists what was taken out",
+   "guards": [
+    "pvp-result-page declaration section 8 R2"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "ItemsOf(failed ? out.report.lost : written->carried)",
+   "replace": "ItemsOf(written->carried)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-result\\-lost\\-multi"
+  },
+  {
+   "id": "pvp-result-inside-uncounted",
+   "what": "what is inside a pack is not on the page",
+   "guards": [
+    "pvp-result-page declaration section 8 R6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "        CountItems(item.contents, into);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-box\\-items"
+  },
+  {
+   "id": "pvp-result-time-unsaid",
+   "what": "the page says no time was played",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
+   "find": "present::PlayedText(round.seconds)",
+   "replace": "present::PlayedText(0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player still in the raid*",
+   "expect": "pvp\\-result\\-time"
+  },
+  {
+   "id": "pvp-result-world-shown",
+   "what": "the game is drawn on under the page",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "        if (auto camera = cameras.GetMut<C::Camera>(eye)) camera->active = false;\n",
+   "replace": "        static_cast<void>(eye);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-result\\-world\\-hidden"
+  },
+  {
+   "id": "pvp-result-world-stays-hidden",
+   "what": "the game is not drawn once the page is closed",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "        if (auto camera = cameras.GetMut<C::Camera>(eye)) camera->active = true;\n",
+   "replace": "        static_cast<void>(eye);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-result\\-world\\-hidden"
+  },
+  {
+   "id": "pvp-result-hud-shown",
+   "what": "the HUD is drawn on under the page",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "page->Current() == GamePage::Round ? 0U : HudLayers(*departure)",
+   "replace": "HudLayers(*departure)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-result\\-hud\\-hidden"
+  },
+  {
+   "id": "pvp-result-figure-missing",
+   "what": "the page has no figure",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "m < body->meshes.size()",
+   "replace": "m < 0U * body->meshes.size()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-result\\-figure"
+  },
+  {
+   "id": "pvp-result-figure-stays",
+   "what": "the figure stays once the page is closed",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "    for (const K::EntityId part : parts.Entities()) despawn.Entity(part);\n",
+   "replace": "    static_cast<void>(parts);\n    static_cast<void>(despawn);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-result\\-figure"
+  },
+  {
+   "id": "pvp-result-kept-unsaid",
+   "what": "a failed single player is not told that what it set out with is still there",
+   "guards": [
+    "pvp-result-page declaration section 8 R3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    round.kept = settled && result == PW::RoundResult::Failed && !settled->carried.empty();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player still in the raid*",
+   "expect": "pvp\\-result\\-kept"
+  },
+  {
+   "id": "pvp-result-name-unsaid",
+   "what": "the figure has no name",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
+   "find": "bindings.Set(\"round_player\", shown.player);",
+   "replace": "bindings.Set(\"round_player\", std::string());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the box turns*",
+   "expect": "pvp\\-result\\-name"
+  },
+  {
+   "id": "pvp-result-dead-gave-up",
+   "what": "a round given up as its player lay dead says it was given up",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (round.cause != PW::RoundCause::Died) round.cause",
+   "replace": "round.cause",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who dies*",
+   "expect": "pvp\\-extract\\-box"
+  },
+  {
+   "id": "pvp-result-late-death",
+   "what": "a death after the round was over is the round's",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundReport.cpp",
+   "find": " && combat.lifeTick <= end;",
+   "replace": ";",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the report:*",
+   "expect": "pvp\\-result\\-report\\]"
+  },
+  {
+   "id": "pvp-result-multi-cause-lost",
+   "what": "the page of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".cause = out.report.cause,",
+   "replace": ".cause = PW::RoundCause::Extracted,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-result\\-cause\\-multi"
+  },
+  {
+   "id": "pvp-result-headline-died-late",
+   "what": "the page calls a death the time limit's",
+   "guards": [
+    "pvp-result-page declaration section 8 R1"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_result.json",
+   "find": "\"died\": \"死亡\"",
+   "replace": "\"died\": \"時間切れ\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who dies*",
+   "expect": "pvp\\-result\\-headline"
+  },
+  {
+   "id": "pvp-result-figure-on-name",
+   "what": "the figure stands so low that its feet are on its name",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundFigure.cpp",
+   "find": "constexpr float kFigureHeight = 0.8F;",
+   "replace": "constexpr float kFigureHeight = 0.9F;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the figure stands clear*",
+   "expect": "pvp\\-result\\-figure\\-clear"
+  },
+  {
+   "id": "pvp-result-pointer-passes",
+   "what": "the page's buttons do not take the pointer",
+   "guards": [
+    "pvp-result-page declaration section 8 R7"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_result.json",
+   "find": "\"id\": \"round_stage\",\n",
+   "replace": "\"id\": \"round_stage\",\n          \"pickable\": false,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the page's buttons take the pointer*",
+   "expect": "pvp\\-result\\-click"
+  },
+  {
    "id": "pvp-full-fit",
    "what": "the inventory page keeps its shape: strips beside it on a screen of another",
    "guards": [
@@ -22484,6 +22835,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the anti-aliasing and the brightness*",
    "expect": "pvp-settings-picture-curve"
+  },
+  {
+   "id": "pvp-settings-picture-not-on-round",
+   "what": "the round's page's camera has neither the anti-aliasing nor the brightness: the picture changes as the page opens",
+   "guards": [
+    "pvp-result-page-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "    cameras.ForEach([&](const K::EntityId camera, const C::Camera3d&) {\n",
+   "replace": "    cameras.ForEach([&](const K::EntityId camera, const C::Camera3d&) {\n        if (camera == 3'000'041) return;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-(carried|samples|bright)"
   },
   {
    "id": "pvp-settings-samples-any",

@@ -73,6 +73,7 @@ std::shared_ptr<const SceneObject> Extract(const int id, const std::string& at, 
 } // namespace
 
 TEST_CASE("the camera flies the way it looks, and turns about a point without losing it") {
+    CHECK(Near(Seen({}, {1, 2, 5}), {1, 2, 5}));
     Gui::FlyView view{{1, 2, 3}, 0, 0};
     CHECK(Near(Seen(view, {1, 2, 8}), {0, 0, 5}));
     Gui::Turn(view, kQuarter, 0);
@@ -136,6 +137,8 @@ TEST_CASE("above the cut no wall is in the way, and a wall that was cut is no gr
     CHECK(down(2, kNoCut)->y == doctest::Approx(5));
     REQUIRE(down(2, 3).has_value());
     CHECK(down(2, 3)->y == doctest::Approx(1));
+    REQUIRE(down(2, 4).has_value()); // cut at its underside the roof is not there
+    CHECK(down(2, 4)->y == doctest::Approx(1));
     CHECK_FALSE(down(4.5F, 3).has_value());
     CHECK(walls.SolidAt({{0, 2, 5}, {1, 0, 0}}, 3) == doctest::Approx(4));
     CHECK_FALSE(walls.SolidAt({{-1, 3.5F, 5}, {1, 0, 0}}, 3).has_value());
@@ -163,6 +166,7 @@ TEST_CASE("under the mouse is what is seen there, the nearest first") {
     using Ids = std::vector<std::uint64_t>;
     CHECK(at({0, 1, 0}, {0, 1, 1}) == Ids{1}); // past the side of the turned one, and not through the wall
     CHECK(at({1.5F, 1, 0}, {1.5F, 1, 1}) == Ids{2, 1});
+    CHECK(at({1.5F, 1.9F, 0}, {1.5F, 1.9F, 1}) == Ids{2, 1}); // near their tops
     CHECK(at({0, 6, 0}, {0, 6, 1}) == Ids{3});
     CHECK(at({0, 6, 0}, {0, 6, 1}, 5) == Ids{3}); // on the floor at the cut
     CHECK(at({0, 6, 0}, {0, 6, 1}, 4.9F).empty());
@@ -201,6 +205,7 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     CHECK(view->yaw == 0.5);
     CHECK(view->pitch == -0.25);
     CHECK(view->build == "/builds/one");
+    CHECK(Near(Gui::ViewOf(*view).eye, {1.25F, -2, 3}));
     REQUIRE(WriteLastView(workspace, {"town", {1e300, 0, 0}, 7, 9, {}}).has_value());
     const auto wild = ReadLastView(workspace);
     REQUIRE(wild.has_value());
@@ -210,6 +215,14 @@ TEST_CASE("the language, the games opened and where one was looked at are rememb
     CHECK(std::abs(recalled.pitch) <= Gui::kMaxPitch);
     CHECK(recalled.yaw == doctest::Approx(7 - 2 * std::numbers::pi));
     CHECK_FALSE(ReadLastView(Workspace(user, "sample", "/elsewhere/5")).has_value());
-    WriteFile(workspace.Folder() + "/view.json", "not json");
+    const std::string file = workspace.Folder() + "/view.json";
+    for (const std::string text : {R"("map": "town")", R"("eye": [1, 2, 3])"}) { // one without the other
+        WriteFile(file, R"({"schema": "gyo.editor_view", "version": 1, "yaw": 0, "pitch": 0, )" + text + "}");
+        CHECK_FALSE(ReadLastView(workspace).has_value());
+    }
+    WriteFile(file, "not json");
+    CHECK_FALSE(ReadLastView(workspace).has_value());
+    std::filesystem::remove(file);
+    std::filesystem::create_directory(file); // it cannot be read
     CHECK_FALSE(ReadLastView(workspace).has_value());
 }
