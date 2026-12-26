@@ -1,3 +1,4 @@
+<!-- batch: v8-research-portals -->
 # 裡面比外面大的門（TARDIS 效果）：研究（`v8-research-portals`）
 
 2026-12-04 新建。Owner：研究卡（GYO2 重建主會話開出；使用者原話「另外開一個研究卡，做一個研究，就是類似Immersive Portals 一樣的效果。」）。作者 Opus 5.5／high。**只研究、不實作、不改宣告**；之後怎麼排實作批由使用者決定。
@@ -6,8 +7,14 @@
 
 **修訂 1（2026-12-05）**：使用者在 side chat 定了 Q1～Q5，五題都選研究的推薦 A。原話依序是「Q1 選 A，下一題」「Q2 選 A，下一題」「Q3 選 A，下一題」「Q4 選 A，下一題」「Q5 選 A，下一題」。side chat 只讀，由它轉給本卡。第 12.1 節改成「已定」；其他各節的建議與決定一致，不改。要不要開實作卡，由主會話排。
 
+**修訂 2（2026-12-26）**：使用者決定可以實作（`v8-research-portals-implement`：「那個無界傳送門可以實作了，看一下要不要交給工具設計卡」），由本卡接手。動工宣告：[portal-declaration.zh-Hant.md](../portal-declaration.zh-Hant.md)。
+- **重查並改寫**：第 4.6、6.1 節與第 8 節的「現況」，行號基準是 master `ed1be2762`。
+- **做法改了四處**：第 6.3 節（空心外殼，不用碰撞過濾）、第 7.2 節（空間由位置算）、第 5.2 節（固定的淺盒）、第 4.4 節（目前沒有燈光）。各節開頭有「修訂 2」一行。
+- **其他各節保留 2026-12-04 的原文**，裡面的 GYO 行號與「C1 分支」是當時的，不再更新。和宣告不同時，以宣告為準。
+- Q1～Q5 的前提重查過，沒有被推翻。
+
 查證等級：
-- **GYO 源碼**：本 worktree（head `91ecf06ed`，等於當時的 `origin/gyo2`），附檔名與行號。渲染 C～F（#417～#420）已核准、尚未合併，引用時標明「C1 分支」。
+- **GYO 源碼**：第 4.6、6.1、8 節是 master `ed1be2762`；其他節是 2026-12-04 的 head `91ecf06ed`（等於當時的 `origin/gyo2`）。附檔名與行號。渲染 C～F（#417～#420）已核准、尚未合併，引用時標明「C1 分支」。
 - **源碼**：本機 `~/Code/GitHome` 的參考庫（bevy `6a911653f`、godot `94fc09c`、avian `e496f4a`、JoltPhysics `1a14e5e`、lightyear `736e1695`、com.unity.netcode `c4cabf4`），路徑從各 repo 的根算起。
 - **網頁**：公開網頁，只讀未下載。GitHub 上的源碼是在網頁上讀的，**行號是約略值（±5 行，標「約」）**，只有 TARDIS Refined 的 `ImmersivePortals.java` 抽查過幾行。
 - **未確認**：沒有讀到一手資料的，第 12.2 節列出。
@@ -193,6 +200,8 @@ TARDIS 的關鍵是「室內放在哪」。成熟的做法有三種：
 
 ### 4.4 光照與陰影跨門
 
+**修訂 2**：C1 已在 master，但**遊戲現在沒有任何燈光**，全部不受光（使用者已定「天空先做、光之後再做」）。這一節等燈光那張卡才用得到；T1 的房間只靠方塊顏色區別。
+
 - **室內的燈只照室內**：用 `RenderLayers`。
   - GYO2 的燈與可畫物都有 32 bit 的層遮罩（`engine/modules/render/include/engine/render/Drawables.hpp:51-53`），篩選在 `Lights.cpp:104`、`Pipeline3d.cpp:253`。
   - 這和 Bevy 的 `render_to_texture.rs` 同一個用法（燈放在兩個層上，`bevy/examples/3d/render_to_texture.rs:61-68`）。
@@ -218,18 +227,43 @@ TARDIS 的關鍵是「室內放在哪」。成熟的做法有三種：
 
 ### 4.6 GYO2 現況與缺口（渲染）
 
-| 項目 | 現況（GYO 源碼） | 缺口 |
+修訂 2 重查，master `ed1be2762`。路徑省略 `engine/modules/`。
+
+**已經有、不再是缺口**：
+
+| 項目 | 現在的位置 |
+|---|---|
+| 多台相機，照 `order` 排 | `camera_render/src/CameraRenderModule.cpp:75-150`；遊戲的主相機、手上的槍、HUD 三台在 `ClientWorld.cpp:3200-3252` |
+| 關掉的相機不畫 | `CameraRenderModule.cpp:102-105`：看不到門時關掉門相機就不花時間 |
+| 相機畫到圖上，大小跟著另一個目標 | `render/include/engine/render/RenderTargets.hpp:36-69` |
+| 沒畫的圖保留上一次的內容 | `CameraRenderModule.cpp:134-148` |
+| **遊戲自己的材質 shader（E0）** | `Material3d`，`render/include/engine/render/Drawables.hpp:594`；`ExtractMaterial`，`render/src/Material.cpp:240` |
+| **陰影（C1）**：每台相機各切一組分段，共用一張陣列 | `QueueShadowPasses`，`mesh_render/src/MeshRenderModule.cpp:277`；`CascadesFor`，`render/src/Shadows.cpp:158` |
+| 底層的 `Rgba16Float` | `RenderTargetFormat`，`render/include/engine/render/RenderTextures.hpp:98` |
+| 每台相機各自剔除、`RenderLayers` | `visibility/src/VisibilityModule.cpp:28-71`；`Drawables.hpp:53` |
+| `discard` | `render/shaders/Mesh3D.hlsli:109-119`（淡入淡出用）。材質的裁切平面仍然沒有 |
+| 圖當作貼圖的先例 | `plugins/imgui_render/src/ImguiRenderPlugin.cpp:115` 用 `CameraTarget` 找圖 |
+
+**還缺、T0 要補**：
+
+| 缺口 | 現在的位置 | 為什麼要 |
 |---|---|---|
-| 多台相機 | 有。每台 active、有效的相機都抽取，按 `order` 排（`engine/modules/camera_render/src/CameraRenderModule.cpp:78-138`）；FPS 已經有世界、viewmodel、HUD 三台（`games/object_fps_pvp/src/client/ClientWorld.cpp:2420-2460`） | 無 |
-| 相機畫到貼圖 | 有。`RenderTargets::Create(SourceTargetDesc)` 回 `CameraTarget`，大小可以「跟著主目標」（`RenderTargets.hpp:36-66`）；`TargetUpdate{Always, Once, Disabled}`（`Drawables.hpp:112-123`） | 來源側只有 Rgba8（4.5） |
-| 材質讀 render target | 只在 render World 裡能讀（`RenderCommands.hpp:89, 207, 313`，RP-3）；來源 World 的 `ImageRef` 只能是圖片資產（`Drawables.hpp:46-47`），`MaterialTexture.image` 是 `ImageRef`（`:274-278`） | **缺**：來源 World 的材質沒辦法說「用這個 CameraTarget 當貼圖」。Bevy 的 render target 本來就是一個 `Image` handle（`mirror.rs:423-430`），所以沒有這個問題 |
-| 螢幕座標取樣 | 片段 shader 有 `SV_Position`（`engine/modules/render/shaders/Mesh3D.hlsli:37`）；沒有自訂材質 shader（要等 E0） | 門面的 shader 用 `Load(int3(SV_Position.xy, 0))` 就能讀，**不需要**目標大小的 uniform（同 Bevy 的 `textureLoad`）。前提是門相機的 target 跟著主目標的大小、viewport 也相同；主相機有 `Letterbox` 或 viewport 時，門相機要用同一個。要 E0 的材質 shader 基盤 |
-| 斜裁切近平面 | 無。`Projection` 只有透視與正交兩種（`engine/modules/camera/include/engine/camera/Camera.hpp:112`），`clipFromView` 一律由 `ProjectionMatrix` 算（`engine/modules/camera/src/Camera.cpp:163-186`） | **缺**（4.2） |
-| stencil | 無。深度格式只挑 D32／D24／D16，沒有含 stencil 的（`plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:220-223, 1709-1714`）；stencil 的 load/store 是 DONT_CARE（`:1456-1457`） | R2 才需要。SDL GPU 本身支援（SDL3 `include/SDL3/SDL_gpu.h:749, 835-836, 1878-1884, 3310`：保證 D24_S8 或 D32_S8 至少一種、pipeline 有 stencil 狀態、`SDL_SetGPUStencilReference`） |
-| clip plane／discard | 無（`mesh3d.vert.hlsl:21` 只寫 `SV_Position`；引擎的 shader 沒有 `discard`／`clip()`） | 第 6.4 節（E8，穿門的分身）才需要 |
-| 鏡像時的繞向 | front face 固定 CCW（`GPUDevice.cpp:504, 566`），cull 只有 None／Back（`RenderCommands.hpp:151-157`） | TARDIS 不需要；做鏡子時才要（Bevy 的 `invert_culling`，`bevy/crates/bevy_camera/src/camera.rs:406-414`） |
-| 每台相機的剔除與層 | 有。`CheckVisibility` 每台 3D 相機各算一份 `CulledEntities`（`engine/modules/visibility/src/VisibilityModule.cpp:28-71`）；`RenderLayers` | 無 |
-| 先例 | 沒有叫 mirror、portal、scope 的東西；最接近的是 viewmodel 相機與 HUD 相機 | — |
+| 斜近平面 | `PerspectiveProjection` 只有視角、近、遠，`camera/include/engine/camera/Camera.hpp:66`；`ProjectionMatrix`，`camera/src/Camera.cpp:54` | 第 4.2 節 |
+| 陰影分段不受斜近平面影響 | `CornersAt` 用畫面中心的深度推四個角，`render/src/Shadows.cpp:28`、`:172-173` | 斜平面下四個角的深度不同，會切錯 |
+| 材質用「某台相機畫的圖」 | `ImageRef` 沒有 `CameraTarget`，`Drawables.hpp:48`；`ResolveImage`，`render/src/Pipeline2d.cpp:14` | 第 4.1 節 |
+| 照螢幕位置讀圖的材質 | 內建只有 `mesh3d*`，`render/shaders/`；片段 shader 已經有 `SV_Position`，`Mesh3D.hlsli:59` | 門面 |
+| 來源圖的格式 | `SourceTargetDesc` 固定 8 位元，`RenderTargets.hpp:36` | 第 4.5 節 |
+| HDR 相機輸出線性光 | `AppendOutput` 不看目標的格式，`render/src/Compose.cpp:43` | 第 4.5 節 |
+
+**T1 不需要、仍然沒有**：
+
+| 項目 | 現在的位置 | 誰才需要 |
+|---|---|---|
+| stencil | 深度格式只有 D32、D24、D16，`plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:341-342` | 做法 R2（沒有選） |
+| 材質的裁切平面 | — | T3 |
+| 鏡像時的繞向 | — | 做鏡子時 |
+
+**新的交界**：設定頁 #634 的 `FollowPicture` 會把反鋸齒與亮度放到每一台 3D 相機（`claude/pvp-settings-items` 的 `src/client/SettingsInForce.cpp`）。門相機要排除亮度，否則門裡調亮兩次。
 
 ### 4.7 歸屬（渲染）
 
@@ -271,6 +305,8 @@ GYO2 的數學庫夠用：
 - CodeParade 也直接假設門是直立的（`Portal.cpp` 約 L13～14）。
 
 ### 5.2 穿門的那一幀不閃
+
+**修訂 2**：門面改成門洞裡一個固定的淺盒（深 0.2 m），不必每幀改厚度。圖照螢幕位置讀，盒子的形狀看不出來。見宣告第 4.3 節。
 
 **問題**：
 - 相機離門很近時，近平面（GYO 的 FPS 用 `kNear`，`ClientWorld.cpp:2420-2426`）會先穿過門面。
@@ -315,16 +351,28 @@ GYO2 的數學庫夠用：
 
 ### 6.1 GYO2 現況
 
-- **沒有剛體模擬**：`physics_3d` 只登記 `Collider`，提供純查詢（`engine/modules/physics_3d/include/engine/physics_3d/Physics3dModule.hpp:3-8`）。
-- **玩家沒有 `Transform`、`Collider`**：位姿是遊戲的 `PlayerBody{feet, verticalVelocity, yaw, pitch, grounded, crouched}`（`games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp:43-52`）。
-  - 水平速度不存，每一步從輸入重算（`PvpWorld.cpp:416-419`）。
-  - `yaw`、`pitch` 每一步從輸入抄（`PvpWorld.cpp:396-399`）。
-- **移動**：`StepBody` 呼叫 `P::MoveAndSlide`（照 avian），之後用 `InsideBounds` 夾回場地的矩形（`PvpWorld.cpp:436-450`、`:382-386`）；掉到 `killHeight` 以下就死（`:532`）。
+修訂 2 重查，master `ed1be2762`。路徑省略 `games/object_fps_pvp/`。
+
+- **沒有剛體模擬**：`physics_3d` 只有碰撞體與純查詢。沒有變。
+- **玩家沒有 `Transform`、`Collider`**：位姿是 `PlayerBody{feet, verticalVelocity, yaw, pitch, grounded, crouched}`（`include/object_fps_pvp/world/Components.hpp:42`）。沒有變。
+  - 水平速度不存，每一步從輸入算；`yaw`、`pitch` 每一步從輸入抄（`src/world/PvpWorld.cpp:451-454`）。
+- **移動**：`StepBody`（`PvpWorld.cpp:447-520`）呼叫 `MoveAndSlide`，再用 `InsideBounds`（`:438`）夾回地圖的長寬，最後查地面。掉到 `kill_height` 以下就死（`:591`）。
 - **碰撞的篩選**：
-  - 只有每個實體一個 `bool(EntityId)` 的 filter（`SpatialQuery.hpp:16`），沒有碰撞層。
-  - 整張地圖是一個 `BoxSet` 實體（`kArenaEntity`，`Components.hpp:331`）。
-  - `MoveAndSlide` 的 onHit 可以 `Ignore` 一個平面（`engine/modules/physics_3d/include/engine/physics_3d/MoveAndSlide.hpp:93-100`），但 `Depenetrate`（`:172-188`）只看 filter。
-- **瞬移的先例**：重生（`RespawnPlayers`，`PvpWorld.cpp:812-834`）直接寫 `feet` 與 `yaw`，由 Match 做。
+  - 每個實體一個 `bool(EntityId)` 的 filter，沒有碰撞層。沒有變。
+  - 牆是「所有有 `Collider`＋`Transform`、沒有 `Sensor` 的根實體」（`include/object_fps_pvp/world/Sight.hpp:32`）。scene 放進來的碰撞體自動就是牆。
+  - 一個碰撞體可以是許多盒子（`BoxSet`，`engine/modules/physics_3d/include/engine/physics_3d/Shapes.hpp:92`），所以空心的外殼可以是一個實體。
+- **瞬移的先例**：重生 `RespawnPlayers`（`PvpWorld.cpp:937`）直接寫 `feet` 與 `yaw`。
+
+**缺口**：
+
+| 缺口 | 位置 |
+|---|---|
+| 穿門判定 | `StepBody`，`PvpWorld.cpp:447` |
+| 轉過方向之後，輸入仍是原來的方向 | `PvpWorld.cpp:452`（第 6.5 節） |
+| 房間在地圖的長寬之外 | `InsideBounds`，`PvpWorld.cpp:438`；丟東西的範圍，`src/world/MoveItems.cpp:51` |
+| 子彈過門 | `JudgeShots`，`PvpWorld.cpp:770`；怪物本體第 2 個 PR 會重寫它 |
+
+**之後會變**：怪物大腦的宣告要把 `StepBody` 拆成玩家與共用兩半。穿門放在玩家那一半。
 
 ### 6.2 穿門判定
 
@@ -338,6 +386,8 @@ GYO2 的數學庫夠用：
 - 這是純函式（線段 × 門的矩形 → 有沒有穿、在哪），不依賴角色控制器，可以放 Module（第 10 節）。
 
 ### 6.3 外殼的碰撞與「一半在門裡」
+
+**修訂 2**：不用下面第 1 步的過濾。外殼做成空心的 `BoxSet`，正面真的有洞；房間的門後面也留一段同樣大小的空間。膠囊照現在的 `MoveAndSlide` 走進去就好。見宣告第 5.1 節。
 
 **問題**：
 - 外殼是一個 1.2 m 的實心箱子。玩家的膠囊有半徑，膠囊的前緣先碰到門面後面的箱子，身體中心永遠到不了門面。
@@ -438,6 +488,8 @@ GYO2 的數學庫夠用：
 
 ### 7.2 「在哪個空間」
 
+**修訂 2**：不把空間存在玩家身上，由位置算：在某個房間的範圍裡就是那個房間，否則是地圖。少一個要同步、要回滾的欄位。見宣告第 5.3 節。
+
 - 室內是保留座標上的一塊，場地的規則要能說「這個人在室內」：
   - `InsideBounds`、`killHeight` 按空間判斷。
   - 小地圖、撤離點等不把室內當作地圖的一部分。
@@ -465,10 +517,10 @@ GYO2 的數學庫夠用：
 
 ### 8.1 預測與回滾
 
-- **現況**：
-  - Client 只預測自己的玩家（`PvpWorld.hpp:31-37`）。
-  - 回滾是 `StateRollbackStrategy`：比對確認狀態，不同就 `Restore` 後用錄下的輸入重算（`engine/modules/rollback/src/StateRollbackStrategy.cpp`：`Decide` `:190`、`Resimulate` `:310`；深度 20，`engine/modules/rollback/include/engine/rollback/StateRollbackStrategy.hpp:36-40`）。
-  - 自己的預測錯了直接跳，沒有視覺平滑（`Correct` 是 no-op，`StateRollbackStrategy.cpp:355`）。
+- **現況**（修訂 2 重查，沒有變）：
+  - Client 只預測自己的玩家（`PvpWorld.hpp:62-68`）。
+  - 回滾是 `StateRollbackStrategy`：`Decide` 在 `engine/modules/rollback/src/StateRollbackStrategy.cpp:190`、`Resimulate` 在 `:310`；深度 20（標頭 `:38`）。
+  - 自己的預測錯了直接跳，沒有平滑（`Correct` 不做事，`:355`）。
 - **建議**：
   - 穿門在固定步的 `StepBody` 裡做，Match 與 Client 預測走同一段程式（第 6.2 節）。
   - Unity Netcode 的建議也是在預測迴圈裡做（第 6.5 節）。
@@ -479,9 +531,9 @@ GYO2 的數學庫夠用：
 
 ### 8.2 門兩邊的可見性
 
-- **現況**：
-  - 相關性由作者填 `PeerVisibility`（`engine/modules/net/include/engine/net/Replication.hpp:517-548`），沒填就全部看得到。
-  - 遊戲現在的規則是開局後全部看得到（`ShowPlayers`，`PvpWorld.cpp:996-1030`）。
+- **現況**（修訂 2 重查，沒有變）：
+  - 相關性由作者填 `PeerVisibility`（`engine/modules/net/include/engine/net/Replication.hpp:838`），沒填就全部看得到。
+  - 遊戲的規則在 `ShowPlayers`（`PvpWorld.cpp:1752`）。
 - **MVP**：全部看得到，不必改。
 - **之後**（有距離相關性時）：
   - 「離某個門近、而且門開著」的 peer，也要看得到門另一邊的實體。
@@ -491,10 +543,9 @@ GYO2 的數學庫夠用：
 
 ### 8.3 其他玩家的內插（E5）
 
-- **現況**：
-  - 遠端玩家在 Frame 內插（`ClientWorld.cpp:2108-2175`）。
-  - `BlendPose` 只在 `life`（重生的世代）不同時不混合，其他時候線性插值 `feet`（`games/object_fps_pvp/src/present/Interpolation.cpp:63-71`）。
-  - 所以穿門時，別人的畫面上 B 會從門口「滑」到 1 km 外的室內。
+- **現況**（修訂 2 重查）：
+  - 遠端玩家在 Frame 內插：`InterpolateRemotes`，`ClientWorld.cpp:2808`。
+  - `BlendPose`（`src/present/Interpolation.cpp:63`）只在 `life` 不同時不混合，所以**缺口還在**：穿門時，別人的畫面上 B 會從門口滑到遠處的房間。
 - **成熟做法**：
   - lightyear 的 `SkipFrameInterpolation`：可以由送出端複製過來的標記，說明寫「例如角色瞬移時」（`lightyear/crates/core/frame_interpolation/src/lib.rs:87-95`）。
   - Unity Netcode 的 `GhostField.MaxSmoothingDistance`：兩個快照之間跳太遠就不平滑（`com.unity.netcode/Runtime/Authoring/GhostFieldAttribute.cs:60-69`）；預測物件的 `DefaultTranslationSmoothingAction` 超過 `maxDist` 就跳（`Runtime/Snapshot/DefaultTranslationSmoothingAction.cs:30-40`）。
@@ -508,7 +559,9 @@ GYO2 的數學庫夠用：
 
 ### 8.4 腳步聲的先例
 
-- `FootstepTracker` 在平面跳躍超過 `teleportDistance` 時重設（`games/object_fps_pvp/src/present/SoundCues.cpp:109`）。這是現有的「把大跳當作瞬移」的處理，穿門時自然適用。
+- 修訂 2 重查，兩處都已經把大跳當成瞬移，穿門不用改：
+  - 腳步聲：平面移動超過 `teleport_distance`（2 m）就重設（`src/present/SoundCues.cpp:236`、`sfx.json:20`）。
+  - 走路動作：`src/sim/PlayerAnimation.cpp` 約 `:175`。
 
 ---
 
@@ -549,6 +602,8 @@ GYO2 的數學庫夠用：
 ---
 
 ## 11. 建議的分批與先後
+
+**修訂 2**：C1、E0 都已合併，T0 不用再等。T0、T1 的實際範圍、PR 拆法與先後以[動工宣告](../portal-declaration.zh-Hant.md)為準（T1 的 Engine 部分拆成 `portal`、`portal_view` 兩個 Module）。T5 不開卡，有需要再說。
 
 ### 11.1 總覽
 
