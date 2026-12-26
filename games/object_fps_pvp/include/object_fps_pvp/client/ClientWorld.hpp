@@ -392,6 +392,7 @@ struct ClientView final {
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
+    std::optional<std::uint32_t> generation;        // the Match World this one mirrors (net's NetReplicaState; none: not known yet)
     std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)

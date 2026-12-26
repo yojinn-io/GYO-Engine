@@ -2682,6 +2682,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
+    if (const auto* replica = Find<N::NetReplicaState>(world)) view.generation = replica->generation;
     if (const auto* follow = Find<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
         view.movedTo = ClientView::MatchLeg{follow->moveTo->arenaId, follow->moveTo->teamRulesId, follow->moveTo->stageId};
     }

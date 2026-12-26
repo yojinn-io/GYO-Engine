@@ -1077,10 +1077,6 @@ void NoteLeft(const SeatedPlayers& state, const MatchSeats& seats, const std::ui
 // Whether the user left the match (NoteLeft).
 bool HasLeft(const MatchSeats& seats, const std::uint64_t user) { return seats.seats && seats.seats->Left(user); }
 
-// Whether a player whose round is over waits here for the others: the rules say so and this leg settles rounds (it takes the
-// carried items).
-bool WaitsAfterRounds(const GameRules& rules, const SeatedPlayers& state) { return rules.tables.afterExtract.Waits() && state.waitForHandIn; }
-
 // A player whose user left the match by itself -- it asked to leave (LeaveOnRequest) or refused to come back (a
 // hand-in with another request: HandInDesk::Answer) --, or whose round failed (SettleRounds), dies as a death does
 // (inventory-i4-death declaration 4.8): noted
@@ -1217,7 +1213,8 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
 // Match, Main/Update before SeatPlayers: each hand-in a Client sent (save-loadout declaration 6.3, revision 10), from
 // Peer P of user U with request R:
 //   - R is the request U's last round in an earlier World of the match settled (settledBefore): the settlement is sent
-//     again, on any stage: the connection may have ended before it came (pvp-extraction-loop declaration 2.5 (b));
+//     again, on any stage: the connection may have ended before it came (pvp-extraction-loop declaration 2.5 (b)). In a
+//     later raid U is told with it that it may leave (LeftMatch): it came for that only, and does not play this one;
 //   - R is a request of U's already settled: the settlement is sent again (CarriedOut). The connection is not closed
 //     here: a Close now drops the reply queued this frame (net's Connection::Close sends only the Disconnect); it is
 //     never seated, so the wait closes it (waitForHandIn), and the Client leaves on the CarriedOut;
@@ -1232,7 +1229,7 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
                             K::Query<K::Read<N::Peer>> peers, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
                             K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, K::Res<WT::Tick> tick,
                             K::CommandsFor<K::Inserts<N::PeerControls>, K::Removes<N::PeerControls>> controls,
-                            K::MessageWriter<CarriedReceived> receipts, K::MessageWriter<CarriedOut> settlements) {
+                            K::MessageWriter<CarriedReceived> receipts, K::MessageWriter<CarriedOut> settlements, K::MessageWriter<LeftMatch> lefts) {
     // The hand-ins wait, unread, with the connections SeatPlayers holds while the World generates.
     if (generation->Generating()) return {};
     for (const N::FromPeer<HandInCarried>* handIn : handIns.Read()) {
@@ -1246,6 +1243,7 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
                 CarriedOut again = before->second;
                 again.peer = handIn->peer;
                 settlements.Send(std::move(again));
+                if (state.waitForHandIn) lefts.Send(LeftMatch{handIn->peer});
                 continue;
             }
             // Its user has that settlement written, or it would hand the same request in.
@@ -1461,7 +1459,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
         const auto handedIn = state.pending.find(peer);
         if (handedIn == state.pending.end()) {
             // One back to wait for the others: its round is settled, it has nothing to hand in.
-            const bool waits = rules->tables.afterExtract.Waits() && state.settled.contains(connection->userId);
+            const bool waits = state.waitsForTeam && state.settled.contains(connection->userId);
             if (!waits && tick->value - since >= limit) {
                 CloseConnection(*link, *connection, "no hand-in within " + std::to_string(state.handInTimeoutSeconds) + " s");
                 state.waiting.erase(peer);
@@ -1520,10 +1518,10 @@ struct ItemStates final {
 // ended and every player that set off goes, in either departure rule, the next leg is due (once): the users of the
 // connected players are those it waits for, and an EndRound for each user in a vacant seat makes its player depart (its
 // seat is no longer held, E2-J4). A player seated after the leg ended is not waited for: it comes along.
-// Where the players wait after their rounds (WaitsAfterRounds) neither holds: a leg that takes the carried items ends each
+// Where the players wait after their rounds (SeatedPlayers::waitsForTeam) neither holds: a leg that takes the carried items ends each
 // player's round, and MoveOnTogether finds the next leg due.
 // Where the rules wait, whoever is not connected when a gate's leg is over does not come in the middle of the next one
-// (Seats::LeaveAllBut).
+// (Seats::LeaveAllBut), but for a settlement that did not come to it.
 K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats,
                        K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
                        K::Query<K::Read<RoundOver>> over, K::Query<K::Read<PlayerInput>> inputs, K::ResMut<NextLeg> next,
@@ -1551,7 +1549,7 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
         if (goes(id, owner)) ++going;
     });
     const bool everyone = going == setOff;
-    if (next.Read().exists && !WaitsAfterRounds(*rules, *seated)) {
+    if (next.Read().exists && !seated->waitsForTeam) {
         if (!next.Read().due && leg->ended && everyone) {
             NextLeg& moving = next.Get();
             moving.due = true;
@@ -1562,7 +1560,11 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
             });
             moving.expect.assign(connected.begin(), connected.end());
             for (const auto& [user, seat] : seated->vacant) users.emplace(user, RoundResult::Extracted);
-            if (rules->tables.afterExtract.Waits() && seats->seats) seats->seats->LeaveAllBut(moving.expect);
+            if (rules->tables.afterExtract.Waits() && seats->seats) {
+                std::set<std::uint64_t> settled;
+                for (const auto& [user, out] : seated->settledBefore) settled.insert(user);
+                seats->seats->LeaveAllBut(moving.expect, std::move(settled));
+            }
         }
         endRounds();
         return {};
@@ -1578,13 +1580,13 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
     return {};
 }
 
-// Match, Main/Update after EndLeg and before SettleRounds, where the players wait after their rounds (WaitsAfterRounds;
+// Match, Main/Update after EndLeg and before SettleRounds, where the players wait after their rounds (waitsForTeam;
 // pvp-extraction-loop declaration 2.5): says how many of the users connected are settled (MatchInfo), and finds the next
 // leg due (once) when a round was settled and no connected user is still in one. One that is connected and not seated
 // yet is still in one. The next leg waits for the users connected; whoever is away then (a vacant seat) has failed.
-K::SystemResult MoveOnTogether(K::Res<GameRules> rules, K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
+K::SystemResult MoveOnTogether(K::Res<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Query<K::Read<N::Peer>> peers,
                                K::ResMut<MatchInfo> info, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
-    if (!next.Read().exists || !WaitsAfterRounds(*rules, *seated)) return {};
+    if (!seated->waitsForTeam) return {};
     std::set<std::uint64_t> connected;
     peers.ForEach([&](K::EntityId, const N::Peer& peer) {
         if (!HasLeft(*seats, peer.userId)) connected.insert(peer.userId);
@@ -2309,7 +2311,8 @@ std::uint32_t Seats::Count() const {
 
 std::optional<match::AdmissionRefusal> Seats::Take(const std::uint64_t userId) {
     const std::lock_guard lock(mutex_);
-    if (HasLeft(userId)) return match::AdmissionRefusal::LeftMatch;
+    // One that only stayed behind may still connect for its settlement.
+    if (HasLeft(userId) && (left_.contains(userId) || !settled_.contains(userId))) return match::AdmissionRefusal::LeftMatch;
     const bool seated = connections_.contains(userId) || held_.contains(userId);
     if (!seated && Count() >= capacity_) return match::AdmissionRefusal::MatchFull;
     ++connections_[userId];
@@ -2338,9 +2341,10 @@ void Seats::Leave(const std::uint64_t userId) {
     left_.insert(userId);
 }
 
-void Seats::LeaveAllBut(const std::vector<std::uint64_t>& users) {
+void Seats::LeaveAllBut(const std::vector<std::uint64_t>& users, std::set<std::uint64_t> settled) {
     const std::lock_guard lock(mutex_);
     stayed_.emplace(users.begin(), users.end());
+    settled_ = std::move(settled);
 }
 
 bool Seats::HasLeft(const std::uint64_t userId) const { return left_.contains(userId) || (stayed_ && !stayed_->contains(userId)); }
@@ -2648,6 +2652,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         SeatedPlayers seated;
         // The Match seats a connection once its hand-in came when the stage takes the carried items.
         seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.Takes();
+        seated.waitsForTeam = seated.waitForHandIn && options.movesOn && played.tables.afterExtract.Waits();
         seated.handInTimeoutSeconds = options.handInTimeoutSeconds;
         if (options.expedition) seated.settledBefore = options.expedition->settled;
         world.SetResource(std::move(seated));

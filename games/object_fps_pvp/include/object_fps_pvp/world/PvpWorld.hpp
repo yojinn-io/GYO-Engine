@@ -223,8 +223,9 @@ public:
     void Unhold(std::uint64_t userId);
     // The user left the match: a connection of theirs is refused from now on.
     void Leave(std::uint64_t userId);
-    // Everyone else left the match, also a user never seen: the match goes on with users only.
-    void LeaveAllBut(const std::vector<std::uint64_t>& users);
+    // Everyone else left the match, also a user never seen: the match goes on with users only. One of settled has a
+    // settlement kept that may not have come to it: its connection is taken all the same, to ask for it (TakeHandIns).
+    void LeaveAllBut(const std::vector<std::uint64_t>& users, std::set<std::uint64_t> settled);
     [[nodiscard]] bool Left(std::uint64_t userId) const;
     // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
@@ -243,6 +244,7 @@ private:
     std::set<std::uint64_t> left_;
     // Set (LeaveAllBut): the users the match goes on with.
     std::optional<std::set<std::uint64_t>> stayed_;
+    std::set<std::uint64_t> settled_;
 };
 
 // A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
@@ -284,6 +286,9 @@ struct SeatedPlayers final {
     std::map<K::EntityId, K::EntityId> byPeer;
     std::map<std::uint64_t, VacantSeat> vacant;
     bool waitForHandIn = false;
+    // Whether a player whose round is over waits here for the others: this leg settles rounds (waitForHandIn), the Match
+    // moves on from it, and the rules say so (sim::AfterExtract::Wait).
+    bool waitsForTeam = false;
     double handInTimeoutSeconds = 0.0;
     std::map<K::EntityId, std::uint64_t> waiting;
     std::map<K::EntityId, PendingHandIn> pending;

@@ -69,15 +69,15 @@ struct EntryCarried final {
 // ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
 // the entry's address; none at the start: the entry's address is read).
 // A player of a team that stays together joins again with nothing in the save too (pvp-extraction-loop declaration 2.5):
-// entry then only says where the game is, and settled whether the player's round there is over (nothing is handed in on
-// the leg it was cut off from).
+// entry then only says where the game is, and settledIn the raid the player's round was settled in (that Match World's
+// generation; none: in no raid): nothing is handed in there, and a later raid takes a new entry.
 struct ResumeState final {
     SaveEntry entry{};
     std::int64_t spent = 0;
     std::optional<std::int64_t> lastAttempt{};
     std::uint64_t attempts = 0;
     bool atStart = false;
-    bool settled = false;
+    std::optional<std::uint32_t> settledIn{};
     std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
 };
 

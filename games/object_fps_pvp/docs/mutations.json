@@ -7722,7 +7722,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (HasLeft(userId)) return match::AdmissionRefusal::LeftMatch;\n",
+   "find": "    if (HasLeft(userId) && (left_.contains(userId) || !settled_.contains(userId))) return match::AdmissionRefusal::LeftMatch;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: the seats count*",
@@ -8048,7 +8048,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, sim->matchId, now, \"Match から受け取りの返事がありません\");",
+   "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, *sim, now, \"Match から受け取りの返事がありません\");",
    "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: no receipt within*",
@@ -9854,9 +9854,9 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "(!origin->takesCarried && !entry.Read().inSave) || request.Read().next || state.Read().settled ||",
-   "replace": "request.Read().next || state.Read().settled ||",
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": ".takesCarried = tables.entry.Takes(),",
+   "replace": ".takesCarried = true,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer*",
    "expect": "pvp-train-"
@@ -14160,7 +14160,7 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (next.Read().exists && !WaitsAfterRounds(*rules, *seated)) {\n",
+   "find": "    if (next.Read().exists && !seated->waitsForTeam) {\n",
    "replace": "    if (false) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
@@ -21289,7 +21289,7 @@
    "replace": "seated->settled.empty()) return {};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: the raid is over once*",
-   "expect": "pvp-extract-wait"
+   "expect": "\\[pvp-extract-wait\\]"
   },
   {
    "id": "pvp-extract-count-unsaid",
@@ -21337,7 +21337,7 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "const bool waits = rules->tables.afterExtract.Waits() && state.settled.contains(connection->userId);",
+   "find": "const bool waits = state.waitsForTeam && state.settled.contains(connection->userId);",
    "replace": "const bool waits = false;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: a settled user back*",
@@ -21376,7 +21376,7 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (rules->tables.afterExtract.Waits() && seats->seats) seats->seats->LeaveAllBut(moving.expect);\n",
+   "find": "                seats->seats->LeaveAllBut(moving.expect, std::move(settled));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: one that is not connected*",
@@ -21402,7 +21402,7 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    const bool stays = sim->teamWait || !origin->takesCarried;",
+   "find": "    const bool stays = (sim->teamWait && !sim->left) || !origin->takesCarried;",
    "replace": "    const bool stays = !origin->takesCarried;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: out before the others*",
@@ -21432,7 +21432,7 @@
    "replace": "    change.entry",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: home with the team*",
-   "expect": "pvp-extract-coop-"
+   "expect": "pvp-extract-coop-second"
   },
   {
    "id": "pvp-extract-coop-no-box",
@@ -21519,10 +21519,10 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    handIn.settled = change.resume && change.resume->settled;\n",
-   "replace": "",
+   "find": "            state->settled = true;\n            return {};\n        }\n        auto save = ReadSave",
+   "replace": "        }\n        auto save = ReadSave",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off while waiting*",
+   "cases": "client: extraction: cooperation: cut off while waiting, then*",
    "expect": "pvp-extract-coop-back"
   },
   {
@@ -21589,6 +21589,84 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the after-extract rules read strictly*",
    "expect": "pvp-extract-after-digest"
+  },
+  {
+   "id": "pvp-extract-gone-settlement-refused",
+   "what": "one the others set off without is refused, its settlement never told",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (HasLeft(userId) && (left_.contains(userId) || !settled_.contains(userId))) return match::AdmissionRefusal::LeftMatch;\n",
+   "replace": "    if (HasLeft(userId)) return match::AdmissionRefusal::LeftMatch;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one that is not connected*",
+   "expect": "pvp-extract-gone-settlement"
+  },
+  {
+   "id": "pvp-extract-gone-untold",
+   "what": "one told its settlement in a later raid is not told that it may leave",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                if (state.waitForHandIn) lefts.Send(LeftMatch{handIn->peer});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one that is not connected*",
+   "expect": "pvp-extract-gone-told"
+  },
+  {
+   "id": "pvp-extract-settled-not-expected",
+   "what": "the next leg does not wait for the settled",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    next->expect.assign(connected.begin(), connected.end());\n    for (const auto& [user, seat] : seated->vacant)",
+   "replace": "    for (const auto& [user, seat] : seated->vacant)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: the raid is over once*",
+   "expect": "pvp-extract-wait-expects"
+  },
+  {
+   "id": "pvp-extract-coop-waits-later-raid",
+   "what": "a player told its settlement in a later raid waits there",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "(sim->teamWait && !sim->left) ||",
+   "replace": "sim->teamWait ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off before the settlement came, the others already*",
+   "expect": "pvp-extract-coop-gone"
+  },
+  {
+   "id": "pvp-extract-coop-leave-asks",
+   "what": "the way out of the waiting is the leave of one still playing",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    entry->inSave = false;\n    RoundSummary",
+   "replace": "    RoundSummary",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-leave"
+  },
+  {
+   "id": "pvp-extract-coop-settled-any-raid",
+   "what": "a round settled in one raid counts as settled in the next",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->resume->settledIn == sim->generation &&",
+   "replace": " &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting, the team*",
+   "expect": "pvp-extract-coop-later-raid"
   }
  ]
 }

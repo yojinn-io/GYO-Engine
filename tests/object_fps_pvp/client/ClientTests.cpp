@@ -13024,6 +13024,13 @@ struct CoopGame {
         OtherLeaves();
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return InSafehouse(); }, 3000), "[pvp-extract-coop-home] " << setup->Screen().stage);
     }
+    // From the safehouse to the raid again, with whoever the Match has there.
+    void SetOff() {
+        const std::uint64_t moves = progress->moves;
+        Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE(FramesUntil(*setup, [&] { return progress->moves == moves + 1; }, 60));
+        REQUIRE(progress->leg == 0);
+    }
     void CutOff() {
         CutLink(*setup, true);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400),
@@ -13140,6 +13147,76 @@ TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the s
     // And it goes on to the next raid as any other.
     game.Match().ResourceMut<PW::LegEnd>()->ended = true;
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-back-second]");
+}
+
+TEST_CASE("client: extraction: cooperation: cut off before the settlement came, the others already in the next raid: written, then out of the match") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 1) == 0; }, 60));
+    // Home without waiting for the other, which stays connected: the next raid has one to wait for.
+    game.Match().ResourceMut<PW::NextLeg>()->due = true;
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    game.CutOff();
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 2) != 0; }, 60));
+    SUBCASE("the Match has not found it gone") {}
+    SUBCASE("the Match has") {
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+    }
+    game.SetOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-extract-coop-gone] " << Canvas(setup));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((!save.entry && save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-gone-written] " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: back in the safehouse once, cut off as the team sets off: played on in the next raid if it went along, else out with nothing lost") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000));
+    game.Home();
+    const std::string before = game.File();
+    CutLink(setup, true);
+    SUBCASE("the Match has not found it gone") {
+        game.SetOff();
+        game.CutOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
+                        "[pvp-extract-coop-next-raid] " << setup.Screen().status);
+        CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-next-raid]");
+        CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-next-raid] seated");
+        CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-next-raid]");
+    }
+    SUBCASE("the Match has") {
+        game.CutOff();
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+        game.SetOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-extract-coop-not-along] " << Canvas(setup));
+        CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-not-along] " << game.File());
+    }
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while waiting, the team in the next raid by then: that one is played, not waited in") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    CutLink(setup, true);
+    game.OtherLeaves();
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1 && PlayerOf(game.Match(), 1) != 0; }, 60));
+    game.SetOff();
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
+                    "[pvp-extract-coop-later-raid] " << setup.Screen().status);
+    CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-later-raid]");
 }
 
 TEST_CASE("client: extraction: cooperation: the reconnection given up with nothing in the save: the lobby, nothing written") {

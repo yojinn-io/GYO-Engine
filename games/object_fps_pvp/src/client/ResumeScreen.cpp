@@ -86,9 +86,9 @@ ScreenChange Attempt(const ResumeFlow& flow, N::NetConnectTarget target, const s
     target.userId = flow.state.entry.user;
     ResumeState resume = flow.state;
     resume.spent = now;
-    // Settled: the entry it had is done with (a new one is made if the leg it comes to takes one).
+    // Nothing in the save: a new entry is made if the leg it comes to takes one.
     std::optional<EntryCarried> entry;
-    if (!resume.settled) entry = flow.carried;
+    if (flow.carried.inSave) entry = flow.carried;
     return ScreenChange{.screen = Screen::MultiGame, .connect = std::move(target), .room = flow.room, .entry = std::move(entry),
                         .deaths = flow.deaths, .deathSeen = flow.deathSeen, .resume = std::move(resume)};
 }

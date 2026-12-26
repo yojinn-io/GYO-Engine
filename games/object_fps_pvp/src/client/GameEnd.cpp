@@ -111,17 +111,17 @@ SaveEntry EntryOf(const GameOrigin& origin, const std::uint64_t request, const s
 }
 
 // The ResumeMatch this game is in, elapsed later (an attempt that has not joined: its flow goes on; else one begins with
-// the game's connection, of the Match match).
-ResumeState ResumeOf(const GameOrigin& origin, const HandInState& state, const std::uint64_t request, const std::uint64_t match,
+// the game's connection, of the Match sim shows). A round settled here is over for this Match World only (settledIn).
+ResumeState ResumeOf(const GameOrigin& origin, const HandInState& state, const std::uint64_t request, const ClientView& sim,
                      const WT::Nanoseconds elapsed) {
     ResumeState resume;
     if (Attempting(origin, state)) {
         resume = *origin.resume;
         resume.spent += elapsed;
     } else {
-        resume = ResumeState{.entry = EntryOf(origin, request, match), .connect = origin.connect};
+        resume = ResumeState{.entry = EntryOf(origin, request, sim.matchId), .connect = origin.connect};
     }
-    resume.settled = state.settled;
+    if (state.settled) resume.settledIn = sim.generation;
     return resume;
 }
 
@@ -138,9 +138,9 @@ void CarryOn(ScreenChange& change, std::optional<EntryCarried> entry, const Mult
 // receipt came within the give-up. Its entry and deaths go along (not written: the flow writes them when the game is
 // over, or the game joined again goes on counting).
 ScreenChange ResumeChange(const GameOrigin& origin, const HandInState& state, const EntryCarried& entry, const MultiDeaths& deaths,
-                          const std::uint64_t match, const WT::Nanoseconds elapsed, std::string why) {
+                          const ClientView& sim, const WT::Nanoseconds elapsed, std::string why) {
     ScreenChange change{.screen = Screen::ResumeMatch, .status = std::move(why), .room = origin.room,
-                        .resume = ResumeOf(origin, state, entry.request, match, elapsed)};
+                        .resume = ResumeOf(origin, state, entry.request, sim, elapsed)};
     CarryOn(change, entry, deaths, state);
     return change;
 }
@@ -394,6 +394,11 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
     const WT::Nanoseconds now = real->elapsed;
     if (!state.Read().sent) {
         if (!sim->connected || !sim->mismatch.same) return {};
+        // Back in the raid its round was settled in: nothing to hand in there. Any later one takes a new entry.
+        if (origin->resume && origin->resume->settledIn && origin->resume->settledIn == sim->generation && origin->resume->entry.match == sim->matchId) {
+            state->settled = true;
+            return {};
+        }
         auto save = ReadSave(origin->savePath);
         if (!save) {
             LeaveGame(request.Get(), "対戦に入れません: " + SaveText(save.error()));
@@ -436,7 +441,7 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
     }
     const HandInState& asked = state.Read();
     if (origin->takesCarried && now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {
-        request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, sim->matchId, now, "Match から受け取りの返事がありません");
+        request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, *sim, now, "Match から受け取りの返事がありません");
         return {};
     }
     if (now - asked.lastSent >= SecondsOf(origin->handIn.resend)) {
@@ -480,7 +485,8 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // failed (the room is kept: the entry stays in the save, and the next start's ResumeMatch asks the Match again).
 // Where the team goes on together (declaration 2.5) the player stays instead: on a leg that waits for the others
 // (ClientView::teamWait), waiting for them (HandInState::round: the Waiting page); on a leg that takes nothing, whose Match
-// answered what HandIn asked about, there, wearing what it carried out. Either way the round's box is shown on that next leg.
+// answered what HandIn asked about, there, wearing what it carried out. Not in a later raid than its own: the Match
+// says with the settlement that it may leave. Either way the round's box is shown on that next leg.
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::Res<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<HandInState> state,
                             K::ResMut<WornSave> worn, K::ResMut<ReturnedRound> returned, K::ResMut<ScreenRequest> request) {
@@ -500,7 +506,7 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     now.settled = true;
     now.deathsWritten = written.has_value();
     const bool failed = out.result == PW::RoundResult::Failed;
-    const bool stays = sim->teamWait || !origin->takesCarried;
+    const bool stays = (sim->teamWait && !sim->left) || !origin->takesCarried;
     const std::optional<std::size_t> home = HomeLeg(*origin);
     if (!written || (!stays && !home)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
@@ -536,12 +542,12 @@ K::SystemResult SendGatewayCalls(K::Res<GameOrigin> origin, K::Res<WT::RealTime>
 
 // Frame World, multiplayer: an attempt of a ResumeMatch with no receipt to wait for -- the leg takes nothing, or the player's
 // round there is settled -- has joined the game again once its Sim World plays the Match's leg. Of another Match it is
-// over (an entry of the save is compared with it by HandIn).
+// over (an entry of the save is compared with it by HandIn; an id the cut-off game had not learnt says nothing).
 K::SystemResult JoinAgain(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
                          K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
     if (request.Read().next || !Attempting(*origin, state.Read()) || (origin->takesCarried && !state.Read().settled)) return {};
     if (!sim->connected || !sim->mismatch.same) return {};
-    if (sim->matchId != origin->resume->entry.match) {
+    if (const std::uint64_t match = origin->resume->entry.match; match != 0 && sim->matchId != match) {
         EndAttempt(*origin, *entry, *deaths, state.Get(), request.Get(), std::string(kGameOver));
         return {};
     }
@@ -633,7 +639,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         notes->map = mapFailure;
         reason = "地図を読み込めません: " + mapFailure;
         if (attempt) {
-            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, sim->matchId, real->elapsed, std::move(reason));
+            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, *sim, real->elapsed, std::move(reason));
             return {};
         }
     } else if (sim->movedTo && from.screen == Screen::MultiGame && from.connect && from.game) {
@@ -668,12 +674,12 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
             if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {
                 EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
             } else {
-                request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, sim->matchId, real->elapsed, std::move(reason));
+                request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, *sim, real->elapsed, std::move(reason));
             }
             return {};
         }
         if (from.screen == Screen::MultiGame && (entry->inSave || from.staysTogether) && sim->endCause == N::DisconnectReason::Timeout) {
-            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, sim->matchId, real->elapsed, std::move(reason));
+            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, *sim, real->elapsed, std::move(reason));
             return {};
         }
     } else {
@@ -765,9 +771,7 @@ void BuildGameEnd(O::WorldSetup& setup) {
 void PrepareGameEnd(K::World& world, const ScreenChange& change) {
     world.SetResource(SoloEntry{change.carried});
     world.SetResource(change.entry.value_or(EntryCarried{}));
-    HandInState handIn;
-    handIn.settled = change.resume && change.resume->settled;
-    world.SetResource(std::move(handIn));
+    world.SetResource(HandInState{});
     world.SetResource(MultiDeaths{change.deaths, change.deathSeen});
     world.SetResource(LeaveState{});
 }

@@ -1377,8 +1377,8 @@ TEST_CASE("world: cooperation: a settlement is kept for the legs after it: sent 
     CHECK_MESSAGE(Seated(session.Match()).settledBefore.empty(), "[pvp-extract-settled-forgotten]");
 }
 
-TEST_CASE("world: cooperation: one that is not connected as the others set off again does not come in the middle of the raid") {
-    CoopSession session(2);
+TEST_CASE("world: cooperation: one that is not connected as the others set off again does not come in the middle of the raid; its settlement it still gets") {
+    CoopSession session(3);
     SeatUser(session, 0, 1, 351);
     SeatUser(session, 1, 2, 352);
     session.Extract(1, 2);
@@ -1387,8 +1387,20 @@ TEST_CASE("world: cooperation: one that is not connected as the others set off a
     CHECK_FALSE_MESSAGE(session.seats->Left(2), "[pvp-extract-gone] until then it may come back to the safehouse");
     session.SetOff();
     CHECK_MESSAGE(session.seats->Left(2), "[pvp-extract-gone]");
-    CHECK_MESSAGE(session.seats->Take(2) == object_fps_pvp::match::AdmissionRefusal::LeftMatch, "[pvp-extract-gone] its connection is refused");
     CHECK_FALSE(session.seats->Left(1));
+    CHECK_MESSAGE(session.seats->Take(3) == object_fps_pvp::match::AdmissionRefusal::LeftMatch, "[pvp-extract-gone] one that never played is refused");
+    // It may not have its settlement (it knows only that it was cut off): it asks, is told, and is not seated.
+    session.Connect(2, 2);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return session.Connected(2); }), "[pvp-extract-gone-settlement]");
+    session.HandIn(2, 352);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(2).outs.empty(); }, 60), "[pvp-extract-gone-settlement]");
+    CHECK(session.Driver(2).outs.front().request == 352);
+    CHECK_FALSE(session.Driver(2).outs.front().items.empty());
+    CHECK_MESSAGE(session.Driver(2).left == 1, "[pvp-extract-gone-told] with it, that it has left");
+    // With another request it asks to play: its connection is closed.
+    session.HandIn(2, 353);
+    CHECK_MESSAGE(session.FramesUntil([&] { return !session.Connected(2); }, 60), "[pvp-extract-gone]");
+    CHECK_MESSAGE((PlayersOf(session.Match(), 2) == 0 && session.Driver(2).receipts.empty()), "[pvp-extract-gone]");
 }
 
 TEST_CASE("world: cooperation: the next leg waits until the World has sent every message it holds") {
