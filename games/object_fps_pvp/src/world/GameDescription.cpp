@@ -137,7 +137,6 @@ void WriteLists(Json::Writer& writer) {
         std::visit(Overloaded{[&](const ListedFiles& files) {
                                   WriteText(writer, "index", files.index);
                                   WriteText(writer, "member", files.member);
-                                  WriteText(writer, "id", "id");
                               },
                               [&](const CatalogAssets& assets) { WriteText(writer, "catalog_type", assets.type); }},
                    list.source);

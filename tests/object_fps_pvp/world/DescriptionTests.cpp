@@ -131,7 +131,7 @@ std::vector<std::string> ReadList(const std::string& name) {
     REQUIRE(names.has_value());
     for (const auto file : names.value()) {
         const Json::Document one = parsed(index.parent_path() / std::string(file.AsString().value()));
-        ids.push_back(Text(Object(one.Root()), Text(list, "id")));
+        ids.push_back(Text(Object(one.Root()), "id"));
     }
     return ids;
 }
