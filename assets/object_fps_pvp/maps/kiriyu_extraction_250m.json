@@ -4,6 +4,7 @@
   "width": 250,
   "depth": 250,
   "map": "object_fps_pvp.map.kiriyu_extraction_250m",
+  "sky": "kiriyu_mist",
   "scene": "scenes/kiriyu_extraction_250m.json",
   "kill_height": -10,
   "spawns": [
