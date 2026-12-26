@@ -174,7 +174,8 @@ private:
     bool editing_ = false;
 
     std::optional<Notice> notice_;
-    std::optional<Phrase> aside_; // a file to know of, as the version not chosen; said until the next change
+    std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
+    std::string unread_;          // backups that cannot be read, as long
     std::optional<std::string> noBackup_; // why
     std::optional<Phrase> twoVersions_; // a save found another's: said until one is chosen
     bool saveAgain_ = false; // when the one that goes on has ended

@@ -286,6 +286,10 @@ TEST_CASE("another's version is not written over: one is chosen, and the other i
     CHECK(Need(session.level.Add("chests", {{2, 1, 12}, 0.0})) == 810);
     CHECK(Save(session) == SaveState::Saved);
     CHECK(FileText(root).find("\"id\": 804") == std::string::npos);
+    // A draft that nothing is changed in names those that were used since it was made.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {mine, VersionOf(kScene)}).has_value());
+    WriteFile(ContentFolder(root) / kPath, theirs);
+    CHECK(Need(Open(root).level.Written()).text.find("\"chests\": 809") != std::string::npos);
 }
 
 TEST_CASE("when theirs cannot be read, mine is still the draft") {
@@ -407,6 +411,7 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         REQUIRE(session.level.TakeUpLeft().has_value());
         CHECK(session.level.WhereKept() == KeptIn::Nowhere);
         CHECK(AsideText(session.level) == with("8"));
+        CHECK(Need(session.level.Written()).text == left);
         CHECK(Save(session) == SaveState::Saved);
         CHECK(FileText(root) == left);
         session.level.DropBackup();
@@ -438,7 +443,7 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
     WriteFile(broken + ".tmp.1.2", "<<<<<<<"); // while it is written
     const Session session = Open(root);
     CHECK_FALSE(session.level.HasLeft());
-    CHECK(session.level.UnreadBackup() == broken);
+    CHECK(session.level.UnreadBackups() == Texts{broken});
     CHECK(workspace.AllOf(KeptKind::Backup, kPath) == Texts{kPath + ".0.json"});
 }
 

@@ -38,6 +38,8 @@ struct FieldEdits final {
     std::vector<Edit> made;
     // A value is being dragged or typed: what comes until that ends is one change.
     bool goesOn = false;
+    // One has ended, also when another began with it.
+    bool hasEnded = false;
     // What that change was so far is taken back.
     bool isGivenUp = false;
 };

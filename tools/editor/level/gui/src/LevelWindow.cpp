@@ -79,7 +79,7 @@ LevelWindow::LevelWindow(Session session, MapView view) : session_(std::move(ses
         if (Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
         else notice_ = Notice{{"level.draft_open", {}}, {}};
     }
-    if (const std::string& unread = Document().UnreadBackup(); !unread.empty()) aside_ = Phrase{"save.unread_backup", {{"file", unread}}};
+    for (const std::string& one : Document().UnreadBackups()) unread_ += (unread_.empty() ? "" : "\n") + one;
     Refresh();
 }
 
@@ -259,7 +259,10 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
         return std::nullopt;
     }
     if (operation != op::kCheck) notice_.reset();
-    if (operation != op::kCheck && operation != op::kSave) aside_.reset();
+    if (operation != op::kCheck && operation != op::kSave) {
+        aside_.reset();
+        unread_.clear();
+    }
     const auto data = (*called)->data.empty() ? std::nullopt : std::optional(Json::Parse((*called)->data));
     const auto id = data && *data ? (*data)->Root().AsObject()->Find("id") : std::nullopt;
     return id && id->AsUint64() ? std::optional(*id->AsUint64()) : std::nullopt;
@@ -467,9 +470,7 @@ void LevelWindow::LetGo() {
     }
     const auto what = hand.What();
     // A copy that was not moved would be hidden in its original.
-    if (what == Hand::Does::Copy && std::ranges::all_of(hand.Things(), [](const Hand::Thing& one) {
-            return one.place.at == one.was.at && (!one.place.yaw || one.place.yaw == one.was.yaw);
-        })) return;
+    if (what == Hand::Does::Copy && std::ranges::all_of(hand.Things(), [](const Hand::Thing& one) { return one.shown->Text() == one.thing->Text(); })) return;
     std::vector<std::uint64_t> ids;
     AsOne([&] {
         return std::ranges::all_of(hand.Things(), [&](const Hand::Thing& one) {
@@ -654,7 +655,7 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
 }
 
 void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
-    if (!notice_ && !twoVersions_ && !aside_ && !noBackup_ && !Document().HasLeft()) return;
+    if (!notice_ && !twoVersions_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
     constexpr float kFromTop = 58; // under the button that puts the person
     constexpr float kWidest = 560;
     const float width = std::min(kWidest, seen.size.x / 2);
@@ -668,6 +669,7 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
         }
         if (noBackup_) Gui::ColoredWrapped(color::kWarning, speech("save.no_backup") + "\n" + *noBackup_);
         if (aside_) Gui::ColoredWrapped(color::kMuted, speech(aside_->word, aside_->values));
+        if (!unread_.empty()) Gui::ColoredWrapped(color::kMuted, speech("save.unread_backup", {{"file", unread_}}));
         // One of two, or neither yet.
         const auto ask = [&](const Phrase& what, const char* yes, const char* no) {
             Gui::ColoredWrapped(color::kWarning, speech(what.word, what.values));
@@ -838,7 +840,7 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
             });
         }
     }
-    if (!edits.goesOn) EndEdit();
+    if (!edits.goesOn || edits.hasEnded) EndEdit();
 }
 
 void LevelWindow::DrawProblems(const Gui::Speech& speech) {

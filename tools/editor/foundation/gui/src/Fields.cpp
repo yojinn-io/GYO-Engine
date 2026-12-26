@@ -226,26 +226,36 @@ private:
     // may not be the value there was.
     void Followed() {
         const bool isLeft = ImGui::IsItemDeactivated();
+        const bool isEscape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         edits.goesOn |= ImGui::IsItemActive();
-        edits.isGivenUp |= isLeft && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        edits.hasEnded |= isLeft && !isEscape;
+        edits.isGivenUp |= isLeft && isEscape;
     }
 
     // Where several differ there is no number to begin at, so one is only typed; the field goes on as this until that ends.
-    bool* IsTyped(const char* id) { return ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID(id)); }
+    enum Typing : int { kNotTyped, kTyped, kGiven };
+    int& TypingOf(const char* id) { return *ImGui::GetStateStorage()->GetIntRef(ImGui::GetID(id), kNotTyped); }
 
     std::optional<double> Typed(const char* id) {
         std::string text;
-        const bool isGiven = ImGui::InputTextWithHint(id, several_.c_str(), &text, ImGuiInputTextFlags_CharsDecimal);
-        *IsTyped(id) = ImGui::IsItemActive();
+        ImGui::InputTextWithHint(id, several_.c_str(), &text, ImGuiInputTextFlags_CharsDecimal);
         Followed();
-        edits.isGivenUp |= isGiven && text.empty(); // several again
+        int& typing = TypingOf(id);
+        if (!ImGui::IsItemActive()) {
+            typing = kNotTyped;
+        } else if (typing == kNotTyped || (typing == kGiven && text.empty())) {
+            edits.isGivenUp |= typing == kGiven; // emptied: several again
+            typing = kTyped;
+        }
         char* end = nullptr;
         const double number = std::strtod(text.c_str(), &end);
-        return isGiven && end != text.c_str() && std::isfinite(number) ? std::optional(number) : std::nullopt;
+        if (end == text.c_str() || !std::isfinite(number)) return std::nullopt;
+        if (typing == kTyped) typing = kGiven;
+        return number;
     }
 
     std::optional<double> Number(const char* id, double number, const Field& field, const char* digits, const std::string& format, const float speed, const double scale) {
-        if (mixed_ || *IsTyped(id)) {
+        if (mixed_ || TypingOf(id) != kNotTyped) {
             const auto typed = Typed(id);
             return typed ? std::optional(*typed / scale) : std::nullopt;
         }
@@ -325,7 +335,7 @@ private:
             return;
         }
         case FieldType::Integer: {
-            if (mixed_ || *IsTyped("##value")) {
+            if (mixed_ || TypingOf("##value") != kNotTyped) {
                 const auto to = Number("##value", 0, field, kNumber, several_, kWholePerPixel, 1);
                 if (to && std::abs(*to) < 1e15) Change(path, std::to_string(std::llround(*to)));
                 return;

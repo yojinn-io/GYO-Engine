@@ -997,14 +997,15 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     frame({4, 1, 13}, {5, 1, 14});
     CHECK(user.Map().Chosen().empty());
     // Escape gives the frame up, and what was chosen stays.
-    user.Map().Choose({804});
+    user.Map().Choose({801});
     user.MoveTo(Math::Vec3{4, 1, 6.5F});
     user.Press(MouseButton::Left);
     user.MoveTo(Math::Vec3{0.2F, 1, 1.5F});
+    CHECK(Has(level::gui::kFrameColor));
     user.Tap(KeyCode::Escape);
     CHECK_FALSE(Has(level::gui::kFrameColor));
     user.Release(MouseButton::Left);
-    CHECK(user.Map().Chosen() == Ids{804});
+    CHECK(user.Map().Chosen() == Ids{801});
 
     // The one the mouse is on keeps to the grid, the other to it.
     user.Map().Choose({803, 801});
@@ -1211,6 +1212,16 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     CHECK(Data(user, 801) == before);
     CHECK_FALSE(user.Map().Document().CanUndo());
     CHECK(user.Map().Chosen() == Ids{801});
+    // The one before it, which one went on from, is a step of its own.
+    user.Enter({"properties", "801", "at", "##0"}, "7");
+    user.Tap(KeyCode::Tab);
+    user.Type("8");
+    REQUIRE(PlaceOf(user, 801).at == Three{7, 8, 3});
+    user.Tap(KeyCode::Escape);
+    CHECK(PlaceOf(user, 801).at == Three{7, 1, 3});
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
 
     user.Enter({"properties", "801", "yaw", "##value"}, "90");
     user.Tap(KeyCode::Enter);
@@ -1333,7 +1344,7 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Map().Choose({1, 2});
     user.Settle();
     user.Activate({"properties", "1", "respawn", "###field.fill"});
-    CHECK(Data(user, 1).find("\"seconds\": 5") != std::string::npos);
+    CHECK(Data(user, 1).find("\"seconds\":5}") != std::string::npos);
     CHECK(Data(user, 2).find("\"respawn\":{\"seconds\":30}") != std::string::npos);
 }
 

@@ -838,7 +838,7 @@
     "tools-level-objects-declaration K-10"
    ],
    "file": "tools/editor/level/src/Scene.cpp",
-   "find": "if (scene == objects_) return text_;",
+   "find": "    if (scene == objects_ && last == before) return text_;\n",
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "a file laid out*",
@@ -2645,7 +2645,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    if (!edits.goesOn) EndEdit();",
+   "find": "    if (!edits.goesOn || edits.hasEnded) EndEdit();\n",
    "replace": "    if (!edits.goesOn && !editing_) EndEdit();",
    "target": "gyo_editor_window_tests",
    "cases": "the keys of a text*",
@@ -3607,7 +3607,7 @@
     "tools-level-objects-declaration tools-design 第 4.2 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "if (mixed_ || *IsTyped(\"##value\")) {",
+   "find": "if (mixed_ || TypingOf(\"##value\") != kNotTyped) {",
    "replace": "if (mixed_) {",
    "target": "gyo_editor_window_tests",
    "cases": "where several differ*",
@@ -3776,8 +3776,8 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "    history_ = History<Scene>(file->Objects(), false);\n",
-   "replace": "    history_.Commit(file->Objects());\n",
+   "find": "    history_ = History<Scene>(file_.Objects(), false);\n",
+   "replace": "    history_.Commit(file_.Objects());\n",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
    "expect": "CanUndo"
@@ -3828,8 +3828,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "        edits.isGivenUp |= isLeft && ImGui::IsKeyPressed(ImGuiKey_Escape, false);\n",
-   "replace": "        static_cast<void>(isLeft);\n",
+   "find": "        edits.isGivenUp |= isLeft && isEscape;\n",
+   "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a value that is typed or dragged*",
    "expect": "Data\\(user, 801\\)"
@@ -3841,7 +3841,7 @@
     "tools-level-objects-declaration tools-design 第 4.2 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "        edits.isGivenUp |= isGiven && text.empty(); // several again\n",
+   "find": "            edits.isGivenUp |= typing == kGiven; // emptied: several again\n",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "where several differ*",
@@ -3897,7 +3897,7 @@
    "replace": "        } else {\n            Choose({});",
    "target": "gyo_editor_window_tests",
    "cases": "several are chosen*",
-   "expect": "804"
+   "expect": "Chosen"
   },
   {
    "id": "editor-handle-again",
@@ -3911,6 +3911,45 @@
    "target": "gyo_editor_window_tests",
    "cases": "an arrow moves*",
    "expect": "empty"
+  },
+  {
+   "id": "editor-edit-next",
+   "what": "Escape in a field also gives up the one before it",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (!edits.goesOn || edits.hasEnded) EndEdit();",
+   "replace": "if (!edits.goesOn) EndEdit();",
+   "target": "gyo_editor_window_tests",
+   "cases": "a value that is typed or dragged*",
+   "expect": "7, 1, 3|at"
+  },
+  {
+   "id": "editor-left-file",
+   "what": "what is around the things of a backup, and the ids it says are used, are lost",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "    file_ = std::move(*file);\n    history_ = History<Scene>(file_.Objects(), false);\n",
+   "replace": "    history_ = History<Scene>(file->Objects(), false);\n",
+   "target": "gyo_editor_tests",
+   "cases": "a backup that was left*",
+   "expect": "== left"
+  },
+  {
+   "id": "editor-marks-written",
+   "what": "ids another version used are not written when nothing else changed",
+   "guards": [
+    "tools-level-objects-declaration 第 8.5 節"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (scene == objects_ && last == before) return text_;",
+   "replace": "if (scene == objects_) return text_;",
+   "target": "gyo_editor_tests",
+   "cases": "another's version*",
+   "expect": "809"
   }
  ]
 }

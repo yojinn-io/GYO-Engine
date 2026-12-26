@@ -122,7 +122,7 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
     for (const std::string& name : level.workspace_.AllOf(KeptKind::Backup, *level.map_.scene)) {
         auto left = level.workspace_.Read(KeptKind::Backup, name);
         if (!left) {
-            level.unread_ = level.workspace_.PathOf(KeptKind::Backup, name);
+            level.unread_.push_back(level.workspace_.PathOf(KeptKind::Backup, name));
         } else if (*left) {
             const FileVersion kept = VersionOf((*left)->text);
             // What is open has it all, or it has no change of its own.
@@ -459,8 +459,8 @@ Result<void> Level::TakeUpLeft() {
     // It would end with a version for a document that is another by then.
     if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "a save goes on"));
     const Left& left = left_.front();
-    const auto file = SceneFile::Read(left.kept.text);
-    if (!file) return Base::Err(file.error());
+    auto file = SceneFile::Read(left.kept.text);
+    if (!file) return Base::Err(std::move(file).error());
     if (WhereKept() != KeptIn::File) {
         const auto here = Written();
         if (!here) return Base::Err(here.error());
@@ -470,7 +470,9 @@ Result<void> Level::TakeUpLeft() {
     }
     // Before the one that was left goes: there is always one of the two.
     if (auto done = KeepBackup(left.kept); !done) return done;
-    history_ = History<Scene>(file->Objects(), false);
+    file->AddMarksOf(file_);
+    file_ = std::move(*file);
+    history_ = History<Scene>(file_.Objects(), false);
     backedUp_ = StepNumber();
     base_ = left.kept.base;
     if (draft_) draft_->step = 0; // of no step here

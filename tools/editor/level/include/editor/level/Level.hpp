@@ -112,8 +112,8 @@ public:
     // Backups that were there when the map was opened, with something else than what is open: an editor did not end as it
     // should, or another window has the map open. They are answered one after the other.
     [[nodiscard]] bool HasLeft() const noexcept { return !left_.empty(); }
-    // The path of one that cannot be read, which stays as it is; empty when there is none.
-    [[nodiscard]] const std::string& UnreadBackup() const noexcept { return unread_; }
+    // The paths of those that cannot be read, which stay as they are.
+    [[nodiscard]] const std::vector<std::string>& UnreadBackups() const noexcept { return unread_; }
     // Goes on from it, with no steps back; what was here is set aside, at AsidePath, when the game's file does not have
     // it. The next save finds a file or a draft that has changed since. Busy while a save goes on.
     [[nodiscard]] Result<void> TakeUpLeft();
@@ -165,7 +165,7 @@ private:
         Kept kept;
     };
     std::vector<Left> left_;
-    std::string unread_;
+    std::vector<std::string> unread_;
     std::string backup_;                    // the name of this one's own
     std::optional<std::uint64_t> backedUp_; // the step it is of
     std::optional<PendingSave::Clock::time_point> unkeptSince_; // or since the last look
