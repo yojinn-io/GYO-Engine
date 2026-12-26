@@ -234,7 +234,7 @@ DeveloperLog StartDeveloperLog(const std::string& directory, const std::optional
     }
     std::vector<std::string> homes{*home};
     // The OS may say a path with its links followed (the program's own, on macOS).
-    if (auto resolved = Files::ResolvedPath(*home); resolved && *resolved != *home) homes.push_back(std::move(*resolved));
+    if (auto resolved = Files::ResolvedPath(*home)) homes.push_back(std::move(*resolved));
 
     const auto now = Process::ToLocalTime(std::chrono::system_clock::now());
     if (!now) {

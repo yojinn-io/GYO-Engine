@@ -196,6 +196,11 @@ TEST_CASE("client: developer mode: SDL's lines past their limit are left out, to
     const std::vector<L::StoredRecord> all = memory->Records();
     CHECK_MESSAGE(all.back().text == "3 of SDL's lines were left out of this file", "[pvp-dev-limit-counted] " << all.back().text);
     CHECK_MESSAGE((all.back().level == L::Level::Warning && all.back().monoNs == 123'456'789'012'345), "[pvp-dev-limit-counted] as of the last one");
+
+    const auto full = std::make_shared<L::MemorySink>();
+    PC::DeveloperLogSink exact(full, kHomes, {.game = 0, .sdl = LineOf(Said("sdl.gpu", gpu)).size()});
+    for (int i = 0; i < 2; ++i) exact.Write(Said("sdl.gpu", gpu));
+    CHECK_MESSAGE((TextsOf(*full) == std::vector<std::string>{"sdl.gpu: " + gpu, told}), "[pvp-dev-limit-sdl] a line that takes the last byte is in");
 }
 
 TEST_CASE("client: developer mode: the game's lines have a limit of their own, and what is counted is what the file takes") {
