@@ -299,7 +299,7 @@
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 ├─ 待開卡（#526 T4 宣告第 7.8.11 節）
-│  ├─ 工具共用骨架｜shell #497 待開卡 (1) `Command()` 合一＋#508 P8＋研究 #511 (3) 五份 `FileAccess`，ui_editor 那份一起收｜觸發：`v8-product-pvp-extraction-coop` 合併後（原觸發 T4＝#526 在 12-17 已到；和〈後續小事〉同一張卡的列對齊）
+│  ├─ 工具共用骨架｜shell #497 待開卡 (1) `Command()` 合一＋#508 P8＋研究 #511 (3) 五份 `FileAccess`，ui_editor 那份一起收｜不另開卡：舊工具併進 `gyo_editor` 時各自改用它的 `foundation`（主會話 2026-12-26，`v8-arch-gyo2-tools-level-objects` 宣告第 12 節）｜觸發：各工具併進 `gyo_editor` 時
 │  ├─ AssetBuilder 的 `gyo.ui_source` 轉換器（brief 帶 #526 第 7.8.3、7.8.4 節）｜觸發：`v8-product-pvp-extraction-coop` 合併後（原觸發 T4＝#526 在 12-17 已到）
 │  └─ voxel_map_editor 換檔提問統一｜觸發：下一次動它的 gui
 ├─ 待開卡（#502 合併前核准頁第 3 節）
