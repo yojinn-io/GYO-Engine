@@ -37,6 +37,7 @@ int RunEditorWindow(const EditorPaths& paths) {
         LogError(exit.reason);
         return 1;
     }
+    product->World("Document").GetWorld().ResourceMut<EditorState>()->window->Closed();
     return 0;
 }
 

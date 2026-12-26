@@ -17,9 +17,12 @@
 #include <string_view>
 #include <vector>
 
-// The maps' workspace: one map, the things in it, the one that is chosen and the one the mouse holds. Every change goes
+// The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
 // through the workspace's operations. The editor's window gives each part its place.
 namespace editor::level::gui {
+
+// The line around what is being chosen.
+inline constexpr ImU32 kFrameColor = IM_COL32(255, 138, 30, 255);
 
 class LevelWindow final {
 public:
@@ -51,9 +54,13 @@ public:
     // The editor's and the game's.
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
 
-    [[nodiscard]] std::optional<std::uint64_t> Chosen() const noexcept { return chosen_; }
-    void Choose(std::optional<std::uint64_t> id);
-    // Brings the chosen thing to the middle of the view.
+    // In the order they were chosen in.
+    [[nodiscard]] const std::vector<std::uint64_t>& Chosen() const noexcept { return chosen_; }
+    // Those that are there, and no others.
+    void Choose(std::vector<std::uint64_t> ids);
+    // The window closes, or another map opens: what is not saved was given up.
+    void GiveUp() { session_.level.DropBackup(); }
+    // Brings the chosen things to the middle of the view.
     void AimAtChosen();
     void CutAt(const float height) { view_.CutAt(height); }
     // Where the view is on the screen, once it was drawn.
@@ -70,7 +77,9 @@ private:
         ImVec2 at;
         GYO::Engine::Math::Ray ray;
         std::vector<std::uint64_t> things;
-        bool copies = false;
+        std::optional<editor::gui::Handle> handle; // it is over the things
+        bool isShift = false;
+        bool draws = false; // a frame around things to choose
     };
     // Said over the view until the next change.
     struct Notice final {
@@ -97,19 +106,26 @@ private:
     std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
     void Refused(const Error& error);
     void Remove();
+    // One step, or none when a change cannot be made.
+    void AsOne(const std::function<bool()>& changes);
     void UseKeys();
     void UseMouse(const MapView::Seen& seen);
     void TakeHold();
     void LetGo();
     void PickAt(const Pressed& pressed);
+    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 to, bool more);
+    // Chooses it as well, or no more.
+    void ChooseMore(std::uint64_t id);
     // A value that is dragged or typed is one step: it ends when no field goes on being used.
     void EndEdit();
     void ChooseVersion(bool mine);
+    void AnswerLeft(bool takes);
 
     void DrawTray(const editor::gui::Speech& speech);
     void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
     void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
     void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawHandles(const MapView::Seen& seen) const;
     void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
 
     // Whether it is about a thing in this map: the game may name one of another map's.
@@ -119,8 +135,16 @@ private:
     // In either language, or by its number.
     [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
     [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
+    [[nodiscard]] bool IsChosen(std::uint64_t id) const;
+    // Around all that are chosen.
     [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
-    // The things as the view shows them, the held one where it is held.
+    // Those of the chosen that can be moved, as they are.
+    [[nodiscard]] std::vector<Hand::Thing> ChosenThings() const;
+    // In the middle of what is chosen, or held.
+    [[nodiscard]] std::optional<Three> HandlesAt() const;
+    [[nodiscard]] std::optional<editor::gui::Handles> HandlesIn(const MapView::Seen& seen) const;
+    [[nodiscard]] const Hand::Thing* HeldAs(const SceneObject& shown) const;
+    // The things as the view shows them, the held ones where they are held.
     [[nodiscard]] std::vector<std::shared_ptr<const SceneObject>> InView() const;
 
     Session session_;
@@ -140,8 +164,8 @@ private:
     bool thingsChanged_ = true;
     float shownCut_ = kNoCut;
 
-    std::optional<std::uint64_t> chosen_;
-    bool reveal_ = false; // in the list
+    std::vector<std::uint64_t> chosen_;
+    bool reveal_ = false; // the last of them, in the list
     std::string revealField_;
     std::string filter_;
     std::optional<Picked> picked_;

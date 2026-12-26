@@ -33,6 +33,8 @@ constexpr float kLabelRise = 6.0F; // over the thing, in pixels
 constexpr float kSamePoint = 4.0F;
 constexpr float kOverGround = 0.02F;
 constexpr float kUnderFoot = 34.0F; // the plate of the held one, in pixels
+// How long the arrows are, in parts of how far away they stand.
+constexpr float kHandleSize = 0.13F;
 constexpr R::Color8 kArrowColor{250, 250, 250, 255};
 constexpr R::Color8 kNoColor{160, 160, 160, 255};
 constexpr R::Color8 kRefusedColor{225, 60, 50, 255};
@@ -94,9 +96,20 @@ bool LevelWindow::WriteView(LastView& last) const {
     return true;
 }
 
-void LevelWindow::Choose(const std::optional<std::uint64_t> id) {
-    chosen_ = id && Document().Objects().Find(*id) ? id : std::nullopt;
-    reveal_ = chosen_.has_value();
+void LevelWindow::Choose(std::vector<std::uint64_t> ids) {
+    std::erase_if(ids, [&](const std::uint64_t id) { return !Document().Objects().Find(id); });
+    chosen_ = std::move(ids);
+    reveal_ = !chosen_.empty();
+}
+
+void LevelWindow::ChooseMore(const std::uint64_t id) {
+    auto ids = chosen_;
+    if (std::erase(ids, id) == 0) ids.push_back(id);
+    Choose(std::move(ids));
+}
+
+bool LevelWindow::IsChosen(const std::uint64_t id) const {
+    return std::ranges::find(chosen_, id) != chosen_.end();
 }
 
 void LevelWindow::AimAtChosen() {
@@ -122,8 +135,39 @@ std::optional<ObjectBox> LevelWindow::BoxOf(const SceneObject& object) const {
 }
 
 std::optional<ObjectBox> LevelWindow::ChosenBox() const {
-    const auto object = chosen_ ? Document().Objects().Find(*chosen_) : nullptr;
-    return object ? BoxOf(*object) : std::nullopt;
+    std::vector<ObjectBox> boxes;
+    for (const std::uint64_t id : chosen_) {
+        const auto object = Document().Objects().Find(id);
+        if (const auto box = object ? BoxOf(*object) : std::nullopt) boxes.push_back(*box);
+    }
+    if (boxes.empty()) return std::nullopt;
+    if (boxes.size() == 1) return boxes.front();
+    std::optional<Math::Aabb> all;
+    for (const ObjectBox& box : boxes) {
+        const Math::Vec3 right = box.Right() * box.half.x;
+        const Math::Vec3 forward = box.Forward() * box.half.z;
+        const Math::Vec3 half{std::abs(right.x) + std::abs(forward.x), box.half.y, std::abs(right.z) + std::abs(forward.z)};
+        const Math::Aabb one{box.center - half, box.center + half};
+        all = all ? Math::Aabb{Math::Min(all->minimum, one.minimum), Math::Max(all->maximum, one.maximum)} : one;
+    }
+    return ObjectBox{(all->minimum + all->maximum) * 0.5F, (all->maximum - all->minimum) * 0.5F, 0};
+}
+
+std::vector<Hand::Thing> LevelWindow::ChosenThings() const {
+    std::vector<Hand::Thing> things;
+    for (const std::uint64_t id : chosen_) {
+        const auto object = Document().Objects().Find(id);
+        const Kind* kind = object ? KindOf(*object) : nullptr;
+        const auto place = kind != nullptr ? PlaceOf(*kind, object->Data()) : std::nullopt;
+        if (place) things.push_back({object, id, *place});
+    }
+    return things;
+}
+
+const Hand::Thing* LevelWindow::HeldAs(const SceneObject& shown) const {
+    if (!hand_) return nullptr;
+    const auto held = std::ranges::find(hand_->Things(), &shown, [](const Hand::Thing& one) { return one.shown.get(); });
+    return held != hand_->Things().end() ? &*held : nullptr;
 }
 
 bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) const {
@@ -135,8 +179,10 @@ bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) 
 // ---- what follows from a change
 
 void LevelWindow::Update() {
-    session_.Poll(Session::Clock::now());
+    const auto now = Session::Clock::now();
+    session_.Poll(now);
     Heard();
+    if (const auto kept = session_.level.BackUp(now); !kept) notice_ = Notice{{"save.no_backup", {}}, Base::Describe(kept.error())};
     still_ += ImGui::GetIO().DeltaTime;
     Refresh();
     AskGame();
@@ -150,7 +196,7 @@ void LevelWindow::Refresh() {
     still_ = 0;
     own_ = Document().Check();
     thingsChanged_ = true;
-    if (chosen_ && !scene.Find(*chosen_)) chosen_.reset();
+    std::erase_if(chosen_, [&](const std::uint64_t id) { return !scene.Find(id); });
     problems_ = own_;
     // What the editor says itself is not said again.
     std::ranges::copy_if(games_, std::back_inserter(problems_), [&](const Problem& game) {
@@ -239,8 +285,19 @@ void LevelWindow::Save() {
     if (!saveAgain_) Do(op::kSave);
 }
 
+void LevelWindow::AsOne(const std::function<bool()>& changes) {
+    EndEdit();
+    session_.level.BeginDrag();
+    if (changes()) session_.level.EndDrag();
+    else session_.level.CancelDrag();
+}
+
 void LevelWindow::Remove() {
-    if (chosen_) Do(op::kRemove, [&](Json::Writer& writer) { writer.Key(arg::kId); writer.Uint(*chosen_); });
+    AsOne([&] {
+        return std::ranges::all_of(chosen_, [&](const std::uint64_t id) {
+            return Do(op::kRemove, [&](Json::Writer& writer) { writer.Key(arg::kId); writer.Uint(id); }).has_value();
+        });
+    });
 }
 
 void LevelWindow::EndEdit() {
@@ -269,14 +326,26 @@ void LevelWindow::ChooseVersion(const bool mine) {
     if (mine) Save();
 }
 
+void LevelWindow::AnswerLeft(const bool takes) {
+    EndEdit();
+    if (const auto done = takes ? session_.level.TakeUpLeft() : session_.level.SetLeftAside(); !done) {
+        Refused(done.error());
+        return;
+    }
+    notice_.reset();
+    if (!takes) aside_ = Phrase{"save.aside", {{"file", Document().AsidePath()}}};
+}
+
 // ---- the picture
 
 std::vector<std::shared_ptr<const SceneObject>> LevelWindow::InView() const {
     auto things = followed_;
-    if (!hand_ || !hand_->Shown()) return things;
-    const auto own = std::ranges::find(things, hand_->From(), [](const auto& one) { return one->Id(); });
-    if (hand_->What() == Hand::Does::Move && own != things.end()) *own = hand_->Shown();
-    else things.push_back(hand_->Shown());
+    if (!hand_ || !hand_->IsShown()) return things;
+    for (const Hand::Thing& held : hand_->Things()) {
+        const auto own = std::ranges::find(things, held.from, [](const auto& one) { return one->Id(); });
+        if (hand_->What() == Hand::Does::Move && own != things.end()) *own = held.shown;
+        else things.push_back(held.shown);
+    }
     return things;
 }
 
@@ -288,7 +357,8 @@ void LevelWindow::ShowThings(Picture& picture) {
     for (const auto& object : InView()) {
         const auto box = BoxOf(*object);
         if (!box || !Shown(*box, view_.Cut())) continue;
-        const bool isRefused = hand_ && hand_->Shown() == object && !hand_->Fits();
+        const Hand::Thing* held = HeldAs(*object);
+        const bool isRefused = held != nullptr && !held->fits;
         const Piece block = Block(box->center, box->yaw, box->half * 2.0F, isRefused ? kRefusedColor : ColorOf(*KindOf(*object), object->Data()));
         picture.Show({PieceKind::Thing, object->Id()}, block);
         // From the foot of its front.
@@ -311,7 +381,7 @@ void LevelWindow::UseKeys() {
             hand_.reset();
             thingsChanged_ = true;
         } else {
-            Choose(std::nullopt);
+            Choose({});
         }
         pressed_.reset();
     }
@@ -325,77 +395,143 @@ void LevelWindow::UseMouse(const MapView::Seen& seen) {
     const ImGuiIO& io = ImGui::GetIO();
     const auto ray = seen.RayAt(io.MousePos);
     if (ray && ImGui::IsItemClicked(ImGuiMouseButton_Left) && !io.KeyAlt) {
-        pressed_ = Pressed{io.MousePos, *ray, ThingsAt(Document().Objects(), Document().Game().description, Document().Walls(), *ray, view_.Cut()), io.KeyShift};
+        const auto handles = HandlesIn(seen);
+        pressed_ = Pressed{io.MousePos, *ray, ThingsAt(Document().Objects(), Document().Game().description, Document().Walls(), *ray, view_.Cut()),
+                           handles ? handles->Under(io.MousePos) : std::nullopt, io.KeyShift};
     }
     if (pressed_ && !hand_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) TakeHold();
     if (hand_) {
-        const auto before = hand_->Shown();
         if (ray) hand_->Follow(Document(), *ray, view_.Cut(), io.KeyCtrl || io.KeySuper ? 0 : view_.Step());
         else hand_->Leave();
-        thingsChanged_ |= hand_->Shown() != before;
+        thingsChanged_ = true;
     }
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
     if (hand_) LetGo();
-    else if (pressed_) PickAt(*pressed_);
+    else if (pressed_ && pressed_->draws) ChooseIn(seen, pressed_->at, io.MousePos, pressed_->isShift);
+    else if (pressed_ && !pressed_->handle) PickAt(*pressed_);
     pressed_.reset();
 }
 
 void LevelWindow::TakeHold() {
-    if (pressed_->things.empty()) return;
-    // The chosen one, also when it is behind another there.
-    const bool isChosen = chosen_ && std::ranges::find(pressed_->things, *chosen_) != pressed_->things.end();
-    const std::uint64_t id = isChosen ? *chosen_ : pressed_->things.front();
-    Choose(id);
-    const auto box = ChosenBox();
-    if (!box) return;
-    const auto object = Document().Objects().Find(id);
-    const auto place = PlaceOf(*KindOf(*object), object->Data());
-    const auto t = DistanceTo(*box, pressed_->ray);
-    if (!place || !t) return;
-    const Math::Vec3 at{static_cast<float>(place->at[0]), static_cast<float>(place->at[1]), static_cast<float>(place->at[2])};
-    auto thing = pressed_->copies ? Document().CopyOf(id) : Result<std::shared_ptr<const SceneObject>>(object);
-    if (!thing) {
-        Refused(thing.error());
-        pressed_.reset();
+    if (!pressed_->handle && pressed_->things.empty()) {
+        pressed_->draws = true;
         return;
     }
-    hand_.emplace(pressed_->copies ? Hand::Does::Copy : Hand::Does::Move, std::move(*thing), id, Math::PointAt(pressed_->ray, *t) - at);
+    std::optional<std::uint64_t> under;
+    if (!pressed_->handle) {
+        // A chosen one, also when it is behind another there.
+        const auto one = std::ranges::find_if(pressed_->things, [&](const std::uint64_t id) { return IsChosen(id); });
+        under = one != pressed_->things.end() ? *one : pressed_->things.front();
+        if (!IsChosen(*under)) Choose({*under});
+    }
+    auto things = ChosenThings();
+    if (things.empty()) return;
+    if (pressed_->isShift) {
+        std::vector<std::uint64_t> ids;
+        for (const Hand::Thing& one : things) ids.push_back(one.from);
+        auto copies = Document().CopiesOf(ids);
+        if (!copies) {
+            Refused(copies.error());
+            pressed_.reset();
+            return;
+        }
+        for (std::size_t i = 0; i < things.size(); ++i) things[i].thing = std::move((*copies)[i]);
+    }
+    const auto does = pressed_->isShift ? Hand::Does::Copy : Hand::Does::Move;
+    if (pressed_->handle) {
+        hand_.emplace(does, std::move(things), *pressed_->handle, *HandlesAt(), pressed_->ray);
+        return;
+    }
+    // The one the mouse is on goes first: the others follow it.
+    const auto first = std::ranges::find(things, *under, &Hand::Thing::from);
+    if (first == things.end()) return;
+    std::iter_swap(things.begin(), first);
+    const auto box = BoxOf(*Document().Objects().Find(*under));
+    const auto t = box ? DistanceTo(*box, pressed_->ray) : std::nullopt;
+    if (!t) return;
+    const Math::Vec3 grip = Math::PointAt(pressed_->ray, *t) - ToVec3(things.front().was.at);
+    hand_.emplace(does, std::move(things), grip);
 }
 
 void LevelWindow::LetGo() {
     const Hand hand = *std::exchange(hand_, std::nullopt);
     thingsChanged_ = true;
-    if (!hand.Shown()) return;
+    if (!hand.IsShown()) return;
     if (!hand.Fits()) {
         notice_ = Notice{{"level.not_there", {}}, {}};
         return;
     }
-    const auto id = Do(hand.What() == Hand::Does::Add ? op::kAdd : hand.What() == Hand::Does::Copy ? op::kCopy : op::kMove, [&](Json::Writer& writer) {
-        writer.Key(hand.What() == Hand::Does::Add ? arg::kKind : arg::kId);
-        if (hand.What() == Hand::Does::Add) writer.String(hand.Kind());
-        else writer.Uint(hand.From());
-        for (std::size_t axis = 0; axis < arg::kAt.size(); ++axis) {
-            writer.Key(arg::kAt[axis]);
-            writer.Double(hand.Place().at[axis]);
-        }
-        if (hand.Place().yaw) {
-            writer.Key(arg::kYaw);
-            writer.Double(*hand.Place().yaw);
-        }
+    const auto what = hand.What();
+    std::vector<std::uint64_t> ids;
+    AsOne([&] {
+        return std::ranges::all_of(hand.Things(), [&](const Hand::Thing& one) {
+            const auto id = Do(what == Hand::Does::Add ? op::kAdd : what == Hand::Does::Copy ? op::kCopy : op::kMove, [&](Json::Writer& writer) {
+                writer.Key(what == Hand::Does::Add ? arg::kKind : arg::kId);
+                if (what == Hand::Does::Add) writer.String(one.thing->Kind());
+                else writer.Uint(one.from);
+                for (std::size_t axis = 0; axis < arg::kAt.size(); ++axis) {
+                    writer.Key(arg::kAt[axis]);
+                    writer.Double(one.place.at[axis]);
+                }
+                if (one.place.yaw) {
+                    writer.Key(arg::kYaw);
+                    writer.Double(*one.place.yaw);
+                }
+            });
+            if (id) ids.push_back(*id);
+            return id.has_value();
+        });
     });
-    if (id) Choose(id);
+    Choose(std::move(ids));
 }
 
 void LevelWindow::PickAt(const Pressed& pressed) {
-    const auto& [at, ray, things, copies] = pressed;
+    const auto& things = pressed.things;
+    if (pressed.isShift) {
+        if (!things.empty()) ChooseMore(things.front());
+        return;
+    }
     std::size_t next = 0;
     // At the same point again: the one behind it.
-    if (picked_ && std::hypot(at.x - picked_->at.x, at.y - picked_->at.y) < kSamePoint && picked_->things == things && chosen_) {
-        const auto now = std::ranges::find(things, *chosen_);
+    if (picked_ && std::hypot(pressed.at.x - picked_->at.x, pressed.at.y - picked_->at.y) < kSamePoint && picked_->things == things && chosen_.size() == 1) {
+        const auto now = std::ranges::find(things, chosen_.front());
         if (now != things.end()) next = static_cast<std::size_t>(now - things.begin() + 1) % things.size();
     }
-    Choose(things.empty() ? std::nullopt : std::optional(things[next]));
-    picked_ = Picked{at, things};
+    if (things.empty()) Choose({});
+    else Choose({things[next]});
+    picked_ = Picked{pressed.at, things};
+}
+
+void LevelWindow::ChooseIn(const MapView::Seen& seen, const ImVec2 from, const ImVec2 to, const bool more) {
+    auto ids = more ? chosen_ : std::vector<std::uint64_t>();
+    for (const auto& object : followed_) {
+        const auto box = BoxOf(*object);
+        if (!box || !Shown(*box, view_.Cut()) || std::ranges::find(ids, object->Id()) != ids.end()) continue;
+        const auto at = seen.OnScreen(box->center);
+        if (at && (at->x - from.x) * (at->x - to.x) <= 0 && (at->y - from.y) * (at->y - to.y) <= 0) ids.push_back(object->Id());
+    }
+    Choose(std::move(ids));
+}
+
+std::optional<Three> LevelWindow::HandlesAt() const {
+    const auto things = hand_ ? hand_->Things() : ChosenThings();
+    if (things.empty()) return std::nullopt;
+    Three at{};
+    for (const Hand::Thing& one : things) {
+        for (std::size_t axis = 0; axis < at.size(); ++axis) at[axis] += (hand_ ? one.place : one.was).at[axis] / static_cast<double>(things.size());
+    }
+    return at;
+}
+
+std::optional<Gui::Handles> LevelWindow::HandlesIn(const MapView::Seen& seen) const {
+    // Not over what is not shown; a new thing is held by itself.
+    if (hand_ && (!hand_->IsShown() || hand_->What() == Hand::Does::Add)) return std::nullopt;
+    const auto box = ChosenBox();
+    const auto at = HandlesAt();
+    if (!at || !box || !Shown(*box, view_.Cut())) return std::nullopt;
+    const Math::Vec3 point = ToVec3(*at);
+    const bool turns = std::ranges::any_of(ChosenThings(), [](const Hand::Thing& one) { return one.was.yaw.has_value(); });
+    return Gui::Handles(point, Math::Length(point - view_.Eye().eye) * kHandleSize, turns, [&](const Math::Vec3 one) { return seen.OnScreen(one); });
 }
 
 // ---- the view
@@ -407,6 +543,7 @@ void LevelWindow::DrawView(const Gui::Speech& speech, Picture& picture) {
     Refresh();
     ShowThings(picture);
     DrawThings(speech, seen);
+    DrawHandles(seen);
     DrawHeld(speech, seen);
     view_.DrawTools(speech, Document().Walls());
     DrawNotice(speech, seen);
@@ -433,9 +570,9 @@ void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& see
     for (const auto& object : InView()) {
         const auto box = BoxOf(*object);
         if (!box || !Shown(*box, view_.Cut())) continue;
-        const bool isHeld = hand_ && hand_->Shown() == object;
-        const bool isChosen = hand_ && hand_->Shown() ? isHeld : chosen_ == object->Id();
-        if (isChosen) DrawFrame(seen, *box, isHeld && !hand_->Fits() ? color::kError : color::kChosen);
+        const Hand::Thing* held = HeldAs(*object);
+        const bool isChosen = hand_ && hand_->IsShown() ? held != nullptr : IsChosen(object->Id());
+        if (isChosen) DrawFrame(seen, *box, held != nullptr && !held->fits ? color::kError : color::kChosen);
         label(box->center + Math::Vec3{0, box->half.y + kOverGround, 0}, NameOf(speech, *object), isChosen);
     }
     if (const auto person = view_.PersonShown()) {
@@ -471,22 +608,42 @@ void LevelWindow::DrawFrame(const MapView::Seen& seen, const ObjectBox& box, con
     }
 }
 
+void LevelWindow::DrawHandles(const MapView::Seen& seen) const {
+    if (pressed_ && pressed_->draws) {
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const ImVec2 to = ImGui::GetIO().MousePos;
+        const ImVec2 low{std::min(pressed_->at.x, to.x), std::min(pressed_->at.y, to.y)};
+        const ImVec2 high{std::max(pressed_->at.x, to.x), std::max(pressed_->at.y, to.y)};
+        list.PushClipRect(seen.corner, {seen.corner.x + seen.size.x, seen.corner.y + seen.size.y}, true);
+        list.AddRectFilled(low, high, (kFrameColor & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 40));
+        list.AddRect(low, high, kFrameColor, 0, 0, 2);
+        list.PopClipRect();
+        return;
+    }
+    const auto handles = HandlesIn(seen);
+    if (!handles) return;
+    const bool canTake = !pressed_ && ImGui::IsItemHovered();
+    handles->Draw(hand_ ? hand_->By() : canTake ? handles->Under(ImGui::GetIO().MousePos) : std::nullopt);
+}
+
 void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen) const {
-    if (!hand_ || !hand_->Shown()) return;
-    const auto box = BoxOf(*hand_->Shown());
+    if (!hand_ || !hand_->IsShown()) return;
+    const auto wrong = std::ranges::find(hand_->Things(), false, &Hand::Thing::fits);
+    const bool fits = wrong == hand_->Things().end();
+    const auto box = BoxOf(*(fits ? hand_->Things().front() : *wrong).shown);
     const auto foot = box ? seen.OnScreen(box->center - Math::Vec3{0, box->half.y, 0}) : std::nullopt;
     if (!foot) return;
     std::string says = speech("level.in_wall");
-    if (hand_->Fits()) {
-        const auto corner = hand_->Place().yaw ? Document().Walls().ToCorner(*box) : std::nullopt;
+    if (fits) {
+        const auto corner = hand_->IsAtWall() ? Document().Walls().ToCorner(*box) : std::nullopt;
         if (!corner) return;
         says = speech("level.to_corner", {{"length", Gui::Metres(*corner)}});
     }
-    Gui::Plate({foot->x, foot->y + kUnderFoot}, std::move(says)).Draw(hand_->Fits() ? color::kLabel : color::kError);
+    Gui::Plate({foot->x, foot->y + kUnderFoot}, std::move(says)).Draw(fits ? color::kLabel : color::kError);
 }
 
 void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
-    if (!notice_ && !twoVersions_ && !aside_) return;
+    if (!notice_ && !twoVersions_ && !aside_ && !Document().HasLeft()) return;
     constexpr float kFromTop = 58; // under the button that puts the person
     constexpr float kWidest = 560;
     const float width = std::min(kWidest, seen.size.x / 2);
@@ -499,13 +656,19 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
             if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
         }
         if (aside_) Gui::ColoredWrapped(color::kMuted, speech(aside_->word, aside_->values));
-        if (twoVersions_) {
-            Gui::ColoredWrapped(color::kWarning, speech(twoVersions_->word, twoVersions_->values));
-            std::optional<bool> mine;
-            if (ImGui::Button((speech("save.keep_mine") + "###mine").c_str())) mine = true;
+        // One of two, or neither yet.
+        const auto ask = [&](const Phrase& what, const char* yes, const char* no) {
+            Gui::ColoredWrapped(color::kWarning, speech(what.word, what.values));
+            std::optional<bool> answer;
+            if (ImGui::Button((speech(yes) + "###" + yes).c_str())) answer = true;
             ImGui::SameLine();
-            if (ImGui::Button((speech("save.take_theirs") + "###theirs").c_str())) mine = false;
-            if (mine) ChooseVersion(*mine);
+            if (ImGui::Button((speech(no) + "###" + no).c_str())) answer = false;
+            return answer;
+        };
+        if (twoVersions_) {
+            if (const auto mine = ask(*twoVersions_, "save.keep_mine", "save.take_theirs")) ChooseVersion(*mine);
+        } else if (Document().HasLeft()) {
+            if (const auto takes = ask({"save.left", {}}, "save.take_up", "save.leave_left")) AnswerLeft(*takes);
         }
     }
     ImGui::EndChild();
@@ -543,7 +706,7 @@ void LevelWindow::DrawTray(const Gui::Speech& speech) {
         if (!isTaken) continue;
         trayPressed_ = false;
         auto made = Document().NewOne(kind.kind, {});
-        if (made) hand_.emplace(Hand::Does::Add, std::move(*made), 0, Math::Vec3{});
+        if (made) hand_.emplace(Hand::Does::Add, std::vector{Hand::Thing{std::move(*made)}}, Math::Vec3{});
         else Refused(made.error());
     }
     ImGui::PopStyleVar(2);
@@ -561,14 +724,14 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
     for (const auto& object : followed_) {
         if (std::ranges::find(kinds, object->Kind()) == kinds.end()) kinds.push_back(object->Kind());
     }
-    const auto chosen = chosen_ ? Document().Objects().Find(*chosen_) : nullptr;
+    const auto last = chosen_.empty() ? nullptr : Document().Objects().Find(chosen_.back());
     for (const std::string& name : kinds) {
         std::vector<const SceneObject*> listed;
         for (const auto& object : followed_) {
             if (object->Kind() == name && IsFound(speech, *object)) listed.push_back(object.get());
         }
         if (!filter_.empty() && listed.empty()) continue;
-        if (!filter_.empty() || (reveal_ && chosen && chosen->Kind() == name)) ImGui::SetNextItemOpen(true);
+        if (!filter_.empty() || (reveal_ && last && last->Kind() == name)) ImGui::SetNextItemOpen(true);
         const Kind* kind = description.FindKind(name);
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         const bool open = ImGui::TreeNodeEx((((kind != nullptr) ? speech(kind->label) : name) + "###" + name).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
@@ -577,54 +740,86 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
         Gui::Colored(color::kMuted, count);
         if (!open) continue;
         for (const SceneObject* object : listed) {
-            const bool isChosen = chosen_ == object->Id();
             const std::string label = NameOf(speech, *object) + "###" + std::to_string(object->Id());
-            if (ImGui::Selectable(label.c_str(), isChosen, ImGuiSelectableFlags_AllowDoubleClick)) {
-                chosen_ = object->Id();
+            if (ImGui::Selectable(label.c_str(), IsChosen(object->Id()), ImGuiSelectableFlags_AllowDoubleClick)) {
+                const ImGuiIO& io = ImGui::GetIO();
+                if (io.KeyShift || io.KeyCtrl || io.KeySuper) ChooseMore(object->Id());
+                else Choose({object->Id()});
                 reveal_ = false; // it is under the mouse
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) AimAtChosen();
             }
-            if (isChosen && std::exchange(reveal_, false)) ImGui::SetScrollHereY();
+            if (reveal_ && object == last.get()) {
+                ImGui::SetScrollHereY();
+                reveal_ = false;
+            }
         }
         ImGui::TreePop();
     }
 }
 
 void LevelWindow::DrawProperties(const Gui::Speech& speech) {
-    const auto object = chosen_ ? Document().Objects().Find(*chosen_) : nullptr;
-    Gui::Title(object ? NameOf(speech, *object) : Document().Map().id);
-    Gui::ColoredWrapped(color::kMuted, object ? Document().Map().id : speech("level.count", {{"count", std::to_string(followed_.size())}}));
+    std::vector<std::shared_ptr<const SceneObject>> objects;
+    for (const std::uint64_t id : chosen_) {
+        if (auto object = Document().Objects().Find(id)) objects.push_back(std::move(object));
+    }
+    const auto count = [&](const char* word, const std::size_t number) { return speech(word, {{"count", std::to_string(number)}}); };
+    const SceneObject* one = objects.size() == 1 ? objects.front().get() : nullptr;
+    Gui::Title(one != nullptr ? NameOf(speech, *one) : objects.empty() ? Document().Map().id : count("level.chosen", objects.size()));
+    Gui::ColoredWrapped(color::kMuted, objects.empty() ? count("level.count", followed_.size()) : Document().Map().id);
     ImGui::Separator();
-    if (!object) {
+    const bool isOneKind = std::ranges::all_of(objects, [&](const auto& object) { return object->Kind() == objects.front()->Kind(); });
+    if (objects.empty() || !isOneKind) {
         EndEdit();
+        if (!isOneKind) Gui::ColoredWrapped(color::kMuted, speech("level.kinds"));
         return;
     }
     Problems own;
-    std::ranges::copy_if(problems_, std::back_inserter(own), [&](const Problem& problem) { return IsHere(problem) && problem.object == chosen_; });
+    for (const Problem& problem : problems_) {
+        if (!IsHere(problem) || !IsChosen(*problem.object)) continue;
+        // Several may have the same one.
+        const auto isSaid = [&](const Problem& other) {
+            return other.member == problem.member && other.Message(speech.words, speech.language) == problem.Message(speech.words, speech.language);
+        };
+        if (std::ranges::none_of(own, isSaid)) own.push_back(problem);
+    }
     // What is wrong with all of it; with a field, it is at the field.
     for (const Problem& problem : own) {
         if (problem.member.empty()) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
     }
-    const Kind* kind = KindOf(*object);
+    const Kind* kind = KindOf(*objects.front());
     if (kind == nullptr) Gui::ColoredWrapped(color::kWarning, speech("level.unknown_kind"));
-    const auto saved = Document().AsSaved().Find(object->Id());
+    const auto dataOf = [](const SceneObject& object) { return *object.Root().AsObject()->Find("data"); };
+    // What the file has must live as long as its values are looked at.
+    std::vector<std::shared_ptr<const SceneObject>> saved;
+    std::vector<Gui::FieldsShown::Thing> things;
+    for (const auto& object : objects) {
+        saved.push_back(Document().AsSaved().Find(object->Id()));
+        things.push_back({dataOf(*object), saved.back() ? std::optional(dataOf(*saved.back())) : std::nullopt});
+    }
     static const std::vector<Field> kNoFields;
-    ImGui::PushID(std::to_string(object->Id()).c_str());
-    const Gui::FieldEdits edits = Gui::DrawFields(speech, {kind != nullptr ? kind->fields : kNoFields, object->Data(),
-                                                           saved ? std::optional(saved->Data()) : std::nullopt, own, Document().Game().lists,
+    ImGui::PushID(std::to_string(objects.front()->Id()).c_str());
+    const Gui::FieldEdits edits = Gui::DrawFields(speech, {kind != nullptr ? kind->fields : kNoFields, std::move(things), own, Document().Game().lists,
                                                            std::exchange(revealField_, {})});
     ImGui::PopID();
-    if (edits.goesOn && !editing_) session_.level.BeginDrag();
-    editing_ |= edits.goesOn;
-    for (const auto& [member, value] : edits.made) {
-        Do(op::kSet, [&](Json::Writer& writer) {
-            writer.Key(arg::kId);
-            writer.Uint(object->Id());
-            writer.Key(arg::kField);
-            writer.String(member);
-            writer.Key(arg::kValue);
-            writer.String(value);
-        });
+    if (one != nullptr) {
+        // Around the data; what links things is there.
+        for (const Json::Member& member : *one->Root().AsObject()) {
+            if (member.key != "id" && member.key != "set" && member.key != "data") Gui::DrawUnknown(speech, member.key, detail::TextOf(member.value));
+        }
+    }
+    // Every thing's change is part of one step.
+    if ((edits.goesOn || !edits.made.empty()) && !std::exchange(editing_, true)) session_.level.BeginDrag();
+    for (const auto& [member, values] : edits.made) {
+        for (std::size_t i = 0; i < objects.size(); ++i) {
+            Do(op::kSet, [&](Json::Writer& writer) {
+                writer.Key(arg::kId);
+                writer.Uint(objects[i]->Id());
+                writer.Key(arg::kField);
+                writer.String(member);
+                writer.Key(arg::kValue);
+                writer.String(values[i]);
+            });
+        }
     }
     if (!edits.goesOn) EndEdit();
 }
@@ -645,7 +840,7 @@ void LevelWindow::DrawProblems(const Gui::Speech& speech) {
         ImGui::PopStyleColor();
         if (!problem.detail.empty()) ImGui::SetItemTooltip("%s", problem.detail.c_str());
         if (!goes || !object) continue;
-        Choose(object->Id());
+        Choose({object->Id()});
         AimAtChosen();
         revealField_ = problem.member;
     }
@@ -653,7 +848,7 @@ void LevelWindow::DrawProblems(const Gui::Speech& speech) {
 
 void LevelWindow::DrawHints(const Gui::Speech& speech) const {
     if (hand_) {
-        Gui::KeyHint(speech("hint.release"), speech(!hand_->Shown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
+        Gui::KeyHint(speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
         Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", Gui::Metres(view_.Step())}}));
         Gui::KeyHint("Esc", speech("hint.stop"));
         return;
@@ -664,12 +859,17 @@ void LevelWindow::DrawHints(const Gui::Speech& speech) const {
         Gui::KeyHint("Shift", speech("hint.faster"));
         return;
     }
-    if (!chosen_) Gui::KeyHint(speech("hint.left"), speech("hint.choose"));
+    if (chosen_.empty()) {
+        Gui::KeyHint(speech("hint.left"), speech("hint.choose"));
+        Gui::KeyHint(speech("hint.box"), speech("hint.choose_box"));
+    } else {
+        Gui::KeyHint(speech("hint.shift_click"), speech("hint.choose_more"));
+    }
     if (ChosenBox()) {
         Gui::KeyHint(speech("hint.drag"), speech("hint.move"));
         Gui::KeyHint(speech("hint.shift_drag"), speech("hint.copy"));
     }
-    if (chosen_) Gui::KeyHint("Delete", speech("hint.remove"));
+    if (!chosen_.empty()) Gui::KeyHint("Delete", speech("hint.remove"));
     Gui::KeyHint(speech("hint.right"), speech("hint.look"));
     Gui::KeyHint(speech("hint.wheel"), speech("hint.nearer"));
     Gui::KeyHint(speech("hint.middle"), speech(ChosenBox() ? "hint.around_chosen" : "hint.around"));

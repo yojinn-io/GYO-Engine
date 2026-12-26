@@ -6,11 +6,14 @@
 #include "editor/level/Placing.hpp"
 #include "editor/level/Scene.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace editor::level {
 
@@ -55,7 +58,8 @@ public:
     // A thing as it would be, which changes nothing: a new one, a copy, or one put somewhere else. An error is not about
     // walls; Fits is.
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> NewOne(std::string_view kind, const Placement& place) const;
-    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> CopyOf(std::uint64_t id) const;
+    // Each with an id of its own, in the order of the originals.
+    [[nodiscard]] Result<std::vector<std::shared_ptr<const SceneObject>>> CopiesOf(std::span<const std::uint64_t> ids) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> PutAt(const SceneObject& object, const Placement& place) const;
     [[nodiscard]] bool Fits(const SceneObject& object) const;
     // The things as the file had them when it was opened or last saved.
@@ -96,6 +100,21 @@ public:
     // Empty before there was one.
     [[nodiscard]] const std::string& AsidePath() const noexcept { return aside_; }
 
+    // To be called again and again. What is kept nowhere is written beside the drafts once it has been so for
+    // kBackupEvery, and again as often while it changes; what is kept needs none, and it goes. Nothing is written while
+    // Left is not answered.
+    static constexpr std::chrono::minutes kBackupEvery{2};
+    [[nodiscard]] Result<void> BackUp(PendingSave::Clock::time_point now);
+    // What is not saved has been given up.
+    void DropBackup();
+    // A backup that was there when the map was opened, with something else than what is open: the editor did not end as
+    // it should.
+    [[nodiscard]] bool HasLeft() const noexcept { return left_.has_value(); }
+    // Takes it up, as one step. The next save finds a file that has changed since it was written. Busy while a save goes on.
+    [[nodiscard]] Result<void> TakeUpLeft();
+    // It is at AsidePath then.
+    [[nodiscard]] Result<void> SetLeftAside();
+
 private:
     struct Taken final {
         std::optional<PendingSave> save; // none: nothing to write
@@ -110,7 +129,7 @@ private:
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
     // PutAt, when it fits there.
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;
-    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data, Scene all) const;
     [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
     // Beside those set aside before; where it is.
     [[nodiscard]] Result<std::string> SetAside(const Kept& kept) const;
@@ -133,6 +152,9 @@ private:
     std::optional<Drafted> draft_;
     std::string aside_;
     std::optional<Taken> saving_;
+    std::optional<Kept> left_;
+    std::optional<std::uint64_t> backedUp_; // the step the backup from here is of
+    std::optional<PendingSave::Clock::time_point> unkeptSince_; // or since the last backup
 };
 
 } // namespace editor::level

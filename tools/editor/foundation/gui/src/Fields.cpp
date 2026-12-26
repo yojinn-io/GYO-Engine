@@ -60,63 +60,92 @@ std::string Format(const std::string_view before, const char* number, const std:
     return text;
 }
 
+void Label(const ImU32 color, const std::string_view label, const std::string& help) {
+    ImGui::AlignTextToFramePadding();
+    ColoredWrapped(color, label);
+    if (!help.empty()) ImGui::SetItemTooltip("%s", help.c_str());
+}
+
+// The value goes beside its label, or under one that is too long for that.
+void ToValue() {
+    const float at = ImGui::GetWindowWidth() * kValuesAt;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
+    else ImGui::SetCursorPosX(at);
+}
+
+using Value = std::optional<Json::Value>;
+
+std::string TextOf(const Value& value) { return value ? detail::TextOf(*value) : "null"; }
+
+// A number of another writing is no other number.
+bool IsSame(const Value& one, const Value& other) {
+    if (TextOf(one) == TextOf(other)) return true;
+    if (!one || !other) return false;
+    if (one->AsDouble() && other->AsDouble()) return *one->AsDouble() == *other->AsDouble();
+    const auto three = detail::ThreeNumbers(*one);
+    return three && three == detail::ThreeNumbers(*other);
+}
+
 class Fields final {
 public:
-    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown) {}
+    // What one thing has where a row is.
+    struct Cell final {
+        Value now;
+        Value saved;
+        bool isInFile = false;
+    };
 
-    void Draw(const std::vector<Field>& fields, const Json::ObjectView& data, const std::optional<Json::ObjectView>& saved, const std::string& within) {
+    Fields(const Speech& speech, const FieldsShown& shown) : speech_(speech), shown_(shown), several_(speech("field.several")) {}
+
+    void Draw(const std::vector<Field>& fields, const std::vector<Cell>& of, const std::string& within) {
+        const auto in = [&](const std::string_view name) {
+            const auto find = [&](const Value& group) { return group && group->AsObject() ? group->AsObject()->Find(name) : std::nullopt; };
+            std::vector<Cell> cells;
+            for (const Cell& one : of) cells.push_back({find(one.now), find(one.saved), one.isInFile});
+            return cells;
+        };
         for (const Field& field : fields) {
             ImGui::PushID(field.name.c_str());
-            Row(field, data.Find(field.name), saved ? saved->Find(field.name) : std::nullopt, detail::Join(within, field.name));
+            Row(field, in(field.name), detail::Join(within, field.name));
             ImGui::PopID();
         }
-        for (const Json::Member& member : data) {
+        for (const Json::Member& member : *of.front().now->AsObject()) {
             if (std::ranges::find(fields, member.key, &Field::name) != fields.end()) continue;
-            Label(color::kMuted, member.key, speech_("field.unknown"));
-            ToValue();
-            ColoredWrapped(color::kMuted, detail::TextOf(member.value));
+            DrawUnknown(speech_, member.key, IsMixed(in(member.key)) ? several_ : detail::TextOf(member.value));
         }
     }
 
     FieldEdits edits;
 
 private:
-    using Value = std::optional<Json::Value>;
-
-    // A number of another writing is no other number.
-    static bool SameNumbers(const Json::Value& one, const Json::Value& other) {
-        if (one.AsDouble() && other.AsDouble()) return *one.AsDouble() == *other.AsDouble();
-        const auto three = detail::ThreeNumbers(one);
-        return three && three == detail::ThreeNumbers(other);
+    static bool IsMixed(const std::vector<Cell>& cells) {
+        return std::ranges::any_of(cells, [&](const Cell& one) { return !IsSame(one.now, cells.front().now); });
     }
 
-    static void Label(const ImU32 color, const std::string_view label, const std::string& help) {
-        ImGui::AlignTextToFramePadding();
-        ColoredWrapped(color, label);
-        if (!help.empty()) ImGui::SetItemTooltip("%s", help.c_str());
-    }
+    void Change(const std::string& path, const std::string& value) { edits.made.push_back({path, std::vector(shown_.things.size(), value)}); }
 
-    // The value goes beside its label, or under one that is too long for that.
-    static void ToValue() {
-        const float at = ImGui::GetWindowWidth() * kValuesAt;
-        if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
-        else ImGui::SetCursorPosX(at);
-    }
-
-    void Change(const std::string& path, std::string value) { edits.made.push_back({path, std::move(value)}); }
-
-    void Row(const Field& field, const Value& value, const Value& saved, const std::string& path) {
-        const bool isGroup = field.type == FieldType::Group && value && value->AsObject();
-        const std::string now = value ? detail::TextOf(*value) : "null";
-        const std::string before = saved ? detail::TextOf(*saved) : "null";
-        const bool isChanged = shown_.saved && now != before && !(value && saved && SameNumbers(*value, *saved));
+    void Row(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
+        const Value& value = cells.front().now;
+        mixed_ = IsMixed(cells);
+        const bool isGroup = field.type == FieldType::Group && std::ranges::all_of(cells, [](const Cell& one) { return one.now && one.now->AsObject(); });
+        const auto isChanged = [](const Cell& one) { return one.isInFile && !IsSame(one.now, one.saved); };
+        const bool anyChanged = std::ranges::any_of(cells, isChanged);
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        Label(isChanged ? color::kInk : color::kMuted, speech_(field.label), speech_(field.help));
+        Label(anyChanged ? color::kInk : color::kMuted, speech_(field.label), speech_(field.help));
         // At the right end: back to the file's value, or to none.
-        std::vector<std::pair<const char*, const std::string*>> back;
-        static const std::string kNone = "null";
-        if (isChanged && !isGroup && (saved || !field.optional)) back.emplace_back("field.back", &before);
-        if (field.optional && value) back.emplace_back("field.take_out", &kNone);
+        std::vector<std::pair<const char*, std::vector<std::string>>> back;
+        if (anyChanged && !isGroup) {
+            std::vector<std::string> before;
+            bool can = true;
+            for (const Cell& one : cells) {
+                before.push_back(TextOf(isChanged(one) ? one.saved : one.now));
+                can &= !isChanged(one) || one.saved || !field.optional; // else it is taken out
+            }
+            if (can) back.emplace_back("field.back", std::move(before));
+        }
+        if (field.optional && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); })) {
+            back.emplace_back("field.take_out", std::vector<std::string>(cells.size(), "null"));
+        }
         float wide = 0;
         for (const auto& [word, to] : back) {
             wide += ImGui::CalcTextSize(speech_(word).c_str()).x + 2 * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -127,20 +156,18 @@ private:
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
             for (const auto& [word, to] : back) {
                 ImGui::SameLine(at);
-                if (ImGui::Button((speech_(word) + "###" + word).c_str())) Change(path, *to);
+                if (ImGui::Button((speech_(word) + "###" + word).c_str())) edits.made.push_back({path, to});
                 at += ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemInnerSpacing.x;
             }
         };
         if (isGroup) {
             drawBack();
             ImGui::Indent(kGroupIndent);
-            std::optional<Json::ObjectView> group;
-            if (saved && saved->AsObject()) group = *saved->AsObject();
-            Draw(field.fields, *value->AsObject(), group, path);
+            Draw(field.fields, cells, path);
             ImGui::Unindent(kGroupIndent);
         } else if (isThree) {
             drawBack();
-            Three_(field, *value, path);
+            Three_(field, cells, path);
         } else {
             ToValue();
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide);
@@ -154,7 +181,7 @@ private:
 
     // One that is empty or holds what the field cannot, and what to go on from.
     void AsWritten(const Field& field, const Value& value, const std::string& path) {
-        ColoredWrapped(value ? color::kInk : color::kMuted, value ? detail::TextOf(*value) : speech_("field.none"));
+        ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
         const auto start = StartValue(field, shown_.lists);
         if (!start) return;
         ImGui::SameLine();
@@ -165,7 +192,8 @@ private:
     void Followed() { edits.goesOn |= ImGui::IsItemActive(); }
 
     std::optional<double> Number(const char* id, double number, const Field& field, const char* digits, const std::string& format, const float speed, const double scale) {
-        double shown = std::strtod(Digits(number * scale, digits).c_str(), nullptr);
+        // Several begin at what no one types, so that the first one's number is taken too.
+        double shown = mixed_ ? -0.0 : std::strtod(Digits(number * scale, digits).c_str(), nullptr);
         const auto bound = [&](const std::optional<double>& one) { return one.value_or(0) * scale; };
         const double least = bound(field.min);
         const double most = bound(field.max);
@@ -173,17 +201,23 @@ private:
         const bool moved = ImGui::DragScalar(id, ImGuiDataType_Double, &shown, speed, field.min ? &least : nullptr, field.max ? &most : nullptr, format.c_str());
         Followed();
         if (!moved || !std::isfinite(shown)) return std::nullopt;
+        const bool isDragged = ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+        if (mixed_ && isDragged) return std::nullopt; // there is no number to begin at
         // Dragged, to a tenth of a millimetre; typed, as it is.
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) shown = std::round(shown * 1e4) / 1e4 + 0.0;
+        if (isDragged) shown = std::round(shown * 1e4) / 1e4 + 0.0;
         return shown / scale;
     }
 
-    void Three_(const Field& field, const Json::Value& value, const std::string& path) {
+    void Three_(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
         const bool isPlace = field.type == FieldType::Position;
-        const std::array<double, 3> three = *detail::ThreeNumbers(value);
-        // What is not changed stays as it is written.
-        std::vector<std::string> written;
-        for (const Json::Value one : *value.AsArray()) written.push_back(detail::TextOf(one));
+        const std::array<double, 3> three = *detail::ThreeNumbers(*cells.front().now);
+        // What is not changed stays as it is written, each thing's own.
+        std::vector<std::vector<std::string>> written;
+        for (const Cell& cell : cells) {
+            const bool isOne = cell.now && detail::ThreeNumbers(*cell.now);
+            auto& parts = written.emplace_back();
+            for (const Json::Value one : *(isOne ? cell.now : cells.front().now)->AsArray()) parts.push_back(detail::TextOf(one));
+        }
         Field bounds;
         if (!isPlace) bounds.min = kSmallest;
         const std::array names{std::string(isPlace ? "X" : speech_("field.wide")), speech_("field.high"), std::string(isPlace ? "Z" : speech_("field.deep"))};
@@ -193,18 +227,26 @@ private:
         for (std::size_t i = 0; i < three.size(); ++i) {
             if (i > 0) ImGui::SameLine(0, between);
             ImGui::SetNextItemWidth(width);
-            const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], bounds, kNumber, Format(names[i], kNumber, {}), kMetresPerPixel, 1);
-            if (number) written[i] = Digits(*number);
-            changed |= number.has_value();
+            mixed_ = std::ranges::any_of(cells, [&](const Cell& one) {
+                const auto its = one.now ? detail::ThreeNumbers(*one.now) : std::nullopt;
+                return !its || (*its)[i] != three[i];
+            });
+            const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], bounds, kNumber, Format(names[i], mixed_ ? several_.c_str() : kNumber, {}), kMetresPerPixel, 1);
+            if (!number) continue;
+            for (auto& parts : written) parts[i] = Digits(*number);
+            changed = true;
         }
-        if (changed) Change(path, "[" + written[0] + "," + written[1] + "," + written[2] + "]");
+        if (!changed) return;
+        FieldEdits::Edit edit{path, {}};
+        for (const auto& parts : written) edit.values.push_back("[" + parts[0] + "," + parts[1] + "," + parts[2] + "]");
+        edits.made.push_back(std::move(edit));
     }
 
     void Choices(const std::string& now, const std::string& path, const std::vector<std::pair<std::string, std::string>>& choices) {
         const auto chosen = std::ranges::find(choices, now, &std::pair<std::string, std::string>::first);
-        if (!ImGui::BeginCombo("##value", (chosen != choices.end() ? chosen->second : now).c_str(), ImGuiComboFlags_HeightLarge)) return;
+        if (!ImGui::BeginCombo("##value", (mixed_ ? several_ : chosen != choices.end() ? chosen->second : now).c_str(), ImGuiComboFlags_HeightLarge)) return;
         for (const auto& [value, name] : choices) {
-            if (ImGui::Selectable((name + "###" + value).c_str(), value == now) && value != now) Change(path, Quoted(value));
+            if (ImGui::Selectable((name + "###" + value).c_str(), !mixed_ && value == now) && (mixed_ || value != now)) Change(path, Quoted(value));
         }
         ImGui::EndCombo();
     }
@@ -218,7 +260,7 @@ private:
             if (!number) return false;
             const bool isAngle = field.type == FieldType::Angle;
             const char* digits = isAngle ? kDegrees : kNumber;
-            const auto to = Number("##value", *number, field, digits, Format({}, digits, isAngle ? "°" : field.unit),
+            const auto to = Number("##value", *number, field, digits, mixed_ ? several_ : Format({}, digits, isAngle ? "°" : field.unit),
                                    isAngle ? kDegreesPerPixel : kMetresPerPixel, isAngle ? 180 / std::numbers::pi : 1);
             // An angle to the digits the files have.
             if (to) Change(path, isAngle ? Digits(std::round(*to * 1e7) / 1e7 + 0.0) : Digits(*to));
@@ -226,6 +268,11 @@ private:
         }
         case FieldType::Integer: {
             if (!value.IsIntegerLiteral() || !value.AsInt64()) return false;
+            if (mixed_) {
+                const auto to = Number("##value", 0, field, kNumber, several_, kWholePerPixel, 1);
+                if (to && std::abs(*to) < 1e15) Change(path, std::to_string(std::llround(*to)));
+                return true;
+            }
             std::int64_t whole = *value.AsInt64();
             const auto bound = [](const std::optional<double>& one) { return static_cast<std::int64_t>(one.value_or(0)); };
             const std::int64_t least = bound(field.min);
@@ -240,16 +287,17 @@ private:
         case FieldType::Boolean: {
             const auto now = value.AsBool();
             if (!now) return false;
-            bool yes = *now;
-            if (ImGui::Checkbox((speech_(yes ? "field.yes" : "field.no") + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
+            bool yes = *now && !mixed_; // the first click is a yes
+            const std::string says = mixed_ ? several_ : speech_(yes ? "field.yes" : "field.no");
+            if (ImGui::Checkbox((says + "###value").c_str(), &yes)) Change(path, yes ? "true" : "false");
             return true;
         }
         case FieldType::Text:
         case FieldType::Id: {
             const auto words = value.AsString();
             if (!words) return false;
-            std::string text(*words);
-            if (ImGui::InputText("##value", &text)) Change(path, Quoted(text));
+            std::string text(mixed_ ? std::string_view() : *words);
+            if (ImGui::InputTextWithHint("##value", mixed_ ? several_.c_str() : "", &text)) Change(path, Quoted(text));
             Followed();
             return true;
         }
@@ -275,6 +323,10 @@ private:
                 Change(path, "[" + part(0) + "," + part(1) + "," + part(2) + "]");
             }
             Followed();
+            if (mixed_) {
+                ImGui::SameLine();
+                Colored(color::kMuted, several_);
+            }
             return true;
         }
         case FieldType::Position:
@@ -287,14 +339,24 @@ private:
 
     const Speech& speech_;
     const FieldsShown& shown_;
+    const std::string several_;
+    bool mixed_ = false; // the row's, or the number's
 };
 
 } // namespace
 
 FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown) {
     Fields fields(speech, shown);
-    fields.Draw(shown.fields, shown.data, shown.saved, {});
+    std::vector<Fields::Cell> cells;
+    for (const FieldsShown::Thing& thing : shown.things) cells.push_back({thing.data, thing.saved, thing.saved.has_value()});
+    fields.Draw(shown.fields, cells, {});
     return std::move(fields.edits);
+}
+
+void DrawUnknown(const Speech& speech, const std::string_view name, const std::string& value) {
+    Label(color::kMuted, name, speech("field.unknown"));
+    ToValue();
+    ColoredWrapped(color::kMuted, value);
 }
 
 } // namespace editor::gui

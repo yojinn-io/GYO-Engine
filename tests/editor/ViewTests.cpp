@@ -2,6 +2,7 @@
 // what this computer remembers.
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/gui/FlyView.hpp"
+#include "editor/foundation/gui/Handles.hpp"
 #include "editor/level/MapShape.hpp"
 #include "editor/level/Picking.hpp"
 
@@ -101,6 +102,24 @@ TEST_CASE("the camera flies the way it looks, and turns about a point without lo
     CHECK(std::atan(0.5F * std::tan(Gui::Projection().verticalFov / 2)) == doctest::Approx(std::asin(3 / Seen(view, point).z)));
     Gui::Aim(view, point, 0.01F, 2);
     CHECK(Seen(view, point).z > 1);
+}
+
+TEST_CASE("along an arrow the mouse is where its ray comes nearest, on the ring where it meets its plane") {
+    const Math::Vec3 at{2, 1, 3};
+    const auto from = [](const Math::Vec3 eye, const Math::Vec3 to) { return Math::Ray{eye, to - eye}; };
+    const Math::Vec3 eye{5, 14, -3};
+    CHECK(*Reach(Gui::Handle::X, at, from(eye, at + Math::Vec3{1.5F, 0, 0})) == doctest::Approx(1.5));
+    CHECK(*Reach(Gui::Handle::Y, at, from(eye, at + Math::Vec3{0, -2, 0})) == doctest::Approx(-2));
+    CHECK(*Reach(Gui::Handle::Z, at, from(eye, at + Math::Vec3{0, 0, 4})) == doctest::Approx(4));
+    // Beside it, at the foot of the perpendicular both have.
+    CHECK(*Reach(Gui::Handle::X, at, {{3, 5, 0}, {0, 0, 1}}) == doctest::Approx(1));
+    CHECK_FALSE(Reach(Gui::Handle::X, at, {{0, 1, 3}, {1, 0, 0}}).has_value()); // along it
+    CHECK_FALSE(Reach(Gui::Handle::X, at, from(eye, eye + (eye - at))).has_value()); // behind
+    // 0 is +Z and a quarter turn +X, as a yaw is.
+    CHECK(*Reach(Gui::Handle::Turn, at, from(eye, at + Math::Vec3{0, 0, 2})) == doctest::Approx(0));
+    CHECK(*Reach(Gui::Handle::Turn, at, from(eye, at + Math::Vec3{3, 0, 0})) == doctest::Approx(kQuarter));
+    CHECK_FALSE(Reach(Gui::Handle::Turn, at, {eye, {0, 0, 1}}).has_value());
+    CHECK_FALSE(Reach(Gui::Handle::Turn, at, {eye, {0, 1, 0}}).has_value());
 }
 
 TEST_CASE("a map cut at a height shows what is below it, its walls shortened") {

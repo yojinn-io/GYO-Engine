@@ -66,7 +66,8 @@ struct Plate final {
     [[nodiscard]] bool Covers(const Plate& other) const noexcept;
     void Draw(ImU32 color = color::kLabel) const;
 };
-// What can be done now, after the last on the same line: the key or the button, then what it does.
+// What can be done now, after the last on the same line: the key or the button, then what it does. One
+// there is no room for is left out.
 void KeyHint(std::string_view key, std::string_view does);
 
 } // namespace editor::gui

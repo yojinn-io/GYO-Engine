@@ -46,10 +46,6 @@ std::optional<Three> SizeOf(const Kind& kind, const Json::ObjectView& data) {
     return size;
 }
 
-Math::Vec3 ToVec3(const Three& three) {
-    return {static_cast<float>(three[0]), static_cast<float>(three[1]), static_cast<float>(three[2])};
-}
-
 // How far the boxes are apart along an axis; less than 0: how deep they are in each other.
 float Apart(const ObjectBox& box, const Math::Vec3 right, const Math::Vec3 forward, const Math::Aabb& other, const Math::Vec3 axis) {
     const Math::Vec3 half = Math::Extents(other);
@@ -59,11 +55,15 @@ float Apart(const ObjectBox& box, const Math::Vec3 right, const Math::Vec3 forwa
     return std::abs(Math::Dot(Math::Center(other) - box.center, axis)) - reach;
 }
 
+} // namespace
+
+Math::Vec3 ToVec3(const Three& three) {
+    return {static_cast<float>(three[0]), static_cast<float>(three[1]), static_cast<float>(three[2])};
+}
+
 double OnGrid(const double value, const double step) {
     return step > 0 ? std::round(value / step) * step : value;
 }
-
-} // namespace
 
 bool IsInReach(const double number) {
     return std::abs(number) < 1e6;

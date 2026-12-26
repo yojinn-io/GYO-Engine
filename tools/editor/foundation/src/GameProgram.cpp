@@ -229,4 +229,15 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
     return ParseCheckAnswer(*said);
 }
 
+void CleanWork(const std::string& workFolder, const std::chrono::system_clock::time_point now) {
+    const auto names = Os::Files::ListDirectory(workFolder);
+    if (!names) return; // there was no question yet
+    for (const std::string& name : *names) {
+        const std::string path = workFolder + "/" + name;
+        const auto status = Os::Files::Stat(path);
+        // One that stays is only litter in the editor's own folder.
+        if (status && now.time_since_epoch() - status->modifiedSinceUnixEpoch > std::chrono::hours(1)) static_cast<void>(Os::Files::RemoveFile(path));
+    }
+}
+
 } // namespace editor

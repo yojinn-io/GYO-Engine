@@ -57,7 +57,8 @@ set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_edit
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
-    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Look.cpp)
+    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp
+        foundation/gui/src/Look.cpp)
     target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
 
     add_library(gyo_editor_level_gui STATIC
