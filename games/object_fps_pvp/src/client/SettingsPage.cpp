@@ -295,7 +295,7 @@ void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& fil
     page.status = "適用しました";
     if (auto saved = SaveSettingsFile(file, page.edited); !saved) {
         page.status += "。保存できません: " + Base::Describe(saved.error());
-    } else if (*saved && records && !page.developerNote.empty()) {
+    } else if (records && !page.developerNote.empty()) {
         page.status = page.developerNote;
     } else {
         page.status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";

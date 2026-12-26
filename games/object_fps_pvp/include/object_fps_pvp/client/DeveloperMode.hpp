@@ -11,6 +11,7 @@
 // A tester sends the file to somebody else, so it does not say where the player's home directory is (the path holds the
 // person's name): the file has "~" there. Tokens and names are not logged at all.
 
+#include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 
 #include "engine/logging/Logger.hpp"
@@ -31,6 +32,10 @@
 
 namespace object_fps_pvp::client {
 
+// Whether a program started with these settings records. Not in a test's run of so many frames (negative: it is none):
+// it would leave files in the player's own directory.
+[[nodiscard]] bool DeveloperRecords(const ClientSettings& settings, std::int64_t frames);
+
 // ---- The files.
 
 inline constexpr std::size_t kLogsKept = 10;
@@ -48,11 +53,12 @@ inline constexpr std::size_t kLogsKept = 10;
 // ---- What the file does not say.
 
 // The home directory the user's data directory of this game is in (engine/os's UserDataDirectory says where in it on each
-// platform); a data directory kept somewhere else: what it is in, which may hold the name as well. nullopt: neither.
+// platform). nullopt: it is kept somewhere else, which does not tell the home.
 [[nodiscard]] std::optional<std::string> HomeOf(std::string_view userDataDirectory);
 
 // text with each of the homes in it written "~", whichever separators it is written with ('/', '\' or JSON's "\\") and
-// whatever the case of its letters.
+// whatever the case of its letters; and the name after /Users/, /home/ or /media/, anybody's: a file on another disk, or
+// the path a program was built at.
 [[nodiscard]] std::string HideHomes(std::string_view text, const std::vector<std::string>& homes);
 
 // ---- The file's records.
@@ -64,8 +70,7 @@ struct DeveloperLogLimits final {
 };
 
 // In front of the file: hides the homes, and stops at the limits. The first record past a limit is told in its place,
-// nothing more of its part follows, and the end of the file says how many were left out. A record's bytes are reckoned
-// from its texts, not formatted for it. A fatal record is always handed on. As every Sink it calls nothing of SDL, which
+// nothing more of its part follows, and the end of the file says how many were left out. A fatal record is always handed on. As every Sink it calls nothing of SDL, which
 // may be holding its own lock while it writes here.
 class DeveloperLogSink final : public GYO::Engine::Logging::Sink {
 public:
@@ -108,9 +113,10 @@ struct DeveloperLog final {
 [[nodiscard]] DeveloperLog StartDeveloperLog(const std::string& directory, const std::optional<std::string>& userDataDirectory);
 
 // The Kernel's diagnostics (dropped Messages, refused spawns) of every World of the product into the log, after each of
-// its rounds; and, once the product has run, what no round took: a World that broke keeps its last ones.
-void ForwardDiagnostics(GYO::Engine::Orchestration::ProductDescription& product);
-void TakeLastDiagnostics(GYO::Engine::Orchestration::Product& product);
+// its rounds; and, once the product has run, what no round took: a World that broke keeps its last ones. The first gives
+// the Worlds' names, for the second.
+[[nodiscard]] std::vector<std::string> ForwardDiagnostics(GYO::Engine::Orchestration::ProductDescription& product);
+void TakeLastDiagnostics(GYO::Engine::Orchestration::Product& product, const std::vector<std::string>& worlds);
 
 // What the settings page says once the mode is turned on and saved: from when it records, and where. Empty: the interface's
 // texts do not have it, or the settings have no file.

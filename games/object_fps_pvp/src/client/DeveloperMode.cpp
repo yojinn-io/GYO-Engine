@@ -3,6 +3,7 @@
 #include "gyo/GameConfig.hpp"
 
 #include "engine/logging/ConsoleSink.hpp"
+#include "engine/logging/JsonLines.hpp"
 #include "engine/logging/JsonLinesFileSink.hpp"
 #include "engine/os/Files.hpp"
 #include "engine/world_logging/TakeKernelDiagnostics.hpp"
@@ -42,10 +43,10 @@ bool IsLogName(const std::string_view name) {
 bool IsSeparator(const char c) { return c == '/' || c == '\\'; }
 char Lower(const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
-// How much of text, from its start, is home; 0: it does not start with it.
-std::size_t LengthOfHome(const std::string_view text, const std::string_view home) {
+// How much of text, from its start, is path; 0: it does not start with it.
+std::size_t LengthOfPath(const std::string_view text, const std::string_view path) {
     std::size_t at = 0;
-    for (const char c : home) {
+    for (const char c : path) {
         if (at >= text.size()) return 0;
         if (IsSeparator(c)) {
             if (!IsSeparator(text[at])) return 0;
@@ -56,6 +57,11 @@ std::size_t LengthOfHome(const std::string_view text, const std::string_view hom
         }
     }
     return at;
+}
+
+// Whether c after a home makes it another, longer name ("/Users/kuro" is not the home in "/Users/kuroko").
+bool GoesOn(const char c) {
+    return (c >= '0' && c <= '9') || (Lower(c) >= 'a' && Lower(c) <= 'z') || c == '_' || c == '-' || static_cast<unsigned char>(c) >= 0x80;
 }
 
 // A record as the file has it: its own copies of what was changed. The record's views are into it.
@@ -84,30 +90,11 @@ private:
     L::Record record_;
 };
 
-std::uint64_t JsonBytes(const std::string_view text) {
-    std::uint64_t bytes = text.size();
-    for (const char c : text) {
-        if (c == '"' || c == '\\') bytes += 1;
-        else if (static_cast<unsigned char>(c) < 0x20) bytes += 5;  // "\u0000"
-    }
-    return bytes;
-}
-
-// About the bytes of its line: the envelope with its times, and what the record says.
-std::uint64_t BytesOf(const L::Record& record) {
-    constexpr std::uint64_t kEnvelope = 135;
-    constexpr std::uint64_t kNumber = 24;
-    constexpr std::uint64_t kMember = 6;  // the quotes, the colon and the comma
-    std::uint64_t bytes = kEnvelope + JsonBytes(record.category) + JsonBytes(record.text) + JsonBytes(record.world);
-    for (const L::Field& field : record.fields) {
-        bytes += kMember + JsonBytes(field.key) + (field.value.GetType() == L::FieldValue::Type::String ? JsonBytes(field.value.AsString()) : kNumber);
-    }
-    return bytes;
-}
-
 bool IsSdls(const std::string_view category) { return category == "sdl" || category.starts_with("sdl."); }
 
 } // namespace
+
+bool DeveloperRecords(const ClientSettings& settings, const std::int64_t frames) { return settings.developerMode && frames < 0; }
 
 std::string DeveloperLogDirectory(const std::string_view settingsPath) {
     const std::size_t name = settingsPath.rfind('/');
@@ -135,14 +122,14 @@ std::optional<std::string> HomeOf(const std::string_view userDataDirectory) {
         const std::size_t name = base.rfind('/');
         base = base.substr(0, name == std::string_view::npos ? 0 : name);
     }
+    bool known = false;
     for (const std::string_view inHome : {"/Library/Application Support", "/AppData/Roaming", "/.local/share"}) {
-        if (base.ends_with(inHome)) {
-            base.remove_suffix(inHome.size());
-            break;
-        }
+        if (known || !base.ends_with(inHome)) continue;
+        base.remove_suffix(inHome.size());
+        known = true;
     }
-    // Nothing of a path left ("/", or no path at all): it would be found in every text.
-    if (base.find_first_not_of('/') == std::string_view::npos) return std::nullopt;
+    // Nothing of a path left: it would be found in every text.
+    if (!known || base.find_first_not_of('/') == std::string_view::npos) return std::nullopt;
     return std::string(base);
 }
 
@@ -150,14 +137,28 @@ std::string HideHomes(const std::string_view text, const std::vector<std::string
     std::string hidden;
     hidden.reserve(text.size());
     for (std::size_t at = 0; at < text.size();) {
+        const std::string_view rest = text.substr(at);
         std::size_t home = 0;
-        for (const std::string& candidate : homes) home = std::max(home, LengthOfHome(text.substr(at), candidate));
-        if (home == 0) {
-            hidden += text[at++];
-        } else {
+        for (const std::string& candidate : homes) {
+            const std::size_t length = LengthOfPath(rest, candidate);
+            if (length != 0 && (length == rest.size() || !GoesOn(rest[length]))) home = length;
+        }
+        if (home != 0) {
             hidden += '~';
             at += home;
+            continue;
         }
+        std::size_t parent = 0;
+        for (const std::string_view names : {"/Users/", "/home/", "/media/"}) parent = std::max(parent, LengthOfPath(rest, names));
+        if (parent == 0) {
+            hidden += text[at++];
+            continue;
+        }
+        // A name may have spaces in it: it goes on to what no path has inside a name.
+        hidden += rest.substr(0, parent);
+        const std::size_t end = std::min(rest.find_first_of("/\\\"':;,()<>|\n", parent), rest.size());
+        if (end != parent) hidden += '~';
+        at += end;
     }
     return hidden;
 }
@@ -168,7 +169,10 @@ DeveloperLogSink::DeveloperLogSink(std::shared_ptr<L::Sink> file, std::vector<st
 void DeveloperLogSink::Write(const L::Record& record) noexcept {
     try {
         const HiddenRecord hidden(record, homes_);
-        const std::uint64_t bytes = BytesOf(hidden.Get());
+        // Its line, as the file will have it: formatted here once more, which only the developer mode pays for.
+        std::string line;
+        L::AppendJsonLine(line, hidden.Get());
+        const std::uint64_t bytes = line.size();
         Part& part = parts_[IsSdls(record.category) ? 1 : 0];
         Part told;
         {
@@ -271,17 +275,20 @@ DeveloperLog StartDeveloperLog(const std::string& directory, const std::optional
     return log;
 }
 
-void ForwardDiagnostics(O::ProductDescription& product) {
+std::vector<std::string> ForwardDiagnostics(O::ProductDescription& product) {
+    std::vector<std::string> names;
     for (O::WorldDescription& world : product.worlds) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);
             GYO::Engine::WorldLogging::ForwardKernelDiagnostics(setup);
         };
+        names.push_back(world.name);
     }
+    return names;
 }
 
-void TakeLastDiagnostics(O::Product& product) {
-    for (const std::string_view name : {"Solo", "Sim", "Frame", "Render"}) {
+void TakeLastDiagnostics(O::Product& product, const std::vector<std::string>& worlds) {
+    for (const std::string& name : worlds) {
         if (product.HasWorld(name)) (void)GYO::Engine::WorldLogging::TakeKernelDiagnostics(product.World(name).GetWorld());
     }
 }

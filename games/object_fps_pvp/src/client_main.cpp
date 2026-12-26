@@ -230,9 +230,8 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
         watch->laidOut = std::move(now);
     }
     for (const PC::GatewayCallRecord& call : gateway->TakeCalls()) {
-        const std::string answer = call.status != 0 ? std::to_string(call.status) + (call.errorCode.empty() ? "" : " " + call.errorCode) : call.errorCode;
-        Log(GYO::Engine::Base::LogLevel::Info, "gateway: " + call.method + " " + call.target + " (" + call.tag + (call.session ? ", its session" : "") +
-                                                   ") -> " + answer + " in " + Milliseconds(call.took) + ", waited " + Milliseconds(call.waited) + at);
+        Log(GYO::Engine::Base::LogLevel::Info,
+            "gateway: " + PC::Describe(call) + " in " + Milliseconds(call.took) + ", waited " + Milliseconds(call.waited) + at);
     }
     return {};
 }
@@ -554,8 +553,9 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         };
     }
     description.worlds.push_back(std::move(renderWorld));
+    std::vector<std::string> diagnosed;
     if (developer) {
-        PC::ForwardDiagnostics(description);
+        diagnosed = PC::ForwardDiagnostics(description);
         // Unset otherwise: GYO_GPU_VALIDATION decides.
         description.options.Set(GYO::Plugins::SDLGPU::SDLGPUOptions{.validation = true});
     }
@@ -614,7 +614,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     if (verbose) watch.emplace(heartbeat);
     const O::RunnerExit exit = product->Run();
     watch.reset();
-    if (developer) PC::TakeLastDiagnostics(*product);
+    if (developer) PC::TakeLastDiagnostics(*product, diagnosed);
     // The window closed: tell the Match now (the disconnect packets, sent at once), so it takes the player off
     // without waiting for the timeout (lightyear's netcode client sends its disconnect packets the same way).
     if (auto* service = product->Buffer().Find<N::NetService>(); service != nullptr && product->HasWorld("Sim")) {
@@ -752,10 +752,10 @@ int main(int argc, char** argv) {
     } else {
         early.push_back({GYO::Engine::Base::LogLevel::Warning, "no place for the files, nothing will be saved"});
     }
-    // The developer mode, as the settings say when the program starts (client/DeveloperMode.hpp). Not in a test's run of
-    // --frames: it would leave files in the player's own directory. The log is installed here, before any other thread
-    // starts, and declared here, so that it ends after the threads and the Product: SDL's threads log too.
-    const bool developer = start.settings.developerMode && frames < 0;
+    // The developer mode, as the settings say when the program starts (client/DeveloperMode.hpp). The log is installed
+    // here, before any other thread starts, and declared here, so that it ends after the threads and the Product: SDL's
+    // threads log too.
+    const bool developer = PC::DeveloperRecords(start.settings, frames);
     PC::DeveloperLog log;
     if (developer) log = PC::StartDeveloperLog(PC::DeveloperLogDirectory(start.settingsPath), userData);
     for (const auto& [level, text] : early) Log(level, text);

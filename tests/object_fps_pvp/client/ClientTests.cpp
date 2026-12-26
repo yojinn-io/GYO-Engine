@@ -4329,7 +4329,7 @@ private:
     }
     std::pair<int, std::string> Route(const std::string& method, const std::string& target, const std::string& body) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"t" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
+        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"session-token-" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
@@ -4680,7 +4680,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     // Every call after the session's carried its token; every change its own key.
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (seen.target == "/v1/session") continue;
-        CHECK_MESSAGE(seen.authorization == "Bearer t1", "[pvp-gw-token] " << seen.method << " " << seen.target);
+        CHECK_MESSAGE(seen.authorization == "Bearer session-token-1", "[pvp-gw-token] " << seen.method << " " << seen.target);
         if (seen.method == "POST") CHECK_MESSAGE(!seen.key.empty(), "[pvp-gw-keys] " << seen.target);
     }
     // Give up (the loading screen's 中止, the focused button: this test's Match never answers, so the game never
@@ -4824,7 +4824,7 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
                         "[pvp-gw-reopen] the session is opened again");
         CHECK_MESSAGE(FramesUntil(setup, [&] {
                           const auto all = gateway.Requests();
-                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer t2";
+                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer session-token-2";
                       }),
                       "[pvp-gw-reopen] the list is asked again with the new token");
         // Join: Enter on the first row.
@@ -7616,24 +7616,23 @@ TEST_CASE("client: gateway: what is logged from the sign-in to the room's game h
         setup.Press(I::KeyCode::Enter);
         REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
         setup.Frames(5);
-        // What the developer mode logs of each exchange is made of its record (client_main's WatchFrame).
+        // As client_main's WatchFrame logs each exchange.
         for (const PC::GatewayCallRecord& call : setup.Client().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
-            logged += call.tag + " " + call.method + " " + call.target + " " + call.errorCode + "\n";
+            logged += PC::Describe(call) + "\n";
         }
     }
-    CHECK_MESSAGE(logged.find("/v1/session") != std::string::npos, "the sign-in is among them: " << logged);
+    CHECK_MESSAGE(logged.starts_with("POST /v1/session (room, its session) -> 200\n"), "[pvp-gw-call-line] " << logged);
     {
         const std::lock_guard lock(LogNotes::mutex);
         for (const std::string& line : LogNotes::lines) logged += line + "\n";
     }
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
-    // The FakeGateway's session token is "t1" (too short to look for): it comes as these two only.
-    std::vector<std::string> secrets{**device, "Bearer", "sessionToken", "00ff", "KUROKO"};
+    std::vector<std::string> secrets{**device, "session-token", "00ff", "KUROKO"};
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (!seen.key.empty()) secrets.push_back(seen.key);
     }
-    CHECK(secrets.size() > 5);
+    CHECK(secrets.size() > 4);
     for (const std::string& secret : secrets) CHECK_MESSAGE(logged.find(secret) == std::string::npos, "[pvp-dev-log-secrets] " << secret);
 }
 

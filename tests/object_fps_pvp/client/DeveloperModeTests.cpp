@@ -12,8 +12,8 @@
 #include "engine/base/Log.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/logging/JsonLines.hpp"
+#include "engine/logging/JsonLinesFileSink.hpp"
 #include "engine/logging/MemorySink.hpp"
-#include "engine/logging/Write.hpp"
 
 #include <algorithm>
 #include <array>
@@ -109,6 +109,14 @@ O::WorldDescription NotesWorld(std::string name) {
 
 } // namespace
 
+TEST_CASE("client: developer mode: a program records only where its settings say so, and not in a test's run of so many frames") {
+    PC::ClientSettings on;
+    on.developerMode = true;
+    CHECK_MESSAGE(!PC::DeveloperRecords(PC::ClientSettings{}, -1), "[pvp-dev-off]");
+    CHECK_MESSAGE(PC::DeveloperRecords(on, -1), "[pvp-dev-on]");
+    CHECK_MESSAGE(!PC::DeveloperRecords(on, 30), "[pvp-dev-not-in-tests]");
+}
+
 TEST_CASE("client: developer mode: the logs stand in the order they were made; past the newest ones the oldest go, and nothing that is no log") {
     const std::string first = PC::DeveloperLogName({2026, 9, 5, 7, 3, 9, {}}, 0x0a1f);
     CHECK_MESSAGE(first == "client-dev-20260905-070309-0a1f.jsonl", "[pvp-dev-log-name] " << first);
@@ -128,8 +136,7 @@ TEST_CASE("client: developer mode: the home directory is found from the user's d
     CHECK_MESSAGE(PC::HomeOf("/Users/kuro/Library/Application Support/GYO/object_fps_pvp") == "/Users/kuro", "[pvp-dev-home] macOS");
     CHECK_MESSAGE(PC::HomeOf("C:/Users/kuro/AppData/Roaming/GYO/object_fps_pvp") == "C:/Users/kuro", "[pvp-dev-home] Windows");
     CHECK_MESSAGE(PC::HomeOf("/home/kuro/.local/share/GYO/object_fps_pvp") == "/home/kuro", "[pvp-dev-home] Linux");
-    CHECK_MESSAGE(PC::HomeOf("D:/Profiles/kuro/GYO/object_fps_pvp") == "D:/Profiles/kuro", "[pvp-dev-home-elsewhere]");
-    for (const std::string_view none : {"", "GYO", "/GYO/object_fps_pvp", "/.local/share/GYO/object_fps_pvp"}) {
+    for (const std::string_view none : {"", "GYO", "/home/kuro/.data/GYO/object_fps_pvp", "/.local/share/GYO/object_fps_pvp"}) {
         CHECK_MESSAGE(!PC::HomeOf(none).has_value(), "[pvp-dev-home-none] " << none);
     }
 }
@@ -140,8 +147,12 @@ TEST_CASE("client: developer mode: the home is hidden wherever it stands in a te
     const std::vector<std::string> windows{"C:/Users/kuro"};
     CHECK_MESSAGE(PC::HideHomes("C:\\Users\\kuro\\x", windows) == "~\\x", "[pvp-dev-hide-separators]");
     CHECK_MESSAGE(PC::HideHomes("C:\\\\Users\\\\kuro\\\\x", windows) == "~\\\\x", "[pvp-dev-hide-separators] as JSON writes them");
-    CHECK_MESSAGE(PC::HideHomes("/private/Users/kuro/x", {"/Users/kuro", "/private/Users/kuro"}) == "~/x", "[pvp-dev-hide-links]");
-    for (const std::string_view other : {"", "/Users/kur", "/Users/shiro/x", "Users kuro", "/Users"}) {
+    CHECK_MESSAGE(PC::HideHomes("/disk/kuro/x", {"/Users/kuro", "/disk/kuro"}) == "~/x", "[pvp-dev-hide-links]");
+    // Anybody's: a file elsewhere than in the home, the path the program was built at.
+    CHECK_MESSAGE(PC::HideHomes("(/Users/kuroko/x)", kHomes) == "(/Users/~/x)", "[pvp-dev-hide-boundary] [pvp-dev-hide-names]");
+    CHECK_MESSAGE(PC::HideHomes("D:\\Users\\Shiro Neko\\x: no", kHomes) == "D:\\Users\\~\\x: no", "[pvp-dev-hide-names]");
+    CHECK_MESSAGE(PC::HideHomes("/run/media/kuro/USB; \"/home/shiro\"", kHomes) == "/run/media/~/USB; \"/home/~\"", "[pvp-dev-hide-names]");
+    for (const std::string_view other : {"", "/kuro/x", "Users kuro", "/Users", "/Users/", "assets/homes/kuro"}) {
         CHECK_MESSAGE(PC::HideHomes(other, kHomes) == other, "[pvp-dev-hide-only] " << other);
     }
 }
@@ -169,8 +180,8 @@ TEST_CASE("client: developer mode: no record reaches the file with the home in i
 TEST_CASE("client: developer mode: SDL's lines past their limit are left out, told once and counted at the end; the game's go on, and a fatal one always") {
     const auto memory = std::make_shared<L::MemorySink>();
     const std::string gpu(100, 'g');
-    // Two of SDL's lines of this length, not three.
-    PC::DeveloperLogSink sink(memory, kHomes, {.game = 100'000, .sdl = 2 * LineOf(Said("sdl.gpu", gpu)).size() + 60});
+    // Two of SDL's lines of this length, not three; a short one would fit.
+    PC::DeveloperLogSink sink(memory, kHomes, {.game = 100'000, .sdl = 3 * LineOf(Said("sdl.gpu", gpu)).size() - 1});
     for (int i = 0; i < 4; ++i) sink.Write(Said("sdl.gpu", gpu));
     sink.Write(Said("sdl", "s"));
     sink.Write(Said("game", "goes on"));
@@ -198,6 +209,7 @@ TEST_CASE("client: developer mode: the game's lines have a limit of their own, a
         record.level = L::Level::Warning;
         record.world = "Simulation";
         if (i % 2 == 0) record.fields = fields;
+        else record.world = {};
         sink.Write(record);
     }
     std::uint64_t bytes = 0;
@@ -208,8 +220,7 @@ TEST_CASE("client: developer mode: the game's lines have a limit of their own, a
         if (!kept.fields.empty()) record.fields = fields;
         bytes += LineOf(record).size();
     }
-    CHECK_MESSAGE(bytes <= kLimit + 300, "[pvp-dev-limit-real] with the line that tells of it: " << bytes);
-    CHECK_MESSAGE(bytes >= kLimit * 8 / 10, "[pvp-dev-limit-real] not far below it: " << bytes);
+    CHECK_MESSAGE((bytes > kLimit && bytes < kLimit + 300), "[pvp-dev-limit-real] with the line that tells of it: " << bytes);
     sink.Write(Said("sdl.gpu", "goes on"));
     CHECK_MESSAGE(memory->Records().back().text == "goes on", "[pvp-dev-limit-apart]");
 }
@@ -249,6 +260,26 @@ TEST_CASE("client: developer mode: the program's log is in a file of its own, wi
     CHECK_MESSAGE(lines[2].find("\"kind\":\"end\"") != std::string::npos, "[pvp-dev-log-file] " << lines[2]);
 }
 
+TEST_CASE("client: developer mode: a file is 20 MB at the most, 15 of the game's and 5 of SDL's") {
+    const SaveFolder folder;
+    const std::string path = folder.root.generic_string() + "/log.jsonl";
+    {
+        auto file = L::JsonLinesFileSink::Open(L::JsonLinesFileOptions{.path = path});
+        REQUIRE(static_cast<bool>(file));
+        PC::DeveloperLogSink sink(std::move(*file), kHomes);
+        const std::string text(100'000, 'x');
+        for (int i = 0; i < 160; ++i) sink.Write(Said("object_fps_pvp", text));
+        for (int i = 0; i < 60; ++i) sink.Write(Said("sdl.gpu", text));
+        sink.Close();
+    }
+    std::ifstream in(path, std::ios::binary);
+    std::size_t game = 0;
+    std::size_t sdl = 0;
+    for (std::string line; std::getline(in, line);) (line.find("\"sdl.gpu\"") != std::string::npos ? sdl : game) += line.size() + 1;
+    CHECK_MESSAGE((game > 14'800'000 && game < 15'001'000), "[pvp-dev-limit-file] the game's, with what is told of the limits: " << game);
+    CHECK_MESSAGE((sdl > 4'800'000 && sdl <= 5'000'000), "[pvp-dev-limit-file] SDL's: " << sdl);
+}
+
 TEST_CASE("client: developer mode: where the log cannot be, the program goes on without: it says why, and installs none") {
     const SaveFolder home;
     const std::string data = home.root.generic_string() + "/.local/share/GYO/object_fps_pvp";
@@ -273,7 +304,7 @@ TEST_CASE("client: developer mode: what each World's Kernel refused is in the lo
     description.name = "game";
     description.worlds.push_back(NotesWorld("Sim"));
     description.worlds.push_back(NotesWorld("Frame"));
-    PC::ForwardDiagnostics(description);
+    const std::vector<std::string> names = PC::ForwardDiagnostics(description);
     auto product = O::Product::Build(std::move(description), {});
     REQUIRE(static_cast<bool>(product));
     const auto worlds = [&memory] {
@@ -286,12 +317,12 @@ TEST_CASE("client: developer mode: what each World's Kernel refused is in the lo
     };
     REQUIRE(static_cast<bool>((*product)->RunFrame()));
     CHECK_MESSAGE((worlds() == std::vector<std::string>{"Frame", "Sim"}), "[pvp-dev-kernel] after the round of each");
-    PC::TakeLastDiagnostics(**product);
+    PC::TakeLastDiagnostics(**product, names);
     CHECK_MESSAGE(worlds().size() == 2, "[pvp-dev-kernel] taken once");
     memory->Clear();
     (*product)->World("Sim").GetWorld().ResourceMut<Break>()->now = true;
     CHECK(!(*product)->RunFrame());
     CHECK_MESSAGE(worlds().empty(), "[pvp-dev-kernel-broken] no round takes them any more");
-    PC::TakeLastDiagnostics(**product);
+    PC::TakeLastDiagnostics(**product, names);
     CHECK_MESSAGE((worlds() == std::vector<std::string>{"Sim"}), "[pvp-dev-kernel-broken]");
 }
