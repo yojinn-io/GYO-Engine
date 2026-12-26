@@ -202,7 +202,11 @@ TEST_CASE("a value is checked by its field: there, its type, its range, its list
     CHECK(Wrong(target, With(standing, "name", "\"" + std::string(65, 'a') + "\"")) == Said{"name check.long"});
     CHECK(Wrong(target, With(standing, "name", "\"" + std::string(64, 'a') + "\"")).empty());
 
-    const Field id{.name = "key", .type = FieldType::Id, .minBytes = 2, .maxBytes = 3};
+    Field id;
+    id.name = "key";
+    id.type = FieldType::Id;
+    id.minBytes = 2;
+    id.maxBytes = 3;
     const auto word = [&](const std::string& value) {
         const Problems wrong = CheckValue(id, Need(Json::Parse(value)).Root(), {});
         return wrong.empty() ? "" : std::get<Phrase>(wrong.front().message).word;
