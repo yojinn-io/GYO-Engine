@@ -196,6 +196,9 @@ class WorkflowGateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.quick = (WORKFLOWS / "cross-platform.yml").read_text(encoding="utf-8")
+        # The L1 steps, called by cross-platform.yml and by the optional macOS workflow.
+        cls.l1_workflow = (WORKFLOWS / "l1.yml").read_text(encoding="utf-8")
+        cls.l1 = job_block(cls.l1_workflow, "rows")
         cls.release = (WORKFLOWS / "prepare-release.yml").read_text(encoding="utf-8")
         cls.shared = (WORKFLOWS / "build-and-validate.yml").read_text(encoding="utf-8")
         cls.trial = (WORKFLOWS / "package-trial.yml").read_text(encoding="utf-8")
@@ -235,6 +238,8 @@ class WorkflowGateTests(unittest.TestCase):
                                    "dispatch_report": report, "snapshot": {"contents": "write"}},
             "prepare-release.yml": {"workflow": read, "draft": {"contents": "write"}},
             "build-and-validate.yml": {"workflow": read},
+            "l1.yml": {"workflow": read},
+            "macos.yml": {"workflow": read},
             "package-trial.yml": {"workflow": read, "select": pull_requests},
         }
         self.assertEqual(sorted(path.name for path in WORKFLOWS.glob("*.yml")), sorted(expected))
@@ -379,9 +384,9 @@ class WorkflowGateTests(unittest.TestCase):
         if not defined:
             # Not a pass: there is no tool source to hash. The check resumes as soon as the target is defined.
             self.skipTest("no CMake file defines the gyo_shader_host_tools target: no shader tool source to hash")
-        for workflow, job in ((self.shared, "native"), (self.quick, "l1")):
-            with self.subTest(job=job):
-                cache = step_with(job_block(workflow, job), "path: ${{ env.GYO_HOST_TOOLS }}")
+        for name, job in (("native", job_block(self.shared, "native")), ("l1", self.l1)):
+            with self.subTest(job=name):
+                cache = step_with(job, "path: ${{ env.GYO_HOST_TOOLS }}")
                 key = next(line for line in cache.splitlines() if line.strip().startswith("key: shader-tools-"))
                 self.assertIn("hashFiles(", key, f"{defined} define the shader tool target")
 
@@ -561,7 +566,9 @@ xvfb-run() {
                                    "types: [opened, synchronize, reopened, ready_for_review]",
                                    "workflow_dispatch:"])
         self.assertNotRegex(self.quick, r"paths(-ignore)?:|branches-ignore:|tags(-ignore)?:")
-        self.assertNotIn("pull_request.draft", self.quick)
+        # The L1 steps live in the called workflow: a draft condition there would skip them just as silently.
+        for workflow in (self.quick, self.l1_workflow):
+            self.assertNotIn("pull_request.draft", workflow)
 
     def test_pull_request_and_manual_runs_supersede_each_other_but_pushes_never_do(self):
         concurrency = top_level_block(self.quick, "concurrency")
@@ -692,11 +699,12 @@ python() { printf '%s\\n' "$@" > python-arguments; }
             self.fail("Bash is required by the Ubuntu CI gate")
         gate = job_block(self.quick, "gate")
         self.assertRegex(gate, r"(?m)^    name: CI gate$")
-        self.assertRegex(gate, r"(?m)^    needs: \[scope, l1, quick\]$")
+        self.assertRegex(gate, r"(?m)^    needs: \[scope, catalogs, l1, quick\]$")
         # The policy below is only as good as its wiring to the real jobs.
         self.assertEqual(env_block(gate, 8), {
             "SCOPE_RESULT": "${{ needs.scope.result }}",
             "SCOPE_REASON": "${{ needs.scope.outputs.reason }}",
+            "CATALOGS_RESULT": "${{ needs.catalogs.result }}",
             "RUN_L1": "${{ needs.scope.outputs.run_l1 }}",
             "RUN_QUICK": "${{ needs.scope.outputs.run_quick }}",
             "L1_RESULT": "${{ needs.l1.result }}",
@@ -709,28 +717,57 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         runs = list(re.finditer(r"(?m)^        run: \|\s*$", gate))
         self.assertEqual(len(runs), 1, "The gate job must have one executable policy block")
         script = textwrap.dedent(gate[runs[0].end():]).strip()
-        outcomes = ("success", "failure", "cancelled", "skipped")
+        # GitHub documents four results; it also reports "abandoned" for a matrix whose row never got a runner.
+        outcomes = ("success", "failure", "cancelled", "skipped", "abandoned")
         selections = ("true", "false", "")
         accepted = {("true", "success"), ("false", "skipped")}
-        cases = [(scope, ("true", "success"), ("true", "success")) for scope in outcomes]
-        cases.append(("failure", ("false", "skipped"), ("false", "skipped")))
+        cases = [(scope, "success", ("true", "success"), ("true", "success")) for scope in outcomes]
+        cases.append(("failure", "success", ("false", "skipped"), ("false", "skipped")))
         tiers = list(itertools.product(selections, outcomes))
-        cases += [("success", tier, ("false", "skipped")) for tier in tiers]
-        cases += [("success", ("true", "success"), tier) for tier in tiers]
-        for scope, (run_l1, l1), (run_quick, quick) in cases:
-            with self.subTest(scope=scope, l1=(run_l1, l1), quick=(run_quick, quick)):
-                environment = dict(os.environ, SCOPE_RESULT=scope, SCOPE_REASON="fixture",
+        cases += [("success", "success", tier, ("false", "skipped")) for tier in tiers]
+        cases += [("success", "success", ("true", "success"), tier) for tier in tiers]
+        # The catalog check is never deselected: only its success passes, both
+        # when every tier runs and when a documentation-only change skips them.
+        for tier in (("true", "success"), ("false", "skipped")):
+            cases += [("success", catalogs, tier, tier) for catalogs in outcomes]
+        for scope, catalogs, (run_l1, l1), (run_quick, quick) in cases:
+            with self.subTest(scope=scope, catalogs=catalogs, l1=(run_l1, l1), quick=(run_quick, quick)):
+                environment = dict(os.environ, SCOPE_RESULT=scope, SCOPE_REASON="fixture", CATALOGS_RESULT=catalogs,
                                    RUN_L1=run_l1, L1_RESULT=l1, RUN_QUICK=run_quick, QUICK_RESULT=quick,
                                    GITHUB_STEP_SUMMARY="/dev/null")
                 result = subprocess.run([bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                                         env=environment, text=True, capture_output=True, timeout=10, check=False)
-                expected = scope == "success" and (run_l1, l1) in accepted and (run_quick, quick) in accepted
+                expected = (scope == "success" and catalogs == "success"
+                            and (run_l1, l1) in accepted and (run_quick, quick) in accepted)
                 self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
 
+    def test_catalog_find_check_runs_on_every_event_at_the_tested_commit(self):
+        catalogs = job_block(self.quick, "catalogs")
+        # Documentation-only events skip L1, so this job alone sees a change to a
+        # file a catalog entry names there; nothing may deselect or soften it,
+        # neither the job nor one of its steps.
+        self.assertNotRegex(catalogs, r"(?m)^    (needs|permissions):")
+        # A key may open a step ("- if:"), and a shell can turn a command into a no-op.
+        self.assertNotRegex(catalogs, r"(?m)^\s+(?:-\s+)?(?:if|shell):")
+        self.assertNotRegex(catalogs, r"continue-on-error")
+        self.assertRegex(catalogs, r"(?m)^    runs-on: ubuntu-24\.04$")
+        checkout = step_using(catalogs, "actions/checkout")
+        self.assertIn("ref: ${{ github.sha }}", checkout)
+        self.assertIn("persist-credentials: false", checkout)
+        # Exactly the checkout, the check's own tests and the check: no step may
+        # move HEAD away from the tested commit or run in between.
+        steps = steps_of(catalogs)[1:]
+        tests = step_with(catalogs, "test_catalog_finds.py")
+        check = step_with(catalogs, "catalog_finds.py\n")
+        self.assertEqual(steps, [checkout, tests, check])
+        self.assertIn("run: python -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py -v", tests)
+        self.assertIn("run: python -B tests/common/mutation/catalog_finds.py\n", check)
+        help_text = subprocess.run([sys.executable, "-B", str(ROOT / "tests/common/mutation/catalog_finds.py"), "--help"],
+                                   text=True, capture_output=True, timeout=30, check=False)
+        self.assertEqual(help_text.returncode, 0, help_text.stderr)
+
     def test_l1_builds_every_registered_product_once_per_platform_without_packaging(self):
-        l1 = job_block(self.quick, "l1")
-        self.assertRegex(l1, r"(?m)^    name: L1 / \$\{\{ matrix\.platform \}\}$")
-        self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.platforms) }}", l1)
+        l1 = self.l1
         self.assertRegex(l1, r"fail-fast:\s*false")
         self.assertNotRegex(l1, r"continue-on-error:\s*true")
         self.assertIn("ref: ${{ github.sha }}", step_using(l1, "actions/checkout"))
@@ -763,7 +800,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertIn("steps.configure.outputs.has_shader_tools == 'true'", step_using(l1, "actions/cache"))
 
     def test_l1_compares_the_warnings_of_its_builds_with_the_baseline(self):
-        l1 = job_block(self.quick, "l1")
+        l1 = self.l1
         step = step_with(l1, "id: warnings")
         self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' }}", step)
         script = run_script(step)
@@ -775,15 +812,16 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # After both builds, before the cache statistics stop the compiler cache.
         self.assertLess(l1.index("id: core"), l1.index("id: warnings"))
         self.assertLess(l1.index("id: warnings"), l1.index("sccache --stop-server"))
-        # Every L1 row has a baseline; a row without one would stop instead of comparing.
-        from product_registry import RELEASE_PLATFORMS
+        # Every row that runs these steps, the optional ones included, has a
+        # baseline; a row without one would stop instead of comparing.
+        from product_registry import TOOLCHAINS
         from warning_gate import load_baseline
         baseline = load_baseline(ROOT / "build/ci/common/warning_baseline.json")
-        self.assertEqual(sorted(baseline["platforms"]), sorted(RELEASE_PLATFORMS))
+        self.assertEqual(sorted(baseline["platforms"]), sorted(TOOLCHAINS))
 
     def test_l1_and_toolchain_core_baselines_share_one_cacheable_command(self):
         native = run_script(step_with(job_block(self.shared, "native"), "id: core"))
-        l1 = run_script(step_with(job_block(self.quick, "l1"), "id: core"))
+        l1 = run_script(step_with(self.l1, "id: core"))
         self.assertEqual(native, l1)
         commands = [line for line in native.splitlines() if not line.startswith("if ($LASTEXITCODE")]
         # Design Invariant SDL-2: the core baseline removes the SDL Plugins from the checkout, builds the rest with
@@ -821,7 +859,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
 
     def test_shared_toolchain_setup_and_compiler_cache_ownership(self):
         native = job_block(self.shared, "native")
-        l1 = job_block(self.quick, "l1")
+        l1 = self.l1
         for name, job in (("native", native), ("l1", l1)):
             with self.subTest(job=name):
                 setup = step_with(job, "uses: ./.github/actions/native-setup")
@@ -832,16 +870,16 @@ python() { printf '%s\\n' "$@" > python-arguments; }
                 self.assertIn("if: always() && steps.setup.outcome == 'success'", stats)
         # One owner for hosted toolchain facts: none remain inline in jobs.
         for inline in ("setup-msvc-dev", "apt-get install", "xcode-select", "CMAKE_CXX_COMPILER_LAUNCHER"):
-            self.assertNotIn(inline, self.quick + self.shared)
+            self.assertNotIn(inline, self.quick + self.l1_workflow + self.shared)
         self.assertIn("steps.setup.outcome == 'success'", step_with(native, "id: core"))
         # The host-targeted core preset runs once per host, never on a cross-built row.
         self.assertIn("matrix.host == matrix.platform", step_with(native, "id: core"))
         self.assertNotIn("steps.tools.", native)
         # Only default-branch L1 integration runs may write the compiler cache.
-        self.assertNotIn("actions/cache/save@", self.shared + self.release + self.setup)
+        self.assertNotIn("actions/cache/save@", self.quick + self.shared + self.release + self.setup)
         save = step_with(l1, "key: ${{ steps.setup.outputs.cache-key }}")
         self.assertIn("uses: actions/cache/save@", save)
-        self.assertEqual(self.quick.count("actions/cache/save@"), 2)
+        self.assertEqual(self.l1_workflow.count("actions/cache/save@"), 2)
         self.assertIn("github.event_name != 'pull_request'", save)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", save)
         self.assertIn("path: ${{ steps.setup.outputs.cache-path }}", save)
@@ -879,12 +917,12 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # macos-x64 has no CI row, so no row is cross-built or runs translated.
         self.assertNotIn("macos-x64) host_architecture", xcode)
         self.assertNotRegex(self.setup, r"(?i)rosetta|cpu-execution|arch -x86_64")
-        for workflow in (self.quick, self.shared):
+        for workflow in (self.quick, self.l1_workflow, self.shared):
             self.assertNotIn("cpu-execution:", workflow)
         native = job_block(self.shared, "native")
         self.assertIn("GYO_CPU_EXECUTION: ${{ matrix.cpu_execution }}", native)
         self.assertIn("--cpu-execution $env:GYO_CPU_EXECUTION", run_script(step_with(native, "id: archive")))
-        for job in (native, job_block(self.quick, "l1")):
+        for job in (native, self.l1):
             self.assertIn("Target CPU execution", step_with(job, "GITHUB_STEP_SUMMARY"))
 
     def test_native_setup_routes_every_compile_through_a_restored_cache(self):
@@ -944,7 +982,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
 
     def test_go_work_runs_on_linux_only_from_the_configured_build_record(self):
         native = job_block(self.shared, "native")
-        l1 = job_block(self.quick, "l1")
+        l1 = self.l1
         record = '--build-info "build/target/_build/$env:PRESET/gyo-build.json"'
         go_help = {command: subprocess.run([sys.executable, str(ROOT / "build/ci/common/go_checks.py"), command, "--help"],
                                            text=True, capture_output=True, timeout=30, check=False)
@@ -1028,9 +1066,9 @@ python() { printf '%s\\n' "$@" > python-arguments; }
                 self.assertEqual({artifact for artifact in artifacts if fnmatch.fnmatchcase(artifact, service_pattern)},
                                  {"gyo-service-sample"})
         # L1 cross-builds services for the merge gate but never publishes them.
-        self.assertNotIn("gyo-service-", job_block(self.quick, "l1"))
-        self.assertNotIn("--revision", run_script(step_with(job_block(self.quick, "l1"), "id: go_services")))
-        self.assertNotIn("--record", job_block(self.quick, "l1"))
+        self.assertNotIn("gyo-service-", self.l1)
+        self.assertNotIn("--revision", run_script(step_with(self.l1, "id: go_services")))
+        self.assertNotIn("--record", self.l1)
 
     def test_actual_dispatch_report_writes_only_for_manual_runs(self):
         bash = find_bash()
@@ -1167,7 +1205,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertEqual(help_text.returncode, 0, help_text.stderr)
         self.assertIn("--output", help_text.stdout)
         # The gate stays the only required check and never waits for publication.
-        self.assertRegex(job_block(self.quick, "gate"), r"(?m)^    needs: \[scope, l1, quick\]$")
+        self.assertRegex(job_block(self.quick, "gate"), r"(?m)^    needs: \[scope, catalogs, l1, quick\]$")
 
     def test_trial_channel_packages_labelled_pull_requests_and_manual_runs_only(self):
         trigger = [line.strip() for line in top_level_block(self.trial, "on").splitlines()

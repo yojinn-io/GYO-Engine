@@ -51,7 +51,7 @@ void Nest(Registrar& r, bool allotter = false) {
 }
 
 SystemOptions In(std::string name, std::string schedule, std::string stage,
-                 std::vector<std::string> before = {}, std::vector<std::string> after = {}) {
+                 std::vector<OrderTarget> before = {}, std::vector<OrderTarget> after = {}) {
     return Sys(std::move(name), {At(std::move(schedule), std::move(stage), std::move(before), std::move(after))});
 }
 
@@ -241,7 +241,7 @@ TEST_CASE("J-56: the inner schedule spawns and despawns: no assert, and the oute
         r.AddSystem<&Drive>(In("Driver", "Frame", "Drive"));
         r.AddSystem<&SpawnSeventy>(In("Spawn70", "Tick", "A"));
         r.AddSystem<&DespawnOne>(In("Despawn1", "Tick", "A"));
-        r.AddSystem<&LookForMembers>(In("Look", "Frame", "Drive", {}, {"Driver"}));
+        r.AddSystem<&LookForMembers>(In("Look", "Frame", "Drive", {}, {OrderName<"Driver">{}}));
     });
     rig->world().Insert(1, Tag{1});
     Runs()["Driver"] = {"Tick"};
@@ -316,9 +316,9 @@ SystemResult LogTagAdd(HookCtx ctx) {
 }
 void OuterRecords(Registrar& r, bool nest) {
     Nest(r);
-    r.AddSystem<&InsertTagOnOne>(In("Early", "Frame", "Drive", {"Driver"}));
+    r.AddSystem<&InsertTagOnOne>(In("Early", "Frame", "Drive", {OrderName<"Driver">{}}));
     r.AddSystem<&Drive>(In("Driver", "Frame", "Drive"));
-    r.AddSystem<&InsertTagOnOneLate>(In("Late", "Frame", "Drive", {}, {"Driver"}));
+    r.AddSystem<&InsertTagOnOneLate>(In("Late", "Frame", "Drive", {}, {OrderName<"Driver">{}}));
     r.AddSystem<&ProbeTagOfOne>(In("Probe", "Tick", "B"));
     if (nest) r.AddSystem<&SeedMode>(In("Seed", "Tick", "C"));
     r.Hook<Mode, &ModeAddsTag>(HookTrigger::OnAdd, {.name = "ModeAddsTag"});
@@ -363,7 +363,7 @@ SystemResult DespawnFive(Despawn despawn) {
 TEST_CASE("J-56: an outer insert into E and an inner despawn of E: the outer sync point drops the insert and counts it") {
     auto rig = NestRig([](Registrar& r) {
         Nest(r);
-        r.AddSystem<&InsertTagOnFive>(In("Early", "Frame", "Drive", {"Driver"}));
+        r.AddSystem<&InsertTagOnFive>(In("Early", "Frame", "Drive", {OrderName<"Driver">{}}));
         r.AddSystem<&Drive>(In("Driver", "Frame", "Drive"));
         r.AddSystem<&DespawnFive>(In("Kill", "Tick", "A"));
     });
@@ -426,7 +426,7 @@ SystemResult SpawnSeven(SpawnWithId<Bundle<Tag>> spawn) {
 }
 void SameId(Registrar& r) {
     Nest(r);
-    r.AddSystem<&DespawnSeven>(In("Leave", "Frame", "Drive", {"Driver"}));
+    r.AddSystem<&DespawnSeven>(In("Leave", "Frame", "Drive", {OrderName<"Driver">{}}));
     r.AddSystem<&Drive>(In("Driver", "Frame", "Drive"));
     r.AddSystem<&SpawnSeven>(In("Join", "Tick", "A"));
 }
@@ -531,7 +531,7 @@ TEST_CASE("J-56: verification on: a forbidden write before the nested run is the
     auto rig = NestRig([](Registrar& r) {
         Nest(r);
         r.AddSystem<&TamperPingThenDrive>(In("Driver", "Frame", "Drive"));
-        r.AddSystem<&HoldsPings>(In("HoldsPings", "Tick", "A", {"SendsPing"}));
+        r.AddSystem<&HoldsPings>(In("HoldsPings", "Tick", "A", {OrderName<"SendsPing">{}}));
         r.AddSystem<&SendsPing>(In("SendsPing", "Tick", "A"));
         r.AddSystem<&LogCall>(In("InA", "Tick", "A"));
     });
@@ -813,7 +813,7 @@ TEST_CASE("J-56: refused and swallowed: the running schedule itself") {
 TEST_CASE("J-56: refused and swallowed: an outer level's schedule (A runs B, B runs A)") {
     auto rig = NestRig([](Registrar& r) {
         SwallowRig(r);
-        r.AddSystem<&DriveSwallow>(In("Driver2", "Step", "S", {"Fails"}));
+        r.AddSystem<&DriveSwallow>(In("Driver2", "Step", "S", {OrderName<"Fails">{}}));
     });
     Runs()["Driver"] = {"Step"};
     Runs()["Driver2"] = {"Frame"};
@@ -840,7 +840,7 @@ TEST_CASE("J-56: refused and swallowed: an extract schedule") {
 TEST_CASE("J-56: refused and swallowed: RunSchedule inside a Read closure") {
     auto rig = NestRig([](Registrar& r) {
         SwallowRig(r);
-        r.AddSystem<&RunInsideClosure>(In("Closure", "Frame", "Drive", {}, {"Driver"}));
+        r.AddSystem<&RunInsideClosure>(In("Closure", "Frame", "Drive", {}, {OrderName<"Driver">{}}));
         r.AddSystem<&LogCall>(In("InA", "Tick", "A"));
     });
     rig->world().Insert(1, Tag{1});
@@ -1294,7 +1294,7 @@ TEST_CASE("J-50: KernelSettings read and written through ExclusiveWorld: the rea
 TEST_CASE("J-50: a nested RunSchedule does not read KernelSettings again; the next outermost Run does") {
     auto rig = NestRig([](Registrar& r) {
         Nest(r);
-        r.AddSystem<&TurnsVerificationOn>(In("TurnsOn", "Frame", "Drive", {"Driver"}));
+        r.AddSystem<&TurnsVerificationOn>(In("TurnsOn", "Frame", "Drive", {OrderName<"Driver">{}}));
         r.AddSystem<&Drive>(In("Driver", "Frame", "Drive"));
         r.AddSystem<&ReadsPosUndeclared>(In("ReadsPosUndeclared", "Tick", "A"));
     }, false);
@@ -1409,7 +1409,7 @@ TEST_CASE("J-56: refused, swallowed, then a valid schedule in the same System: i
 TEST_CASE("J-56: B runs B (a level that is not the outermost runs itself): refused") {
     auto rig = NestRig([](Registrar& r) {
         SwallowRig(r);
-        r.AddSystem<&DriveSwallow>(In("Driver2", "Step", "S", {"Fails"}));
+        r.AddSystem<&DriveSwallow>(In("Driver2", "Step", "S", {OrderName<"Fails">{}}));
     });
     Runs()["Driver"] = {"Step"};
     Runs()["Driver2"] = {"Step"};

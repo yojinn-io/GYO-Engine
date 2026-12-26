@@ -37,6 +37,14 @@
     { "id": 206, "set": "pickups",
       "data": { "at": [7.7, 0.0, 6.3], "yaw": 0.0,
                 "content": { "item": "rifle_ammo", "count": 60 },
-                "respawn": { "seconds": 15.0 } } }
+                "respawn": { "seconds": 15.0 } } },
+    { "id": 207, "set": "pickups",
+      "data": { "at": [3.0, 0.0, 9.0], "yaw": 0.0,
+                "content": { "item": "pack_basic" },
+                "respawn": { "seconds": 30.0 } } },
+    { "id": 208, "set": "pickups",
+      "data": { "at": [8.5, 0.0, 7.5], "yaw": 0.0,
+                "content": { "table": "training_supply" },
+                "respawn": { "seconds": 10.0 } } }
   ]
 }

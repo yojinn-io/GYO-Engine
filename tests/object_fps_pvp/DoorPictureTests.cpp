@@ -7,6 +7,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace object_fps_pvp::present;
@@ -24,12 +25,27 @@ TEST_CASE("PvP door picture: the shipped settings read; another version or a swi
     std::string error;
     const auto shipped = ParseDoorPictureSettings(ShippedText(), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK(shipped->swingSeconds > 0.0F);
+    REQUIRE(shipped->swingSeconds.has_value());
+    CHECK(*shipped->swingSeconds > 0.0F);
     CHECK_FALSE(ParseDoorPictureSettings(R"({"version": 2, "swing_seconds": 0.3})", error).has_value());
     CHECK(error.find("unsupported version") != std::string::npos);
     CHECK_FALSE_MESSAGE(ParseDoorPictureSettings(R"({"version": 1, "swing_seconds": -1})", error).has_value(), "[pvp-door-swing-read]");
     CHECK_FALSE(ParseDoorPictureSettings(R"({"version": 1, "swing_seconds": 11})", error).has_value());
-    CHECK_FALSE(ParseDoorPictureSettings(R"({"version": 1})", error).has_value());
+    CHECK_FALSE_MESSAGE(ParseDoorPictureSettings(R"({"version": 1, "swing_seconds": 0.3, "swing": 1})", error).has_value(),
+                        "[pvp-door-unknown-member]");
+    CHECK(error.find("swing") != std::string::npos);
+}
+
+TEST_CASE("PvP door picture: no swing_seconds is read, told, and the picture is at the door's state at once") {
+    std::string error;
+    const auto settings = ParseDoorPictureSettings(R"({"version": 1})", error);
+    REQUIRE_MESSAGE(settings.has_value(), error);
+    CHECK_FALSE(settings->swingSeconds.has_value());
+    const std::vector<std::string> leftOut = LeftOut(*settings);
+    CHECK_MESSAGE(leftOut.size() == 1, "[pvp-door-swing-omitted]");
+    CHECK(leftOut.front().find("swing_seconds") != std::string::npos);
+    CHECK_MESSAGE(SwingToward(0.0F, true, 0.01, *settings) == 1.0F, "[pvp-door-swing-optional]");
+    CHECK(SwingToward(1.0F, false, 0.0, *settings) == 0.0F);
 }
 
 TEST_CASE("PvP door picture: a swing goes toward the state at the settings' pace and stops there") {

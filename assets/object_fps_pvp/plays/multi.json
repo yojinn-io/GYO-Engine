@@ -1,4 +1,6 @@
 {
   "version": 1,
-  "rules": {}
+  "rules": {
+    "seat": "rules/seat_rules.json"
+  }
 }

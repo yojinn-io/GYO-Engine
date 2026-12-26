@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "arms_model_asset_id": "object_fps_pvp.model.player.arms.punch",
+  "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel",
+  "anchor_node": "Armature",
+  "offset_meters": [0.069476, -1.623095, 0.89177],
+  "rotation_degrees": [8.2115, 180.0, 0.0],
+  "scale": 1.0,
+  "vertical_fov_degrees": 55.0,
+  "near_clip": 0.01,
+  "far_clip": 5.0,
+  "recoil": {
+    "kick_degrees": 0.0,
+    "recovery_per_second": 18.0
+  }
+}

@@ -35,6 +35,7 @@ enum class MapStage : std::uint8_t {
 // How far a World has come with its map. Written by the World's map System; the program reads it (a loading screen,
 // a Match that ends when its map does not read).
 struct MapLoad final {
+    static constexpr bool kInSummary = false;
     // The regions read and the map's regions (0 until the index is read).
     std::uint32_t done = 0;
     std::uint32_t total = 0;
@@ -44,7 +45,6 @@ struct MapLoad final {
 
     friend bool operator==(const MapLoad&, const MapLoad&) = default;
 };
-void HashValue(K::Hasher&, const MapLoad&);
 
 // What a World's asset view has of a map now. complete: every region is there and the whole map is valid
 // (CheckVoxelMap); index and regions (one per index entry, in index order) then point into the view, valid only while

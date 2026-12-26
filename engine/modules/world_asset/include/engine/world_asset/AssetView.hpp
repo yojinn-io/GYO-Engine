@@ -15,7 +15,6 @@
 #include "engine/asset/AssetRef.hpp"
 #include "engine/asset/AssetSnapshot.hpp"
 #include "engine/asset/Handle.hpp"
-#include "engine/kernel/Hash.hpp"
 
 // What a World sees of the store (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.6,
 // 5.7, 5.17; Design Invariants AS-1, AS-4, AS-10 (a), AS-11): a Resource world_asset puts into every World it is
@@ -88,13 +87,16 @@ struct AssetReadiness final {
 
 class AssetView final {
 public:
+    // Not in the World summary (declaration 5.9.1): it changes with the order jobs finish in, so the same World state
+    // could give two summaries.
+    static constexpr bool kInSummary = false;
     AssetView(AssetView&&) = default;
     AssetView& operator=(AssetView&&) = default;
     AssetView(const AssetView&) = delete;
     AssetView& operator=(const AssetView&) = delete;
     ~AssetView() = default;
 
-    // The state this frame sees (5.7): a request-level failure is Failed; a Handle with a core whose (id, life)
+    // The state this frame sees (5.7): a request-level failure is Failed; a Handle that holds an asset whose (id, life)
     // this view does not have is Queued (requested this frame, a new life against an older view, or a Handle
     // carried or extracted from a World that pulled later); a Handle that names nothing is NotRequested.
     template <class T>
@@ -125,7 +127,7 @@ public:
     template <class U>
     [[nodiscard]] std::uint64_t Life(const Asset::AssetRef<U>& reference) const {
         const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
-        return record != nullptr ? record->life : 0;
+        return record != nullptr ? record->life : Asset::kNoLife;
     }
     // Which value of the item's life this view holds (render-pipeline declaration 20, AS-10 (b)): 1 for the first,
     // one more per reload that replaced it; 0 when the view has no record of the Handle's item. (life, revision)
@@ -188,9 +190,5 @@ private:
     Asset::AssetSnapshot snapshot_;
     std::vector<Asset::AssetId> modified_;
 };
-
-// Not hashed (declaration 5.9.1): it changes with the order jobs finish in, so the same World state could give
-// two summaries.
-inline void HashValue(Kernel::Hasher&, const AssetView&) {}
 
 } // namespace GYO::Engine::WorldAsset

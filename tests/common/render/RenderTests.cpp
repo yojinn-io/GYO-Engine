@@ -16,6 +16,8 @@
 #include "Receipts.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline2d.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -187,6 +189,102 @@ TEST_CASE("render: wrong texture asks are Programmer Errors") {
     CHECK_MESSAGE(textures.Pending().size() == 4, "[rd-tex-edge-region] a region on the far edges is accepted");
 }
 
+// ---- Compressed textures and levels (render-pipeline F declaration 1.3 points 7 and 8, F1-T7; RD-11, RD-27)
+
+TEST_CASE("render: a texture's bytes are each level's by its format, level 0 first, each level half the last") {
+    CHECK_MESSAGE(R::TextureLevelBytes(R::TextureFormat::Rgba8UnormSrgb, 3, 2) == 24, "[rd-level-rgba8] 4 bytes a pixel");
+    CHECK_MESSAGE(R::TextureLevelBytes(R::TextureFormat::Bc7RgbaUnorm, 8, 4) == 32, "[rd-level-blocks] 16 bytes a 4 x 4 block");
+    CHECK_MESSAGE((R::TextureLevelBytes(R::TextureFormat::Bc5RgUnorm, 5, 3) == 32 && R::TextureLevelBytes(R::TextureFormat::Bc7RgbaUnormSrgb, 1, 1) == 16),
+                  "[rd-level-part-block] an edge's part block is a whole one");
+    CHECK_MESSAGE((R::TextureMaxLevels(8, 4) == 4 && R::TextureMaxLevels(1, 1) == 1 && R::TextureMaxLevels(5, 3) == 3),
+                  "[rd-level-max] down to 1 x 1");
+    // 8 x 4, 4 x 2, 2 x 1, 1 x 1: 32 + 16 + 16 + 16.
+    CHECK_MESSAGE((R::TextureBytes(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 4}) == 80),
+                  "[rd-level-sum] every level's bytes");
+    CHECK_MESSAGE((R::TextureBytes(R::TextureDesc{4, 2, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 3}) == 32 + 8 + 4),
+                  "[rd-level-sum-rgba8] each level half the last, at least 1");
+    CHECK_MESSAGE(R::TextureDesc{}.levels == 1, "[rd-level-default] one level by default");
+
+    R::RenderTextures textures;
+    const R::TextureDesc mipped{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnormSrgb, 4};
+    const R::TextureId id = textures.Create(mipped, std::vector<std::uint8_t>(80, 3));
+    const auto* made = std::get_if<R::TextureCreate>(&textures.Pending()[0]);
+    REQUIRE(made != nullptr);
+    CHECK_MESSAGE((made->id == id && made->desc == mipped && made->pixels.size() == 80), "[rd-level-ask] the make ask carries the levels and all their bytes");
+}
+
+TEST_CASE("render: a texture of levels or of blocks asked wrongly is a Programmer Error; only one level of Rgba8 is updated") {
+    R::RenderTextures textures;
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 4}, std::vector<std::uint8_t>(32)));
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 0}, {}));
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 5}, std::vector<std::uint8_t>(172)));
+    // A compressed texture's level 0 is whole blocks: 6 by 8 is 2 by 2 blocks of 16 bytes, the size adds up.
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{6, 8, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm}, std::vector<std::uint8_t>(64)));
+    const R::TextureId blocks = textures.Create(R::TextureDesc{4, 4, R::TextureFilter::Linear, R::TextureFormat::Bc5RgUnorm}, std::vector<std::uint8_t>(16));
+    GYO_CHECK_ASSERTS(textures.Update(blocks, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1)));
+    const R::TextureId levels = textures.Create(R::TextureDesc{2, 1, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 2}, Pixels(3, 1));
+    GYO_CHECK_ASSERTS(textures.Update(levels, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1)));
+    const R::TextureId colour = textures.Create(R::TextureDesc{2, 1, R::TextureFilter::Linear, R::TextureFormat::Rgba8UnormSrgb}, Pixels(2, 1));
+    textures.Update(colour, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1));
+    CHECK_MESSAGE(std::holds_alternative<R::TextureUpdate>(textures.Pending().back()), "[rd-update-rgba8] one level of Rgba8UnormSrgb is updated");
+}
+
+TEST_CASE("render: BC7 sRGB samples as linear light, BC7 and BC5 as stored") {
+    CHECK_MESSAGE(R::SampledAsLinear(R::TextureFormat::Bc7RgbaUnormSrgb), "[rd-linear-bc7-srgb] BC7 sRGB is decoded");
+    CHECK_MESSAGE((!R::SampledAsLinear(R::TextureFormat::Bc7RgbaUnorm) && !R::SampledAsLinear(R::TextureFormat::Bc5RgUnorm)),
+                  "[rd-linear-bc-stored] the others as stored");
+}
+
+TEST_CASE("render: an image's texture takes the image's format and levels as sampled; a BC5 picture decoded is refused, counted once") {
+    namespace I = GYO::Engine::Image;
+    using Format = R::TextureFormat;
+    const auto image = [](const I::ImageFormat format, const I::ColorSpace space) {
+        // 8 x 4, every level: Rgba8 128 + 32 + 8 + 4 bytes, a block format 32 + 16 + 16 + 16.
+        const std::size_t bytes = format == I::ImageFormat::Rgba8 ? 172 : 80;
+        return std::make_shared<const I::ImageData>(8, 4, space, format, 4, std::vector<std::uint8_t>(bytes, 5));
+    };
+    struct Case {
+        I::ImageFormat stored;
+        Format sampled;
+        std::optional<Format> texture;
+        const char* tag;
+    };
+    const Case cases[] = {
+        {I::ImageFormat::Rgba8, Format::Rgba8Unorm, Format::Rgba8Unorm, "[rd-image-rgba8-stored]"},
+        {I::ImageFormat::Rgba8, Format::Rgba8UnormSrgb, Format::Rgba8UnormSrgb, "[rd-image-rgba8-decoded]"},
+        {I::ImageFormat::Bc7, Format::Rgba8Unorm, Format::Bc7RgbaUnorm, "[rd-image-bc7-stored]"},
+        {I::ImageFormat::Bc7, Format::Rgba8UnormSrgb, Format::Bc7RgbaUnormSrgb, "[rd-image-bc7-decoded]"},
+        {I::ImageFormat::Bc5, Format::Rgba8Unorm, Format::Bc5RgUnorm, "[rd-image-bc5-stored]"},
+        {I::ImageFormat::Bc5, Format::Rgba8UnormSrgb, std::nullopt, "[rd-image-bc5-decoded]"},
+    };
+    for (const Case& c : cases) {
+        const std::string tag = c.tag;
+        CAPTURE(tag);
+        CHECK_MESSAGE(R::TextureFormatOf(c.stored, c.sampled) == c.texture, tag);
+        R::RenderTextures textures;
+        R::RenderImages images;
+        const auto picture = image(c.stored, c.stored == I::ImageFormat::Bc5 ? I::ColorSpace::Linear : I::ColorSpace::Srgb);
+        R::ResolvedImage resolved = R::ResolveImage(R::ImageRef{picture}, R::TextureFilter::Linear, nullptr);
+        resolved.key.format = c.sampled;
+        Vec2 size{};
+        const std::optional<R::TextureId> id = images.Use(resolved.key, resolved.data, resolved.holder, textures, size);
+        if (!c.texture) {
+            CHECK_MESSAGE((!id.has_value() && textures.Pending().empty() && images.Refused() == 1 && !images.LastRefusal().empty()),
+                          "[rd-image-refused] not drawn, no texture asked, counted");
+            CHECK_MESSAGE((!images.Use(resolved.key, resolved.data, resolved.holder, textures, size).has_value() && images.Refused() == 1),
+                          "[rd-image-refused-once] counted once, not each frame");
+            continue;
+        }
+        REQUIRE(id.has_value());
+        const auto* made = std::get_if<R::TextureCreate>(&textures.Pending()[0]);
+        REQUIRE(made != nullptr);
+        CHECK_MESSAGE(made->desc.format == *c.texture, tag);
+        CHECK_MESSAGE((made->desc.levels == 4 && made->pixels.size() == picture->Bytes().size()),
+                      "[rd-image-levels] the texture has the image's levels and all their bytes");
+        CHECK_MESSAGE(images.Refused() == 0, "[rd-image-not-refused]");
+    }
+}
+
 // ---- Render targets and formats (render-pipeline declaration section 13, A1)
 
 TEST_CASE("render: targets take their ids from the textures' counter, never given twice; Find and FindTarget keep them apart") {
@@ -266,7 +364,7 @@ TEST_CASE("render: what each kind of pass draws on and samples") {
     post.inputs = {R::TextureId{9}, R::TextureId{2}};
     R::PassDepth shadow;
     shadow.target = R::TextureId{10};
-    shadow.draws.push_back(R::MeshDraw{});
+    shadow.draws.push_back(R::DepthDraw{});
     CHECK_MESSAGE((R::TargetOf(flat) == R::TextureId{3} && R::TargetOf(scene) == std::nullopt && R::TargetOf(post) == R::TextureId{8} &&
                    R::TargetOf(shadow) == R::TextureId{10}),
                   "[rd-pass-target] the target each draws on (a depth-only pass's is its depth target)");
@@ -317,8 +415,8 @@ TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, 
     const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
     const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
     const auto* names = std::get_if<R::MaterialShader>(&unlit.shader);
-    CHECK_MESSAGE((names != nullptr && names->encoded == "mesh3d.frag" && names->linear == "mesh3d_linear.frag"),
-                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
+    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Encoded, true), "mesh3d_dither.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}, {R::FragmentKey(R::ColourSpace::Linear, true), "mesh3d_linear_dither.frag"}}),
+                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light, each with its dithered variant (F2)");
     const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&unlit.parameters);
     CHECK_MESSAGE((bytes != nullptr && bytes->empty()), "[rd-unlit-no-parameters] none");
     REQUIRE_MESSAGE(unlit.textures.size() == 1, "[rd-unlit-one-texture] one texture");
@@ -602,4 +700,201 @@ TEST_CASE("render: the shader ABI's vertex layout is Vertex2D's") {
     const R::ShaderAbi::Pass2DViewUniform u = R::ShaderAbi::ToUniform(R::ViewTransform{{1.0F, 2.0F}, {3.0F, 4.0F}});
     CHECK_MESSAGE((u.lanes[0] == 1.0F && u.lanes[1] == 2.0F && u.lanes[2] == 3.0F && u.lanes[3] == 4.0F),
                   "[rd-abi-uniform] scale in xy, offset in zw");
+}
+
+// ---- MSAA and FXAA as data (render-pipeline D declaration 2.4, D2-1). Tags "[aa-...]" are antialias_mutations.json's.
+
+TEST_CASE("render: Msaa's values are its sample counts, its default 4; Fxaa's thresholds High; a target has 1 sample unless asked") {
+    CHECK_MESSAGE((static_cast<int>(R::Msaa::Samples::Off) == 1 && static_cast<int>(R::Msaa::Samples::Sample2) == 2 &&
+                   static_cast<int>(R::Msaa::Samples::Sample4) == 4 && static_cast<int>(R::Msaa::Samples::Sample8) == 8),
+                  "[aa-msaa-values] each value is its sample count");
+    CHECK_MESSAGE(R::Msaa{}.samples == R::Msaa::Samples::Sample4, "[aa-msaa-default] a Msaa put on a camera without a value is 4 samples (Bevy's)");
+    CHECK_MESSAGE((R::Fxaa{}.edgeThreshold == R::Fxaa::Sensitivity::High && R::Fxaa{}.edgeThresholdMin == R::Fxaa::Sensitivity::High),
+                  "[aa-fxaa-default] both thresholds High (Bevy's)");
+    CHECK_MESSAGE(R::RenderTargetDesc{}.samples == 1, "[aa-target-samples-default] a render target has one sample unless asked");
+}
+
+TEST_CASE("render: FXAA's parameters are fxaa.wesl's thresholds, each from its own sensitivity") {
+    const R::ShaderAbi::FxaaParameters p = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),
+                                                                          static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Extreme), false);
+    CHECK_MESSAGE((p.lanes[0] == 0.250F && p.lanes[1] == 0.0078F && p.lanes[2] == 0.0F && p.lanes[3] == 0.0F),
+                  "[aa-fxaa-parameters] lane 0 the edge threshold of the first, lane 1 the minimum of the second, lane 2 0 for bytes");
+    CHECK_MESSAGE(R::ShaderAbi::ToFxaaParameters(3, 3, true).lanes[2] == 1.0F, "[aa-fxaa-parameters-linear] lane 2 1 for a picture of linear light");
+    CHECK_MESSAGE((R::ShaderAbi::FxaaEdgeThreshold(3) == 0.125F && R::ShaderAbi::FxaaEdgeThresholdMin(3) == 0.0312F &&
+                   R::ShaderAbi::FxaaEdgeThreshold(5) == 0.031F && R::ShaderAbi::FxaaEdgeThresholdMin(1) == 0.0833F),
+                  "[aa-fxaa-thresholds] the five levels' values");
+}
+
+TEST_CASE("render: a resolve draws on its target and samples its source; RP-3 counts its source a read") {
+    const R::PassResolve resolve{R::TextureId{4}, R::TextureId{5}};
+    CHECK_MESSAGE(R::TargetOf(R::RenderPass{resolve}) == R::TextureId{5}, "[aa-resolve-target] it draws on its target");
+    CHECK_MESSAGE(std::string(R::PassKindName(R::RenderPass{resolve})) == "PassResolve", "[aa-resolve-kind] its kind's name is its type's");
+    CHECK_MESSAGE((R::ReadsOf(R::RenderPass{resolve}) == std::vector<R::TextureId>{R::TextureId{4}}), "[aa-resolve-reads] it samples its source");
+    const R::PassWrites writes = R::WritesOf(R::RenderPass{resolve});
+    CHECK_MESSAGE((writes.WritesColour(R::TextureId{5}) && !writes.Writes(R::TextureId{4})), "[aa-resolve-writes] colour on its target, nothing on its source");
+    R::RenderTextures textures;
+    const R::TextureId many = textures.CreateTarget(R::RenderTargetDesc{.size = R::TargetSize{8, 8}, .samples = 4});
+    const R::TextureId one = textures.CreateTarget(R::RenderTargetDesc{R::TargetSize{8, 8}});
+    R::RenderCommands unwritten;
+    unwritten.passes = {R::RenderPass{R::PassResolve{many, one}}};
+    CHECK_MESSAGE((R::FirstUnwrittenRead(unwritten, textures) == R::UnwrittenRead{0, many}), "[aa-resolve-unwritten] resolving what no pass drew on is RP-3's");
+    R::Pass2D drawn;
+    drawn.target = many;
+    drawn.clear = R::Color8{1, 2, 3, 255};
+    R::RenderCommands written;
+    written.passes = {R::RenderPass{drawn}, R::RenderPass{R::PassResolve{many, one}}};
+    CHECK_MESSAGE(!R::FirstUnwrittenRead(written, textures).has_value(), "[aa-resolve-written] resolving what a pass drew on this frame");
+}
+
+TEST_CASE("render: a multisampled target is only drawn on and resolved; a resolve and a 3D pass's depth match their samples") {
+    R::RenderTextures textures;
+    const auto target = [&](const std::uint32_t size, const std::uint32_t samples, const R::RenderTargetFormat format = R::RenderTargetFormat::Rgba8Unorm) {
+        return textures.CreateTarget(R::RenderTargetDesc{.size = R::TargetSize{size, size}, .format = format, .samples = samples});
+    };
+    const R::TextureId many = target(8, 4);
+    const R::TextureId one = target(8, 1);
+    const R::TextureId another = target(8, 1);
+    const R::TextureId small = target(4, 1);
+    const R::TextureId wide = target(8, 1, R::RenderTargetFormat::Rgba16Float);
+    const R::TextureId manyDepth = target(8, 4, R::RenderTargetFormat::Depth);
+    const R::TextureId oneDepth = target(8, 1, R::RenderTargetFormat::Depth);
+    const auto commands = [](std::vector<R::RenderPass> passes) {
+        R::RenderCommands c;
+        c.passes = std::move(passes);
+        return c;
+    };
+    R::PassFullscreen sampling;
+    sampling.inputs = {many};
+    CHECK_MESSAGE(R::FirstMultisampledRead(commands({R::RenderPass{sampling}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-multisampled-read] a pass sampling a multisampled target is found");
+    sampling.inputs = {one};
+    CHECK_MESSAGE(!R::FirstMultisampledRead(commands({R::RenderPass{sampling}, R::RenderPass{R::PassResolve{many, one}}}), textures).has_value(),
+                  "[aa-multisampled-resolve-not-read] a resolve's source and single-sampled inputs are not");
+    CHECK_MESSAGE(!R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, one}}}), textures).has_value(),
+                  "[aa-resolve-fits] multisampled to single, one format, one size");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{one, another}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-source-single] from a target not multisampled (one format, one size)");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, many}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-target-multisampled] into a multisampled target");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, wide}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-format] between two formats");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, small}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-size] between two sizes");
+    R::Pass3D scene;
+    scene.target = many;
+    scene.depth = manyDepth;
+    R::Pass3D other = scene;
+    other.depth = oneDepth;
+    R::Pass3D plain;
+    plain.target = one;
+    plain.depth = oneDepth;
+    CHECK_MESSAGE(!R::FirstDepthOfOtherSamples(commands({R::RenderPass{scene}, R::RenderPass{plain}}), textures).has_value(),
+                  "[aa-depth-samples-same] a depth of its colour target's samples");
+    CHECK_MESSAGE(R::FirstDepthOfOtherSamples(commands({R::RenderPass{plain}, R::RenderPass{other}}), textures) == std::optional<std::size_t>{1},
+                  "[aa-depth-samples] a depth of other samples is found");
+}
+
+// ---- A material's shaders (E declaration E.3.4, M1): the variant table, its one fallback rule and the vertex stage.
+// Tags "[e0-...]" are the mutants' expectations (material_shader_mutations.json).
+
+TEST_CASE("render: variant keys are ordered field by field; ResolveVariant picks the variant wanted, and none stands for another") {
+    const R::ShaderVariantKey vertex = R::VertexKey();
+    const R::ShaderVariantKey encoded = R::FragmentKey(R::ColourSpace::Encoded);
+    const R::ShaderVariantKey linear = R::FragmentKey(R::ColourSpace::Linear);
+    CHECK_MESSAGE((vertex < encoded && encoded < linear && encoded == R::FragmentKey(R::ColourSpace::Encoded) && !(vertex == encoded)),
+                  "[e0-key-order] the vertex stage first, then the fragment stage's colour spaces");
+    CHECK_MESSAGE((vertex.stage == R::ShaderStage::Vertex && vertex.pass == R::ShaderPass::Main && vertex.colourSpace == R::ColourSpace::Encoded && !vertex.dither),
+                  "[e0-key-vertex] the main pass's vertex stage, no colour space of its own");
+    const std::vector<R::ShaderVariantKey> both{vertex, encoded, linear};
+    CHECK_MESSAGE((R::ResolveVariant(both, vertex) == vertex && R::ResolveVariant(both, linear) == linear),
+                  "[e0-resolve-exact] the variant wanted, when the shader has it");
+    const std::vector<R::ShaderVariantKey> bytesOnly{encoded};
+    CHECK_MESSAGE(!R::ResolveVariant(bytesOnly, linear).has_value(), "[e0-resolve-no-space] no variant of the colour space: none (not the other's)");
+    CHECK_MESSAGE(!R::ResolveVariant(bytesOnly, vertex).has_value(), "[e0-resolve-no-stage] no vertex variant: none (not a fragment one)");
+    const std::vector<R::ShaderVariantKey> vertexOnly{vertex};
+    CHECK_MESSAGE(!R::ResolveVariant(vertexOnly, encoded).has_value(), "[e0-resolve-no-stage] no fragment variant: none (not the vertex one)");
+}
+
+TEST_CASE("render: MaterialShaderOf names the fragment stage's two colour spaces; an empty name is none") {
+    const R::MaterialShader both = R::MaterialShaderOf("a.frag", "a_linear.frag");
+    CHECK_MESSAGE((both.variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "a.frag"},
+                                                                       {R::FragmentKey(R::ColourSpace::Linear), "a_linear.frag"}}),
+                  "[e0-shader-of] encoded, then linear");
+    CHECK_MESSAGE((R::MaterialShaderOf("a.frag", "").variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "a.frag"}}),
+                  "[e0-shader-of-empty] no linear name: no linear variant");
+}
+
+TEST_CASE("render: MaterialShaderOf gives a built-in fragment shader its dithered variant, another none (F2)") {
+    const R::MaterialShader standard = R::MaterialShaderOf("standard.frag", "standard_linear.frag");
+    CHECK_MESSAGE((standard.variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "standard.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Encoded, true), "standard_dither.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear), "standard_linear.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear, true), "standard_linear_dither.frag"}}),
+                  "[lf-builtin-dithered] each colour space's built-in one, then its dithered one");
+    for (const std::string_view name : {"mesh3d.frag", "mesh3d_linear.frag", "standard_unlit.frag", "standard_unlit_linear.frag"}) {
+        CHECK_MESSAGE(R::ShaderAbi::DitheredFragmentOf(name) == std::string(name.substr(0, name.size() - 5)) + "_dither.frag",
+                      "[lf-builtin-dithered-all] " << std::string(name) << ": its dithered one");
+    }
+    CHECK_MESSAGE((R::ShaderAbi::DitheredFragmentOf("depth.frag").empty() && R::ShaderAbi::DitheredFragmentOf("a.frag").empty()),
+                  "[lf-builtin-dithered-none] not a built-in material's fragment shader: none");
+}
+
+TEST_CASE("render: a material's vertex stage takes the view's uniform, the parameters' when it has some, and the ranges; no texture") {
+    namespace Abi = R::ShaderAbi;
+    const auto counts = [](const std::uint32_t samplers, const std::uint32_t storageTextures, const std::uint32_t storageBuffers, const std::uint32_t uniforms) {
+        return R::ShaderResourceCounts{samplers, storageTextures, storageBuffers, uniforms};
+    };
+    CHECK_MESSAGE((Abi::MaterialVertexMisfit(counts(0, 0, 0, 1), 0) == nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 1, 1), 0) == nullptr &&
+                   Abi::MaterialVertexMisfit(counts(0, 0, 0, 2), 16) == nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 1, 2), 16) == nullptr),
+                  "[e0-vertex-fits] the view's uniform, the parameters' (with parameters), the ranges or not");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(1, 0, 0, 1), 0) != nullptr, "[e0-vertex-sampler] a sampler (RC-E0-1)");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 1, 0, 1), 0) != nullptr, "[e0-vertex-storage-texture] a storage texture");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 0, 2, 1), 0) != nullptr, "[e0-vertex-storage-buffers] two storage buffers");
+    CHECK_MESSAGE((Abi::MaterialVertexMisfit(counts(0, 0, 0, 0), 0) != nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 0, 3), 16) != nullptr),
+                  "[e0-vertex-uniforms] no view uniform, or a third uniform");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 0, 0, 2), 0) != nullptr, "[e0-vertex-no-parameters] the parameters' uniform for a material of none");
+    CHECK_MESSAGE((sizeof(Abi::Mesh3DViewUniform) == 144 && Abi::kMaterialVertexParametersSlot == 1 && Abi::kMeshVisibilityRangesSlot == 0),
+                  "[e0-vertex-abi] the view 144 bytes, the parameters at uniform slot 1, the ranges at storage slot 0");
+}
+
+TEST_CASE("render: a material's vertexShader stands for its shader's vertex stage; two materials of another vertex stage are two") {
+    R::RenderTextures textures;
+    R::RenderImages images;
+    R::RenderShaders shaders;
+    R::MaterialReport report;
+    R::Material3d material;
+    R::MaterialShader own = R::MaterialShaderOf("a.frag", "a_linear.frag");
+    own.variants.insert(own.variants.begin(), R::NamedShaderVariant{R::VertexKey(), "a.vert"});
+    material.shader = own;
+    material.parameters = std::vector<std::uint8_t>{};
+    const std::optional<R::ExtractedMaterial> plain = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    REQUIRE(plain.has_value());
+    const auto nameOf = [&](const R::ExtractedMaterial& m, const R::ShaderVariantKey key) {
+        const std::string* name = shaders.NameOf(R::ShaderIdFor(m, key));
+        return name != nullptr ? *name : std::string();
+    };
+    CHECK_MESSAGE((nameOf(*plain, R::VertexKey()) == "a.vert" && nameOf(*plain, R::FragmentKey(R::ColourSpace::Linear)) == "a_linear.frag"),
+                  "[e0-extract-table] the shader's vertex and fragment variants, each by its key");
+    R::MaterialShader billboard;
+    billboard.variants = {R::NamedShaderVariant{R::VertexKey(), "b.vert"}};
+    material.vertexShader = billboard;
+    const std::optional<R::ExtractedMaterial> given = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    REQUIRE(given.has_value());
+    CHECK_MESSAGE((nameOf(*given, R::VertexKey()) == "b.vert" && nameOf(*given, R::FragmentKey(R::ColourSpace::Encoded)) == "a.frag"),
+                  "[e0-vertex-shader-overrides] the vertexShader's vertex stage, the shader's fragment stage");
+    CHECK_MESSAGE(!(*given == *plain), "[e0-material-vertex-differs] another vertex stage: another material");
+    std::vector<R::ExtractedMaterial> pass;
+    CHECK_MESSAGE((R::AddMaterial(pass, *plain) == 0 && R::AddMaterial(pass, *given) == 1 && R::AddMaterial(pass, *plain) == 0),
+                  "[e0-material-vertex-differs] two entries in a pass's materials, each found again");
+    material.vertexShader = R::MaterialShaderOf("c.frag", "");
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 1),
+                  "[e0-vertex-shader-none] a vertexShader of no vertex variant: refused, told");
+    R::ExtractedMaterial set;
+    R::SetShader(set, R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{3});
+    R::SetShader(set, R::VertexKey(), R::ShaderId{1});
+    R::SetShader(set, R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{4});
+    CHECK_MESSAGE((set.shaders == std::vector<R::ExtractedShaderVariant>{{R::VertexKey(), R::ShaderId{1}}, {R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{4}}}),
+                  "[e0-set-shader] in key order, a key once");
+    R::SetShader(set, R::VertexKey(), R::ShaderId{});
+    CHECK_MESSAGE((set.shaders.size() == 1 && R::ShaderIdFor(set, R::VertexKey()) == R::ShaderId{}), "[e0-set-shader] ShaderId{} takes the variant out");
 }

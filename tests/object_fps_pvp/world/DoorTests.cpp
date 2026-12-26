@@ -95,7 +95,7 @@ TEST_CASE("world: doors: a door beyond reach, or behind another collider, does n
     SUBCASE("behind another collider") {
         DoorMatch match;
         const K::EntityId player = match.AddPlayer(kFront);
-        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false);
+        const float eye = sim::EyeHeight(match.World().Resource<PW::GameRules>()->characters.Player().bodySize, false);
         match.World().Insert(kScreen, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         match.World().Insert(kScreen, T::Transform{Math::Vec3{kFront.x, eye, 3.75F}});
         match.Tap(player);
@@ -130,7 +130,7 @@ TEST_CASE("world: doors: shut, a door stops a body and a shot; open, the doorway
             match.Tap(shooter, PW::kPressFire);
             return match.World().Get<PW::PlayerCombat>(target)->hp;
         };
-        const std::uint32_t full = ShippedContent()->character->stats.maximumHp;
+        const std::uint32_t full = ShippedContent()->characters.Player().stats.maximumHp;
         CHECK_MESSAGE(hpAfterShot(false) == full, "[pvp-door-blocks] the shut leaf stops the shot");
         CHECK_MESSAGE(hpAfterShot(true) < full, "[pvp-door-open-passes] through the open doorway the shot hits");
     }
@@ -162,9 +162,9 @@ TEST_CASE("world: doors: a door's data is checked") {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, )" + fields +
                R"(, "open": false, "color": [0.5, 0.5, 0.5]}}]})";
     };
-    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-door-read] expected '" << what << "', read: " << error);
     };
     refused(R"("width": 0, "height": 2, "thickness": 0.1, "swing": 1.5)", "width");
@@ -173,7 +173,7 @@ TEST_CASE("world: doors: a door's data is checked") {
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5, "lock": 1)", "a door takes no 'lock'");
     // The color is the picture's: two ends whose doors differ only in it are furnished alike; the geometry is not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene);
     };

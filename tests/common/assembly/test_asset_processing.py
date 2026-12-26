@@ -47,7 +47,7 @@ class AssetProcessingTests(unittest.TestCase):
         (self.assets / "content.json").write_text(json.dumps(self.content))
         (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
         table = self.root / "processors.json"
-        table.write_text(json.dumps({"version": 1, "processors": [self.processor], "required": self.required}))
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor], "required": self.required}))
         assemble("sample", self.stage, self.assets, processors=table, cache=self.cache)
         return json.loads((self.output / "catalog.json").read_text())
 
@@ -157,7 +157,7 @@ class AssetProcessingTests(unittest.TestCase):
         (self.assets / "content.json").write_text(json.dumps(self.content))
         (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
         table = self.root / "processors.json"
-        table.write_text(json.dumps({"version": 1, "processors": [self.processor]}))
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor]}))
         assemble("sample", self.stage, self.assets, processors=table)
         self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
 
@@ -190,6 +190,45 @@ class AssetProcessingTests(unittest.TestCase):
                 self.catalog["assets"][0]["settings"] = {setting: True}
                 self.assert_fails_and_keeps_stage(pattern)
 
+    # P-5 (command line contract version 2): a processor may keep the source as it is.
+    def test_a_kept_entry_is_deployed_as_its_source_with_its_entry_as_written(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        deployed = self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hello ")
+        self.assertEqual(deployed["assets"][0], self.catalog["assets"][0], "format and settings stay as written")
+        self.assertEqual((self.output / "catalog.json").read_text(), json.dumps(self.catalog),
+                         "a catalog with only kept entries is copied as it is")
+        # Beside a processed entry the catalog is written again, and the kept entry still stays as written.
+        self.catalog["assets"][1]["format"] = "src"
+        deployed = self.run_assembly()
+        self.assertEqual(deployed["assets"][0], self.catalog["assets"][0])
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hello ")
+        self.assertEqual(deployed["assets"][1]["format"], "txt")
+        self.assertEqual((self.output / "text/plain.txt").read_text(), "PLAIN")
+
+    def test_a_kept_result_is_cached_and_runs_again_when_its_source_changes(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        self.run_assembly()
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 1)
+        (self.assets / "text/hello.src").write_text("hellO ")
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 2)
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hellO ")
+        # Processing it after all replaces the kept result.
+        self.catalog["assets"][0]["settings"] = {"include": "tail.inc"}
+        self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
+
+    def test_keep_is_one_answer_of_two(self):
+        self.run_assembly()
+        for setting, pattern in (("keep_and_output", "both writing --output and creating --keep"),
+                                 ("no_output", "without writing --output or creating --keep"),
+                                 ("keep_and_output_settings", "created --keep and wrote --output-settings")):
+            with self.subTest(setting=setting):
+                self.catalog["assets"][0]["settings"] = {setting: True}
+                self.assert_fails_and_keeps_stage(pattern)
+
     def test_a_required_format_without_a_processor_fails_assembly(self):
         self.required = [{"type": "text", "from": "src"}]
         self.run_assembly()
@@ -197,17 +236,17 @@ class AssetProcessingTests(unittest.TestCase):
         self.assert_fails_and_keeps_stage("Product sample: id sample.hello is text/src, which must be processed")
 
     def test_a_processor_table_has_one_processor_per_type_and_format(self):
-        rows = {"version": 1, "processors": [self.processor, dict(self.processor, name="test.second")]}
+        rows = {"version": 2, "processors": [self.processor, dict(self.processor, name="test.second")]}
         with self.assertRaisesRegex(ValueError, "already has processor test.upper"):
             load_processor_table(rows)
 
     def test_a_processor_table_names_the_field_it_refuses(self):
-        for change, pattern in (({"version": 2}, "version is not 1"), ({"processors": {}}, "processors is not an array"),
+        for change, pattern in (({"version": 1}, "version is not 2"), ({"processors": {}}, "processors is not an array"),
                                 ({"required": [{"type": "text", "from": "Bad"}]}, r"required\[0\]\.from"),
                                 ({"processors": [dict(self.processor, to="TXT")]}, r"processors\[0\]\.to"),
                                 ({"processors": [dict(self.processor, command=[])]}, r"processors\[0\]\.command")):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, pattern):
-                load_processor_table({"version": 1, "processors": [], **change})
+                load_processor_table({"version": 2, "processors": [], **change})
 
     def test_a_processor_that_is_not_there_fails_assembly(self):
         self.processor["command"] = [str(self.root / "absent-program")]
@@ -238,6 +277,76 @@ class AssetProcessingTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"new")
         self.assertEqual(sorted(path.name for path in self.root.iterdir() if path.name.startswith(".replaced")), [])
 
+
+    # AB-bake: the report of what each deployed file became (assemble_runtime.py --report).
+    def run_reported(self, success=True):
+        (self.assets / "content.json").write_text(json.dumps(self.content))
+        (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
+        table = self.root / "processors.json"
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor], "required": self.required}))
+        report = self.root / "content/report.json"
+        arguments = ["--product", "sample", "--stage", str(self.stage), "--assets", str(self.assets),
+                     "--processors", str(table), "--cache", str(self.cache), "--report", str(report)]
+        with mock.patch.object(sys, "argv", ["assemble_runtime.py", *arguments]), \
+                mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            if success:
+                assemble_runtime.main()
+            else:
+                with self.assertRaises(SystemExit) as exited:
+                    assemble_runtime.main()
+                self.assertEqual(exited.exception.code, 1)
+        return json.loads(report.read_text(encoding="utf-8"))
+
+    def test_the_report_names_what_each_deployed_file_became(self):
+        first = self.run_reported()
+        self.assertEqual({key: first[key] for key in ("version", "product", "succeeded", "failure")},
+                         {"version": 1, "product": "sample", "succeeded": True, "failure": None})
+        self.assertEqual(first["entries"], [
+            {"path": "text/hello.src", "ids": ["sample.hello"], "result": "processed", "processor": "test.upper",
+             "cached": False},
+            {"path": "text/plain.txt", "ids": ["sample.plain"], "result": "copied", "processor": None}])
+        again = self.run_reported()
+        self.assertEqual(again["entries"][0]["result"], "cached")
+        self.assertTrue(again["entries"][0]["cached"])
+        self.assertEqual(again["entries"][1], first["entries"][1])
+
+    def test_the_report_tells_a_kept_entry_and_whether_the_cache_answered(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        for cached in (False, True):
+            with self.subTest(cached=cached):
+                entry = self.run_reported()["entries"][0]
+                self.assertEqual((entry["result"], entry["processor"], entry["cached"]), ("kept", "test.upper", cached))
+
+    def test_the_report_of_a_failing_processor_names_it_with_its_output(self):
+        self.catalog["assets"][0]["settings"] = {"fail": True}
+        report = self.run_reported(success=False)
+        self.assertFalse(report["succeeded"])
+        self.assertEqual(report["entries"], [])
+        failure = report["failure"]
+        self.assertEqual({key: failure[key] for key in ("path", "ids", "processor", "problem")},
+                         {"path": "text/hello.src", "ids": ["sample.hello"], "processor": "test.upper",
+                          "problem": "failed with exit status 3"})
+        self.assertRegex(failure["log"], r"(?s)processor stdout: line 1 is wrong.*processor stderr: details")
+
+    def test_the_report_of_a_failure_before_processing_names_no_file(self):
+        self.catalog["assets"].append({"id": "sample.plain", "type": "text", "path": "text/plain.txt"})
+        failure = self.run_reported(success=False)["failure"]
+        self.assertEqual((failure["path"], failure["ids"], failure["processor"]), (None, None, None))
+        self.assertIn("sample.plain", failure["problem"])
+
+    def test_the_report_of_an_earlier_run_is_gone_before_assembly_starts(self):
+        report = self.root / "content/report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text('{"version": 1, "succeeded": true}')
+        seen = []
+
+        def assemble_checked(*arguments, **keywords):
+            seen.append(report.exists())
+            raise ValueError("stopped here")
+        with mock.patch.object(assemble_runtime, "assemble", assemble_checked):
+            failed = self.run_reported(success=False)
+        self.assertEqual(seen, [False])
+        self.assertEqual(failed["failure"]["problem"], "stopped here")
 
 
 if __name__ == "__main__":

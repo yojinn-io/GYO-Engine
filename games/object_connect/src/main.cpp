@@ -52,9 +52,9 @@ void LogError(const std::string& text) {
 // Frames left before the program closes itself (-1: never). Counted only after
 // generation, so a run with --frames always plays frames with the content.
 struct FramesLeft {
+    static constexpr bool kInSummary = false;
     std::int64_t value = -1;
 };
-void HashValue(K::Hasher&, const FramesLeft&) {}
 
 K::SystemResult CountFrames(K::ResMut<FramesLeft> left, K::ResMut<W::WindowRequest> window) {
     if (left.Read().value > 0 && --left->value == 0) {
@@ -69,12 +69,12 @@ void LogInfo(const std::string& text) {
 
 // --verbose: what the game decided, one line each, while nothing is drawn yet (the screen, the cursor, warps).
 struct Shown {
+    static constexpr bool kInSummary = false;
     std::optional<object_connect::GameScreen> screen;
     object_connect::runtime::CursorAppearance cursor{};
     bool drag = false;
     bool locked = false;
 };
-void HashValue(K::Hasher&, const Shown&) {}
 
 constexpr const char* kIconNames[] = {"Normal", "Interactive", "Holding"};
 

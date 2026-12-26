@@ -22,12 +22,12 @@ constexpr std::int64_t kLongestWaitNanoseconds = ToNanoseconds(kLongestWaitSecon
 
 } // namespace
 
-BootLogoState::BootLogoState(std::shared_ptr<const Image::ImageData> picture, const Render::Color8 background, const double seconds,
-                             Orchestration::GenerationGate& gate)
-    : picture_(std::move(picture)), background_(background), minimum_(ToNanoseconds(seconds)), gate_(&gate) {}
+BootLogoState::BootLogoState(const bool on, std::shared_ptr<const Image::ImageData> picture, const Render::Color8 background,
+                             const double seconds, Orchestration::GenerationGate& gate)
+    : on_(on), picture_(std::move(picture)), background_(background), minimum_(ToNanoseconds(seconds)), gate_(&gate) {}
 
 void BootLogoState::Join() noexcept {
-    if (phase_ != Phase::Off || picture_ == nullptr) return;
+    if (phase_ != Phase::Off || !on_) return;
     phase_ = Phase::Waiting;
     gate_->Hold();
 }

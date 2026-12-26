@@ -4,14 +4,15 @@
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
+#include "engine/physics_3d/SpatialQuery.hpp"
+
 namespace object_fps_pvp::world {
 
-void HashValue(K::Hasher&, const Sensor&) {}
-
+namespace Base = GYO::Engine::Base;
 namespace P = GYO::Engine::Physics3d;
 
-Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {
-    const float eye = sim::EyeHeight(rules.body, body.crouched != 0);
+Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body) {
+    const float eye = sim::EyeHeight(size, body.crouched != 0);
     return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
 }
 
@@ -23,9 +24,21 @@ std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray) {
     return std::nullopt;
 }
 
-P::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body) {
-    const float height = sim::BodyHeight(rules.body, body.crouched != 0);
-    const float r = rules.body.radius;
+Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules, const Math::Vec3 at, const float lift) {
+    const float top = at.y + lift;
+    const Math::Ray down{Math::Vec3{at.x, top, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
+    std::optional<float> below = FloorAlong(rules, down);
+    if (const float range = top - rules.arena.killHeight; range > 0.0F) {
+        auto face = P::CastRay(walls, down, range);
+        if (!face) return Base::Err(std::move(face).error());
+        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;
+    }
+    return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
+}
+
+P::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body) {
+    const float height = sim::BodyHeight(size, body.crouched != 0);
+    const float r = size.radius;
     return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
 }
 

@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from product_registry import RELEASE_PLATFORMS, ROOT, TOOLCHAINS
+from product_registry import RELEASE_PLATFORMS, ROOT, toolchain_matrix
 
 
 # A change set touching only these roots cannot affect any native build.
@@ -44,6 +44,12 @@ class Scope:
 
 def is_documentation(path: str) -> bool:
     return any(path.startswith(root) for root in DOCUMENTATION_ROOTS)
+
+
+def docs_only(paths) -> bool:
+    """Whether a change set is one L1 skips: non-empty and all documentation. An empty one is verified."""
+    paths = list(paths)
+    return bool(paths) and all(is_documentation(path) for path in paths)
 
 
 def _git(repository: Path, git: str, *arguments: str, accept=(0,)) -> subprocess.CompletedProcess:
@@ -174,7 +180,7 @@ def select_scope(event_name: str, event, changed_paths, live_draft: bool | None 
             return Scope(run_l1=False, run_quick=False, reason="draft")
         paths = list(changed_paths())
         # An empty change list is unexpected; verify rather than skip.
-        if paths and all(is_documentation(path) for path in paths):
+        if docs_only(paths):
             return Scope(run_l1=False, run_quick=False, reason="docs-only")
         if increment is None:
             return Scope(run_l1=True, run_quick=False, reason="pull-request")
@@ -191,7 +197,7 @@ def select_scope(event_name: str, event, changed_paths, live_draft: bool | None 
 
 def platform_matrix() -> dict:
     """One L1 row per release platform, straight from the toolchain table."""
-    return {"include": [dict(platform=platform, **TOOLCHAINS[platform]) for platform in RELEASE_PLATFORMS]}
+    return toolchain_matrix(RELEASE_PLATFORMS)
 
 
 def main():

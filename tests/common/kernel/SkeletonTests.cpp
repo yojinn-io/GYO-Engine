@@ -18,6 +18,7 @@
 
 using namespace GYO::Kernel;
 using GYO::Test::TestRangeAllotter;
+using GYO::Test::OrderName;
 using GYO::Test::Kernel::At;
 using GYO::Test::Kernel::Built;
 using GYO::Test::Kernel::Describe;
@@ -53,8 +54,8 @@ ScheduleOptions GameTick() {
     return s;
 }
 
-SystemOptions In(std::string name, std::string stage, std::vector<std::string> before = {},
-                 std::vector<std::string> after = {}) {
+SystemOptions In(std::string name, std::string stage, std::vector<OrderTarget> before = {},
+                 std::vector<OrderTarget> after = {}) {
     SystemOptions o;
     o.name = std::move(name);
     o.mounts = {At("Tick", std::move(stage), std::move(before), std::move(after))};
@@ -151,11 +152,11 @@ void Game(Registrar& r) {
     GameData(r);
     r.AddSystem<&Spawner>(In("Spawner", "Input"));
     // Registered out of order on purpose: before / after decide, not the list.
-    r.AddSystem<&ApplyHits>(In("ApplyHits", "Simulate", {}, {"HurtBelowFloor"}));
-    r.AddSystem<&HurtBelowFloor>(In("HurtBelowFloor", "Simulate", {}, {"Move"}));
+    r.AddSystem<&ApplyHits>(In("ApplyHits", "Simulate", {}, {OrderName<"HurtBelowFloor">{}}));
+    r.AddSystem<&HurtBelowFloor>(In("HurtBelowFloor", "Simulate", {}, {OrderName<"Move">{}}));
     r.AddSystem<&Move>(In("Move", "Simulate"));
-    r.AddSystem<&ApplyGravity>(In("ApplyGravity", "Simulate", {"Move"}));
-    SystemOptions counter = In("CountUnpaused", "Simulate", {}, {"ApplyHits"});
+    r.AddSystem<&ApplyGravity>(In("ApplyGravity", "Simulate", {OrderName<"Move">{}}));
+    SystemOptions counter = In("CountUnpaused", "Simulate", {}, {OrderName<"ApplyHits">{}});
     counter.mounts[0].conditions.push_back(Condition<&NotPaused>("NotPaused"));
     r.AddSystem<&CountUnpaused>(counter);
     r.AddSystem<&Reap>(In("Reap", "Cleanup"));
@@ -311,9 +312,9 @@ namespace {
 
 struct Shield { std::int32_t points; };
 
-// Both orders an author might write inside one System. At the sync point the
-// changes of one kind are applied together, in a fixed order of kinds (remove
-// before spawn and insert), not in the order they were recorded.
+// Both orders an author might write inside one System. At the sync point each
+// entity's records and each cell's are taken in the order they were recorded
+// (the net result), then applied by kind.
 SystemResult RecordsBothOrders(Spawn<Bundle<Armor>> spawn, Despawn despawn,
                                CommandsFor<Inserts<Shield>, Removes<Shield>> shields) {
     auto made = spawn.New(Armor{1});
@@ -324,13 +325,26 @@ SystemResult RecordsBothOrders(Spawn<Bundle<Armor>> spawn, Despawn despawn,
     return Ok();
 }
 
+SystemResult LogArmorHook(HookCtx ctx) {
+    GYO::Test::Kernel::Log().push_back("Armor " + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult LogShieldHook(HookCtx ctx) {
+    GYO::Test::Kernel::Log().push_back("Shield " + std::to_string(ctx.Entity()));
+    return Ok();
+}
+
 } // namespace
 
-TEST_CASE("skeleton: one sync point applies despawn and remove before spawn and insert, whatever the recorded order") {
+TEST_CASE("skeleton: one sync point applies each entity's and each cell's net result, in record order") {
+    GYO::Test::Kernel::Log().clear();
     auto rig = GYO::Test::Kernel::MakeRig([](Registrar& r) {
         GameData(r);
         r.Component<Armor>({.name = "Armor"});
         r.Component<Shield>({.name = "Shield"});
+        r.Hook<Armor, &LogArmorHook>(HookTrigger::OnAdd, {.name = "ArmorAdded"});
+        r.Hook<Shield, &LogShieldHook>(HookTrigger::OnAdd, {.name = "ShieldAdded"});
+        r.Hook<Shield, &LogShieldHook>(HookTrigger::OnRemove, {.name = "ShieldRemoved"});
         r.AddSystem<&RecordsBothOrders>(In("RecordsBothOrders", "Input"));
     });
     REQUIRE(rig->executor);
@@ -338,12 +352,13 @@ TEST_CASE("skeleton: one sync point applies despawn and remove before spawn and 
     world.SetResource(TestRangeAllotter::Of(500, 599));
     world.Insert(1, Position{0, 0});
     KERNEL_REQUIRE_RUN_OK(rig->Run());
-    // Spawned, then despawned in the same call: the despawn finds nothing yet, the spawn stays.
-    CHECK(world.Alive(500));
-    CHECK(world.Get<Armor>(500) != nullptr);
-    // Inserted, then removed in the same call: the remove runs first, the insert stays.
-    REQUIRE(world.Get<Shield>(1) != nullptr);
-    CHECK(world.Get<Shield>(1)->points == 7);
+    // Spawned, then despawned in the same call: it never exists; nothing notified, nothing dropped.
+    CHECK(!world.Alive(500));
+    CHECK(world.Get<Armor>(500) == nullptr);
+    CHECK(world.RejectedSpawns() == 0);
+    // Inserted, then removed in the same call (1 had no Shield): nothing; nothing notified.
+    CHECK(world.Get<Shield>(1) == nullptr);
+    CHECK_MESSAGE(GYO::Test::Kernel::Log().empty(), GYO::Test::Kernel::Log().size() << " hook calls");
 }
 
 TEST_CASE("skeleton: two writers with no order are tied by registration and listed") {

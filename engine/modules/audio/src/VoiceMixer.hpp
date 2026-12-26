@@ -24,6 +24,7 @@ struct ScheduledPlay final {
     std::uint64_t cookie = 0; // opaque to the voice mixer; Stop and SetGain match it
     std::uint64_t lease = 0;  // opaque to the voice mixer; 0 is reported nowhere
     bool loop = false;        // the clip starts again from its first frame each time it ends
+    std::uint32_t clipOffset = 0; // the clip frame the first pass starts from
 };
 
 enum class StartOutcome : std::uint8_t { OnTime, Late, NoVoice };
@@ -33,7 +34,7 @@ struct VoiceState final {
     bool active = false;
     bool started = false;        // it has contributed at least its first frame
     std::uint64_t cookie = 0;
-    std::uint32_t position = 0;  // clip frames mixed
+    std::uint32_t position = 0;  // the next clip frame to mix, counted from frame 0
 };
 
 // What one Stop call did: how many voices it stopped, and whether any of them
@@ -147,7 +148,7 @@ private:
         std::int64_t stopFrame = std::numeric_limits<std::int64_t>::max(); // the first frame not mixed
         std::uint64_t cookie = 0;
         std::uint64_t lease = 0;
-        std::uint32_t position = 0; // frames of the clip already mixed (this pass, when looping)
+        std::uint32_t position = 0; // the next clip frame to mix (this pass, when looping)
         GainRamp left;
         GainRamp right;
         std::int64_t rampStart = 0;

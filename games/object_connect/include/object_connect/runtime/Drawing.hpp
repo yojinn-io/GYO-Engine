@@ -9,7 +9,6 @@
 #include "object_connect/tentacle/RibbonStrip.hpp"
 #include "object_connect/ui/MenuLayout.hpp"
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
@@ -87,6 +86,7 @@ struct TextRequest final {
 
 // The textures the game made for its pictures and the glyph atlas's pages, kept for the World's life.
 struct DrawResources final {
+    static constexpr bool kInSummary = false;
     bool made = false;
     // By the path the tables write (nodes.csv, maps/*.csv).
     std::vector<std::pair<std::string, GYO::Engine::Render::TextureId>> nodeTextures;
@@ -98,8 +98,6 @@ struct DrawResources final {
 
     [[nodiscard]] std::optional<GYO::Engine::Render::TextureId> NodeTexture(std::string_view path) const;
 };
-
-inline void HashValue(GYO::Kernel::Hasher&, const DrawResources&) {}
 
 // The level (the original PuzzleRenderer::Draw): background, vessels, dead nodes, halos and pulses, nodes.
 // texture(path) gives a node picture's texture, nullopt when there is none (a placeholder is drawn instead).

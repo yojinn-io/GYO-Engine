@@ -3,19 +3,23 @@
 // before writing.
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "engine/ui/UiLayout.hpp"
 
 namespace GYO::Engine::Ui {
 namespace {
@@ -27,13 +31,19 @@ namespace {
     return Base::Err(UiFailure(code, std::move(message), {}, std::move(path)));
 }
 
-[[nodiscard]] bool IsFinite(UiColor value) noexcept {
-    return std::isfinite(value.red) && std::isfinite(value.green) &&
-           std::isfinite(value.blue) && std::isfinite(value.alpha);
-}
-
 [[nodiscard]] bool IsUnit(float value) noexcept {
     return std::isfinite(value) && value >= 0.0F && value <= 1.0F;
+}
+
+// A colour a document holds (its colors, a color preview): linear channels in [0,1], as sRGB hex decodes to.
+[[nodiscard]] bool IsUnitColor(const UiColor value) noexcept {
+    return IsUnit(value.red) && IsUnit(value.green) && IsUnit(value.blue) && IsUnit(value.alpha);
+}
+
+// A preview value holds a colour that is not one (MatchesScalar has checked its type).
+[[nodiscard]] bool IsBadColor(const UiScalarValue& value) noexcept {
+    const auto* color = std::get_if<UiColor>(&value);
+    return color != nullptr && !IsUnitColor(*color);
 }
 
 [[nodiscard]] bool MatchesScalar(
@@ -49,6 +59,8 @@ namespace {
         return std::holds_alternative<double>(value);
     case UiScalarType::Boolean:
         return std::holds_alternative<bool>(value);
+    case UiScalarType::Color:
+        return std::holds_alternative<UiColor>(value);
     }
     return false;
 }
@@ -68,6 +80,8 @@ namespace {
         return std::holds_alternative<bool>(value);
     case UiBindingType::List:
         return std::holds_alternative<UiList>(value);
+    case UiBindingType::Color:
+        return std::holds_alternative<UiColor>(value);
     }
     return false;
 }
@@ -80,24 +94,86 @@ struct ValidationContext final {
     std::unordered_set<std::string_view> fonts;
 };
 
+[[nodiscard]] UiResult<void> ValidateValueReference(
+    const UiValueReference& reference,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    if (reference.id.empty()) {
+        return Invalid("value reference cannot be empty", path);
+    }
+    if (reference.kind == UiValueReferenceKind::Binding) {
+        const auto found = context.bindings.find(reference.id);
+        if (found == context.bindings.end()) {
+            return Invalid("unknown binding '" + reference.id + "'", path, UiFailureCode::MissingReference);
+        }
+        if (found->second->type == UiBindingType::List) {
+            return Invalid("a list binding is not a single value", path, UiFailureCode::BindingTypeMismatch);
+        }
+        return {};
+    }
+    if (listBinding == nullptr) {
+        return Invalid("item_field is valid only inside a fixed_step_list template", path);
+    }
+    if (!listBinding->itemFields.contains(reference.id)) {
+        return Invalid("unknown list item field '" + reference.id + "'", path, UiFailureCode::MissingReference);
+    }
+    return {};
+}
+
+// A value source standing alone (visible, a position's axis): a binding of one of bindingTypes, or a list item field
+// of one of fieldTypes inside a fixed_step_list template.
+[[nodiscard]] UiResult<void> ValidateTypedReference(
+    const UiValueReference& reference,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path,
+    const std::initializer_list<UiBindingType> bindingTypes,
+    const std::initializer_list<UiScalarType> fieldTypes,
+    const std::string_view expected) {
+    auto validation = ValidateValueReference(reference, context, listBinding, path);
+    if (!validation) return validation;
+    const bool matches = reference.kind == UiValueReferenceKind::Binding
+        ? std::find(bindingTypes.begin(), bindingTypes.end(), context.bindings.at(reference.id)->type) != bindingTypes.end()
+        : std::find(fieldTypes.begin(), fieldTypes.end(), listBinding->itemFields.at(reference.id)) != fieldTypes.end();
+    if (!matches) {
+        return Invalid("the value source must be " + std::string(expected), path, UiFailureCode::BindingTypeMismatch);
+    }
+    return {};
+}
+
+// A selection's cases: exactly the domain of what selects (a boolean or enum binding, or from version 8 a boolean list
+// item field), each a colour in colors where valuesAreColors.
 [[nodiscard]] UiResult<void> ValidateCases(
-    const std::string& bindingId,
+    const UiValueReference& selection,
     const std::map<std::string, std::string, std::less<>>& cases,
     const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
     const std::string& path,
     bool valuesAreColors) {
-    const auto found = context.bindings.find(bindingId);
-    if (found == context.bindings.end()) {
-        return Invalid("unknown selection binding '" + bindingId + "'", path + "/binding", UiFailureCode::MissingReference);
-    }
-    const UiBindingDeclaration& binding = *found->second;
     std::vector<std::string> requiredCases;
-    if (binding.type == UiBindingType::Boolean) {
+    if (selection.kind == UiValueReferenceKind::ItemField) {
+        if (context.document.version < 8) {
+            return Invalid("a selection by a list item field needs gyo.ui version 8", path + "/item_field",
+                           UiFailureCode::UnsupportedVersion);
+        }
+        auto validation = ValidateTypedReference(selection, context, listBinding, path + "/item_field", {},
+                                                 {UiScalarType::Boolean}, "a boolean");
+        if (!validation) return validation;
         requiredCases = {"false", "true"};
-    } else if (binding.type == UiBindingType::Enum) {
-        requiredCases = binding.enumValues;
     } else {
-        return Invalid("selection binding must be boolean or enum", path + "/binding", UiFailureCode::BindingTypeMismatch);
+        const auto found = context.bindings.find(selection.id);
+        if (found == context.bindings.end()) {
+            return Invalid("unknown selection binding '" + selection.id + "'", path + "/binding", UiFailureCode::MissingReference);
+        }
+        const UiBindingDeclaration& binding = *found->second;
+        if (binding.type == UiBindingType::Boolean) {
+            requiredCases = {"false", "true"};
+        } else if (binding.type == UiBindingType::Enum) {
+            requiredCases = binding.enumValues;
+        } else {
+            return Invalid("selection binding must be boolean or enum", path + "/binding", UiFailureCode::BindingTypeMismatch);
+        }
     }
     if (cases.size() != requiredCases.size()) {
         return Invalid("selection cases must exactly cover the binding domain", path + "/cases");
@@ -114,29 +190,52 @@ struct ValidationContext final {
     return {};
 }
 
-[[nodiscard]] UiResult<void> ValidateValueReference(
-    const UiValueReference& reference,
+// A rect's version 4 members: the position's value sources, fit_content and the size limits.
+[[nodiscard]] UiResult<void> ValidateRectVersion4(
+    const UiRectTransform& rect,
     const ValidationContext& context,
     const UiBindingDeclaration* listBinding,
     const std::string& path) {
-    if (reference.id.empty()) {
-        return Invalid("value reference cannot be empty", path);
+    const bool written = rect.positionSources[0] || rect.positionSources[1] || rect.fitContent || rect.minSize[0] ||
+                         rect.minSize[1] || rect.maxSize[0] || rect.maxSize[1];
+    if (!written) return {};
+    const auto versionError = [&](const std::string& member) {
+        return Invalid(member + " needs gyo.ui version 4", path + "/" + member, UiFailureCode::UnsupportedVersion);
+    };
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        const std::string axisPath = "position/" + std::to_string(axis);
+        if (!rect.positionSources[axis]) continue;
+        if (context.document.version < 4) return versionError(axisPath);
+        auto validation = ValidateTypedReference(*rect.positionSources[axis], context, listBinding, path + "/" + axisPath,
+                                                 {UiBindingType::Number, UiBindingType::Integer},
+                                                 {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
+        if (!validation) return validation;
     }
-    if (reference.kind == UiValueReferenceKind::Binding) {
-        const auto found = context.bindings.find(reference.id);
-        if (found == context.bindings.end()) {
-            return Invalid("unknown binding '" + reference.id + "'", path, UiFailureCode::MissingReference);
+    if (rect.fitContent) {
+        if (context.document.version < 4) return versionError("fit_content");
+        const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
+        const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            if ((*rect.fitContent)[axis] && anchorMin[axis] != anchorMax[axis]) {
+                return Invalid("an axis sized by its content needs its anchors at one point", path + "/fit_content");
+            }
         }
-        if (found->second->type == UiBindingType::List) {
-            return Invalid("text cannot directly format a list binding", path, UiFailureCode::BindingTypeMismatch);
+    }
+    constexpr std::string_view kMinNames[] = {"min_width", "min_height"};
+    constexpr std::string_view kMaxNames[] = {"max_width", "max_height"};
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        for (const auto& [limit, name] : {std::pair{rect.minSize[axis], kMinNames[axis]},
+                                          std::pair{rect.maxSize[axis], kMaxNames[axis]}}) {
+            if (!limit) continue;
+            if (context.document.version < 4) return versionError(std::string(name));
+            if (!std::isfinite(*limit) || *limit < 0.0F) {
+                return Invalid(std::string(name) + " must be finite and not negative", path + "/" + std::string(name));
+            }
         }
-        return {};
-    }
-    if (listBinding == nullptr) {
-        return Invalid("item_field is valid only inside a fixed_step_list template", path);
-    }
-    if (!listBinding->itemFields.contains(reference.id)) {
-        return Invalid("unknown list item field '" + reference.id + "'", path, UiFailureCode::MissingReference);
+        if (rect.minSize[axis] && rect.maxSize[axis] && *rect.maxSize[axis] < *rect.minSize[axis]) {
+            return Invalid(std::string(kMaxNames[axis]) + " cannot be less than " + std::string(kMinNames[axis]),
+                           path + "/" + std::string(kMaxNames[axis]));
+        }
     }
     return {};
 }
@@ -205,37 +304,47 @@ struct ValidationContext final {
         return {};
     }
     case UiTextSourceKind::Select:
-        return ValidateCases(
-            source.selectionBinding,
-            source.cases,
-            context,
-            path,
-            false);
+        return ValidateCases(source.selection, source.cases, context, listBinding, path, false);
     }
     return Invalid("unknown text source kind", path);
 }
 
+// A colour source not written is valid (its default, or not drawn). writtenAsName: a colour written as a name before
+// version 8 (a background's, a slider's track, fill and thumb, a placeholder's), which takes a selection from version 8.
 [[nodiscard]] UiResult<void> ValidateColorSource(
-    const UiColorSource& source,
+    const std::optional<UiColorSource>& written,
     const ValidationContext& context,
-    const std::string& path) {
-    if (source.kind == UiColorSourceKind::Color) {
+    const UiBindingDeclaration* listBinding,
+    const std::string& path,
+    const bool writtenAsName) {
+    if (!written) return {};
+    const UiColorSource& source = *written;
+    switch (source.kind) {
+    case UiColorSourceKind::Color:
         if (!context.colors.contains(source.color)) {
             return Invalid("unknown color '" + source.color + "'", path, UiFailureCode::MissingReference);
         }
         return {};
+    case UiColorSourceKind::Select:
+        if (writtenAsName && context.document.version < 8) {
+            return Invalid("a selected colour here needs gyo.ui version 8", path, UiFailureCode::UnsupportedVersion);
+        }
+        return ValidateCases(source.selection, source.cases, context, listBinding, path, true);
+    case UiColorSourceKind::Value:
+        if (context.document.version < 8) {
+            return Invalid("a colour read from a value source needs gyo.ui version 8", path,
+                           UiFailureCode::UnsupportedVersion);
+        }
+        return ValidateTypedReference(source.value, context, listBinding, path, {UiBindingType::Color},
+                                      {UiScalarType::Color}, "a color");
     }
-    return ValidateCases(
-        source.selectionBinding,
-        source.cases,
-        context,
-        path,
-        true);
+    return Invalid("unknown color source kind", path);
 }
 
 [[nodiscard]] UiResult<void> ValidateTextStyle(
     const UiTextStyle& style,
     const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
     const std::string& path) {
     if (!std::isfinite(style.pointSize) || style.pointSize <= 0.0F) {
         return Invalid("point_size must be finite and positive", path + "/point_size");
@@ -243,15 +352,91 @@ struct ValidationContext final {
     if (!style.font.empty() && !context.fonts.contains(style.font)) {
         return Invalid("unknown font alias '" + style.font + "'", path + "/font", UiFailureCode::MissingReference);
     }
-    return ValidateColorSource(style.color, context, path + "/text_color");
+    if (style.overflow && context.document.version < 3) {
+        return Invalid("text_overflow needs gyo.ui version 3", path + "/text_overflow", UiFailureCode::UnsupportedVersion);
+    }
+    if (style.lineBreak && context.document.version < 4) {
+        return Invalid("line_break needs gyo.ui version 4", path + "/line_break", UiFailureCode::UnsupportedVersion);
+    }
+    return ValidateColorSource(style.color, context, listBinding, path + "/text_color", false);
 }
 
-[[nodiscard]] UiResult<void> ValidateNamedColor(
-    std::string_view color,
+// A pressable element's background colours, then the colours of colors (key, colour) it names besides.
+[[nodiscard]] UiResult<void> ValidateElementColors(
+    const UiElement& element,
+    const std::initializer_list<std::pair<std::string_view, const std::optional<UiColorSource>*>> colors,
     const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
     const std::string& path) {
-    if (!context.colors.contains(color)) {
-        return Invalid("unknown color '" + std::string(color) + "'", path, UiFailureCode::MissingReference);
+    for (const auto& [name, color] : {std::pair<std::string_view, const std::optional<UiColorSource>*>{
+                                          "background/normal", &element.background.normal},
+                                      {"background/focused", &element.background.focused},
+                                      {"background/pressed", &element.background.pressed},
+                                      {"background/hovered", &element.background.hovered}}) {
+        auto validation = ValidateColorSource(*color, context, listBinding, path + "/" + std::string(name), true);
+        if (!validation) return validation;
+    }
+    for (const auto& [name, color] : colors) {
+        auto validation = ValidateColorSource(*color, context, listBinding, path + "/" + std::string(name), true);
+        if (!validation) return validation;
+    }
+    return {};
+}
+
+[[nodiscard]] bool AreLengths(const std::array<float, 4>& values) noexcept {
+    return std::all_of(values.begin(), values.end(),
+                       [](const float value) { return std::isfinite(value) && value >= 0.0F; });
+}
+
+// What version 9 adds to an element: radius, border, slice and show_value.
+[[nodiscard]] UiResult<void> ValidateElementVersion9(
+    const UiElement& element,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    const bool pressable = IsInteractive(element.type);
+    const bool box = pressable || element.type == UiElementType::Panel;
+    for (const auto& [name, written, taken] :
+         {std::tuple{"radius", element.radius.has_value(), box}, std::tuple{"border", element.border.has_value(), box},
+          std::tuple{"slice", element.slice.has_value(), element.type == UiElementType::Image},
+          std::tuple{"show_value", element.showValue.has_value(), element.type == UiElementType::HorizontalSlider}}) {
+        if (!written) continue;
+        const std::string at = path + "/" + name;
+        if (context.document.version < 9) {
+            return Invalid(std::string(name) + " needs gyo.ui version 9", at, UiFailureCode::UnsupportedVersion);
+        }
+        if (!taken) return Invalid(std::string("this element does not take ") + name, at);
+    }
+    if (element.radius && !AreLengths(*element.radius)) {
+        return Invalid("radius must be finite and not negative", path + "/radius");
+    }
+    if (element.slice) {
+        if (!AreLengths(element.slice->insets)) {
+            return Invalid("slice insets must be finite and not negative", path + "/slice/insets");
+        }
+        if (element.slice->scale && (!std::isfinite(*element.slice->scale) || *element.slice->scale <= 0.0F)) {
+            return Invalid("slice scale must be finite and positive", path + "/slice/scale");
+        }
+    }
+    if (!element.border) return {};
+    const UiBorder& border = *element.border;
+    if (!AreLengths(border.width)) return Invalid("border width must be finite and not negative", path + "/border/width");
+    // The colour the other kind of element has would not be written.
+    if (pressable && border.color) return Invalid("this border's color is in its colors", path + "/border/color");
+    if (!pressable) {
+        const UiButtonColors& states = border.colors;
+        if (states.normal || states.focused || states.pressed || states.hovered) {
+            return Invalid("this border has one color, not colors", path + "/border/colors");
+        }
+        if (!border.color) return Invalid("a border needs a color", path + "/border/color");
+        return ValidateColorSource(border.color, context, listBinding, path + "/border/color", false);
+    }
+    if (!border.colors.normal) return Invalid("a border needs a normal color", path + "/border/colors/normal");
+    for (const auto& [name, color] :
+         {std::pair{"normal", &border.colors.normal}, std::pair{"focused", &border.colors.focused},
+          std::pair{"pressed", &border.colors.pressed}, std::pair{"hovered", &border.colors.hovered}}) {
+        auto validation = ValidateColorSource(*color, context, listBinding, path + "/border/colors/" + name, true);
+        if (!validation) return validation;
     }
     return {};
 }
@@ -292,12 +477,47 @@ struct CanvasElementState final {
         if (!IsUnit(rect.pivot.x) || !IsUnit(rect.pivot.y)) {
             return Invalid("pivot must be in [0,1]", elementPath + "/rect/pivot");
         }
+        if (auto validation = ValidateRectVersion4(rect, context, listBinding, elementPath + "/rect"); !validation) {
+            return validation;
+        }
+        if (element.visible) {
+            if (context.document.version < 4) {
+                return Invalid("visible needs gyo.ui version 4", elementPath + "/visible", UiFailureCode::UnsupportedVersion);
+            }
+            auto validation = ValidateTypedReference(*element.visible, context, listBinding, elementPath + "/visible",
+                                                     {UiBindingType::Boolean}, {UiScalarType::Boolean}, "a boolean");
+            if (!validation) return validation;
+        }
+        if (element.pickable && context.document.version < 5) {
+            return Invalid("pickable needs gyo.ui version 5", elementPath + "/pickable", UiFailureCode::UnsupportedVersion);
+        }
+        if (element.background.hovered && context.document.version < 6) {
+            return Invalid("a hovered background needs gyo.ui version 6", elementPath + "/background/hovered",
+                           UiFailureCode::UnsupportedVersion);
+        }
+        if (element.activateOn) {
+            if (context.document.version < 6) {
+                return Invalid("activate_on needs gyo.ui version 6", elementPath + "/activate_on",
+                               UiFailureCode::UnsupportedVersion);
+            }
+            if (element.type != UiElementType::Button) {
+                return Invalid("only button takes activate_on", elementPath + "/activate_on");
+            }
+        }
+        if (auto validation = ValidateElementVersion9(element, context, listBinding, elementPath); !validation) {
+            return validation;
+        }
+        // Only a text's and a button's text breaks to fit its bounds: a slider's label shares its line with the
+        // value, a text field holds one line.
+        if (element.textStyle.lineBreak && element.type != UiElementType::Text && element.type != UiElementType::Button) {
+            return Invalid("only text and button take line_break", elementPath + "/line_break");
+        }
 
         switch (element.type) {
         case UiElementType::Container:
             break;
         case UiElementType::Panel: {
-            auto validation = ValidateColorSource(element.color, context, elementPath + "/color");
+            auto validation = ValidateColorSource(element.color, context, listBinding, elementPath + "/color", false);
             if (!validation) return validation;
             break;
         }
@@ -311,14 +531,14 @@ struct CanvasElementState final {
                 uv.x + uv.width > 1.0F || uv.y + uv.height > 1.0F) {
                 return Invalid("source_uv must be a positive normalized rectangle", elementPath + "/source_uv");
             }
-            auto validation = ValidateColorSource(element.color, context, elementPath + "/tint");
+            auto validation = ValidateColorSource(element.color, context, listBinding, elementPath + "/tint", false);
             if (!validation) return validation;
             break;
         }
         case UiElementType::Text: {
             auto validation = ValidateTextSource(element.text, context, listBinding, elementPath + "/text");
             if (!validation) return validation;
-            validation = ValidateTextStyle(element.textStyle, context, elementPath);
+            validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
             break;
         }
@@ -335,13 +555,9 @@ struct CanvasElementState final {
             }
             auto validation = ValidateTextSource(element.text, context, listBinding, elementPath + "/text");
             if (!validation) return validation;
-            validation = ValidateTextStyle(element.textStyle, context, elementPath);
+            validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            validation = ValidateNamedColor(element.background.normal, context, elementPath + "/background/normal");
-            if (!validation) return validation;
-            validation = ValidateNamedColor(element.background.focused, context, elementPath + "/background/focused");
-            if (!validation) return validation;
-            validation = ValidateNamedColor(element.background.pressed, context, elementPath + "/background/pressed");
+            validation = ValidateElementColors(element, {}, context, listBinding, elementPath);
             if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
@@ -370,18 +586,14 @@ struct CanvasElementState final {
             }
             auto validation = ValidateTextSource(element.text, context, listBinding, elementPath + "/text");
             if (!validation) return validation;
-            validation = ValidateTextStyle(element.textStyle, context, elementPath);
+            validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            for (const auto& [name, color] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
-                     {"background/normal", element.background.normal},
-                     {"background/focused", element.background.focused},
-                     {"background/pressed", element.background.pressed},
-                     {"track_color", element.trackColor},
-                     {"fill_color", element.fillColor},
-                     {"thumb_color", element.thumbColor}}) {
-                validation = ValidateNamedColor(color, context, elementPath + "/" + std::string(name));
-                if (!validation) return validation;
-            }
+            validation = ValidateElementColors(element,
+                                             {{"track_color", &element.trackColor},
+                                              {"fill_color", &element.fillColor},
+                                              {"thumb_color", &element.thumbColor}},
+                                             context, listBinding, elementPath);
+            if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
         }
@@ -409,19 +621,14 @@ struct CanvasElementState final {
             if (element.maxLength == 0) {
                 return Invalid("text_field requires max_length > 0", elementPath + "/max_length");
             }
-            auto validation = ValidateTextStyle(element.textStyle, context, elementPath);
+            if (element.textStyle.overflow) {
+                return Invalid("text_field does not take text_overflow", elementPath + "/text_overflow");
+            }
+            auto validation = ValidateTextStyle(element.textStyle, context, listBinding, elementPath);
             if (!validation) return validation;
-            for (const auto& [name, color] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
-                     {"background/normal", element.background.normal},
-                     {"background/focused", element.background.focused},
-                     {"background/pressed", element.background.pressed}}) {
-                validation = ValidateNamedColor(color, context, elementPath + "/" + std::string(name));
-                if (!validation) return validation;
-            }
-            if (!element.placeholder.empty() || !element.placeholderColor.empty()) {
-                validation = ValidateNamedColor(element.placeholderColor, context, elementPath + "/placeholder_color");
-                if (!validation) return validation;
-            }
+            validation = ValidateElementColors(element, {{"placeholder_color", &element.placeholderColor}}, context,
+                                             listBinding, elementPath);
+            if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
         }
@@ -480,6 +687,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         document.designCanvas.size.x <= 0.0F || document.designCanvas.size.y <= 0.0F) {
         return Invalid("design canvas size must be finite and positive", "/design_canvas/size");
     }
+    if (document.designCanvas.scaleMode == UiScaleMode::Expand && document.version < 7) {
+        return Invalid("the expand scale mode needs gyo.ui version 7", "/design_canvas/scale_mode",
+                       UiFailureCode::UnsupportedVersion);
+    }
     if (document.fonts.empty()) {
         return Invalid("at least one font alias is required", "/fonts");
     }
@@ -495,9 +706,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         context.fonts.emplace(alias);
     }
     for (const auto& [name, color] : document.colors) {
-        if (name.empty() || !IsFinite(color) || color.red < 0.0F || color.red > 1.0F ||
-            color.green < 0.0F || color.green > 1.0F || color.blue < 0.0F ||
-            color.blue > 1.0F || color.alpha < 0.0F || color.alpha > 1.0F) {
+        if (name.empty() || !IsUnitColor(color)) {
             return Invalid("colors must have a name and finite linear channels in [0,1]", "/colors");
         }
         context.colors.emplace(name);
@@ -525,8 +734,21 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         if (!declarationIds.emplace(binding.id).second) {
             return Invalid("action and binding ids must be globally unique", path + "/id");
         }
-        if (!MatchesBinding(binding.preview, binding.type)) {
+        if (binding.type == UiBindingType::Color && document.version < 8) {
+            return Invalid("the color type needs gyo.ui version 8", path + "/type", UiFailureCode::UnsupportedVersion);
+        }
+        for (const auto& [name, type] : binding.itemFields) {
+            if (type == UiScalarType::Color && document.version < 8) {
+                return Invalid("the color type needs gyo.ui version 8", path + "/item_fields/" + name,
+                               UiFailureCode::UnsupportedVersion);
+            }
+        }
+        if (binding.preview && !MatchesBinding(*binding.preview, binding.type)) {
             return Invalid("preview does not match the declared binding type", path + "/preview", UiFailureCode::BindingTypeMismatch);
+        }
+        if (const auto* color = binding.preview ? std::get_if<UiColor>(&*binding.preview) : nullptr;
+            color != nullptr && !IsUnitColor(*color)) {
+            return Invalid("a color preview must have finite linear channels in [0,1]", path + "/preview");
         }
         if (binding.type == UiBindingType::Enum) {
             std::unordered_set<std::string_view> values;
@@ -538,7 +760,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
                     return Invalid("enum values must be non-empty and unique", path + "/values");
                 }
             }
-            if (!values.contains(std::get<std::string>(binding.preview))) {
+            if (binding.preview && !values.contains(std::get<std::string>(*binding.preview))) {
                 return Invalid("enum preview must be one of values", path + "/preview");
             }
         }
@@ -546,16 +768,22 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             if (binding.itemFields.empty()) {
                 return Invalid("list item_fields cannot be empty", path + "/item_fields");
             }
-            const UiList& list = std::get<UiList>(binding.preview);
-            for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
-                const UiListItem& item = list.items[itemIndex];
-                if (item.fields.size() != binding.itemFields.size()) {
-                    return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
-                }
-                for (const auto& [name, type] : binding.itemFields) {
-                    const auto field = item.fields.find(name);
-                    if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
-                        return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+            if (binding.preview) {
+                const UiList& list = std::get<UiList>(*binding.preview);
+                for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
+                    const UiListItem& item = list.items[itemIndex];
+                    if (item.fields.size() != binding.itemFields.size()) {
+                        return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
+                    }
+                    for (const auto& [name, type] : binding.itemFields) {
+                        const auto field = item.fields.find(name);
+                        if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
+                            return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+                        }
+                        if (IsBadColor(field->second)) {
+                            return Invalid("a color preview must have finite linear channels in [0,1]",
+                                           path + "/preview/" + std::to_string(itemIndex) + "/" + name);
+                        }
                     }
                 }
             }
@@ -568,6 +796,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         const std::string path = "/canvases/" + std::to_string(index);
         if (canvas.id.empty() || !canvasIds.emplace(canvas.id).second) {
             return Invalid("canvas ids must be non-empty and unique", path + "/id");
+        }
+        if (canvas.hoverMovesFocus && document.version < 6) {
+            return Invalid("hover_moves_focus needs gyo.ui version 6", path + "/hover_moves_focus",
+                           UiFailureCode::UnsupportedVersion);
         }
         if (!context.colors.contains(canvas.backdropColor)) {
             return Invalid("unknown backdrop color '" + canvas.backdropColor + "'", path + "/backdrop_color", UiFailureCode::MissingReference);
@@ -587,18 +819,16 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             canvas.children, context, elementState, nullptr, false, path + "/children");
         if (!elements) return elements;
 
+        // The elements it does not list are passed by the keyboard's navigation (the pointer still focuses them).
         std::unordered_set<std::string_view> focusIds;
         for (const std::string& id : canvas.focusOrder) {
             if (!focusIds.emplace(id).second) {
                 return Invalid("focus_order cannot contain duplicates", path + "/focus_order");
             }
-        }
-        if (focusIds.size() != elementState.interactive.size()) {
-            return Invalid("focus_order must contain every interactive element exactly once", path + "/focus_order");
-        }
-        for (const std::string& id : elementState.interactive) {
-            if (!focusIds.contains(id)) {
-                return Invalid("focus_order is missing interactive element '" + id + "'", path + "/focus_order");
+            if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==
+                elementState.interactive.end()) {
+                return Invalid("focus_order names '" + id + "', which is not an interactive element",
+                               path + "/focus_order");
             }
         }
         if (canvas.defaultFocus && !focusIds.contains(*canvas.defaultFocus)) {

@@ -140,9 +140,10 @@ TEST_CASE("PvP arena: the shipped arenas read with their spawns and map") {
     std::string error;
     const auto list = sim::ParseArenaList(ReadFile(kMaps + "arenas.json"), error);
     REQUIRE_MESSAGE(list.has_value(), error);
-    REQUIRE(list->size() == 6);
+    REQUIRE(list->size() == 7);
     CHECK(list->front() == "pvp_arena.json");
-    CHECK(list->back() == "kiriyu_incident_250m.json");
+    CHECK((*list)[5] == "kiriyu_incident_250m.json");
+    CHECK(list->back() == "safehouse_team.json");
     for (const std::string& name : *list) {
         CAPTURE(name);
         const auto arena = sim::ParseArena(ReadFile(kMaps + name), error);

@@ -10,8 +10,8 @@
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        ++info.revision;\n",
-   "replace": "        ++info.revision;\n        info.life = ++entries_[job.entry].life;\n",
+   "find": "        Publish(info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest), garbage);\n",
+   "replace": "        Publish(info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest), garbage);\n        info.life = ++entries_[job.entry].life;\n",
    "target": "gyo_asset_tests",
    "cases": "store: a reload keeps the life*",
    "expect": "ProbeText\\(store,\\ handle\\)\\ ==\\ \"two\""
@@ -24,8 +24,8 @@
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        ++info.revision;\n",
-   "replace": "",
+   "find": "        Publish(info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest), garbage);\n",
+   "replace": "        Publish(info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest), garbage);\n        --info.revision;\n",
    "target": "gyo_asset_tests",
    "cases": "store: a reload keeps the life*",
    "expect": "RecordOf\\(store\\.Snapshot\\(\\),\\ \"x\"\\)\\.revision\\ ==\\ 2"
@@ -38,8 +38,8 @@
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "                    info->revision = 1;\n",
-   "replace": "",
+   "find": "                    Publish(*info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest),\n                            garbage);\n",
+   "replace": "                    Publish(*info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest),\n                            garbage);\n                    --info->revision;\n",
    "target": "gyo_asset_tests",
    "cases": "store: a reload keeps the life*",
    "expect": "RecordOf\\(store\\.Snapshot\\(\\),\\ \"x\"\\)\\.revision\\ ==\\ 1"

@@ -1,0 +1,100 @@
+{
+ "schema": "gyo.ui",
+ "version": 1,
+ "design_canvas": {
+  "size": [
+   1280,
+   720
+  ],
+  "scale_mode": "fit"
+ },
+ "fonts": {
+  "f": "test.performance_overlay.font"
+ },
+ "default_font": "f",
+ "colors": {
+  "none": "#00000000",
+  "text": "#FFFFFFFF",
+  "graph_good": "#0000FFFF",
+  "graph_warn": "#FFFF00FF",
+  "graph_target": "#FFFFFFFF"
+ },
+ "actions": [],
+ "bindings": [
+  {
+   "id": "fps",
+   "type": "string"
+  }
+ ],
+ "canvases": [
+  {
+   "id": "overlay",
+   "backdrop_color": "none",
+   "focus_order": [],
+   "children": [
+    {
+     "type": "text",
+     "id": "fps",
+     "rect": {
+      "anchor_min": [
+       0,
+       0
+      ],
+      "anchor_max": [
+       0,
+       0
+      ],
+      "pivot": [
+       0,
+       0
+      ],
+      "position": [
+       100,
+       100
+      ],
+      "size_delta": [
+       200,
+       20
+      ]
+     },
+     "text": {
+      "binding": "fps"
+     },
+     "point_size": 12,
+     "text_color": {
+      "color": "text"
+     }
+    },
+    {
+     "type": "panel",
+     "id": "graph",
+     "rect": {
+      "anchor_min": [
+       0,
+       0
+      ],
+      "anchor_max": [
+       0,
+       0
+      ],
+      "pivot": [
+       0,
+       0
+      ],
+      "position": [
+       100,
+       200
+      ],
+      "size_delta": [
+       300,
+       50
+      ]
+     },
+     "color": {
+      "color": "none"
+     }
+    }
+   ]
+  }
+ ]
+}

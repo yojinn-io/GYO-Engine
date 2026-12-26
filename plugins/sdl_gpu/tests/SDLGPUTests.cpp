@@ -4,18 +4,24 @@
 #include <doctest/doctest.h>
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/ShaderAbi.hpp"
+#include "engine/render/ShaderData.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 
 #include "EmbeddedShaders.hpp"
+#include "GPUDevice.hpp"
 #include "PresentModes.hpp"
+#include "TestShaders.hpp"
+#include "Validation.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -147,6 +153,130 @@ TEST_CASE("sdl_gpu shaders: the tonemapping pass's and the linear target's 2D an
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the bloom passes' built-in shaders use what render's ABI says") {
+    const G::EmbeddedShader* down = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kBloomDownsampleFragmentSource)));
+    const G::EmbeddedShader* up = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kBloomUpsampleFragmentSource)));
+    REQUIRE_MESSAGE((down != nullptr && up != nullptr), "[sg-bloom-embedded] they are embedded");
+    CHECK_MESSAGE((down->resources.samplers == Abi::kBloomDownsampleInputs && up->resources.samplers == Abi::kBloomUpsampleInputs),
+                  "[sg-bloom-inputs] one input each");
+    for (const G::EmbeddedShader* shader : {down, up}) {
+        CHECK_MESSAGE(shader->stage == G::ShaderStage::Fragment, "[sg-bloom-stages] fragment stages");
+        CHECK_MESSAGE(shader->resources.uniformBuffers == 1, "[sg-bloom-parameters] their parameters");
+        CHECK_MESSAGE((shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0), "[sg-bloom-no-storage]");
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-bloom-compiled] at least one format is embedded");
+    }
+}
+
+TEST_CASE("sdl_gpu shaders: the depth of field passes' built-in shaders use what render's ABI says") {
+    struct Expected {
+        std::string_view source;
+        std::uint32_t inputs;
+    };
+    for (const Expected& e : {Expected{Abi::kDepthOfFieldGaussianFragmentSource, Abi::kDepthOfFieldGaussianInputs},
+                              Expected{Abi::kDepthOfFieldBokehFirstFragmentSource, Abi::kDepthOfFieldBokehFirstInputs},
+                              Expected{Abi::kDepthOfFieldBokehSecondFragmentSource, Abi::kDepthOfFieldBokehSecondInputs}}) {
+        const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(e.source)));
+        REQUIRE_MESSAGE(shader != nullptr, "[sg-dof-embedded] " << e.source << " is embedded");
+        const G::ShaderResources& r = shader->resources;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == e.inputs && r.uniformBuffers == 1),
+                      "[sg-dof-abi] " << e.source << ": a fragment stage, a sampler per input, its parameters");
+        CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0), "[sg-dof-no-storage] " << e.source);
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-dof-compiled] at least one format is embedded");
+    }
+}
+
+TEST_CASE("sdl_gpu shaders: the motion blur pass's built-in shader uses what render's ABI says") {
+    const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kMotionBlurFragmentSource)));
+    REQUIRE_MESSAGE(shader != nullptr, "[sg-motion-blur-embedded] motion_blur.frag is embedded");
+    const G::ShaderResources& r = shader->resources;
+    CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == Abi::kMotionBlurInputs && r.uniformBuffers == 1),
+                  "[sg-motion-blur-abi] a fragment stage, a sampler per input (picture, motion, depth), its parameters");
+    CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0 && !shader->compiled.empty()),
+                  "[sg-motion-blur-compiled] no storage; at least one format is embedded");
+}
+
+TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
+    const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
+    const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));
+    REQUIRE_MESSAGE((copy != nullptr && fxaa != nullptr), "[sg-aa-embedded] they are embedded");
+    CHECK_MESSAGE((copy->stage == G::ShaderStage::Fragment && fxaa->stage == G::ShaderStage::Fragment), "[sg-aa-stages] fragment stages");
+    CHECK_MESSAGE((copy->resources.samplers == Abi::kCopyInputs && copy->resources.uniformBuffers == 0), "[sg-aa-copy] one input (the picture), no parameters");
+    CHECK_MESSAGE((fxaa->resources.samplers == Abi::kFxaaInputs && fxaa->resources.uniformBuffers == 1), "[sg-aa-fxaa] one input (the picture) and its parameters");
+    for (const G::EmbeddedShader* shader : {copy, fxaa}) {
+        CHECK_MESSAGE((shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0), "[sg-aa-no-storage]");
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-aa-compiled] at least one format is embedded");
+    }
+}
+
+TEST_CASE("sdl_gpu shaders: the prepass's normal stage and SSAO's compute shaders use what render's ABI says; their thread groups its group sizes") {
+    const G::EmbeddedShader* normals = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kPrepassNormalFragmentSource)));
+    const G::EmbeddedShader* chain = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoPreprocessDepthSource)));
+    const G::EmbeddedShader* ssao = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSource)));
+    const G::EmbeddedShader* denoise = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSpatialDenoiseSource)));
+    REQUIRE_MESSAGE((normals != nullptr && chain != nullptr && ssao != nullptr && denoise != nullptr), "[sg-ssao-embedded] they are embedded");
+    CHECK_MESSAGE((normals->stage == G::ShaderStage::Fragment && normals->resources.samplers == 0 && normals->resources.uniformBuffers == 0 &&
+                   normals->resources.storageBuffers == 0),
+                  "[sg-ssao-normals] the prepass's normal stage reads nothing");
+    struct Expected {
+        const G::EmbeddedShader* shader;
+        std::uint32_t inputs;
+        std::uint32_t outputs;
+    };
+    for (const Expected& e : {Expected{chain, 1, Abi::kSsaoDepthLevels}, Expected{ssao, 2, 2}, Expected{denoise, 2, 1}}) {
+        const G::ShaderResources& r = e.shader->resources;
+        CHECK_MESSAGE((e.shader->stage == G::ShaderStage::Compute && r.samplers == e.inputs && r.readWriteStorageTextures == e.outputs &&
+                       r.uniformBuffers == 1 && r.storageTextures == 0 && r.storageBuffers == 0 && r.readWriteStorageBuffers == 0),
+                      "[sg-ssao-compute] " << e.shader->name << ": a sampler per input, a storage texture per output, the parameters");
+        CHECK_MESSAGE(!e.shader->compiled.empty(), "[sg-ssao-compiled] at least one format is embedded");
+    }
+    CHECK_MESSAGE((chain->resources.threadsX * 2 == Abi::kSsaoDepthGroupPixels && chain->resources.threadsY * 2 == Abi::kSsaoDepthGroupPixels &&
+                   ssao->resources.threadsX == Abi::kSsaoGroupPixels && denoise->resources.threadsY == Abi::kSsaoGroupPixels && chain->resources.threadsZ == 1),
+                  "[sg-ssao-groups] the depth pass's thread does 2 x 2 pixels of a 16 x 16 group; the others' groups are 8 x 8");
+}
+
+TEST_CASE("sdl_gpu shaders: the crossfade's dithered shaders use what their plain ones do, the vertex stage the visibility ranges besides (F2-T4)") {
+    // F declaration 2.4 F2-T4, Design Invariants RD-4 and RD-16.
+    namespace R = GYO::Engine::Render;
+    const auto find = [](const std::string_view source) { return G::FindEmbeddedShader(std::string(Abi::ShaderName(source))); };
+    struct Pair {
+        std::string_view plain;
+        std::string_view dithered;
+    };
+    for (const Pair& pair : {Pair{Abi::kMesh3DVertexSource, Abi::kMesh3DDitherVertexSource}, Pair{Abi::kMesh3DFragmentSource, Abi::kMesh3DDitherFragmentSource},
+                             Pair{Abi::kMesh3DLinearFragmentSource, Abi::kMesh3DLinearDitherFragmentSource},
+                             Pair{Abi::kStandardFragmentSource, Abi::kStandardDitherFragmentSource},
+                             Pair{Abi::kStandardLinearFragmentSource, Abi::kStandardLinearDitherFragmentSource},
+                             Pair{Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitDitherFragmentSource},
+                             Pair{Abi::kStandardUnlitLinearFragmentSource, Abi::kStandardUnlitLinearDitherFragmentSource},
+                             Pair{Abi::kDepthFragmentSource, Abi::kDepthDitherFragmentSource},
+                             Pair{Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource}}) {
+        const G::EmbeddedShader* plain = find(pair.plain);
+        const G::EmbeddedShader* dithered = find(pair.dithered);
+        REQUIRE_MESSAGE((plain != nullptr && dithered != nullptr), "[lf-abi-embedded] " << pair.dithered << " is embedded");
+        CHECK_MESSAGE(dithered->stage == plain->stage, "[lf-abi-stage] " << pair.dithered << ": its plain one's stage");
+        const bool vertex = plain->stage == G::ShaderStage::Vertex;
+        CHECK_MESSAGE(dithered->resources.storageBuffers == plain->resources.storageBuffers + (vertex ? 1U : 0U),
+                      "[lf-abi-ranges] " << pair.dithered << ": the dithered vertex stage reads the visibility ranges besides, a fragment stage nothing more");
+        if (vertex) CHECK_MESSAGE(plain->resources.storageBuffers == 0, "[lf-abi-ranges] the plain vertex stage reads no range");
+        CHECK_MESSAGE((dithered->resources.samplers == plain->resources.samplers && dithered->resources.uniformBuffers == plain->resources.uniformBuffers &&
+                       dithered->resources.storageTextures == plain->resources.storageTextures),
+                      "[lf-abi-same] " << pair.dithered << ": otherwise its plain one's resources");
+        CHECK_MESSAGE(!dithered->compiled.empty(), "[lf-abi-compiled] at least one format is embedded");
+    }
+    // A material's shader processed as a game's: each colour space's variant dithered too, laid out alike.
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> data = G::TestShaderData("test_material_tint", &why);
+    REQUIRE_MESSAGE(data.get() != nullptr, why);
+    for (const R::ColourSpace space : {R::ColourSpace::Encoded, R::ColourSpace::Linear}) {
+        const std::optional<R::ShaderResourceCounts> plain = data->ResourcesFor(R::FragmentKey(space));
+        const std::optional<R::ShaderResourceCounts> dithered = data->ResourcesFor(R::FragmentKey(space, true));
+        REQUIRE_MESSAGE(dithered.has_value(), "[lf-processed-dither] the processor compiles a material's dithered variant");
+        CHECK_MESSAGE((plain.has_value() && dithered->samplers == plain->samplers && dithered->uniformBuffers == plain->uniformBuffers &&
+                       dithered->storageBuffers == plain->storageBuffers),
+                      "[lf-processed-same] laid out as the plain one");
+    }
+}
+
 TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain to what the window supports") {
     using PM = GYO::Engine::Render::PresentMode;
     using SM = G::SwapchainPresentMode;
@@ -159,6 +289,33 @@ TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain t
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, true, false) == SM::Immediate, "[sg-present-immediate] IMMEDIATE without MAILBOX");
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, false, true) == SM::Mailbox, "[sg-present-mailbox] then MAILBOX");
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, false, false) == SM::Vsync, "[sg-present-last-vsync] then VSYNC");
+}
+
+TEST_CASE("sdl_gpu validation: the option when given, else GYO_GPU_VALIDATION") {
+    for (const bool asked : {false, true}) {
+        for (const char* const environment : {static_cast<const char*>(nullptr), "", "0", "1"}) {
+            CHECK_MESSAGE(G::ValidationFrom(asked, environment) == asked, "[sg-validation-given] a given option is kept");
+        }
+    }
+    const std::optional<bool> unset;
+    CHECK_MESSAGE(!G::ValidationFrom(unset, nullptr), "[sg-validation-unset] neither: off");
+    CHECK_MESSAGE(!G::ValidationFrom(unset, ""), "[sg-validation-empty] empty: off");
+    CHECK_MESSAGE(!G::ValidationFrom(unset, "0"), "[sg-validation-zero] \"0\": off");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "1"), "[sg-validation-one] \"1\": on");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "true"), "[sg-validation-other] any other value: on");
+    CHECK_MESSAGE(G::ValidationFrom(unset, "00"), "[sg-validation-not-zero] only \"0\" is off");
+}
+
+// The adapter reads the variable through SDL (GPUDevice::ValidationWith). Skipped in other runs: they need the variable
+// set (ctest sdl_gpu.validation_on and sdl_gpu.validation_off set it and run them with --no-skip).
+TEST_CASE("sdl_gpu validation_on: GYO_GPU_VALIDATION=1 turns it on where the option is unset" * doctest::skip()) {
+    CHECK_MESSAGE(G::GPUDevice::ValidationWith(std::nullopt), "[sg-validation-env-on] the variable turns it on");
+    CHECK_MESSAGE(!G::GPUDevice::ValidationWith(false), "[sg-validation-env-on-given] a given false is kept");
+}
+
+TEST_CASE("sdl_gpu validation_off: GYO_GPU_VALIDATION=0 leaves it off where the option is unset" * doctest::skip()) {
+    CHECK_MESSAGE(!G::GPUDevice::ValidationWith(std::nullopt), "[sg-validation-env-off] the variable leaves it off");
+    CHECK_MESSAGE(G::GPUDevice::ValidationWith(true), "[sg-validation-env-off-given] a given true is kept");
 }
 
 } // namespace GYO::Plugins::SDLGPU

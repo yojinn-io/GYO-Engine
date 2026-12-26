@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/base/Trace.hpp"
@@ -24,6 +25,9 @@
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/trace/Trace.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::NumberedOrderName;
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -117,16 +121,19 @@ std::unique_ptr<O::Product> Twenty() {
     w.name = "Match";
     w.build = [](O::WorldSetup& s) {
         s.Registrar().Resource<Counter>({.name = "Counter"});
-        for (int i = 0; i < 20; ++i) {
-            K::SystemOptions o;
-            o.name = "Count" + std::to_string(i);
-            K::Mount m;
-            m.schedule = "Main";
-            m.stage = "Update";
-            if (i > 0) m.after = {"Count" + std::to_string(i - 1)};
-            o.mounts.push_back(std::move(m));
-            s.Registrar().AddSystem<&Count>(std::move(o));
-        }
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            const auto add = [&]<std::size_t N>() {
+                K::SystemOptions o;
+                o.name = std::string(NumberedOrderName<"Count", N>::kName);
+                K::Mount m;
+                m.schedule = "Main";
+                m.stage = "Update";
+                if constexpr (N > 0) m.after = {NumberedOrderName<"Count", N - 1>{}};
+                o.mounts.push_back(std::move(m));
+                s.Registrar().AddSystem<&Count>(std::move(o));
+            };
+            (add.template operator()<I>(), ...);
+        }(std::make_index_sequence<20>{});
     };
     w.prepare.push_back([](K::World& world) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(Counter{});

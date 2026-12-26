@@ -131,6 +131,19 @@ struct RelationshipRecord {
     ComponentId target = 0;
     RelationshipKind kind;
     RelationshipOps ops;
+    // An observer of TargetDespawned<R> exists (kernel-follow-target declaration 3.5.3): only then are its
+    // notices collected. Resolved every round.
+    bool targetDespawnedObserved = false;
+};
+
+// One event type's propagation (kernel event propagation declaration 5.1), at the event type id's position:
+// the relationship source type its PropagateAlong names, and, resolved every round, that relationship's row
+// of the relationship table.
+struct EventPropagation {
+    std::optional<TypeKey> along;
+    // R::kRelationship.source, for the startup error when R is not registered as a relationship.
+    std::string alongName;
+    std::optional<std::uint32_t> row;
 };
 
 // The size of each registration input when the pending copy of a later round
@@ -163,6 +176,7 @@ struct RegistryData {
     std::vector<ResourceInfo> resources;
     std::vector<MessageInfo> messages;
     std::vector<EventInfo> events;
+    std::vector<EventPropagation> eventPropagation;
     std::vector<EffectRecord> effects;
     std::vector<NamedSetRecord> namedSets;
     std::vector<ScheduleRecord> schedules;
@@ -224,6 +238,7 @@ struct RegistryData {
     std::vector<NamedSetInfo> namedSetInfos;
     std::vector<RelationshipInfo> relationshipInfos;
     std::vector<ScheduleOrder> orders;
+    std::vector<UnresolvedOrder> unresolvedOrders;
     // The Worlds made from this Registry that are alive, those of them that
     // declare no dynamic insert, and those inside a WorldExecutor::Run (DI-KS
     // 26). The first two are changed by World's constructor and destructor,
@@ -255,7 +270,8 @@ struct RegistryData {
 }
 
 // Scheduler.cpp: builds every schedule's Plan into data.plans and its resolved
-// order into data.orders, reporting D-E4, D-E5, D-E6 into data.errors.
+// order into data.orders and its unresolved orders into data.unresolvedOrders,
+// reporting D-E5, D-E6 into data.errors.
 // Access sets must be resolved.
 void BuildPlans(RegistryData& data);
 

@@ -8,8 +8,9 @@ namespace {
 const std::string kNoDriver;
 } // namespace
 
-AudioOutput::AudioOutput(std::unique_ptr<AudioDevice> device, std::optional<AudioOutputFailure> failure)
-    : device_(std::move(device)), failure_(std::move(failure)) {}
+AudioOutput::AudioOutput(std::unique_ptr<AudioDevice> device, std::optional<AudioOutputFailure> failure,
+                         std::optional<Engine::Asset::LoaderRegistrationFailure> loaderFailure)
+    : device_(std::move(device)), failure_(std::move(failure)), loaderFailure_(std::move(loaderFailure)) {}
 
 AudioOutput::~AudioOutput() = default;
 

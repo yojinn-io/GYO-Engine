@@ -29,9 +29,9 @@ namespace T = GYO::Engine::Transform;
 
 // What the test's kind saw (the test's own bookkeeping).
 struct Taps final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::Interacted> seen;
 };
-void HashValue(K::Hasher&, const Taps&) {}
 
 K::SystemResult CountTaps(K::MessageReader<PW::Interacted> interacted, K::ResMut<Taps> taps) {
     for (const PW::Interacted* one : interacted.Read()) taps->seen.push_back(*one);
@@ -43,7 +43,7 @@ O::WorldDescription WithTaps(O::WorldDescription world) {
     world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<Taps>({.name = "Taps"});
-        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::kJudgeInteractions}));
+        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Taps{});
             return {};
@@ -72,7 +72,7 @@ struct Lone : PlayedMatch {
     // A box at the eye's height of a player standing at feet, `ahead` metres along +Z.
     void Box(const K::EntityId id, const Math::Vec3 feet, const float ahead, const bool interactable) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
-        const float eye = sim::EyeHeight(rules.body, false);
+        const float eye = sim::EyeHeight(rules.characters.Player().bodySize, false);
         World().Insert(id, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
         World().Insert(id, T::Transform{Math::Vec3{feet.x, feet.y + eye, feet.z + ahead}});
         if (interactable) World().Insert(id, PW::Interactable{});
@@ -142,15 +142,16 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
     auto clock = std::make_shared<N::NetTime>(0);
     auto product = BuildMatch(content, std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                              [c = clock] { return *c; }, 0, {1}, 60, 1, {}, LoadoutForUsers(), &WithTaps);
+                              [c = clock] { return *c; }, 0, {1}, 60, 1, {}, LoadoutForUsers(), {}, &WithTaps);
     K::World& world = GameWorld(*product);
     REQUIRE(world.Resource<PW::MatchInfo>()->phase != PW::MatchPhase::Playing);
     const K::EntityId player = 5'000'001;
     PW::PlayerBody body;
     body.feet = kFeet;
     world.Insert(player, body);
+    world.Insert(player, PW::PlayerKind(*world.Resource<PW::GameRules>()));
     PW::PlayerCombat combat;
-    combat.hp = ShippedContent()->character->stats.maximumHp;
+    combat.hp = ShippedContent()->characters.Player().stats.maximumHp;
     world.Insert(player, combat);
     PW::PlayerInput input;
     input.present = 1;
@@ -158,7 +159,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     world.Insert(player, input);
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
     world.Insert(kTarget, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.3F, 0.05F}}}});
-    world.Insert(kTarget, T::Transform{Math::Vec3{kFeet.x, sim::EyeHeight(rules.body, false), kFeet.z + 1.0F}});
+    world.Insert(kTarget, T::Transform{Math::Vec3{kFeet.x, sim::EyeHeight(rules.characters.Player().bodySize, false), kFeet.z + 1.0F}});
     world.Insert(kTarget, PW::Interactable{});
     for (int i = 0; i < 12; ++i) {
         REQUIRE(static_cast<bool>(product->RunFrame()));
@@ -201,9 +202,10 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
     const auto reach = sim::ParseInteractionRules(R"({"version": 1, "reach": 1.2})", error);
     REQUIRE_MESSAGE(reach.has_value(), error);
     CHECK(reach->reach == 1.2F);
-    const auto ground = sim::ParseGroundItemRules(R"({"version": 1, "reach": 2.5})", error);
+    const auto ground = sim::ParseGroundItemRules(R"({"version": 2, "reach": 2.5, "drop_distance": 0.5})", error);
     REQUIRE_MESSAGE(ground.has_value(), error);
     CHECK(ground->reach == 2.5F);
+    CHECK(ground->dropDistance == 0.5F);
     for (const std::string& bad : {std::string(R"({"version": 1, "reach": 0})"), std::string(R"({"version": 1, "reach": -1})"),
                                    std::string(R"({"version": 1, "reach": "far"})"), std::string(R"({"version": 1, "reach": 1.5, "range": 2})"),
                                    std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2})"), std::string(R"({"version": 1})"),
@@ -212,11 +214,20 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
         CHECK_FALSE_MESSAGE(sim::ParseInteractionRules(bad, error).has_value(), "[pvp-interact-read-reach] " << bad);
         CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-ground-items-read-reach] " << bad);
     }
+    // The ground items' version 2: the drop distance too, required and positive; version 1 is not read any more.
+    for (const std::string& bad : {std::string(R"({"version": 2, "reach": 2, "drop_distance": 0})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": -1})"),
+                                   std::string(R"({"version": 2, "reach": 0, "drop_distance": 0.6})"), std::string(R"({"version": 1, "reach": 2, "drop_distance": 0.6})"),
+                                   std::string(R"({"version": 1, "reach": 2})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": 0.6, "throw": 1})"),
+                                   std::string(R"({"version": 2, "reach": 2})"), std::string(R"({"version": 2, "drop_distance": 0.6})"),
+                                   std::string(R"({"version": 2, "reach": "far", "drop_distance": 0.6})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": "near"})")}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-i4m-ground-items-read-drop] " << bad);
+    }
     const auto door = [](const std::string& reach) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"
                R"("height": 2, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0, 0, 0])" +
                reach + "}}]}";
     };
-    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
-    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), "[pvp-interact-read-reach] a door's");
+    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
+    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value(), "[pvp-interact-read-reach] a door's");
 }

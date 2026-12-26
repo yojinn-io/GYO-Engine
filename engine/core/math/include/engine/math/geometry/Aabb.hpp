@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <type_traits>
 
+#include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec3d.hpp"
 
@@ -65,5 +68,26 @@ static_assert(std::is_aggregate_v<Aabbd>);
 }
 
 [[nodiscard]] inline bool IsFinite(const Aabb& box) noexcept { return IsFinite(box.minimum) && IsFinite(box.maximum); }
+
+// The box around points (at least one: no box stands for none).
+template <std::size_t N>
+[[nodiscard]] Aabb BoundsOf(const std::array<Vec3, N>& points) noexcept {
+    static_assert(N > 0, "the box around no points");
+    Aabb out{points[0], points[0]};
+    for (std::size_t i = 1; i < N; ++i) out = Expand(out, points[i]);
+    return out;
+}
+
+// The box around a box's eight corners put through a matrix (with its translation; the matrix first, as
+// TransformPoint): a box in an entity's own space seen in the world, or a world box seen from a light.
+[[nodiscard]] inline Aabb TransformBox(const Matrix4& matrix, const Aabb& box) noexcept {
+    std::array<Vec3, 8> corners{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const Vec3 corner{(i & 1U) != 0 ? box.maximum.x : box.minimum.x, (i & 2U) != 0 ? box.maximum.y : box.minimum.y,
+                          (i & 4U) != 0 ? box.maximum.z : box.minimum.z};
+        corners[i] = TransformPoint(matrix, corner);
+    }
+    return BoundsOf(corners);
+}
 
 } // namespace GYO::Engine::Math

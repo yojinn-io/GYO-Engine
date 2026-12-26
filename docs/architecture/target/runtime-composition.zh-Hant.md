@@ -28,6 +28,8 @@
 
 ## 3a. Loading schedule：世界內容的載入階段（使用者 2026-11-11 決定，spec H.2b）
 
+> 〔2026-12-23 加註〕**已被取代**（`v8-arch-gyo2-world-gen`，使用者 2026-11-22 核准）：有沒有 Loading 階段由作者決定，不是 Engine 的機制（`v8-arch-gyo2-build-world-phase-is-mechanism`）。現行的契約是編排層的 [O-14](v2/orchestration.zh-Hant.md)（`WorldGeneration`、`Hold()`）；資產的載入與可見看 [asset](v2/asset.zh-Hant.md)。Player 與 Peer 分開不在取代的範圍；現行是 [net](v2/net.zh-Hant.md) 的 `Peer` 實體與產品自己的 Player。以下保留作紀錄。
+
 - Startup 只放 Runtime 建構時就確定、不依內容的東西；**世界內容全部經 `Loading` schedule 進來**，初始成員不走 Startup。
 - Loading 的 stage 固定序：**Ingress** → **資產** → 地圖 → 場景 → 可互動物件 → 敵人 → 玩家；可分批（Loading 可跑多次，每次一批，由 Host 迴圈驅動）。Ingress 是 Z3 的 ingress stage，Loading 掛兩個 (b) System（`StageMembershipRequests`、`StageAssets`；第三個 `StageInputs` 只在 FixedUpdate），各消費自己那份 external 收件 Resource（`LinkMembershipInbound`、`AssetInbox`），寫進 role=Input 的 (c) 暫存（`MembershipRequests`、`AssetStaging`，都以請求序號為鍵）；`資產` stage 的 `ApplyStagedAssets`（(c)，`AssetCursor` 唯一寫者）依序號的連續前綴套用進 `Assets<T>`，之後各 stage 的 (c) System 從 `Assets<T>` 建內容，每個 stage 等前一個 stage 的完成旗標 `LoadingStageDone<Stage>`（每 stage 一個 Resource，唯一寫者是該 stage 的 `Finish<Stage>` System；`資產` 的完成條件＝`AssetCursor` 到 `AssetRequestList` 長度；spec H.2b 第 3 點）（assets §1；spec H.2b、N-2／N-8 修訂）。資產載入本身是 IO 服務，只到 `AssetInbox` 為止。
 - 玩家在「玩家」stage 由 `ApplyMembership` 以 `SpawnWithId` 生成，與中途加入是同一個 System；Z2 無例外。
@@ -51,8 +53,8 @@
 - **一個東西屬於哪一層，先看它的名字指的是誰的概念**：名字是概念的 tag，Engine 的名字只指 Engine 的概念——條文在 [`naming.zh-Hant.md`](naming.zh-Hant.md) Design Invariant 4，分層的判斷引用那一條，不在這裡另寫一份。
 - **runner plugin**：Editor host 的骨架（行程入口、pump、交換點）是一個在 finish 安裝 runner 的 plugin（照 Bevy `WinitPlugin::set_runner`）；一個 Runtime 只能有一個 runner（spec R-E6）；沒有 plugin 安裝時由 Host 程式自己跑。
 - **標準 Editor stage 序**＝plugin 群在 build 插入 stage（spec C.2 第 2 點）；ImGui、SDL 的相容在各自的 plugin 內實現（ImGui 官方的 SDL 後端放在 `sdl` plugin 內，見下方「SDL 家族」），全域 context 明列例外。
-- **`plugins/` 是新的 top-level**（AGENTS §10 Delta，已同意）：每個 plugin 一個 target（`sdl` plugin 內含多個後端 target，見下方「SDL 家族」）、自己的依賴正向清單；Engine 永不 include 它。
-- **plugin 的選擇是資料，不是程式**（使用者 2026-11-12 決定，`v8-arch-plugin-selection-data`；取代上一版「產品與工具只在 main 列它」）：產品與工具在 `project.json` 加 `plugins` 欄列要用的 plugin（使用者 2026-11-13 決定：今天的 components 與 plugins 併成同一個選擇欄，見下方「同一個選擇欄」；`v8-arch-external-components-as-adapters` 細節 (a)）；共通 CMake 讀它連結對應的 plugin target，並**由建置產生登記的編譯單元**（與今天 `components` → `GyoComponents.cmake` 同一條路）；`main` 保持薄，只呼叫 runner plugin 或 Host 自跑。同一事實只在 `project.json` 一處（AGENTS §9）；加一個產品仍是「內容＋登記資料」就完結（§7、§12 Add／Clone）。代價：plugin 的初始化順序由資料或 plugin 自己宣告的依賴決定，不靠 main 的呼叫順序；缺 plugin 或依賴衝突是 Contract 的明確錯誤（§9）。System 本身的登記仍是程式（plugin 的 build 函式向 Registry 登記），不從資料讀。
+- **`plugins/` 是新的 top-level**（舊 AGENTS §10 Delta，已同意）：每個 plugin 一個 target（`sdl` plugin 內含多個後端 target，見下方「SDL 家族」）、自己的依賴正向清單；Engine 永不 include 它。
+- **plugin 的選擇是資料，不是程式**（使用者 2026-11-12 決定，`v8-arch-plugin-selection-data`；取代上一版「產品與工具只在 main 列它」）：產品與工具在 `project.json` 加 `plugins` 欄列要用的 plugin（使用者 2026-11-13 決定：今天的 components 與 plugins 併成同一個選擇欄，見下方「同一個選擇欄」；`v8-arch-external-components-as-adapters` 細節 (a)）；共通 CMake 讀它連結對應的 plugin target，並**由建置產生登記的編譯單元**（與今天 `components` → `GyoComponents.cmake` 同一條路）；`main` 保持薄，只呼叫 runner plugin 或 Host 自跑。同一事實只在 `project.json` 一處（舊 AGENTS §9）；加一個產品仍是「內容＋登記資料」就完結（舊 §7、§12 Add／Clone）。代價：plugin 的初始化順序由資料或 plugin 自己宣告的依賴決定，不靠 main 的呼叫順序；缺 plugin 或依賴衝突是 Contract 的明確錯誤（§9）。System 本身的登記仍是程式（plugin 的 build 函式向 Registry 登記），不從資料讀。
 - **plugins 受 OS 邊界守衛掃描**（`v8-arch-a6-revision`；`v8-arch-guards-inventory-dispositions` Q1）：`plugins/` 與 `engine/` 一樣在 OS 邊界守衛的掃描根之內——plugin 不直接含 OS 標頭、不直接呼叫 OS API，要 OS 能力就經 `engine/core/os`。plugin 對它所包的第三方（SDL、ImGui）是第三方邊界，不是 OS 邊界：原則 (3) 是對 Engine 說的——adapter plugin 可以對依賴它的產品與 plugin 露出它所包的第三方型別；adapter 實作 Engine 定的介面的那部分只用 Engine 的詞；Engine 的標頭不露第三方型別（使用者 2026-11-13，#212 未決 10 (iii)；取代 Q2 的「只有該第三方的 adapter plugin 可以在公開標頭露出它的型別」）。規則寫在那個 plugin 的 owner 文件。守衛掃描根的變更由 `v8-arch-plugins-foundation` 的事前宣告提（DI 守衛的變更，使用者核准）。
 - **一個模組留 Engine 還是成為 plugin，照這個先後判**（使用者 2026-11-13 決定，`v8-arch-engine-or-plugin-criteria`）：第一問——沒有這個模組，Engine 是否成立？不成立→一定留 Engine（Kernel、時間、執行緒、OS、錯誤處理、Base 這一類）。第一問的可檢查形式：只用 Engine＋不選任何 plugin 的最小組成，能否 build、跑 Engine 的測試；拿掉它會不會壞。**中性介面算 Engine 的能力**（渲染的中性介面在 Engine、後端在 plugin）。Engine 沒有它也成立時，再看兩條：(a) 有沒有對外的介面——面向 Engine 以外的系統（第三方組件、OS 裝置、網路、外部行程）的介面，Engine 自己定給 plugin 實作或給產品呼叫的中性 C++ 介面不算；(b) 它是固化的基礎（換掉它，上面的底層邏輯全部跟著變），還是會變、會被替換的規則——「會被替換的規則」指**產品會在多個實作之間選的規則**。沒有對外介面、而且是固化的基礎→仍留 Engine；有對外介面，或是會變、會被替換的規則→plugin（第一問的形式、(a)(b) 的讀法：使用者 2026-11-13，`v8-arch-adapter-plugins-review`）。已定：collision、math、model 的取樣規則、audio core、ui（目前；各遷移批確認）、JSON 解析留 Engine；網路（含 `engine/net` 的 GYOP 編解碼）是 plugin，網路 plugin 的 owner 也是 `services/gyo_gateway` 的 owner（同一份 GYOP 的 C++ 與 Go 兩個實作）。
 - **外部組件是可升級、可替換的後端，不是選定的基礎**（使用者 2026-11-13 決定，`v8-arch-external-components-as-adapters`；刻意與 Bevy 不同）：三條原則——(1) 外部組件的型別與呼叫只出現在它的 adapter 裡；(2) 一個外部組件只有一個 adapter；(3) adapter 對外的介面由 Engine 定、用 Engine 的詞、不跟外部組件的版本變。判斷用的一句：**升級或換掉一個外部組件，只改對接它的那一塊**。這句只對 Engine 承諾：產品用了 plugin 露出的第三方型別，升級時產品自己負責（`v8-arch-adapter-plugins-review`）。範囲の限界：「升級」靠型別隔離今天就成立；「替換成另一個組件」要到第二個實作出現才算驗證過，在那之前只是預留。
@@ -67,13 +69,13 @@
 
 ## Design Invariants
 
-正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（AGENTS §3），要使用者同意。
+正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（舊 AGENTS §3；現行 AGENTS §2-6：覆蓋使用者的決定前先問），要使用者同意。
 
 條號不變。標「受 kernel DI-KS n 約束」的條，全文只在 kernel 頁的那一條；其餘是本部件特有的條文。
 
 1. **渲染只經 Extract 以 const 方式讀來源 World，無反饋；渲染 World 有自己的 Registry**——受 kernel [DI-KS 13](kernel.zh-Hant.md#di-ks-13) 約束：**全文與守衛見該條，改動前必讀**。
 2. **一個 Runtime 只有一個 runner，由 plugin 在 finish 安裝或 Host 自跑**；Engine 不 include 任何 plugin；**產品與工具的 plugin 選擇只寫在 `project.json`（資料），登記由建置產生，`main` 不手寫 plugin 清單**。守衛：spec R-E6；依賴方向掃描（`engine/` 不 include `plugins/`）；守衛掃 `main` 與產品程式不直接引用 plugin 的 build 函式（名稱由 plugins 規劃批定）。
-3. **世界內容只經 Loading schedule 進來（且只經它的 Ingress stage 進 (c)）；對局 tick 計數在 ready 時為 0、第一個模擬 tick 是 1，Loading 期間 `tick[Fixed]` 不推進；`tick[Loading]` 是批次計數，(c) System 可讀它（S-4）但等價測試不比它；Player 與 Peer 是不同實體**。守衛：啟動檢查（Startup 的 System 不得寫世界內容欄；Loading 非 Ingress stage 的 System 不得讀 external Resource）；等價測試（分批數不同、資產完成順序打亂：ready 時 (c) 欄與 Resource 逐位元相同，排除 role=Input 的暫存（`AssetStaging`、`MembershipRequests`、`InputRing`，修剪時機隨批數而異）與 `tick[Loading]`；spec J-51）；掃描（Peer 元件不掛在 Player 實體）。
+3. 〔2026-12-23 加註：**已被取代**（`v8-arch-gyo2-world-gen`，使用者 2026-11-22 核准），現行條文是編排層的 [O-14](v2/orchestration.zh-Hant.md)；依據見第 3a 節的加註。「Player 與 Peer 是不同實體」不在取代的範圍。原文保留〕**世界內容只經 Loading schedule 進來（且只經它的 Ingress stage 進 (c)）；對局 tick 計數在 ready 時為 0、第一個模擬 tick 是 1，Loading 期間 `tick[Fixed]` 不推進；`tick[Loading]` 是批次計數，(c) System 可讀它（S-4）但等價測試不比它；Player 與 Peer 是不同實體**。守衛：啟動檢查（Startup 的 System 不得寫世界內容欄；Loading 非 Ingress stage 的 System 不得讀 external Resource）；等價測試（分批數不同、資產完成順序打亂：ready 時 (c) 欄與 Resource 逐位元相同，排除 role=Input 的暫存（`AssetStaging`、`MembershipRequests`、`InputRing`，修剪時機隨批數而異）與 `tick[Loading]`；spec J-51）；掃描（Peer 元件不掛在 Player 實體）。
 4. **一個 World 一條執行緒**——受 kernel [DI-KS 14](kernel.zh-Hant.md#di-ks-14) 約束：**全文與守衛見該條，改動前必讀**。
 
 ### Replacement Criteria

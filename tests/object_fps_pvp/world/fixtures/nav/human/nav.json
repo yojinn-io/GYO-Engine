@@ -1,0 +1,20 @@
+{
+ "schema": "gyo.nav_mesh",
+ "version": 3,
+ "map_sha256": "8b591359f24d8d7f606794741e07e10894506ca64abe561b1c31ae2ae79270cc",
+ "settings_sha256": "a64d414c7811468e0667435d1750df4a64159578fb57ce8b008cedcd5ccb5ad4",
+ "build_version": "voxel_map_editor nav 3",
+ "body": {
+  "name": "human",
+  "radius": 0.25,
+  "height": 1.7999999523162842,
+  "max_step": 0.5
+ },
+ "unit": {
+  "horizontal": 0.125,
+  "vertical": 0.0625
+ },
+ "tiles": [
+  {"at": [0, 0], "file": "tiles/t_0_0_ef48e8cfc52a1302.json", "sha256": "ef48e8cfc52a1302ac1cec37ba20307d41a2d5d600b1dbc32f01db6c647e550d", "method": "watershed"}
+ ]
+}

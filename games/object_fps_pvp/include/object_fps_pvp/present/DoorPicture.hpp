@@ -6,15 +6,21 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
-// ui/doors.json (version 1): how long a swing from shut to open (or back) takes on screen.
+// ui/doors.json (version 1): how long a swing from shut to open (or back) takes on screen (none: the picture does not
+// swing, it is at the door's state at once).
 struct DoorPictureSettings final {
-    float swingSeconds = 0.4F;
+    std::optional<float> swingSeconds;
 };
 
+// A member it does not know is an error.
 [[nodiscard]] std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& text, std::string& error);
+
+// What the settings do not write, one line each: the member and what so does not show.
+[[nodiscard]] std::vector<std::string> LeftOut(const DoorPictureSettings& settings);
 
 // How far a door's picture is turned (0: shut, 1: open) after `seconds` more toward its state: at the settings' pace,
 // never past it.

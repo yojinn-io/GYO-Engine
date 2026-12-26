@@ -4,11 +4,11 @@
 // Invariants RD-2, RD-3): the core of a World that draws, Bevy's RenderApp (bevy_render/src/lib.rs). It joins the
 // World that draws (renderer side; default=no) and:
 //
-// - registers render's RenderCommands, RenderTextures, RenderMeshes, RenderImages and RenderShaders (empty in a new
-//   World) and
-//   Presentation (the default in a new World; a value carried over stays);
+// - registers render's RenderCommands, RenderTextures, RenderMeshes, RenderImages, RenderShaders and
+//   RenderTargetCache (empty in a new World) and Presentation (the default in a new World; a value carried over stays);
 // - inserts two stages after the frame schedule's last stage: kSubmitStage, where a backend draws and shows the
-//   frame (sdl_gpu's GPUSubmit), and kCleanupStage, where ClearRenderFrame empties the passes and the asks for the next frame (Bevy's
+//   frame (sdl_gpu's GPUSubmit), and kCleanupStage, where ClearRenderFrame empties the passes and the asks for the next frame and lets go of the cached
+//   targets no frame took for a while (Bevy's
 //   RenderSystems::Render and Cleanup). A producer writes RenderCommands and asks for textures anywhere before
 //   kSubmitStage, also in a schedule that runs before the frame schedule.
 //

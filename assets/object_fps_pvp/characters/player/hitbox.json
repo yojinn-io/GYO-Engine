@@ -1,13 +1,25 @@
 {
-  "version": 1,
+  "version": 2,
   "character_asset_id": "object_fps_pvp.player.character",
+  "label_part": "head",
   "shapes": [
-    {"part": "head", "kind": "sphere", "bone": "Head", "offset": [0.000786, 0.023344, -0.005024], "radius": 0.184},
-    {"part": "body", "kind": "capsule", "from": "spine_01", "to": "spine_03", "radius": 0.181},
-    {"part": "body", "kind": "capsule", "from": "pelvis", "to": "spine_01", "radius": 0.179},
-    {"part": "leg", "kind": "capsule", "from": "thigh_l", "to": "calf_l", "radius": 0.15},
-    {"part": "leg", "kind": "capsule", "from": "calf_l", "to": "foot_l", "radius": 0.105},
-    {"part": "leg", "kind": "capsule", "from": "thigh_r", "to": "calf_r", "radius": 0.15},
-    {"part": "leg", "kind": "capsule", "from": "calf_r", "to": "foot_r", "radius": 0.105}
+    {"part": "head", "kind": "capsule", "from": "Head", "to": "Head", "offset": [0.0011, 0.0203, -0.0004], "offset_to": [-0.0011, 0.0400, 0.0069], "radius": 0.0975},
+    {"part": "head", "kind": "capsule", "from": "neck_01", "to": "neck_01", "offset": [-0.0081, 0.0000, 0.0015], "offset_to": [0.0073, 0.0002, 0.0015], "radius": 0.0712},
+    {"part": "body", "kind": "capsule", "from": "spine_03", "to": "spine_03", "offset": [0.0246, 0.0037, -0.0025], "offset_to": [-0.0138, 0.0042, -0.0055], "radius": 0.1313},
+    {"part": "body", "kind": "capsule", "from": "spine_03", "to": "spine_03", "offset": [0.0185, -0.0242, -0.0069], "offset_to": [-0.0118, -0.0325, -0.0153], "radius": 0.1100},
+    {"part": "body", "kind": "capsule", "from": "spine_01", "to": "spine_01", "offset": [0.0292, 0.0248, 0.0029], "offset_to": [-0.0188, 0.0096, -0.0135], "radius": 0.0700},
+    {"part": "body", "kind": "capsule", "from": "pelvis", "to": "pelvis", "offset": [0.0165, 0.0025, -0.0014], "offset_to": [-0.0172, 0.0062, -0.0040], "radius": 0.1200},
+    {"part": "arm", "kind": "capsule", "from": "upperarm_l", "to": "upperarm_l", "offset": [0.0023, 0.0139, -0.0035], "offset_to": [0.0000, 0.0436, -0.0015], "radius": 0.0850},
+    {"part": "arm", "kind": "capsule", "from": "lowerarm_l", "to": "lowerarm_l", "offset": [0.0035, 0.0062, 0.0046], "offset_to": [-0.0023, 0.0521, 0.0000], "radius": 0.0350},
+    {"part": "arm", "kind": "capsule", "from": "hand_l", "to": "hand_l", "offset": [0.0023, 0.0100, 0.0000], "offset_to": [0.0045, 0.0441, -0.0053], "radius": 0.0450},
+    {"part": "arm", "kind": "capsule", "from": "upperarm_r", "to": "upperarm_r", "offset": [-0.0062, 0.0077, -0.0123], "offset_to": [-0.0004, 0.0418, -0.0015], "radius": 0.0875},
+    {"part": "arm", "kind": "capsule", "from": "lowerarm_r", "to": "lowerarm_r", "offset": [-0.0012, 0.0062, 0.0019], "offset_to": [-0.0027, 0.0696, 0.0000], "radius": 0.0400},
+    {"part": "arm", "kind": "capsule", "from": "hand_r", "to": "hand_r", "offset": [-0.0008, 0.0243, 0.0004], "offset_to": [-0.0045, 0.0394, -0.0035], "radius": 0.0500},
+    {"part": "leg", "kind": "capsule", "from": "thigh_l", "to": "thigh_l", "offset": [-0.0186, -0.0046, 0.0017], "offset_to": [-0.0022, 0.1019, -0.0013], "radius": 0.0813},
+    {"part": "leg", "kind": "capsule", "from": "calf_l", "to": "calf_l", "offset": [0.0004, 0.0116, -0.0027], "offset_to": [0.0006, 0.1232, 0.0025], "radius": 0.0725},
+    {"part": "leg", "kind": "capsule", "from": "foot_l", "to": "foot_l", "offset": [-0.0065, 0.0008, -0.0298], "offset_to": [0.0015, 0.0635, 0.0000], "radius": 0.0400},
+    {"part": "leg", "kind": "capsule", "from": "thigh_r", "to": "thigh_r", "offset": [0.0142, -0.0014, -0.0003], "offset_to": [0.0027, 0.0991, 0.0010], "radius": 0.0863},
+    {"part": "leg", "kind": "capsule", "from": "calf_r", "to": "calf_r", "offset": [0.0000, 0.0100, -0.0031], "offset_to": [-0.0013, 0.1184, -0.0007], "radius": 0.0700},
+    {"part": "leg", "kind": "capsule", "from": "foot_r", "to": "foot_r", "offset": [-0.0018, -0.0022, -0.0289], "offset_to": [0.0000, 0.0580, 0.0000], "radius": 0.0425}
   ]
 }

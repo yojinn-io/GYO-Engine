@@ -121,7 +121,6 @@ std::string_view ToString(StartupCode code) noexcept {
     switch (code) {
     case StartupCode::DE1: return "D-E1";
     case StartupCode::DE3: return "D-E3";
-    case StartupCode::DE4: return "D-E4";
     case StartupCode::DE5: return "D-E5";
     case StartupCode::DE6: return "D-E6";
     case StartupCode::DE7: return "D-E7";
@@ -242,12 +241,20 @@ std::optional<std::uint32_t> ClaimType(RegistryData& data, TypeKey key, std::siz
     return id;
 }
 
+// The column a registration gives a component of shape shape.
+ColumnInfo ColumnOf(std::string name, const TypeShape& shape, std::string owner) {
+    return ColumnInfo{.name = std::move(name),
+                      .size = shape.size,
+                      .align = shape.align,
+                      .trivialRelocate = shape.trivialRelocate,
+                      .inSummary = shape.inSummary,
+                      .owner = std::move(owner)};
+}
+
 // One of the two components of a relationship, as its registration gives it.
 struct RelationshipComponent {
     TypeKey key;
-    std::size_t size;
-    std::size_t align;
-    bool trivialRelocate;
+    TypeShape shape;
     MakeColumnFn make;
 };
 
@@ -258,15 +265,15 @@ struct RelationshipComponent {
 void AddRelationship(RegistryData& data, std::uint32_t owner, const RelationshipComponent& source,
                      const RelationshipComponent& target, const RelationshipKind& kind, const RelationshipOps& ops) {
     const bool sourceFree =
-        TypeKeyFree(data, source.key, source.size, source.align, TypeRole::Component, owner, kind.source);
+        TypeKeyFree(data, source.key, source.shape.size, source.shape.align, TypeRole::Component, owner, kind.source);
     const bool targetFree =
-        TypeKeyFree(data, target.key, target.size, target.align, TypeRole::Component, owner, kind.target);
+        TypeKeyFree(data, target.key, target.shape.size, target.shape.align, TypeRole::Component, owner, kind.target);
     if (!sourceFree || !targetFree) return;
     const auto put = [&](const RelationshipComponent& component, const char* name) {
         const auto id = static_cast<ComponentId>(data.components.size());
-        data.types.push_back(TypeEntry{component.key, component.size, component.align, TypeRole::Component, id, owner});
-        data.components.push_back(
-            ColumnInfo{name, component.size, component.align, component.trivialRelocate, data.OwnerName(owner)});
+        data.types.push_back(
+            TypeEntry{component.key, component.shape.size, component.shape.align, TypeRole::Component, id, owner});
+        data.components.push_back(ColumnOf(name, component.shape, data.OwnerName(owner)));
         data.columnMakers.push_back(component.make);
         return id;
     };
@@ -400,8 +407,7 @@ ComponentId Registrar::RegisterComponent(TypeKey key, Shape shape, ComponentOpti
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.components.push_back(ColumnInfo{std::move(options.name), shape.size, shape.align, shape.trivialRelocate,
-                                         data.OwnerName(owner_)});
+    data.components.push_back(Detail::ColumnOf(std::move(options.name), shape, data.OwnerName(owner_)));
     data.columnMakers.push_back(make);
     return id;
 }
@@ -411,14 +417,15 @@ void Registrar::RegisterRelationship(TypeKey source, Shape sourceShape, Detail::
                                      Detail::RelationshipOps ops) {
     GYO_ASSERT(data_->building);
     Detail::AddRelationship(*data_, owner_,
-                            {source, sourceShape.size, sourceShape.align, sourceShape.trivialRelocate, makeSource},
-                            {target, targetShape.size, targetShape.align, targetShape.trivialRelocate, makeTarget},
+                            {.key = source, .shape = sourceShape, .make = makeSource},
+                            {.key = target, .shape = targetShape, .make = makeTarget},
                             kind, ops);
 }
 
 ComponentId TypeKeyCollisionProbe::RegisterComponent(Registrar& registrar, TypeKey key, std::size_t size,
                                                      std::size_t align, ComponentOptions options) {
-    return registrar.RegisterComponent(key, Registrar::Shape{size, align, true}, std::move(options), nullptr);
+    const Registrar::Shape shape{.size = size, .align = align, .trivialRelocate = true, .inSummary = true};
+    return registrar.RegisterComponent(key, shape, std::move(options), nullptr);
 }
 
 ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make) {
@@ -429,8 +436,12 @@ ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.resources.push_back(ResourceInfo{std::move(options.name), shape.size, shape.align, options.threadBound,
-                                          data.OwnerName(owner_)});
+    data.resources.push_back(ResourceInfo{.name = std::move(options.name),
+                                          .size = shape.size,
+                                          .align = shape.align,
+                                          .threadBound = options.threadBound,
+                                          .inSummary = shape.inSummary,
+                                          .owner = data.OwnerName(owner_)});
     data.resourceMakers.push_back(make);
     return id;
 }
@@ -445,13 +456,18 @@ MessageTypeId Registrar::RegisterMessage(TypeKey key, Shape shape, MessageOption
     }
     // A buffer that keeps nothing would drop every record it is given: a Programmer Error.
     GYO_ASSERT(options.capacity >= 1);
-    data.messages.push_back(
-        MessageInfo{std::move(options.name), data.OwnerName(owner_), options.capacity, {}, {}});
+    data.messages.push_back(MessageInfo{.name = std::move(options.name),
+                                        .owner = data.OwnerName(owner_),
+                                        .capacity = options.capacity,
+                                        .inSummary = shape.inSummary,
+                                        .readers = {},
+                                        .writers = {}});
     data.messageMakers.push_back(make);
     return id;
 }
 
-EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions options) {
+EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along,
+                                     const char* alongName) {
     GYO_ASSERT(data_->building);
     Detail::RegistryData& data = *data_;
     const auto id = static_cast<EventTypeId>(data.events.size());
@@ -459,7 +475,8 @@ EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions opti
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.events.push_back(EventInfo{std::move(options.name), data.OwnerName(owner_)});
+    data.events.push_back(EventInfo{.name = std::move(options.name), .owner = data.OwnerName(owner_), .propagateAlong = {}});
+    data.eventPropagation.push_back(Detail::EventPropagation{.along = along, .alongName = alongName, .row = std::nullopt});
     return id;
 }
 
@@ -645,6 +662,8 @@ std::span<const OrderEdge> FrozenRegistry::OrderGraph(std::string_view schedule)
     return {};
 }
 
+std::span<const UnresolvedOrder> FrozenRegistry::UnresolvedOrders() const noexcept { return data_->unresolvedOrders; }
+
 std::span<const ColumnInfo> FrozenRegistry::Components() const noexcept { return data_->components; }
 std::span<const ResourceInfo> FrozenRegistry::Resources() const noexcept { return data_->resources; }
 std::span<const MessageInfo> FrozenRegistry::Messages() const noexcept { return data_->messages; }
@@ -707,20 +726,23 @@ namespace {
 // never shift with the owners.
 void AddKernelRegistrations(RegistryData& data) {
     data.kernelSettings = static_cast<ResourceId>(data.resources.size());
-    data.types.push_back(TypeEntry{KeyOf<KernelSettings>(), sizeof(KernelSettings), alignof(KernelSettings),
-                                   TypeRole::Resource, data.kernelSettings, kKernelOwner});
-    data.resources.push_back(ResourceInfo{"KernelSettings", sizeof(KernelSettings), alignof(KernelSettings),
-                                          false, kKernelOwnerName});
+    const TypeShape settings = TypeShape::Of<KernelSettings>();
+    data.types.push_back(TypeEntry{KeyOf<KernelSettings>(), settings.size, settings.align, TypeRole::Resource,
+                                   data.kernelSettings, kKernelOwner});
+    data.resources.push_back(ResourceInfo{.name = "KernelSettings",
+                                          .size = settings.size,
+                                          .align = settings.align,
+                                          .threadBound = false,
+                                          .inSummary = settings.inSummary,
+                                          .owner = kKernelOwnerName});
     data.resourceMakers.push_back(&MakeResource<KernelSettings>);
     data.effects.push_back(EffectRecord{kDiagnosticsEffect, kKernelOwner});
     // The relationship pair (DI-KS 29; declaration v8-arch-gyo2-kernel-relationship 5.1):
     // every World has ChildOf and Children, as every Bevy World has bevy_ecs's
     // (ComponentId 0 and 1, the first row of the relationship table, DI-KS 34).
     AddRelationship(data, kKernelOwner,
-                    {KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
-                     &MakeColumn<ChildOf>},
-                    {KeyOf<Children>(), sizeof(Children), alignof(Children), std::is_trivially_copyable_v<Children>,
-                     &MakeColumn<Children>},
+                    {.key = KeyOf<ChildOf>(), .shape = TypeShape::Of<ChildOf>(), .make = &MakeColumn<ChildOf>},
+                    {.key = KeyOf<Children>(), .shape = TypeShape::Of<Children>(), .make = &MakeColumn<Children>},
                     ChildOf::kRelationship, RelationshipOpsOf<ChildOf>());
 }
 
@@ -950,7 +972,8 @@ void ResolveSystems(RegistryData& data) {
                 MergeCondition(resolver, conditionResolver);
             }
             // Set conditions join every member's reads (spec E.4).
-            for (const std::string& setName : mount.sets) {
+            for (const SetTarget& setTarget : mount.sets) {
+                const std::string& setName = setTarget.Name();
                 for (SetRecord& set : data.sets) {
                     if (set.options.schedule != mount.schedule || set.options.name != setName) continue;
                     for (const ConditionRef& condition : set.conditions) {
@@ -1175,6 +1198,11 @@ void FillSystemInfos(RegistryData& data) {
     std::sort(data.observerOrder.begin(), data.observerOrder.end(), [&data](std::uint32_t a, std::uint32_t b) {
         return data.observers[a].name < data.observers[b].name;
     });
+    for (RelationshipRecord& row : data.relationships) {
+        row.targetDespawnedObserved = std::any_of(data.observers.begin(), data.observers.end(), [&row](const ObserverRecord& o) {
+            return o.trigger == ObserverTrigger::TargetDespawned && o.observedId == row.source;
+        });
+    }
     data.initialValueInfos.clear();
     for (const InitialValueRecord& record : data.initialValues) {
         data.initialValueInfos.push_back(InitialValueInfo{record.targetId, record.requestId, data.OwnerName(record.owner),
@@ -1231,7 +1259,9 @@ void CheckLaterRound(RegistryData& data) {
     }
     for (std::size_t o = base.observers; o < data.observers.size(); ++o) {
         const ObserverRecord& observer = data.observers[o];
-        if (observer.trigger != ObserverTrigger::Event && observer.observedId && *observer.observedId < base.components) {
+        // TargetDespawned<R> is about what an application does, not a cell's life: a later round may add it.
+        const bool ofCells = observer.trigger == ObserverTrigger::Add || observer.trigger == ObserverTrigger::Remove;
+        if (ofCells && observer.observedId && *observer.observedId < base.components) {
             // Like a hook: the cells that exist ran no Add observer but would run Remove ones.
             refuse("observer", data.OwnerName(observer.owner) + " adds observer '" + observer.name + "' of component '" +
                                    data.components[*observer.observedId].name + "', which the previous version has",
@@ -1272,6 +1302,33 @@ void CheckLaterRound(RegistryData& data) {
     }
 }
 
+// Kernel event propagation declaration 5.1: the relationship row each event type propagates along, its
+// source's name in EventInfo::propagateAlong; R-E4 (rule R-6) when no relationship of that source type is
+// registered by this round.
+void ResolveEvents(RegistryData& data) {
+    for (std::size_t e = 0; e < data.events.size(); ++e) {
+        EventPropagation& propagation = data.eventPropagation[e];
+        propagation.row.reset();
+        data.events[e].propagateAlong.clear();
+        if (!propagation.along) continue;
+        const TypeEntry* entry = data.FindType(*propagation.along);
+        const RelationshipRecord* relationship =
+            entry != nullptr && entry->role == TypeRole::Component ? RelationshipOfSource(data, entry->id) : nullptr;
+        if (relationship == nullptr) {
+            data.Error(StartupCode::RE4, "R-6",
+                       "event '" + data.events[e].name + "' propagates along relationship '" + propagation.alongName +
+                           "', which is not registered with Registrar::Relationship" +
+                           (entry != nullptr ? std::string(" (the type is registered as a ") + RoleName(entry->role) + ")"
+                                             : std::string()) +
+                           " (E::PropagateAlong)",
+                       {data.events[e].name});
+            continue;
+        }
+        propagation.row = static_cast<std::uint32_t>(relationship - data.relationships.data());
+        data.events[e].propagateAlong = data.components[relationship->source].name;
+    }
+}
+
 // What every round resolves first (named set members, the allotter, Systems'
 // access sets). Derived
 // fields are cleared and made again (declaration 3.2 rule 2).
@@ -1295,6 +1352,7 @@ void ResolveStage(RegistryData& data, bool laterRound) {
     }
     CheckInitialValues(data);
     CheckSchedules(data);
+    ResolveEvents(data);
     ResolveSystems(data);
     FillSystemInfos(data);
 }
@@ -1304,12 +1362,14 @@ bool PlanStage(RegistryData& data) {
     data.plans.clear();
     data.ties.clear();
     data.orders.clear();
+    data.unresolvedOrders.clear();
     CheckSystems(data);
     BuildPlans(data);
     if (!data.errors.empty()) {
         data.plans.clear();
         data.ties.clear();
         data.orders.clear();
+        data.unresolvedOrders.clear();
         return false;
     }
     return true;

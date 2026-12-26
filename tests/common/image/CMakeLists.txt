@@ -1,8 +1,10 @@
 # The image Module's tests (docs/architecture/target/v2/image.zh-Hant.md): the
-# "image"/"png" Data Contract, rule by rule, on PNG files written byte by byte
-# in the test, and contract/gradient_rgba_16x8.png from a real encoder
-# (contract/make_example.py). Offline: no device, no SDL.
-add_executable(gyo_image_tests PngLoaderTests.cpp)
+# "image"/"png" and "image"/"ktx2" Data Contracts, rule by rule, on files
+# written byte by byte in the test, contract/gradient_rgba_16x8.png from a real
+# encoder (contract/make_example.py) and contract/bc7_srgb_8x8_4levels.ktx2
+# (contract/make_ktx2_example.py); ImageData's formats and levels; the mip
+# chain. Offline: no device, no SDL.
+add_executable(gyo_image_tests PngLoaderTests.cpp ImageDataTests.cpp MipTests.cpp Ktx2LoaderTests.cpp)
 target_link_libraries(gyo_image_tests PRIVATE GYO::Image gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_image_tests PRIVATE GYO_IMAGE_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)
@@ -22,6 +24,8 @@ include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # directory is seen too.
 function(gyo_expect_image_links)
     gyo_expect_links(gyo_image GYO::Base GYO::Asset GYO::Json gyo_stb_image)
+    # The tools' HDR decoder: Base alone (it compiles stb_image itself, linking no gyo_stb_image).
+    gyo_expect_links(gyo_image_hdr GYO::Base)
     get_target_property(interface gyo_image INTERFACE_LINK_LIBRARIES)
     if(gyo_stb_image IN_LIST interface)
         message(FATAL_ERROR "gyo_image exposes gyo_stb_image to its users; link it PRIVATE")

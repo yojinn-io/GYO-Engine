@@ -1,5 +1,6 @@
 // Gain changes (Submitter::SetGain) and looping plays (PlayRequest::loop): the
-// two playback features v8-arch-gyo2-sdl-a added.
+// two playback features v8-arch-gyo2-sdl-a added; and the start offset
+// (PlayRequest::clipOffset) v8-arch-gyo2-cutscene audio-offset added.
 // Replacement Criterion 6 asks every new playback feature to verify again the
 // mapping, the late rule, the ring order, the clip's release and real-time
 // safety; the last two are in RenderAllocTests.cpp, the rest here.
@@ -414,4 +415,104 @@ TEST_CASE("Audio Mixer plays an intro then a loop scheduled at the intro's end")
     const auto left = RenderLeft(rig.mixer, 480);
     CHECK(std::count(left.begin(), left.begin() + 150, std::int16_t{100}) == 150);
     CHECK(std::count(left.begin() + 150, left.end(), std::int16_t{200}) == 330);
+}
+
+// --- clipOffset ----------------------------------------------------------------------------------------------
+
+TEST_CASE("Audio Mixer starts a play at its clip offset") {
+    Rig rig = MakeRig();
+    PlayRequest request{Ramp(100), kAnchor + Ms(1)}; // frame 48
+    request.clipOffset = 10;
+    REQUIRE(rig.submitter.Play(request));
+    const auto left = RenderLeft(rig.mixer, 240);
+    CHECK(left[47] == 0);
+    CHECK(left[48] == 11); // the clip's frame 10
+    CHECK(left[48 + 89] == 100); // its last frame
+    CHECK(left[48 + 90] == 0); // 90 frames heard, then the play ends
+    CHECK(rig.mixer.Stats().playedOnTime == 1);
+}
+
+TEST_CASE("Audio Mixer plays a looping clip's first pass from its offset and every later pass from frame 0") {
+    Rig rig = MakeRig();
+    PlayRequest request{Ramp(10), kAnchor, 1.0f, 1.0f, true};
+    request.clipOffset = 7;
+    const SoundHandle sound = rig.submitter.Play(request);
+    REQUIRE(sound);
+    const auto left = RenderLeft(rig.mixer, 30);
+    const std::vector<std::int16_t> expected{8, 9, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2,
+                                             3, 4, 5, 6, 7, 8, 9, 10, 1, 2, 3, 4, 5, 6, 7};
+    CHECK(left == expected);
+    // 30 frames from frame 7: the third pass has played 7 frames.
+    CHECK(rig.mixer.PlayheadOf(sound).clipFrame == 7);
+}
+
+TEST_CASE("Audio Mixer reports a play with a clip offset from that offset") {
+    Rig rig = MakeRig();
+    PlayRequest request{Constant(300), kAnchor};
+    request.clipOffset = 120;
+    const SoundHandle sound = rig.submitter.Play(request);
+    REQUIRE(sound);
+    static_cast<void>(RenderLeft(rig.mixer, 50));
+    const Playhead playhead = rig.mixer.PlayheadOf(sound);
+    CHECK(playhead.status == Playhead::Status::Playing);
+    CHECK(playhead.clipFrame == 170);
+}
+
+TEST_CASE("Audio Mixer plays nothing for a clip offset at or past the clip's end, counts the play and frees its voice") {
+    Rig rig = MakeRig(Duration::zero(), 1); // one voice: the next play gets it only if these freed it
+    for (const bool loop : {false, true}) {
+        for (const std::uint32_t offset : {100u, 101u, 5000u}) {
+            CAPTURE(loop);
+            CAPTURE(offset);
+            PlayRequest request{Constant(100), kAnchor, 1.0f, 1.0f, loop};
+            request.clipOffset = offset;
+            const SoundHandle sound = rig.submitter.Play(request);
+            REQUIRE(sound);
+            const auto left = RenderLeft(rig.mixer, 48);
+            CHECK(std::count(left.begin(), left.end(), std::int16_t{0}) == 48);
+            CHECK(rig.mixer.PlayheadOf(sound).status == Playhead::Status::NotPlaying);
+        }
+    }
+    REQUIRE(rig.submitter.Play({Constant(10), kAnchor}));
+    const auto left = RenderLeft(rig.mixer, 48);
+    CHECK(left[0] == kLevel);
+    const MixerStats stats = rig.mixer.Stats();
+    CHECK(stats.droppedNoVoice == 0);
+    CHECK(stats.submitted == 7);
+    CHECK(stats.submitted == stats.playedOnTime + stats.playedLate + stats.droppedQueueFull + stats.droppedNoVoice);
+}
+
+TEST_CASE("Audio Mixer starts a late play with a clip offset at the block's first frame, from the offset") {
+    // The late rule moves where the play starts in the output, never where it
+    // starts in the clip.
+    Rig rig = MakeRig();
+    static_cast<void>(RenderLeft(rig.mixer, 480));
+    PlayRequest request{Ramp(1000), kAnchor - Ms(5)};
+    request.clipOffset = 30;
+    REQUIRE(rig.submitter.Play(request));
+    const auto left = RenderLeft(rig.mixer, 480, kAnchor);
+    CHECK(left[0] == 31);
+    CHECK(left[1] == 32);
+    const MixerStats stats = rig.mixer.Stats();
+    CHECK(stats.playedLate == 1);
+}
+
+TEST_CASE("Audio Mixer output of a play with a clip offset does not depend on how blocks split it") {
+    const auto play = [](Rig& rig) {
+        PlayRequest once{Ramp(700), kAnchor + Ms(2)};
+        once.clipOffset = 123;
+        REQUIRE(rig.submitter.Play(once));
+        PlayRequest looped{Ramp(97), kAnchor + Ms(3), 0.5f, 0.5f, true};
+        looped.clipOffset = 50;
+        REQUIRE(rig.submitter.Play(looped));
+    };
+    Rig whole = MakeRig();
+    play(whole);
+    const auto reference = RenderLeft(whole.mixer, 2000);
+    for (const std::uint32_t block : {1u, 7u, 97u, 256u, 257u, 1999u}) {
+        CAPTURE(block);
+        Rig split = MakeRig();
+        play(split);
+        CHECK(RenderLeftInBlocks(split.mixer, 2000, block) == reference);
+    }
 }

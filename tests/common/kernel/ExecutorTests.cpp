@@ -407,7 +407,7 @@ TEST_CASE("J-26: the Serial call sequence is the Plan's System steps without tho
         Data(r);
         r.AddSystem<&LogThird>(B("Third", "C"));
         r.AddSystem<&LogSecond>(B("Second", "B"));
-        SystemOptions skipped = B("Skipped", "B", {}, {"Second"});
+        SystemOptions skipped = B("Skipped", "B", {}, {OrderName<"Second">{}});
         skipped.mounts[0].conditions.push_back(Condition<&Never>("Never"));
         r.AddSystem<&LogSkipped>(std::move(skipped));
         r.AddSystem<&LogFirst>(B("First", "A"));
@@ -455,9 +455,9 @@ TEST_CASE("J-29: a run condition sees the step before it, is evaluated every run
         r.AddSystem<&Guarded>(std::move(guarded));
         r.Set({.name = "Counted", .schedule = "Tick"}, {Condition<&CountedCondition>("CountedCondition")});
         SystemOptions one = B("MemberOne", "C");
-        one.mounts[0].sets = {"Counted"};
+        one.mounts[0].sets = {SetName<"Counted">{}};
         SystemOptions two = B("MemberTwo", "C");
-        two.mounts[0].sets = {"Counted"};
+        two.mounts[0].sets = {SetName<"Counted">{}};
         r.AddSystem<&MemberOne>(std::move(one));
         r.AddSystem<&MemberTwo>(std::move(two));
     });
@@ -512,7 +512,7 @@ std::vector<ChangeStamp> StampsOfTwoRuns() {
         skipped.mounts[0].conditions.push_back(Condition<&NeverRuns>("NeverRuns"));
         r.AddSystem<&SkippedWriter>(std::move(skipped));
         r.AddSystem<&WriteTagOne>(B("WriteTagOne", "B"));
-        r.AddSystem<&ReadTagTwo>(B("ReadTagTwo", "B", {}, {"WriteTagOne"}));
+        r.AddSystem<&ReadTagTwo>(B("ReadTagTwo", "B", {}, {OrderName<"WriteTagOne">{}}));
     });
     World& world = rig->world();
     world.SetResource(Flag{0});
@@ -529,6 +529,42 @@ std::vector<ChangeStamp> StampsOfTwoRuns() {
 }
 
 } // namespace
+
+namespace {
+SystemResult BumpTag(Query<Write<Tag>> tags) {
+    Mut<Tag> tag = tags.GetMut<Tag>(1);
+    tag->t += 1;
+    Log().push_back("bump:" + std::to_string(tag.LastChanged()));
+    return Ok();
+}
+SystemResult LogLastChanged(Query<Write<Tag>> tags) {
+    Mut<Tag> tag = tags.GetMut<Tag>(1);
+    const ChangeStamp before = tag.LastChanged();
+    static_cast<void>(tag.Read().t);
+    const ChangeStamp afterRead = tag.LastChanged();
+    tag->t += 1;
+    Log().push_back(std::to_string(before) + "," + std::to_string(afterRead) + "," + std::to_string(tag.LastChanged()));
+    return Ok();
+}
+} // namespace
+
+TEST_CASE("J-30: Mut::LastChanged reads the cell's changed stamp; Read keeps it, Get sets this call's") {
+    // BumpTag writes in stage A, LogLastChanged reads and writes in stage B: their call stamps differ.
+    auto rig = MakeRig([](Registrar& r) {
+        Data(r);
+        r.AddSystem<&BumpTag>(B("BumpTag", "A"));
+        r.AddSystem<&LogLastChanged>(B("LogLastChanged", "B"));
+    });
+    World& world = rig->world();
+    world.Insert(1, Tag{0});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Log().size() == 2);
+    const std::string bumped = Log()[0].substr(std::string("bump:").size());
+    const std::string own = std::to_string(world.Stamps<Tag>(1)->second);
+    CHECK(bumped != own);
+    CHECK(Log()[1] == bumped + "," + bumped + "," + own);
+}
 
 TEST_CASE("J-30: a skipped System takes its stamp; the same history gives the same stamps; writes mark, reads do not") {
     // Plan: SkippedWriter, sync A, WriteTagOne, ReadTagTwo, sync B, sync C = 6 steps a Run.
@@ -1302,13 +1338,13 @@ SystemResult P4(Query<Read<Ca>, Read<Cc>> q) {
 }
 
 using Registration = void (*)(Registrar&);
-std::vector<Mount> Sim(std::vector<std::string> before = {}, std::vector<std::string> after = {}) {
+std::vector<Mount> Sim(std::vector<OrderTarget> before = {}, std::vector<OrderTarget> after = {}) {
     return {At("Tick", "A", std::move(before), std::move(after))};
 }
 constexpr std::array<Registration, 5> kSystems{{
-    [](Registrar& r) { r.AddSystem<&P0>(Sys("P0", Sim({"P1", "P4"}))); },
-    [](Registrar& r) { r.AddSystem<&P1>(Sys("P1", Sim({"P2"}))); },
-    [](Registrar& r) { r.AddSystem<&P2>(Sys("P2", Sim({"P3", "P4"}))); },
+    [](Registrar& r) { r.AddSystem<&P0>(Sys("P0", Sim({OrderName<"P1">{}, OrderName<"P4">{}}))); },
+    [](Registrar& r) { r.AddSystem<&P1>(Sys("P1", Sim({OrderName<"P2">{}}))); },
+    [](Registrar& r) { r.AddSystem<&P2>(Sys("P2", Sim({OrderName<"P3">{}, OrderName<"P4">{}}))); },
     [](Registrar& r) { r.AddSystem<&P3>(Sys("P3", Sim())); },
     [](Registrar& r) { r.AddSystem<&P4>(Sys("P4", Sim())); },
 }};

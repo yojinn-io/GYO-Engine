@@ -34,13 +34,11 @@ void SDLAudioPlugin::Configure(Engine::Orchestration::ProductSetup& setup) {
         mixer = &setup.Buffer().Create<Audio::Mixer>(std::move(made).value());
     }
 
-    // 2. The sound loader (audio page section 1): registered here when the Product has an asset store.
+    // 2. The sound loader (audio page section 1): registered here when the Product has an asset store. A refusal
+    //    is told, not a startup error: the format's sounds are another loader's, and the author reads why.
+    std::optional<Engine::Asset::LoaderRegistrationFailure> loaderFailure;
     if (const auto* registry = std::as_const(setup.Buffer()).Find<Engine::Asset::AssetLoaderRegistry>()) {
-        if (auto registered = registry->Register<Audio::WavLoader>(); !registered) {
-            setup.Report("SA-E2", "registering the sound loader failed: " +
-                                      std::string(Engine::Asset::ToString(registered.error().code)) + ": " +
-                                      registered.error().message);
-        }
+        if (auto registered = registry->Register<Audio::WavLoader>(); !registered) loaderFailure = std::move(registered).error();
     }
 
     // 3. The device. Not opening is told, not a startup error: the Product runs without sound.
@@ -52,7 +50,7 @@ void SDLAudioPlugin::Configure(Engine::Orchestration::ProductSetup& setup) {
     } else {
         failure = std::move(device).error();
     }
-    AudioOutput& output = setup.Buffer().Create<AudioOutput>(std::move(playing), std::move(failure));
+    AudioOutput& output = setup.Buffer().Create<AudioOutput>(std::move(playing), std::move(failure), std::move(loaderFailure));
 
     // 4. The device stops before the Product's buffer (the mixer this unit created) and the options (the
     //    product's mixer) go: OnDestroy runs after every World and before the buffer (O-15). The buffer's

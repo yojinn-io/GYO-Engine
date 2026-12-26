@@ -5,10 +5,13 @@
 // (docs/architecture/target/v2/scripts/window_input_mutations.json).
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -16,6 +19,7 @@
 #include "engine/camera/CameraModule.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
+#include "engine/input/KeyCodeName.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/transform/TransformModule.hpp"
@@ -117,7 +121,7 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions Before(std::string name, std::string set) {
+K::SystemOptions Before(std::string name, K::OrderTarget set) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -136,8 +140,8 @@ std::unique_ptr<O::Product> Make(O::OptionBag productOptions = {}) {
     O::WorldDescription w;
     w.name = "Main";
     w.build = [](O::WorldSetup& setup) {
-        setup.Registrar().AddSystem<&WriteInput>(Before("TestWriteInput", std::string(I::kInputSet)));
-        setup.Registrar().AddSystem<&WriteWindow>(Before("TestWriteWindow", std::string(W::kWindowSet)));
+        setup.Registrar().AddSystem<&WriteInput>(Before("TestWriteInput", I::InputSet{}));
+        setup.Registrar().AddSystem<&WriteWindow>(Before("TestWriteWindow", W::WindowSet{}));
     };
     d.worlds.push_back(std::move(w));
     auto built = O::Product::Build(std::move(d), Units());
@@ -169,6 +173,26 @@ constexpr I::ButtonState kUp = I::ButtonState::Released;
 TimePoint At(int ms) { return TimePoint{} + std::chrono::milliseconds(ms); }
 
 } // namespace
+
+TEST_CASE("input: each key's name reads back as that key, the names differ, Unidentified has none") {
+    std::set<std::string_view> names;
+    int named = 0;
+    for (std::uint32_t value = 0; value <= 0xFFFF; ++value) {
+        const auto key = static_cast<I::KeyCode>(value);
+        const std::string_view name = I::KeyCodeName(key);
+        if (name.empty()) continue;
+        ++named;
+        CHECK_MESSAGE(I::KeyCodeFromName(name) == key, "[in-key-name-round-trip] " << name);
+        CHECK_MESSAGE(names.insert(name).second, "[in-key-name-unique] " << name);
+    }
+    // Every enumerator of KeyCode but Unidentified has a name: one more key in KeyCode needs one more row in the table.
+    CHECK_MESSAGE(named == 118, "[in-key-name-every]");
+    CHECK_MESSAGE(I::KeyCodeName(I::KeyCode::Unidentified).empty(), "[in-key-name-unidentified]");
+    CHECK_MESSAGE(!I::KeyCodeFromName("Unidentified").has_value(), "[in-key-name-unidentified]");
+    CHECK(I::KeyCodeFromName("Escape") == I::KeyCode::Escape);
+    CHECK_FALSE_MESSAGE(I::KeyCodeFromName("escape").has_value(), "[in-key-name-unknown] names are case sensitive");
+    CHECK_FALSE_MESSAGE(I::KeyCodeFromName("NoSuchKey").has_value(), "[in-key-name-unknown]");
+}
 
 TEST_CASE("input: a key press is seen the same frame, just pressed once, held until released") {
     auto p = Make();
@@ -319,4 +343,64 @@ TEST_CASE("window_camera: the window's size becomes the main target's, written o
     REQUIRE(size != nullptr);
     CHECK_MESSAGE((size->physicalSize == GYO::Engine::Math::Vec2i{1920, 1080}), "[wc-size] the main target is the window's size");
     CHECK_MESSAGE(size->scaleFactor == 1.5F, "[wc-scale] with its scale");
+}
+
+namespace {
+
+// The file dialog's two Messages (tools-port declaration section 4.2, point 9): data only; a backend shows the dialog.
+bool sendDialog = false;
+std::vector<W::ShowFileDialog> dialogsRead;
+std::vector<W::FileDialogResult> resultsRead;
+
+SystemResult WriteDialog(K::MessageWriter<W::ShowFileDialog> show, K::MessageWriter<W::FileDialogResult> result) {
+    if (!sendDialog) return {};
+    sendDialog = false;
+    show.Send(W::ShowFileDialog{7, W::FileDialogKind::SaveFile, {{"Map", {"json"}}}, "maps"});
+    result.Send(W::FileDialogResult{7, W::FileDialogOutcome::Chosen, "maps/a.json", "", At(3)});
+    return {};
+}
+
+SystemResult ReadDialog(K::MessageReader<W::ShowFileDialog> show, K::MessageReader<W::FileDialogResult> result) {
+    for (const W::ShowFileDialog* s : show.Read()) dialogsRead.push_back(*s);
+    for (const W::FileDialogResult* r : result.Read()) resultsRead.push_back(*r);
+    return {};
+}
+
+K::SystemOptions InStage(std::string name, std::string_view stage) {
+    K::SystemOptions o;
+    o.name = std::move(name);
+    K::Mount m;
+    m.schedule = std::string(O::DefaultSchedules::frame);
+    m.stage = std::string(stage);
+    o.mounts.push_back(std::move(m));
+    return o;
+}
+
+} // namespace
+
+TEST_CASE("window: ShowFileDialog and FileDialogResult are window's Messages, read once in the frame they are written") {
+    sendDialog = false;
+    dialogsRead.clear();
+    resultsRead.clear();
+    O::ProductDescription d;
+    d.name = "tool";
+    O::WorldDescription w;
+    w.name = "Main";
+    w.build = [](O::WorldSetup& setup) {
+        setup.Registrar().AddSystem<&WriteDialog>(InStage("TestWriteDialog", O::DefaultSchedules::update));
+        setup.Registrar().AddSystem<&ReadDialog>(InStage("TestReadDialog", O::DefaultSchedules::last));
+    };
+    d.worlds.push_back(std::move(w));
+    auto built = O::Product::Build(std::move(d), Units());
+    REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+    O::Product& p = **built;
+    sendDialog = true;
+    Frame(p);
+    REQUIRE_MESSAGE((dialogsRead.size() == 1 && resultsRead.size() == 1), "[wn-dialog-messages] each read in the frame it is written");
+    CHECK((dialogsRead[0].tag == 7 && dialogsRead[0].kind == W::FileDialogKind::SaveFile && dialogsRead[0].filters.size() == 1 &&
+           dialogsRead[0].filters[0].extensions == std::vector<std::string>{"json"} && dialogsRead[0].defaultLocation == "maps"));
+    CHECK((resultsRead[0].tag == 7 && resultsRead[0].outcome == W::FileDialogOutcome::Chosen && resultsRead[0].path == "maps/a.json"));
+    Frame(p);
+    Frame(p);
+    CHECK_MESSAGE((dialogsRead.size() == 1 && resultsRead.size() == 1), "[wn-dialog-once] read once, then gone");
 }

@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -277,8 +278,17 @@ TEST_CASE("file_watch: a root removed while watched ends the watch with NotFound
 
 #if defined(__linux__)
 namespace {
-std::size_t ThreadCount() {
-    return static_cast<std::size_t>(std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator{}));
+std::set<std::string> ThreadIds() {
+    std::set<std::string> ids;
+    for (const fs::directory_entry& task : fs::directory_iterator("/proc/self/task")) ids.insert(task.path().filename().string());
+    return ids;
+}
+
+// The threads of the process now that were not among before. A thread of before
+// that ends meanwhile changes nothing here.
+std::size_t ThreadsSince(const std::set<std::string>& before) {
+    const std::set<std::string> now = ThreadIds();
+    return static_cast<std::size_t>(std::count_if(now.begin(), now.end(), [&](const std::string& id) { return !before.contains(id); }));
 }
 } // namespace
 
@@ -286,16 +296,18 @@ TEST_CASE("file_watch: closing a watch ends its thread") {
     for (const OS::FileWatchBackend backend : {OS::FileWatchBackend::Native, OS::FileWatchBackend::Polling}) {
         CAPTURE(OS::ToString(backend));
         TempTree tree;
-        const std::size_t before = ThreadCount();
+        // pthread_join returns when the thread has ended; the kernel lists its task a moment longer. So a thread
+        // joined just before (an earlier case's watch) may be among before and leave later.
+        const std::set<std::string> before = ThreadIds();
         {
             auto watch = OS::FileWatch::Open(tree.RootText(), {backend, std::chrono::milliseconds{10}});
             REQUIRE(watch);
-            CHECK(ThreadCount() == before + 1);
+            CHECK(ThreadsSince(before) == 1);
         }
-        // pthread_join returns when the thread has ended; the kernel lists its task a moment longer.
+        // The watch's own thread too: listed a moment after its join.
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5};
-        while (ThreadCount() != before && std::chrono::steady_clock::now() < until) std::this_thread::yield();
-        CHECK(ThreadCount() == before);
+        while (ThreadsSince(before) != 0 && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+        CHECK(ThreadsSince(before) == 0);
     }
 }
 #endif

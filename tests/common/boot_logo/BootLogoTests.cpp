@@ -193,11 +193,10 @@ std::unique_ptr<O::Product> Make(const Setup& setup = {}) {
     return std::move(*built);
 }
 
-std::string BuildFailure(const Setup& setup) {
-    auto built = O::Product::Build(Describe(setup), Units());
-    if (built) return {};
-    std::string text;
-    for (const O::UnitReportedError& e : built.error().unitErrors) text += e.unit + " " + e.code + " " + e.message + "\n";
+// What the units reported when the Product did not start.
+std::string Reported(const O::ProductStartupReport& report) {
+    std::string text = report.detail + "\n";
+    for (const O::UnitReportedError& e : report.unitErrors) text += e.unit + " " + e.code + " " + e.message + "\n";
     return text;
 }
 
@@ -306,6 +305,9 @@ TEST_CASE("boot_logo: the author's picture and background replace the engine's")
     const I::ImageData author = Decoded(std::string(GYO_BOOT_LOGO_CONTENT) + "/author_16x8.png");
     CHECK_MESSAGE(created->pixels == std::vector<std::uint8_t>(author.Pixels().begin(), author.Pixels().end()),
                   "[bl-author-picture] the author's picture");
+    const auto* told = std::as_const(p->Buffer()).Find<BL::BootLogoPicture>();
+    REQUIRE(told != nullptr);
+    CHECK_MESSAGE(told->Failure() == nullptr, "[bl-drawn-not-failed] a picture that is drawn is no failure");
     const auto picture = RectOf(*pass, 1);
     CHECK_MESSAGE(picture.height == doctest::Approx(120.0F), "[bl-short-side] the shorter side is the width here (400)");
     CHECK(picture.width == doctest::Approx(240.0F));
@@ -484,30 +486,65 @@ TEST_CASE("boot_logo: carried but in no World that draws, it holds nothing") {
     CHECK_MESSAGE(!GameGenerating(p), "[bl-unused-off] nobody draws it, so it holds nothing: the game starts");
 }
 
-TEST_CASE("boot_logo: an author's picture that cannot be read is a startup error that says what happened") {
+TEST_CASE("boot_logo: an author's picture that cannot be read is told; the Product starts and the logo is its background alone") {
+    struct Case {
+        std::string image;
+        std::string contentRoot;
+        BL::PictureFailureCode code;
+        std::string tag;
+    };
+    const std::vector<Case> cases{
+        {"absent.png", GYO_BOOT_LOGO_CONTENT, BL::PictureFailureCode::Unreadable, "[bl-e2] a file that cannot be read"},
+        {"not_a_png.png", GYO_BOOT_LOGO_CONTENT, BL::PictureFailureCode::NotPng, "[bl-e3] not a PNG"},
+        {"../outside.png", GYO_BOOT_LOGO_CONTENT, BL::PictureFailureCode::BadPath, "[bl-e1-path] not a content path"},
+        {"wide_40x4.png", "", BL::PictureFailureCode::BadPath, "[bl-e1-root] no content root"},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.image);
+        BL::BootLogoOptions options;
+        options.image = c.image;
+        Setup setup;
+        setup.contentRoot = c.contentRoot;
+        setup.options = options;
+        auto built = O::Product::Build(Describe(setup), Units());
+        if (!built) {
+            FAIL_CHECK("[bl-unreadable-starts] not a startup error: " << Reported(built.error()));
+            continue;
+        }
+        const auto* told = std::as_const((*built)->Buffer()).Find<BL::BootLogoPicture>();
+        REQUIRE(told != nullptr);
+        const BL::PictureFailure* failure = told->Failure();
+        CHECK_MESSAGE((failure != nullptr && failure->code == c.code), c.tag);
+        if (failure != nullptr) CHECK_MESSAGE(failure->message.find(c.image) != std::string::npos, "it names the picture: " << failure->message);
+    }
+}
+
+TEST_CASE("boot_logo: without the author's picture the background stays its time, holds the game and fades the same way") {
     BL::BootLogoOptions options;
+    options.image = "absent.png";
+    options.seconds = 0.3;
     Setup setup;
     setup.contentRoot = GYO_BOOT_LOGO_CONTENT;
-
-    options.image = "absent.png";
     setup.options = options;
-    std::string failure = BuildFailure(setup);
-    CHECK_MESSAGE(failure.find("boot_logo BL-E2") != std::string::npos, "[bl-e2] a file that cannot be read: " << failure);
-    CHECK(failure.find("absent.png") != std::string::npos);
-
-    options.image = "not_a_png.png";
-    setup.options = options;
-    failure = BuildFailure(setup);
-    CHECK_MESSAGE(failure.find("boot_logo BL-E3") != std::string::npos, "[bl-e3] not a PNG: " << failure);
-
-    options.image = "../outside.png";
-    setup.options = options;
-    failure = BuildFailure(setup);
-    CHECK_MESSAGE(failure.find("boot_logo BL-E1") != std::string::npos, "[bl-e1-path] not a content path: " << failure);
-
-    setup.contentRoot.clear();
-    options.image = "wide_40x4.png";
-    setup.options = options;
-    failure = BuildFailure(setup);
-    CHECK_MESSAGE(failure.find("boot_logo BL-E1") != std::string::npos, "[bl-e1-root] no content root: " << failure);
+    auto p = Make(setup);
+    Frames(*p);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE_MESSAGE(pass != nullptr, "[bl-unreadable-background] the background is drawn");
+    CHECK_MESSAGE(pass->draws.size() == 1, "[bl-unreadable-background] the background alone");
+    CHECK(ColourOf(*pass, 0) == (R::Color8{0, 0, 0, 255}));
+    CHECK_MESSAGE((CreatedTexture() == nullptr && seen.live == 0), "[bl-unreadable-no-engine-picture] no picture, not the engine's either");
+    CHECK_MESSAGE(GameGenerating(*p), "[bl-unreadable-gate] the game waits under it as under the picture");
+    // As with a picture: opaque for 0.3 s, then 0.1 s into the fade is 80%.
+    Frames(*p, 3);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 255, "[bl-unreadable-time] opaque until the minimum time is up");
+    Frames(*p);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 204, "[bl-unreadable-time] then it fades");
+    Frames(*p, 4);
+    CHECK(seen.passes.empty());
+    CHECK(gameFrames == 0);
+    Frames(*p, 2);
+    CHECK_MESSAGE(!GameGenerating(*p), "[bl-unreadable-gate] faded out: generation ends");
+    CHECK(gameFrames == 1);
 }

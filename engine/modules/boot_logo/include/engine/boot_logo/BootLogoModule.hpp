@@ -14,16 +14,22 @@
 // it again. Carried but in no World that draws (a units list that does not name it), or turned off, it holds nothing.
 //
 // The picture is decoded in Configure: the engine's (assets/gyo_boot_logo.png, inside the program) or the author's
-// PNG under world_asset's AssetOptions::contentRoot. An author's picture that cannot be read is a startup error
-// (BL-E1 to BL-E3): it says what happened; the engine does not put its own picture in its place.
+// PNG under world_asset's AssetOptions::contentRoot. An author's picture that cannot be read is not drawn: the logo is
+// its background alone, for the same time and holding the gate the same way, and BootLogoPicture in the Product's
+// buffer tells what happened (BL-E1 to BL-E3); the author decides what follows. The engine does not put its own
+// picture in its place.
 //
 // The main target's size comes from camera's CameraTargetSizes (target 0, which window_camera writes from the window):
 // read from the source World in the extract schedule when the World extracts, else from the World itself (which then
 // needs camera). Until a size is known the pass is the background alone.
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "engine/base/Error.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -55,11 +61,48 @@ inline constexpr double kLongestWaitSeconds = 30.0;
 // The stage boot_logo inserts before render_world's kSubmitStage, in render_world's schedule.
 inline constexpr std::string_view kBootLogoStage = "BootLogo";
 
+// Why the author's picture is not drawn. Zero is not a valid code.
+enum class PictureFailureCode : std::uint8_t {
+    // BL-E1: the author's path is not a relative content path, or the product gives no content root.
+    BadPath = 1,
+    // BL-E2: the file cannot be read.
+    Unreadable,
+    // BL-E3: not a PNG the image Module decodes.
+    NotPng,
+};
+
+[[nodiscard]] constexpr const char* ToString(const PictureFailureCode code) noexcept {
+    switch (code) {
+    case PictureFailureCode::BadPath: return "BL-E1";
+    case PictureFailureCode::Unreadable: return "BL-E2";
+    case PictureFailureCode::NotPng: return "BL-E3";
+    }
+    return "Unknown";
+}
+
+// The author's picture is not drawn; the rest of the logo and of the Product goes on. The message names the picture.
+using PictureFailure = Base::Error<PictureFailureCode>;
+static_assert(Base::CodedError<PictureFailure>);
+
+// What boot_logo puts in the Product's buffer (made in Configure, turned off or not): whether the author's picture is
+// drawn, read by the author, who decides what follows (the logo still shows its background for its time).
+class BootLogoPicture final {
+public:
+    explicit BootLogoPicture(std::optional<PictureFailure> failure) : failure_(std::move(failure)) {}
+
+    // Null when the picture is drawn or the logo is turned off; why the author's picture is not drawn otherwise.
+    [[nodiscard]] const PictureFailure* Failure() const noexcept { return failure_ ? &*failure_ : nullptr; }
+
+private:
+    std::optional<PictureFailure> failure_;
+};
+
 class BootLogoModule final : public Orchestration::Module {
 public:
     BootLogoModule() = default;
 
-    // Reads BootLogoOptions and decodes the picture into the logo's state in the Product's buffer.
+    // Reads BootLogoOptions and decodes the picture into the logo's state in the Product's buffer; puts BootLogoPicture
+    // there.
     void Configure(Orchestration::ProductSetup& setup) override;
     // A World that draws: the logo's stage and Systems; the first such World holds the generation gate.
     void Build(Orchestration::WorldSetup& setup) override;

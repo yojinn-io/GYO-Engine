@@ -17,7 +17,7 @@
 | 路線 (A)：新功能都加在 Object_PvP，由 arena／模式資料決定開哪些；現行規則留成「核心 PvP」模式，當回歸基準 | `v8-arch-gyo2-object-pvp-route-a` |
 | 最終產品是有怪物的撤離射擊，塔科夫只是參考之一 | `v8-arch-gyo2-tarkov-is-reference` |
 | 模式配置的內容：同一個執行檔，用資料決定這一場掛哪些系統、用哪張規則表；沒列的系統不跑、不同步；模式 id＋規則 digest 進內容比對 | `v8-arch-gyo2-mode-config-start` |
-| 部位全部資料化 (1c)、欄位模型 (H3)、擋／不擋欄位 (d)；PV3 在 G6 之後，回溯開關與上限由模式資料帶 | `v8-arch-gyo2-limb-damage-decisions` |
+| 部位全部資料化 (1c)、欄位模型 (H3)、擋／不擋欄位 (d)；PV3 在 G6 之後，回溯開關與上限由模式資料帶。（2026-12-22：部位表改由種類宣告、不在模式，部位傷害資料化的宣告（冷庫：`tools/cold_lookup.py v8-product-pvp-limb-damage-data`）） | `v8-arch-gyo2-limb-damage-decisions` |
 | #365 第 1.4 節的四點需求（本宣告第 3.4 節逐條對上） | `limb-damage-research.zh-Hant.md:116-125` |
 | Engine 只給機制；Kernel 的職責是 ECS；Product 的詞不進 Engine；ECS 相關以 Bevy 為主參考 | AGENTS §1、批次表〈每批的設計審查〉第 5 項 |
 
@@ -182,7 +182,7 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 |---|---|---|
 | `id` | 模式的 id，進 `MatchInfo`；在 `modes.json` 裡唯一 | 重複：讀取失敗 |
 | `name` | 顯示的名字（大廳、房間） | — |
-| `rules` | 規則表的種類 → 檔案（相對 content 根）。種類由遊戲程式認得：第一批只有 `movement`；之後 G6 加 `damage`、I1 加 `death`（死亡後的處理，G1 時）。武器與物品不是模式的規則表：它們是遊戲內容的安裝清單（`weapons/weapons.json`、`items/items.json`，物品統合宣告 S1、S2），模式不列，也不列起始裝備（`v8-arch-gyo2-weapon-data-b`、`v8-arch-gyo2-save-loadout-rules`；本句 `v8-arch-gyo2-inventory-i1-e`） | 不認得的種類、檔案讀不到或解析失敗：讀取失敗 |
+| `rules` | 規則表的種類 → 檔案（相對 content 根）。種類由遊戲程式認得：第一批只有 `movement`；之後 G6 加 `damage`、I1 加 `death`（死亡後的處理，G1 時）。武器與物品不是模式的規則表：它們是遊戲內容的安裝清單（`weapons/weapons.json`、`items/items.json`，物品統合宣告 S1、S2），模式不列，也不列起始裝備（`v8-arch-gyo2-weapon-data-b`、`v8-arch-gyo2-save-loadout-rules`；本句 `v8-arch-gyo2-inventory-i1-e`）。存檔批（`v8-arch-gyo2-save-loadout`，實作狀態，最終文字在存檔批合併前核准定）加兩種、都**必填**：`result`＝這局結果寫不寫回 Client 存檔（`{"version": 1, "write_back": <布林>}`；`core_pvp` 用 `rules/result_write_back.json`（true），`sandbox` 用 `rules/result_no_write_back.json`（false，這局不改存檔）；HANDOFF `v8-arch-gyo2-save-loadout-c`、`-save-loadout-d`）；`seat`＝斷線後座位保留幾秒（`{"version": 1, "hold_seconds": <≥ 0 的有限數>}`，0＝不保留：連線一結束就離場；兩個模式共用 `rules/seat_rules.json`，出貨值在實測前是 0（`-save-loadout-hold-seconds-placeholder`）；HANDOFF `v8-arch-gyo2-disconnect-keep-seat`，#406 宣告第 4.3 節）。兩張表都進 `rulesDigest`（`Modes.cpp` 的 `RulesDigest`，標記 `rules/6`：`result` 時升到 5、`seat` 時升到 6），Client 讀自己載入的那份；「這局怎樣算結束」不在 `result` 裡（帶來它的那一批定） | 不認得的種類、檔案讀不到或解析失敗：讀取失敗；`rules` 沒有 `movement`、`death`、`result`、`seat` 之一：讀取失敗（「rules names no … rules」，`Modes.cpp:179-182`）；`result`、`seat` 表的 `version` 不是 1、少鍵、型別不對、多出不認得的鍵：讀取失敗 |
 | `sets` | 開啟的玩法組 → 它那一塊設定（物件；沒有設定就是 `{}`）。**列在這裡＝開，沒列＝關** | 遊戲不認得的組名、設定解析失敗：讀取失敗 |
 | ~~`arenas`~~ | ~~這個模式能玩的 arena id；空＝全部~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：刪除） | 列了沒安裝的 arena：讀取失敗；Match 的 `--arena` 不在清單裡：用法錯誤 |
 
@@ -268,7 +268,7 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 |---|---|---|
 | **I1 物品與裝備**（含 W1 武器資料化，`v8-arch-gyo2-weapon-data-merge-into-i1`） | 不掛在模式上：武器規則表與物品定義表是遊戲內容（物品統合宣告 S1、S2），模式不列武器、物品、起始裝備，也不限制能帶什麼；`CombatRules` 裡武器的欄位搬進 `weapon.json`；`UseWeapons`／`JudgeShots` 讀 `ActiveItem` 指的那一件；換彈從身上的子彈物品扣（`v8-arch-gyo2-inventory-i1-d`）。本列 `v8-arch-gyo2-inventory-i1-e` | 玩家照進場的「身上」（S7）拿裝備；A/B 給每個玩家一把 Nailer 與夠用的子彈，結果相同（I1 宣告第 6 節）。W3 的換槍不另設玩法組：武器實體的 component 與 `ActiveItem` 固定登記，`ActiveItem` 一律在玩家身上（I1 引入，`v8-arch-gyo2-inventory-i1-a`）；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules` |
 | **門** | ~~玩法組 `doors`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：門是 scene 的種類，一律放）：`DoorState` 固定登記（authority＋`Replicate`）；System：從 arena 檔的 `sets.doors` 生成門、Match 收「按了」自打射線（`v8-arch-gyo2-interaction-dialogue-decisions` Q1）、改 `DoorState` | ~~不開：沒有門的實體、沒有 `DoorState` 的格子；arena 檔可以照樣帶門的資料~~ |
-| **肢體傷害 G6** | 規則表 `damage`：(H3) 的欄位、(d) 的擋／不擋、形狀標籤 → 規則部位（(1c)），進 `rulesDigest`；`LimbHealth` 固定登記，只在表有部位血池時放到玩家身上；後果 (Z1)～(Z3) ~~是玩法組 `limb_consequences`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：到時候用規則表的值當條件）；`HitRecord::part` 改成傳表的索引（Codec 升版本）。每個部位的倍率在角色資料，不在模式的 `damage` 表（`v8-arch-gyo2-inventory-i1-approved`） | 部位倍率跟著角色走（角色資料的 `health.part_permille`：頭 2000‰、軀幹 1000‰、腿 750‰，物品統合宣告 S10，`v8-arch-gyo2-inventory-i1-f`；本欄 `v8-arch-gyo2-inventory-i1-approved`）；傷害表沒有部位血池；不放 `LimbHealth`、不開後果；A/B 相同是 G6 的驗收 |
+| **肢體傷害 G6** | 做完（部位傷害資料化的宣告（冷庫：`tools/cold_lookup.py v8-product-pvp-limb-damage-data`），2026-12-22）：部位、倍率、擋／不擋、部位血池、致死都在種類的資料（`character.json` 的 `health.parts`），進 `characterDigest`，不在模式的規則表；`PartHealth` 固定登記，只在種類有部位血池時放上去；`ShotRecord`、`HitLog` 傳種類部位表的編號（版本已升）。模式只帶整體規則，等第一個要用的模式再加規則 `health` | 玩家的部位：頭 2000‰、軀幹 1000‰、腿 750‰，沒有部位血池；改前改後的 A/B 相同 |
 | **PV3 延遲補償** | ~~玩法組 `lag_compensation`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：到時候用規則表的值當條件），設定 `{"max_rewind_ms": …}`（L2'）：Match 端記錄判定形狀的歷史（`OnServer`＋組的條件；歷史的 component 兩端都登記）；`JudgeShots` 有這組的設定時照 Client 看到的時間回溯，沒有時用當步的姿勢（今天的做法） | 不開：`JudgeShots` 走今天的路；A/B 相同 |
 
 ---

@@ -25,7 +25,7 @@ for an hour), in the product's JSONL or log-line families ([log contract](../obj
 |---|---|---|---|
 | C1 | Session facts (`marks.txt` or equivalent) | commit and `build_metadata.json` of every binary, SHA-256 of the binaries, machine (OS, CPU, GPU, RAM), role (server, gateway, client N), addresses, participants, content ids (map, arena/scene), the configuration in force (artificial delay, diagnostics flags), start and end marks with wall clock | nothing below can be compared across sessions without it |
 | C2 | Clocks | each process writes its steady-clock origin against wall clock at start and once a minute | aligns machines; every cross-machine measurement depends on it |
-| C3 | Server tick | per second: tick duration p50, p95, max; ticks that overran; players present | the fixed-tick budget (`architecture.md`, fixed simulation time) is the first thing a bigger map or more entities break |
+| C3 | Server tick | per second: tick duration p50, p95, max; ticks that overran; players present | the fixed-tick budget ([world-time](target/v2/world-time.zh-Hant.md)) is the first thing a bigger map or more entities break |
 | C4 | Wire per peer | per second: bytes in and out, datagrams sent, received, dropped, out of order or late; snapshot size p50, p95, max; RTT and jitter where measured | per-recipient budget (1200 B), interest decisions, and the counts reconciliation (sent, received, dropped) that §14 asks for |
 | C5 | Client frame | per second: frame time p50, p95, max; draw count and triangles when the renderer reports them; prediction corrections (count, largest) | culling, LOD and region-mesh decisions; the user's declared p95 |
 | C6 | Load and memory | content load time to ready; peak resident memory at ready and at exit; file sizes loaded | load-time and binary-cache replacement criteria, Match memory at scale |
@@ -45,7 +45,7 @@ The user's pipeline (2026-11-08), with one word changed: the collection stage is
 3. **Collection variant.** The intrusive recording of Design Invariant 3: sources or targets the release build does not
    compile, turned on by a build option, built from the same commit and packaged through the trial channel. It records
    and never changes a judgment; the guard is the digest, equal across variants for the same input.
-4. **Field session.** Common and product items declared first (judgments before the data, AGENTS.md §14.1); one kit per
+4. **Field session.** Common and product items declared first (judgments before the data, former AGENTS.md §14.1); one kit per
    machine, every command run before delivery; afterwards the product reads its items and architecture the common ones,
    and a defect found there is fixed from a failing test reproduced with stage 2 (§14.3).
 
@@ -77,7 +77,7 @@ leaves by Esc. Source: `docs/dev_logs/2026_11_09_arch_session_win1_investigation
 
 The product's declaration adds its own items under its own ids, next to the common list: the judgments its batch declared
 (for `object_fps_pvp` on 2026-11-09: lag-l2's rewind range R, K8, the movement diagnostics of pm-detect), with their
-thresholds declared before the session (AGENTS.md §14.1). Everything else recorded is exploratory and is marked so.
+thresholds declared before the session (former AGENTS.md §14.1). Everything else recorded is exploratory and is marked so.
 
 ## The process
 

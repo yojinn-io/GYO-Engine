@@ -4,7 +4,10 @@
 #include "client/InteractionView.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Drawables.hpp"
@@ -20,28 +23,26 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(K::Hasher&, const ShownGroundItem&) {}
-
 namespace {
 
-// The own player (0: none).
-K::EntityId OwnHolder(K::World& world) {
-    const auto* user = world.Resource<PW::LocalUser>();
-    if (user == nullptr) return 0;
-    for (const K::EntityId id : world.Keys<PW::Owner>()) {
-        if (world.Get<PW::Owner>(id)->userId == user->userId) return id;
-    }
-    return 0;
-}
-
-// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do.
-K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*prompt.Read().target);
+// Frame World, Main/Update, in FocusPromptSet: when the focus is an item on the ground, what the interaction key would do
+// (pick it up, or it does not fit; at a container: tapped it searches and opens it, held it picks it up when it fits,
+// whether it is being searched or not) and what it is (its name and count).
+K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
     if (item == nullptr) return {};
-    std::string text = item->fits ? "[E] 拾う " + item->name : "持ちきれない " + item->name;
-    if (item->count) text += " ×" + std::to_string(*item->count);
-    if (prompt.Read().text != text) prompt->text = std::move(text);
+    const std::string key(kInteractKey.name);
+    const std::optional<std::string> action =
+        item->searchable ? present::Say(lines->lines, item->fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull, {{"key", key}})
+        : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
+                     : present::Say(lines->lines, present::UiLine::PickupFull, {});
+    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
+    if (!action) {
+        WriteCard(card, {}, {});
+        return {};
+    }
+    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
     return {};
 }
 
@@ -54,7 +55,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     if (rules == nullptr) return ground;
     // Whether it would fit: for the item the own player looks at only (the prompt's).
     const std::optional<K::EntityId> focus = FocusOf(world);
-    const K::EntityId own = OwnHolder(world);
+    const K::EntityId own = PW::OwnPlayer(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -63,22 +64,33 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.id = id;
         shown.lying = *world.Get<PW::OnGround>(id);
         shown.size = definition.ground.size;
-        shown.color = definition.ground.color;
-        shown.name = definition.id;
+        shown.item = definition.id;
+        shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
-        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
+        if (focus == id && own != 0) {
+            shown.searchable = PW::SearchableItem(*rules, item->definition);
+            // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
+            // container's contents is sent).
+            const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
+            const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
+            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
+        }
         ground.push_back(std::move(shown));
     }
     std::sort(ground.begin(), ground.end(), [](const GroundItemSnapshot& a, const GroundItemSnapshot& b) { return a.id < b.id; });
     return ground;
 }
 
-void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
+void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std::vector<sim::ItemLook>& looks) {
     std::set<K::EntityId> pictured;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    const auto colorOf = [&](const std::string& item) {
+        const auto found = std::find_if(looks.begin(), looks.end(), [&](const sim::ItemLook& look) { return look.id == item; });
+        return found != looks.end() ? found->color : sim::ItemLook{}.color;
+    };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits};
+        const ShownGroundItem now{item.name, item.count, item.fits, item.searchable};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
@@ -88,10 +100,11 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
             world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});
             R::Mesh3d mesh;
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
-            mesh.color = R::Color8{byte(item.color.x), byte(item.color.y), byte(item.color.z), 255};
+            const Math::Vec3 color = colorOf(item.item);
+            mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits) {
+        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->searchable != now.searchable) {
             world.Insert(item.id, now);
         }
     }
@@ -104,16 +117,6 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
 
 void RegisterGroundViewTypes(O::WorldSetup& setup) { setup.Registrar().Component<ShownGroundItem>({.name = "object_fps_pvp.ShownGroundItem"}); }
 
-void BuildGroundView(O::WorldSetup& setup) {
-    K::SystemOptions options;
-    options.name = kPromptPickups;
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::string(O::DefaultSchedules::update);
-    // After the doors' prompt: the focus is one target, so at most one of them writes.
-    mount.after = {kPromptDoors};
-    options.mounts.push_back(std::move(mount));
-    setup.Registrar().AddSystem<&PromptPickups>(std::move(options));
-}
+void BuildGroundView(O::WorldSetup& setup) { setup.Registrar().AddSystem<&PromptPickups>(FocusPrompt("object_fps_pvp.PromptPickups")); }
 
 } // namespace object_fps_pvp::client

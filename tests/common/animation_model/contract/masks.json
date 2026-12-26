@@ -1,0 +1,9 @@
+{
+  "schema": "gyo.bone_masks",
+  "version": 1,
+  "masks": [
+    { "name": "UpperBody", "include": ["spine"] },
+    { "name": "RightHand", "include": ["hand_r"] },
+    { "name": "SoftUpper", "include": ["spine"], "exclude": ["hand_l"], "weights": [{ "node": "spine", "weight": 0.5 }] }
+  ]
+}

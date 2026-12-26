@@ -29,6 +29,7 @@ inline Engine::Render::RenderFrameReceipt AllDoneReceipt(const Engine::Render::R
         const R::PassWrites writes = R::WritesOf(pass);
         if (writes.colour && writes.colourTarget) receipt.RecordDrawn(*writes.colourTarget);
         if (writes.depthTarget) receipt.RecordDrawn(*writes.depthTarget);
+        for (const R::TextureId other : writes.others) receipt.RecordDrawn(other);
     }
     return receipt;
 }
@@ -41,12 +42,14 @@ inline Kernel::SystemResult AllDoneBackend(Kernel::Res<Engine::Render::RenderCom
     return {};
 }
 
-inline constexpr std::string_view kAllDoneBackend = "TestAllDoneBackend";
+struct AllDoneBackendSystem final {
+    static constexpr std::string_view kName = "TestAllDoneBackend";
+};
 
 // Mounts AllDoneBackend in the render World's Submit stage of schedule.
 inline void AddAllDoneBackend(Kernel::Registrar& r, std::string schedule) {
     Kernel::SystemOptions o;
-    o.name = std::string(kAllDoneBackend);
+    o.name = std::string(AllDoneBackendSystem::kName);
     Kernel::Mount m;
     m.schedule = std::move(schedule);
     m.stage = std::string(Engine::RenderWorld::kSubmitStage);

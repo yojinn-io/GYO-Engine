@@ -112,7 +112,7 @@ Kernel::SystemOptions InSet(std::string name, const InputOptions& options) {
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kInputSet));
+    mount.sets.push_back(InputSet{});
     system.mounts.push_back(std::move(mount));
     return system;
 }
@@ -145,7 +145,7 @@ void InputModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<CursorPosition>({.name = "CursorPosition"});
     r.Resource<TextInput>({.name = "TextInput"});
     r.Resource<TextInputRequest>({.name = "TextInputRequest"});
-    r.Set({.name = std::string(kInputSet), .schedule = options.schedule});
+    r.Set({.name = std::string(InputSet::kName), .schedule = options.schedule});
     r.AddSystem<&UpdateKeyboard>(InSet("UpdateKeyboard", options));
     r.AddSystem<&UpdateMouseButtons>(InSet("UpdateMouseButtons", options));
     r.AddSystem<&AccumulateMouse>(InSet("AccumulateMouse", options));

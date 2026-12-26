@@ -184,10 +184,7 @@ void MakeTextures(DrawResources& resources, R::RenderTextures& textures, const G
         }
     }
     for (std::size_t index = 0; index < content.cursors.size(); ++index) {
-        if (const auto* image = view.Get(content.cursors[index]);
-            image != nullptr && image->Width() > 0 && image->Height() > 0) {
-            resources.cursors[index] = MakeTexture(textures, *image);
-        }
+        if (content.cursorShown[index]) resources.cursors[index] = MakeTexture(textures, *view.Get(content.cursors[index]));
     }
     resources.made = true;
 }

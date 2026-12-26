@@ -29,3 +29,6 @@ add_library(gyo_libunibreak STATIC
 unset(_gyo_ub)
 target_include_directories(gyo_libunibreak SYSTEM PUBLIC ${libunibreak_SOURCE_DIR}/src)
 set_target_properties(gyo_libunibreak PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_libunibreak NAME "libunibreak" FILES "${libunibreak_SOURCE_DIR}/LICENCE")

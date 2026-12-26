@@ -392,8 +392,9 @@ private:
 };
 
 // Content of type "linked": its bytes, and the references it declared. Lines: "id:<id>" (a linked),
-// "probe:<id>" (a probe), "image:<id>" (an image), "text:<id>" (a text), "path:<path>" (a linked by
-// path), "probe-path:<path>" (a probe by path); other lines are data.
+// "probe:<id>" (a probe), "image:<id>" (an image), "text:<id>" (a text), "any:<id>" (untyped: the
+// entry's type), "path:<path>" (a linked by path), "probe-path:<path>" (a probe by path); other lines
+// are data.
 struct Linked {
     std::string bytes;
     std::vector<Asset::AssetId> references;
@@ -512,6 +513,9 @@ struct LinkedLoader {
                 value.references.push_back(context.Reference<Image>(Asset::AssetId(after("image:"))).Id());
             } else if (line.starts_with("text:")) {
                 value.references.push_back(context.Reference<Asset::Text>(Asset::AssetId(after("text:"))).Id());
+            } else if (line.starts_with("any:")) {
+                context.ReferenceUntyped(Asset::AssetId(after("any:")));
+                value.references.emplace_back(after("any:"));
             } else if (line.starts_with("path:")) {
                 value.references.push_back(context.ReferencePath<Linked>(after("path:")).Id());
             } else if (line.starts_with("probe-path:")) {
@@ -619,11 +623,25 @@ inline void CheckEquations(const Asset::AssetStoreCounts& c) {
     CHECK(c.jobsQueued == c.jobsLoaded + c.jobsFailed + c.jobsCancelled + c.jobsDiscarded + c.jobsWaiting +
                               c.jobsInFlight);
     CHECK(c.dropsTaken == c.dropsStale + c.dropsSkipped + c.removals);
+    // Added values (AssetStore::Add): each call is a new value, a replacement or a refusal; each new value is
+    // removed, let go by Shutdown or alive; their removals are part of the removals.
+    CHECK(c.adds == c.addsNew + c.addsReplaced + c.addsRefused);
+    CHECK(c.addsNew == c.addedRemoved + c.addedDiscarded + c.addedAlive);
+    CHECK(c.addedRemoved <= c.removals);
     // Reloads (render-pipeline declaration 20, AS-8 as AS-15 extends it).
     CHECK(c.reloads == c.reloadsQueued + c.reloadsIgnored);
     CHECK(c.reloadsReplaced <= c.jobsLoaded);
     CHECK(c.reloadsUnchanged <= c.jobsCancelled);
     CHECK(c.reloadsFailed <= c.jobsFailed);
+}
+
+// An Add the test expects the store to take: its Handle (a refusal fails the test case).
+template <class T>
+Asset::Handle<T> Added(Asset::AssetStore& store, const std::string_view key, T value) {
+    auto added = store.Add<T>(key, std::move(value));
+    REQUIRE_MESSAGE(static_cast<bool>(added),
+                    "the Add of " << key << " was refused: " << (added ? std::string() : Base::Describe(added.error())));
+    return std::move(added).value();
 }
 
 inline bool Idle(const Asset::AssetStoreCounts& c) { return c.jobsWaiting == 0 && c.jobsInFlight == 0; }
@@ -672,12 +690,13 @@ inline std::string ValueText(const Asset::AssetRecord& record) {
 inline std::vector<ContentLine> Contents(const Asset::AssetSnapshot& snapshot) {
     std::vector<ContentLine> lines;
     for (const Asset::AssetRecord& record : snapshot.Records()) {
-        ContentLine line;
-        line.id = record.id.Text();
-        line.state = Asset::ToString(record.state);
-        line.failure = record.failure ? Asset::ToString(record.failure->code) : "";
-        line.digest = record.sourceDigest.value_or("");
-        line.value = ValueText(record);
+        ContentLine line{.id = record.id.Text(),
+                         .state = Asset::ToString(record.state),
+                         .failure = record.failure ? Asset::ToString(record.failure->code) : "",
+                         .digest = record.sourceDigest.value_or(""),
+                         .value = ValueText(record),
+                         .edges = {},
+                         .withDependencies = {}};
         for (const Asset::AssetEdge& edge : record.edges) {
             line.edges += edge.target.Text() + "/" + Asset::ToString(edge.status) + "/" +
                           (edge.failure ? Asset::ToString(*edge.failure) : "") + ";";

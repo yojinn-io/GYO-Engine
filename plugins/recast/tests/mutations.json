@@ -1,0 +1,162 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the Recast Plugin (docs/architecture/target/v2/navigation.zh-Hant.md section 4.3).",
+ "mutants": [
+  {
+   "id": "recast-outline-across-regions",
+   "what": "regions side by side keep one area, so Recast draws the side between them straight, over cells that were taken away",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!cut || !DistinguishNeighbours(compact)) return failed(\"regions\");",
+   "replace": "(void)&DistinguishNeighbours;\n    if (!cut) return failed(\"regions\");",
+   "target": "gyo_recast_tests",
+   "cases": "surface: the polygons are exactly*",
+   "expect": "TEST CASE:\\s+surface: the polygons are exactly[^\\0]*ERROR: (REQUIRE|CHECK)"
+  },
+  {
+   "id": "recast-no-second-way",
+   "what": "a surface the usual regions get wrong is refused at once, without the second way",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (watershed) return watershed;",
+   "replace": "return watershed;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a single refused cell*",
+   "expect": "surface\\.has_value\\(\\)"
+  },
+  {
+   "id": "recast-monotone-limits",
+   "what": "Recast's monotone regions are asked for past the limits it does not check",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "    return rowsFit && numbers < RC_BORDER_REG;",
+   "replace": "    return rowsFit || numbers > 0;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more detail*",
+   "expect": "(too many regions|REQUIRE_FALSE|SIGSEGV|SIGBUS|SIGABRT)"
+  },
+  {
+   "id": "recast-many-corners",
+   "what": "a region with thousands of corners is left to the usual cut, which takes minutes",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "MostCorners(compact) > kMostOutlineCorners) {",
+   "replace": "MostCorners(compact) > kMostOutlineCorners * 100) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a region of more*",
+   "expect": "more\\.surface\\.watershedRefused"
+  },
+  {
+   "id": "recast-no-region",
+   "what": "a floor narrow all over, of which the usual regions leave out every cell, is given as an empty surface",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto where = cut ? WhereNoRegion(compact) : std::nullopt) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereNoRegion), std::nullopt)) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a floor narrow*",
+   "expect": "DoubleArea"
+  },
+  {
+   "id": "recast-logged-error",
+   "what": "an error Recast logs while returning true is not seen",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "return returned && text_.empty(); }",
+   "replace": "return returned; }",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more floors*",
+   "expect": "plates\\(64\\)"
+  },
+  {
+   "id": "recast-floors-uncounted",
+   "what": "more floors over one another than Recast has numbers for are left out unsaid",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!FloorsFit(*field)) return",
+   "replace": "if (!FloorsFit(*field) && field->width < 0) return",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more floors*",
+   "expect": "plates\\(300\\)"
+  },
+  {
+   "id": "recast-body-height",
+   "what": "a body too high for Recast to measure is taken, and stands nowhere",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "body.maxStep > kMaxBodyHeight) {",
+   "replace": "body.maxStep > kMaxSurfaceHeight) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a body is as high*",
+   "expect": "refused\\.has_value"
+  },
+  {
+   "id": "recast-parted-unchecked",
+   "what": "connected cells whose polygons share no side are given as a surface",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto where = WhereParted(compact, surface, origin)) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereParted), std::nullopt)) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: two connected cells always*",
+   "expect": "PartedCells"
+  },
+  {
+   "id": "recast-polygons-unchecked",
+   "what": "polygons that are not the cells are given as if they were, unless Recast warned",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto where = WhereNotTheCells(compact, *mesh)) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereNotTheCells), std::nullopt)) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a single refused cell*",
+   "expect": "where\\.has_value\\(\\)"
+  },
+  {
+   "id": "recast-single-cell-goes-nowhere",
+   "what": "a single cell that goes on into another surface has no polygon",
+   "guards": [
+    "navigation 4.5"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!withPolygon.insert(region).second) continue;",
+   "replace": "if (withPolygon.insert(region).second || true) continue;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a single cell that goes on*",
+   "expect": "REQUIRE\\( surface->polygons\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "recast-exit-to-refused",
+   "what": "a surface goes on into a cell the caller refused",
+   "guards": [
+    "navigation 4.5"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!beside || !elsewhere[*beside]) continue;",
+   "replace": "if (!beside || compact.spans[*beside].reg != 0) continue;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a cell of another*",
+   "expect": "REQUIRE\\( flat\\.exits\\.size\\(\\) == 16 \\)"
+  }
+ ]
+}

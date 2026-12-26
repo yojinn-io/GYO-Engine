@@ -1,0 +1,3 @@
+# The mutation snapshot is written by tests/common/mutation/ledger.py at a milestone: review the tool and its
+# checks, not each line (v8-arch-gyo2-harness-mutation-ledger 9).
+tests/common/mutation/history/*.jsonl linguist-generated=true

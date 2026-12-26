@@ -140,7 +140,7 @@ struct KernelError {
 // holds both lists). The enum value is not part of any fingerprint or file: the
 // text form (ToString) is.
 enum class StartupCode : std::uint8_t {
-    DE1 = 1, DE3, DE4, DE5, DE6, DE7,
+    DE1 = 1, DE3, DE5, DE6, DE7,
     DE14, DE17, DE19, DE20,
     RE2, RE4, RE5,
     // A later round of Registry::Register / BuildPlans registered what only the

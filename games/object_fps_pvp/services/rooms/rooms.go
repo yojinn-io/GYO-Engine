@@ -7,10 +7,11 @@ package rooms
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"regexp"
 	"slices"
@@ -24,7 +25,8 @@ import (
 
 // The room states: open (listed, joinable), starting (asking for a Match:
 // nothing changes it), started (locked, not listed; members fetch their
-// ticket).
+// ticket). A start answers at once (starting); every member, its owner too,
+// reads how it went from the room.
 const (
 	Open     = "open"
 	Starting = "starting"
@@ -58,7 +60,6 @@ type Service struct {
 	config  Config
 	mu      sync.Mutex
 	rooms   map[uint64]*room
-	next    uint64
 	replays *api.Replays
 }
 
@@ -71,12 +72,15 @@ type member struct {
 }
 
 type room struct {
-	id      uint64
-	teamRules    string
-	mapID   string
-	owner   uint64
-	members []*member
-	state   string
+	id        uint64
+	teamRules string
+	mapID     string
+	owner     uint64
+	members   []*member
+	state     string
+	// startError: why the last start found no Match (its code), until the
+	// next start.
+	startError string
 	// started: its Match.
 	matchID   uint64
 	startedAt time.Time
@@ -95,24 +99,40 @@ func New(config Config) (*Service, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	// Room ids start at a random point: a Client polling a room of an earlier
-	// run of this service does not meet another room under the same id.
-	var random [4]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return nil, err
+	return &Service{config: config, rooms: map[uint64]*room{}, replays: api.NewReplays(4096)}, nil
+}
+
+// A room's id is a number of six digits: a player reads it out to another, who
+// types it in the lobby.
+const (
+	firstRoomID = 100_000
+	lastRoomID  = 999_999
+)
+
+// newRoomID picks an id at random among those no room has now. Random, not
+// counted up: a Client still polling a room of an earlier run of this service
+// rarely meets another room under the same id (and is not its member then).
+func newRoomID(random io.Reader, rooms map[uint64]*room) (uint64, error) {
+	for {
+		offset, err := rand.Int(random, big.NewInt(lastRoomID-firstRoomID+1))
+		if err != nil {
+			return 0, err
+		}
+		id := firstRoomID + offset.Uint64()
+		if _, taken := rooms[id]; !taken {
+			return id, nil
+		}
 	}
-	return &Service{config: config, rooms: map[uint64]*room{}, next: uint64(binary.BigEndian.Uint32(random[:])) << 16,
-		replays: api.NewReplays(4096)}, nil
 }
 
 // Summary is a room in the list.
 type Summary struct {
-	ID       uint64 `json:"id"`
-	TeamRules     string `json:"team_rules"`
-	Map      string `json:"map"`
-	Players  int    `json:"players"`
-	Capacity int    `json:"capacity"`
-	State    string `json:"state"`
+	ID        uint64 `json:"id"`
+	TeamRules string `json:"team_rules"`
+	Map       string `json:"map"`
+	Players   int    `json:"players"`
+	Capacity  int    `json:"capacity"`
+	State     string `json:"state"`
 }
 
 type Member struct {
@@ -128,6 +148,8 @@ type Room struct {
 	Owner   uint64          `json:"owner"`
 	Members []Member        `json:"members"`
 	Connect *matches.Ticket `json:"connect,omitempty"`
+	// StartError: why the room's last start found no Match (an error code).
+	StartError string `json:"start_error,omitempty"`
 }
 
 func (s *Service) Handler() http.Handler {
@@ -242,7 +264,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	caller := who.User
 	var request struct {
 		TeamRules string `json:"team_rules"`
-		Map  string `json:"map"`
+		Map       string `json:"map"`
 	}
 	if api.Decode(w, r, api.MaxBody, &request) != nil {
 		api.WriteError(w, http.StatusBadRequest, "invalid_room")
@@ -259,11 +281,16 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep()
+	// Before the caller leaves the room they are in: without an id they stay.
+	id, err := newRoomID(rand.Reader, s.rooms)
+	if err != nil {
+		api.WriteError(w, http.StatusInternalServerError, "key_failed")
+		return
+	}
 	if !s.leaveOpenRooms(w, caller) {
 		return
 	}
-	s.next++
-	created := &room{id: s.next, teamRules: request.TeamRules, mapID: request.Map, owner: caller,
+	created := &room{id: id, teamRules: request.TeamRules, mapID: request.Map, owner: caller,
 		members: []*member{{user: caller, name: who.Name}}, state: Open}
 	s.rooms[created.id] = created
 	api.WriteJSON(w, http.StatusOK, s.view(created, caller))
@@ -354,8 +381,10 @@ func (s *Service) ready(w http.ResponseWriter, r *http.Request) {
 }
 
 // start locks the room and asks for a Match: the owner, every member ready.
-// While it waits for the answer nothing else changes the room (starting);
-// a refused allocation opens it again.
+// It answers at once (starting) and asks in the background; while it waits
+// nothing else changes the room. A Match makes it started (each member's
+// ticket); none opens it again with why (startError). A start of a room
+// starting or started is the same start: the room as it is.
 func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	who, ok := user(w, r)
 	if !ok {
@@ -363,32 +392,24 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := who.User
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.sweep()
 	found, ok := s.found(w, r)
 	if !ok {
-		s.mu.Unlock()
 		return
 	}
-	if found.state == Started {
-		// The start already happened (a retry without the same key).
+	if found.state != Open {
 		api.WriteJSON(w, http.StatusOK, s.view(found, caller))
-		s.mu.Unlock()
-		return
-	}
-	if !s.changeable(w, found) {
-		s.mu.Unlock()
 		return
 	}
 	if found.owner != caller {
 		api.WriteError(w, http.StatusForbidden, "not_owner")
-		s.mu.Unlock()
 		return
 	}
 	request := matches.Request{RoomID: found.id, TeamRules: found.teamRules, Map: found.mapID, Capacity: s.config.Capacity}
 	for _, m := range found.members {
 		if !m.ready {
 			api.WriteError(w, http.StatusConflict, "not_all_ready")
-			s.mu.Unlock()
 			return
 		}
 		request.Players = append(request.Players, matches.Player{UserID: m.user, Name: m.name})
@@ -396,24 +417,30 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	key, err := attemptKey()
 	if err != nil {
 		api.WriteError(w, http.StatusInternalServerError, "key_failed")
-		s.mu.Unlock()
 		return
 	}
 	found.state = Starting
-	s.mu.Unlock()
+	found.startError = ""
+	go s.allocateFor(found, key, request)
+	api.WriteJSON(w, http.StatusOK, s.view(found, caller))
+}
 
-	allocation, err := s.allocate(context.WithoutCancel(r.Context()), key, request)
-
+// allocateFor gets the starting room its Match and settles the room: started
+// with each member's ticket, or open again with why.
+func (s *Service) allocateFor(found *room, key string, request matches.Request) {
+	began := s.config.Now()
+	allocation, err := s.allocate(context.Background(), key, request)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	took := s.config.Now().Sub(began).Milliseconds()
 	if err != nil || len(allocation.Tickets) != len(found.members) {
 		found.state = Open
-		code := "allocation_failed"
+		found.startError = "allocation_failed"
 		var refused *api.Refused
 		if errors.As(err, &refused) && refused.Code != "" {
-			code = refused.Code
+			found.startError = refused.Code
 		}
-		api.WriteError(w, http.StatusServiceUnavailable, code)
+		log.Printf("room start room=%d failed code=%s in %d ms", found.id, found.startError, took)
 		return
 	}
 	found.matchID = allocation.MatchID
@@ -425,7 +452,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	}
 	found.state = Started
 	found.startedAt = s.config.Now()
-	api.WriteJSON(w, http.StatusOK, s.view(found, caller))
+	log.Printf("room start room=%d allocated match=%d in %d ms", found.id, found.matchID, took)
 }
 
 // startAttempts: how many times a start sends its allocation when the matches
@@ -517,7 +544,7 @@ func (s *Service) summary(r *room) Summary {
 }
 
 func (s *Service) view(r *room, caller uint64) Room {
-	view := Room{Summary: s.summary(r), Owner: r.owner, Members: []Member{}}
+	view := Room{Summary: s.summary(r), Owner: r.owner, Members: []Member{}, StartError: r.startError}
 	for _, m := range r.members {
 		view.Members = append(view.Members, Member{UserID: m.user, Name: m.name, Ready: m.ready})
 		if m.user == caller && m.ticket != nil {

@@ -31,26 +31,35 @@ namespace GYO::Engine::Net {
 struct NetWorldOptions final {
     NetRole role = NetRole::Server;
     std::optional<IdRange> idRange;
+    NetJoin join = NetJoin::Automatic;
 };
 
 // One connection, as an entity (P12: a Peer is not a Player; the product maps userId to its own player). A
 // server World has one per accepted client; a client World one for its connection to the server. The network's
 // own state: not decision data, not in the authority registrations or the digest, rebuilt from the connection.
 struct Peer final {
+    // Not in the World summary: a Peer is the network's state, not World state two runs must agree on (its connection
+    // id is random).
+    static constexpr bool kInSummary = false;
     std::uint32_t connectionId = 0;
     std::uint64_t userId = 0;
     // The connection's drop counts by DropReason (D-12), refreshed every frame by SendNet.
     std::array<std::uint64_t, kDropReasonCount> drops{};
 };
-// Hashes nothing: a Peer is the network's state, not World state two runs must agree on (its connection id is
-// random).
-inline void HashValue(Kernel::Hasher&, const Peer&) {}
 static_assert(Kernel::Detail::kStorable<Peer>, "Peer is an ECS component: nothrow movable (W-8)");
 
 // A retained message: a connection was made (peer is its entity).
 struct PeerConnected final {
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
+};
+// A retained message: from now on the server messages this World writes to the Peer are sent to it (the client World
+// of epoch asked for this server World); the ones written before are not sure to be. Once for each server World and
+// client World epoch: again when the client makes another client World in the same server World (revision 2, 2.4).
+struct PeerReady final {
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    std::uint32_t epoch = 0;
 };
 // A retained message: a connection ended or was never made. peer is 0 when no Peer entity was made (a client
 // whose handshake was rejected or timed out).
@@ -64,6 +73,11 @@ inline void HashValue(Kernel::Hasher& h, const PeerConnected& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
 }
+inline void HashValue(Kernel::Hasher& h, const PeerReady& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.userId);
+    HashValue(h, v.epoch);
+}
 inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
@@ -72,9 +86,6 @@ inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
 }
 
 
-// The transport channels of the net Module (both ends): replication's reliable messages and its values.
-inline constexpr std::size_t kReliableChannel = 0;
-inline constexpr std::size_t kValuesChannel = 1;
 
 class NetModule final : public Orchestration::Module {
 public:

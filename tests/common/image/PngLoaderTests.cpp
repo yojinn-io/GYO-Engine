@@ -19,6 +19,7 @@
 #include "engine/asset/AssetSnapshot.hpp"
 #include "engine/asset/AssetStore.hpp"
 #include "engine/image/ImageData.hpp"
+#include "engine/image/Mips.hpp"
 #include "engine/image/PngLoader.hpp"
 
 #include "AssertTestSupport.hpp"
@@ -471,6 +472,57 @@ TEST_CASE("PngLoader settings: the colour space") {
     REQUIRE(linear.has_value());
     CHECK(linear->GetColorSpace() == ColorSpace::Linear);
     CHECK(Pixels(linear->Pixels().begin(), linear->Pixels().end()) == Loaded(bytes));
+}
+
+TEST_CASE("PngLoader settings version 2: mipmaps, normalMap, compress") {
+    const PngLoader loader;
+    const auto parse = [&](const std::string_view json) { return loader.ParseSettings(json); };
+    const auto none = loader.ParseSettings(std::nullopt);
+    REQUIRE(none.has_value());
+    CHECK_FALSE(none->mipmaps);
+    CHECK_FALSE(none->normalMap);
+    CHECK_FALSE(none->compress);
+    const auto all = parse(R"({"colorSpace":"linear","mipmaps":true,"normalMap":true,"compress":true})");
+    REQUIRE(all.has_value());
+    CHECK(all->mipmaps);
+    CHECK(all->normalMap);
+    CHECK(all->compress);
+    CHECK(parse(R"({"mipmaps":false,"compress":false})").has_value());
+    CHECK(parse(R"({"compress":true})")->compress);
+    // A normal map is data (Bevy's NormalMapMustBeLinear): sRGB, said or by default, is refused.
+    for (const std::string_view bad : {R"({"normalMap":true})", R"({"colorSpace":"srgb","normalMap":true})",
+                                       R"({"mipmaps":1})", R"({"normalMap":"yes"})", R"({"compress":null})",
+                                       R"({"mipmaps":true,"anisotropy":4})"}) {
+        CAPTURE(bad);
+        const auto parsed = parse(bad);
+        REQUIRE_FALSE(parsed.has_value());
+        CHECK(parsed.error().code == PngLoaderCode::BadSettings);
+    }
+    CHECK(parse(R"({"colorSpace":"linear","normalMap":false})").has_value());
+
+    const Bytes bytes = File(3, 2, 8, 6, Rgba3x2());
+    SUBCASE("mipmaps: the image with GenerateMips's chain") {
+        const auto loaded = Load(bytes, PngSettings{.mipmaps = true});
+        REQUIRE(loaded.has_value());
+        CHECK(loaded->LevelCount() == 2);
+        CHECK(*loaded == Image::GenerateMips(ImageData(3, 2, ColorSpace::Srgb, Loaded(bytes))));
+    }
+    SUBCASE("mipmaps of a normal map: GenerateMips's normal-map chain") {
+        const auto loaded = Load(bytes, PngSettings{.colorSpace = ColorSpace::Linear, .mipmaps = true, .normalMap = true});
+        REQUIRE(loaded.has_value());
+        CHECK(*loaded == Image::GenerateMips(ImageData(3, 2, ColorSpace::Linear, Loaded(bytes)),
+                                             Image::MipOptions{.normalMap = true}));
+        CHECK_FALSE(*loaded == Image::GenerateMips(ImageData(3, 2, ColorSpace::Linear, Loaded(bytes))));
+    }
+    SUBCASE("compress alone, or a normal map without mipmaps: one level as it is") {
+        for (const PngSettings settings : {PngSettings{.compress = true},
+                                           PngSettings{.colorSpace = ColorSpace::Linear, .normalMap = true}}) {
+            const auto loaded = Load(bytes, settings);
+            REQUIRE(loaded.has_value());
+            CHECK(loaded->LevelCount() == 1);
+            CHECK(Pixels(loaded->Pixels().begin(), loaded->Pixels().end()) == Loaded(bytes));
+        }
+    }
 }
 
 TEST_CASE("PngLoader reads a file from a real encoder (the contract example)") {

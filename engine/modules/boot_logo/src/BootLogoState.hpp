@@ -27,8 +27,8 @@ enum class Phase : std::uint8_t {
 
 class BootLogoState final {
 public:
-    // picture null: turned off.
-    BootLogoState(std::shared_ptr<const Image::ImageData> picture, Render::Color8 background, double seconds,
+    // on false: turned off (nothing drawn, the gate not held). picture null while on: the background alone.
+    BootLogoState(bool on, std::shared_ptr<const Image::ImageData> picture, Render::Color8 background, double seconds,
                   Orchestration::GenerationGate& gate);
 
     // A World that draws has boot_logo: the first time, the logo waits for that World's first frame and holds the gate.
@@ -42,6 +42,7 @@ public:
     [[nodiscard]] Render::Color8 Background() const noexcept { return background_; }
 
 private:
+    bool on_;
     std::shared_ptr<const Image::ImageData> picture_;
     Render::Color8 background_;
     std::int64_t minimum_;

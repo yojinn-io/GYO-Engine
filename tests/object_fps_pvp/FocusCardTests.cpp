@@ -1,0 +1,194 @@
+#include <doctest/doctest.h>
+
+#include "object_fps_pvp/present/FocusCard.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+using namespace object_fps_pvp::present;
+
+std::string Shipped(const std::string& path) {
+    std::ifstream file(std::string(PVP_CONTENT_ROOT) + "/" + path, std::ios::binary);
+    REQUIRE(file);
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+// A lines file of the entries given ({line, text} each).
+std::string LinesText(const std::vector<std::pair<std::string, std::string>>& entries) {
+    std::string text = R"({"version": 1, "lines": [)";
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        text += (i == 0 ? "" : ", ") + std::string(R"({"line": ")") + entries[i].first + R"(", "text": ")" + entries[i].second + R"("})";
+    }
+    return text + "]}";
+}
+
+UiLines Read(const std::string& text) {
+    std::string error;
+    auto lines = ParseUiLines(text, error);
+    REQUIRE_MESSAGE(lines.has_value(), error);
+    return *lines;
+}
+} // namespace
+
+TEST_CASE("UI lines: the shipped file says every line the game knows; a line's placeholders are filled in place") {
+    const UiLines lines = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(LeftOut(lines).empty(), "[pvp-ui-lines-shipped]");
+    CHECK_MESSAGE(Say(lines, UiLine::DoorOpen, {{"key", "E"}}) == std::optional<std::string>{"[E] 開ける"}, "[pvp-ui-lines-say]");
+    CHECK_MESSAGE(Say(lines, UiLine::PickupFull, {}) == std::optional<std::string>{"持ちきれない"}, "[pvp-ui-lines-say] no placeholder");
+    CHECK_MESSAGE(Say(lines, UiLine::DeployTogether, {{"key", "E"}, {"ready", "1"}, {"needed", "2"}}) ==
+                      std::optional<std::string>{"[E] 出発する（1/2 人）"},
+                  "[pvp-ui-lines-say] several, each in its place");
+    // Each id is its line's.
+    CHECK(LineId(UiLine::DoorOpen) == "prompt.door.open");
+    CHECK(LineId(UiLine::ItemRounds) == "item.rounds");
+}
+
+// Why the stash page moved nothing: these lines have nothing to fill (one said to have a placeholder is a program's error).
+TEST_CASE("UI lines: the stash's refusals without a placeholder are said as the file writes them") {
+    const UiLines lines = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoEntry, {}) == std::optional<std::string>{"選んだ物がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoSlot, {}) == std::optional<std::string>{"空いている枠がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashNoRoom, {}) == std::optional<std::string>{"入る場所がありません"}, "[pvp-stash-refusal-lines]");
+    CHECK_MESSAGE(Say(lines, UiLine::StashCarriedStage, {}) == std::optional<std::string>{"ここでは使えません"}, "[pvp-stash-refusal-lines]");
+}
+
+TEST_CASE("UI lines: a line left out does not show and is named; a placeholder twice or at the ends is filled each time") {
+    const UiLines lines = Read(LinesText({{"prompt.pickup", "{key}{key}"}, {"item.count", "{count} {name}"}}));
+    CHECK_MESSAGE(!Say(lines, UiLine::DoorOpen, {{"key", "E"}}).has_value(), "[pvp-ui-lines-left-out] not shown");
+    const auto left = LeftOut(lines);
+    CHECK_MESSAGE(left.size() == kUiLines - 2, "[pvp-ui-lines-left-out] each missing line once");
+    CHECK_MESSAGE(left.front() == "the line prompt.door.open (what it says does not show)", "[pvp-ui-lines-left-out] " << left.front());
+    CHECK_MESSAGE(Say(lines, UiLine::Pickup, {{"key", "F"}}) == std::optional<std::string>{"FF"}, "[pvp-ui-lines-say] twice, at both ends");
+    CHECK_MESSAGE(Say(lines, UiLine::ItemCount, {{"name", "釘"}, {"count", "3"}}) == std::optional<std::string>{"3 釘"}, "[pvp-ui-lines-say] in its order");
+    // An item's label: the count's line, the rounds' line, or the name alone (and the name alone without the line).
+    CHECK_MESSAGE(ItemLabel(lines, "釘", 0, 3) == "3 釘", "[pvp-item-label] a stack");
+    CHECK_MESSAGE(ItemLabel(lines, "AK", 30, 0) == "AK", "[pvp-item-label] without the rounds' line, the name");
+    CHECK_MESSAGE(ItemLabel(lines, "AK", 0, 0) == "AK", "[pvp-item-label] neither");
+    const UiLines shipped = Read(Shipped("ui/lines.json"));
+    CHECK_MESSAGE(ItemLabel(shipped, "AK", 30, 0) == "AK（30）", "[pvp-item-label] rounds");
+    CHECK_MESSAGE(ItemLabel(shipped, "釘", 30, 60) == "釘 ×60", "[pvp-item-label] a stack's count first");
+}
+
+TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "lines": []})", "unsupported version"},
+        {R"({"version": 1, "lines": {}})", "lines is not an array"},
+        {R"({"version": 1})", "lines"},
+        {R"({"version": 1, "lines": ["prompt.pickup"]})", "lines[0]"},
+        {LinesText({{"prompt.unknown", "x"}}), "lines[0]: the line 'prompt.unknown' is not one the game knows"},
+        {LinesText({{"prompt.pickup", "a"}, {"prompt.pickup", "b"}}), "lines[1]: the line 'prompt.pickup' is written twice"},
+        {LinesText({{"prompt.pickup", ""}}), "lines[0].text is 1 to 256 bytes"},
+        {LinesText({{"prompt.pickup", std::string(257, 't')}}), "lines[0].text is 1 to 256 bytes"},
+        {LinesText({{"prompt.pickup.full", "[{key}] 拾えない"}}), "lines[0].text: the line 'prompt.pickup.full' has no placeholder {key}"},
+        {LinesText({{"item.count", "{name} ×{rounds}"}}), "has no placeholder {rounds}"},
+        {LinesText({{"prompt.pickup", "{key"}}), "lines[0].text has a { that opens no placeholder"},
+        {LinesText({{"prompt.pickup", "{{key}"}}), "has a { that opens no placeholder"},
+        {LinesText({{"prompt.pickup", "key}"}}), "lines[0].text has a } that closes no placeholder"},
+        {R"({"version": 1, "lines": [{"line": "prompt.pickup", "text": "x", "color": [1, 1, 1]}]})", "color"},
+    };
+    for (const auto& [text, named] : refused) {
+        CAPTURE(text);
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseUiLines(text, error).has_value(), "[pvp-ui-lines-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-ui-lines-refused] " << error << " names " << named);
+    }
+    std::string error;
+    CHECK_MESSAGE(ParseUiLines(LinesText({{"prompt.pickup", std::string(256, 't')}}), error).has_value(), "[pvp-ui-lines-longest] " << error);
+    CHECK_MESSAGE(ParseUiLines(LinesText({}), error).has_value(), "[pvp-ui-lines-left-out] no line is a file too: " << error);
+}
+
+TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped file names the character's and the backpack's slots") {
+    const UiLines lines = Read(LinesText({{"slot.pocket_1", "所持品 1"}, {"slot.armor_2", "鎧 2"}}));
+    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"所持品 1"}, "[pvp-i4u-slot-line]");
+    CHECK_MESSAGE(SlotLabel(lines, "armor_2") == std::optional<std::string>{"鎧 2"}, "[pvp-i4u-slot-line] a slot the game has no list of");
+    CHECK_MESSAGE(!SlotLabel(lines, "pocket_2").has_value(), "[pvp-i4u-slot-line] not written: none");
+    const std::vector<std::string> slots{"pocket_1", "pocket_2", "armor_2"};
+    CHECK_MESSAGE(LeftOutSlots(lines, slots) == std::vector<std::string>{"the line slot.pocket_2 (the slot's name does not show)"}, "[pvp-i4u-slot-left-out]");
+    const UiLines shipped = Read(Shipped("ui/lines.json"));
+    std::vector<std::string> shippedSlots{"primary",  "secondary", "pocket_1", "pocket_2", "pocket_3",
+                                          "pocket_4", "pocket_5",  "pocket_6", "backpack"};
+    for (int n = 1; n <= 18; ++n) shippedSlots.push_back("pack_" + std::to_string(n));
+    CHECK_MESSAGE(LeftOutSlots(shipped, shippedSlots).empty(), "[pvp-i4u-slot-line] the shipped slots");
+    CHECK(SlotLabel(shipped, "pack_18") == std::optional<std::string>{"バッグ 18"});
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {LinesText({{"slot.", "x"}}), "lines[0]: the line 'slot.' names no slot"},
+        {LinesText({{"slot.Pocket", "x"}}), "lines[0]: the line 'slot.Pocket' names no slot"},
+        {LinesText({{"slot.pocket_1", "{n}"}}), "lines[0].text: the line 'slot.pocket_1' has no placeholder {n}"},
+        {LinesText({{"slot.pocket_1", "a"}, {"slot.pocket_1", "b"}}), "lines[1]: the line 'slot.pocket_1' is written twice"},
+        {LinesText({{"slot.pocket_1", ""}}), "lines[0].text is 1 to 256 bytes"},
+    };
+    for (const auto& [text, named] : refused) {
+        CAPTURE(text);
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseUiLines(text, error).has_value(), "[pvp-i4u-slot-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4u-slot-refused] " << error << " names " << named);
+    }
+}
+
+TEST_CASE("UI lines: an item's name is its definition's text, or its id when no item has it") {
+    object_fps_pvp::sim::ItemDefinition nail;
+    nail.id = "nail_ammo";
+    nail.name = {"item.nail_ammo.name", "釘"};
+    CHECK_MESSAGE(ItemName({nail}, "nail_ammo") == "釘", "[pvp-item-name-shown]");
+    CHECK_MESSAGE(ItemName({nail}, "old_item") == "old_item", "[pvp-item-name-shown] an id no item has (an old save's)");
+}
+
+TEST_CASE("Focus card settings: the shipped file; without one, no card; each thing it may not say is refused") {
+    std::string error;
+    const auto shipped = ParseFocusCardSettings(Shipped("ui/focus_card.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    REQUIRE(shipped->layout.has_value());
+    const FocusCardSettings::Layout& layout = *shipped->layout;
+    CHECK_MESSAGE(layout.belowCrosshairPixels == 60.0F, "[pvp-focus-card-read]");
+    CHECK_MESSAGE(layout.lineGapPixels == 4.0F, "[pvp-focus-card-read]");
+    CHECK_MESSAGE(layout.maxWidthPixels == 480.0F, "[pvp-focus-card-read]");
+    CHECK_MESSAGE(layout.action.textPixels == 28.0F, "[pvp-focus-card-read]");
+    CHECK_MESSAGE(layout.info.textPixels == 22.0F, "[pvp-focus-card-read]");
+    CHECK_MESSAGE(layout.info.color[0] == doctest::Approx(0.85F), "[pvp-focus-card-read]");
+    CHECK_MESSAGE((layout.hold.radiusPixels == 28.0F && layout.hold.thicknessPixels == 6.0F && layout.hold.restAlpha == 0.3F && layout.hold.color[2] == 1.0F),
+                  "[pvp-focus-card-read] the hold's ring");
+    CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-focus-card-left-out] read: nothing left out");
+    CHECK_MESSAGE(LeftOut(FocusCardSettings{}) == std::vector<std::string>{"the card (no focus card shows)"}, "[pvp-focus-card-left-out]");
+    const auto settings = [](const std::string& replaced, const std::string& with) {
+        std::string text = R"({"version": 2, "below_crosshair_pixels": 60, "line_gap_pixels": 4, "max_width_pixels": 480, )"
+                           R"("action": {"text_pixels": 28, "color": [1, 1, 1]}, "info": {"text_pixels": 22, "color": [0.85, 0.85, 0.85]}, )"
+                           R"("hold": {"radius_pixels": 28, "thickness_pixels": 6, "rest_alpha": 0.3, "color": [0.9, 0.9, 0.9]}})";
+        const auto at = text.find(replaced);
+        REQUIRE(at != std::string::npos);
+        return text.replace(at, replaced.size(), with);
+    };
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {settings(R"("version": 2)", R"("version": 1)"), "unsupported version"},
+        {settings(R"("line_gap_pixels": 4, )", ""), "line_gap_pixels"},
+        {settings(R"("below_crosshair_pixels": 60)", R"("below_crosshair_pixels": -1)"), "below_crosshair_pixels is not negative"},
+        {settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": -1)"), "line_gap_pixels is not negative"},
+        {settings(R"("max_width_pixels": 480)", R"("max_width_pixels": 0)"), "max_width_pixels is not a finite positive number"},
+        {settings(R"("text_pixels": 28)", R"("text_pixels": 0)"), "action.text_pixels is not a finite positive number"},
+        {settings(R"("color": [1, 1, 1])", R"("color": [1, 1])"), "action.color is three components"},
+        {settings(R"("color": [1, 1, 1])", R"("color": [1, 1.5, 1])"), "action.color's components are in [0, 1]"},
+        {settings(R"("color": [0.85, 0.85, 0.85])", R"("color": [-0.1, 0.85, 0.85])"), "info.color's components are in [0, 1]"},
+        {settings(R"("text_pixels": 22, )", R"("text_pixels": 22, "font": "a", )"), "font"},
+        {settings(R"("version": 2, )", R"("version": 2, "width": 3, )"), "width"},
+        {settings(R"("radius_pixels": 28)", R"("radius_pixels": 0)"), "hold.radius_pixels is not a finite positive number"},
+        {settings(R"("thickness_pixels": 6)", R"("thickness_pixels": 0)"), "hold.thickness_pixels is not a finite positive number"},
+        {settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1.5)"), "hold.rest_alpha is at most 1"},
+        {settings(R"("color": [0.9, 0.9, 0.9])", R"("color": [0.9, 0.9])"), "hold.color is three components"},
+    };
+    for (const auto& [text, named] : refused) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseFocusCardSettings(text, error).has_value(), "[pvp-focus-card-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-focus-card-refused] " << error << " names " << named);
+    }
+    const auto zero = ParseFocusCardSettings(settings(R"("line_gap_pixels": 4)", R"("line_gap_pixels": 0)"), error);
+    CHECK_MESSAGE(zero.has_value(), "[pvp-focus-card-read] no gap: " << error);
+    const auto solid = ParseFocusCardSettings(settings(R"("rest_alpha": 0.3)", R"("rest_alpha": 1)"), error);
+    CHECK_MESSAGE(solid.has_value(), "[pvp-focus-card-read] the whole ring as strong: " << error);
+}

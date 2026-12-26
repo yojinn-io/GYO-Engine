@@ -34,6 +34,8 @@
 #include "TestMaterials.hpp"
 #include "TestShaders.hpp"
 #include "TonemappingReference.hpp"
+#include "ColorGradingReference.hpp"
+#include "engine/render/Lights.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -170,9 +172,7 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
 R::ExtractedMaterial Standard(const R::StandardMaterial& material, const std::array<R::TextureId, 4>& textures = {}) {
     const R::Material3d made = R::StandardMaterialOf(material);
     R::ExtractedMaterial out;
-    const auto& names = std::get<R::MaterialShader>(made.shader);
-    out.encoded = TestShaderNames().Named(names.encoded);
-    out.linear = TestShaderNames().Named(names.linear);
+    out.shaders = *R::ShaderIdsOf(made.shader, nullptr, TestShaderNames());
     out.parameters = std::get<std::vector<std::uint8_t>>(made.parameters);
     out.textures.assign(textures.begin(), textures.begin() + static_cast<std::ptrdiff_t>(made.textures.size()));
     return out;
@@ -221,15 +221,26 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
     struct Expected {
         std::string_view name;
         std::uint32_t textures;
+        std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
-    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, 2},
-                              Expected{"standard_unlit.frag", 1, 0}, Expected{"standard_unlit_linear.frag", 1, 0}}) {
+    // Lit: its four textures and the view's shadows, point shadows, environment cubes and ambient occlusion, the view
+    // textures it reads (C declaration 1.2 point 1; the user's Q3 C; C2 3.3 point 7; C3 4.3 point 4; C4 5.3), the lights' two buffers.
+    // Unlit: its base colour texture, the view's (directional) shadows and the view's buffer alone, for the camera's fog and its
+    // shadowed inscattering (D declaration 1.3 point 3, Q-D1-1 A; 6.3, Q-RC-D1-2-1 A; the view's buffer without the point lights, Q-B4-4).
+    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewPointShadowsTexture) |
+                                   Abi::ViewTextureBit(Abi::kViewEnvironmentDiffuseTexture) |
+                                   Abi::ViewTextureBit(Abi::kViewEnvironmentSpecularTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
+    constexpr std::uint32_t kUnlit = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
+    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, kLit, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, kLit, 2},
+                              Expected{"standard_unlit.frag", 1, kUnlit, 1}, Expected{"standard_unlit_linear.frag", 1, kUnlit, 1}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gl-abi-carried] " << e.name);
-        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == e.textures && shader->resources.uniformBuffers == 1 &&
+        const std::uint32_t textures = e.textures;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
+                       shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures, its parameters, the lights when lit, no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows, with its point shadows, environment and occlusion when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),
@@ -250,7 +261,7 @@ TEST_CASE("sdl_gpu lighting: a directional; a point; a spot and an ambient light
     std::vector<Light> lights;
     {
         R::ViewLighting l;
-        l.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.3F, 0.5F, -0.8F}), {1.2F, 1.0F, 0.8F}});
+        l.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.3F, 0.5F, -0.8F}), {1.2F, 1.0F, 0.8F}, std::nullopt});
         l.ambient = {0.02F, 0.02F, 0.02F};
         lights.push_back({"[gl-directional]", l});
     }
@@ -348,7 +359,7 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
         R::RenderCommands commands;
         commands.passes.push_back(Clear(std::nullopt));
         R::Pass3D pass = Scene();
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}, std::nullopt});
         pass.materials = {Standard(material, {R::TextureId{}, R::TextureId{}, R::TextureId{}, tilted})};
         Quad(pass, 0, 0, 8, 8, 0, {}, kWhite, {0, 0, -1}, tangent);
         commands.passes.push_back(std::move(pass));
@@ -367,7 +378,7 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
     const P::D3 tiltedUp = P::Normalize(P::D3{1, 0, 0} * Nt.x + P::D3{0, 1, 0} * Nt.y + P::D3{0, 0, -1} * Nt.z);
     R::ViewLighting view;
     view.cameraPosition = kCamera;
-    view.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}});
+    view.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}, std::nullopt});
     Shading shading{};
     shading.material = mapped;
     CHECK_MESSAGE(Matches(fromAbove, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return Lit(shading, view, PixelPoint(x, row), tiltedUp); }),
@@ -381,13 +392,40 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
                   "[gl-normal-map-no-tangent] no tangent: the vertex normal");
 }
 
+TEST_CASE("sdl_gpu lighting: a BC5 normal map (x and y alone) lights as the same map in RGBA8: z is made again from x and y") {
+    // render-pipeline F declaration 1.3 point 9, F1-T9.
+    LightingCase c;
+    const R::TextureId rgba8 = c.Pixel(R::Color8{128, 218, 218, 255});
+    // One 4 x 4 BC5 block of (128, 218): two BC4 halves, each its first value and every index 0. Sampled, its blue is 0.
+    std::vector<std::uint8_t> block(16, 0);
+    block[0] = 128;
+    block[8] = 218;
+    const R::TextureId bc5 = c.live.emplace_back(c.textures.Create(R::TextureDesc{4, 4, R::TextureFilter::Nearest, R::TextureFormat::Bc5RgUnorm}, block));
+    const M::Vec3 above = M::Normalize(M::Vec3{0.0F, 0.8F, -0.6F});
+    const auto frame = [&](const R::TextureId map) {
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(std::nullopt));
+        R::Pass3D pass = Scene();
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}, std::nullopt});
+        pass.materials = {Standard(WithNormalMap(R::StandardMaterial{}), {R::TextureId{}, R::TextureId{}, R::TextureId{}, map})};
+        Quad(pass, 0, 0, 8, 8, 0);
+        commands.passes.push_back(std::move(pass));
+        return c.Frame(commands);
+    };
+    const Picture fromRgba8 = frame(rgba8);
+    const Picture fromBc5 = frame(bc5);
+    REQUIRE_MESSAGE((fromBc5.tally.refusedAsks == 0 && fromBc5.tally.skippedDraws == 0), fromBc5.tally.lastRefusal);
+    CHECK_MESSAGE(Matches(fromBc5, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return fromRgba8.At(x, row); }),
+                  "[gl-normal-map-bc5] the BC5 map lights as the RGBA8 one");
+}
+
 TEST_CASE("sdl_gpu lighting: a scale not the same on every axis turns normals by the inverse-transpose") {
     LightingCase c;
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
     const M::Vec3 towardLight{0.0F, 1.0F, 0.0F};
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}, std::nullopt});
     pass.materials = {Standard(R::StandardMaterial{})};
     // A normal leaning up, the quad stretched twice up: its normal leans less (0, 0.5, -1), not more (0, 2, -1).
     const M::Vec3 leaning{0.0F, 0.70710678F, -0.70710678F};
@@ -416,7 +454,7 @@ TEST_CASE("sdl_gpu lighting: the ORM picture's red; green and blue are the occlu
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.3F, -0.9F}), {1.5F, 1.5F, 1.5F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.3F, -0.9F}), {1.5F, 1.5F, 1.5F}, std::nullopt});
     pass.lighting.ambient = {0.4F, 0.4F, 0.4F};
     for (std::uint32_t i = 0; i < 4; ++i) {
         pass.materials.push_back(Standard(material, {R::TextureId{}, R::TextureId{}, c.Pixel(orms[i]), R::TextureId{}}));
@@ -449,7 +487,7 @@ TEST_CASE("sdl_gpu lighting: the exposure scales the lit light; not the unlit ma
         commands.passes.push_back(Clear(std::nullopt));
         R::Pass3D pass = Scene();
         pass.lighting.exposure = exposure;
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {0.8F, 0.8F, 0.8F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {0.8F, 0.8F, 0.8F}, std::nullopt});
         pass.materials = {Standard(lit), UnlitOf(R::TextureId{})};
         Quad(pass, 0, 0, 4, 8, 0);
         Quad(pass, 4, 0, 8, 8, 1, {}, R::Color8{200, 100, 50, 255});
@@ -487,7 +525,7 @@ TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as 
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {5.0F, 5.0F, 5.0F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {5.0F, 5.0F, 5.0F}, std::nullopt});
     pass.lighting.exposure = 0.1F;
     pass.materials = {Standard(unlit, {grey})};
     Quad(pass, 0, 0, 8, 8, 0, {}, instance);
@@ -504,12 +542,13 @@ TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as 
 TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once") {
     LightingCase c;
     const R::TextureId picture = c.HdrPicture();
+    const R::TextureId mapped = c.HdrPicture();
     R::StandardMaterial bright;
     bright.baseColor = {0.9F, 0.7F, 0.5F, 1.0F};
     const auto scene = [&](const std::optional<R::TextureId> target) {
         R::Pass3D pass = Scene(target);
         pass.lighting.tonemapping = GYO_TONEMAP_REINHARD;
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {6.0F, 6.0F, 6.0F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {6.0F, 6.0F, 6.0F}, std::nullopt});
         pass.lighting.ambient = {0.1F, 0.1F, 0.1F};
         pass.materials = {Standard(bright)};
         Quad(pass, 0, 0, 8, 8, 0);
@@ -527,8 +566,7 @@ TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the c
     R::RenderCommands hdr;
     hdr.passes.push_back(Clear(picture));
     hdr.passes.push_back(scene(picture));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::Reinhard,
-                                            R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, mapped, R::Tonemapping::Method::Reinhard, R::ViewColorGrading{});
     const Picture throughPass = c.Frame(hdr);
     REQUIRE_MESSAGE(throughPass.tally.skippedDraws == 0, throughPass.tally.lastRefusal);
     CHECK_MESSAGE(Matches(throughPass, 0, 0, 8, 8,
@@ -549,7 +587,7 @@ TEST_CASE("sdl_gpu lighting: the base colour and emissive pictures and the insta
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.4F, -0.9F}), {1.5F, 1.5F, 1.5F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.4F, -0.9F}), {1.5F, 1.5F, 1.5F}, std::nullopt});
     pass.lighting.ambient = {0.05F, 0.05F, 0.05F};
     pass.materials = {Standard(material, {base, glow, R::TextureId{}, R::TextureId{}})};
     // Left: the front. Middle: the same seen from its back (wound the other way, its normal away from the camera).
@@ -573,6 +611,36 @@ TEST_CASE("sdl_gpu lighting: the base colour and emissive pictures and the insta
     CHECK_MESSAGE(Matches(p, 0, 0, 3, 8, front), "[gl-textures-instance] the pictures decoded and the instance colour decoded, as the reference's");
     CHECK_MESSAGE(Matches(p, 3, 0, 6, 8, front), "[gl-double-sided] both faces lit: the back face lit as the front");
     CHECK_MESSAGE(Matches(p, 6, 0, 8, 8, front), "[gl-no-normal] no normals: the triangle's own, facing the camera");
+}
+
+
+TEST_CASE("sdl_gpu lighting: on a target of bytes the shader grades with the camera's ColorGrading before and after its curve, as the pass") {
+    namespace CG = GYO::Test::ColorGrading;
+    LightingCase c;
+    // Only emissive light (no light, no ambient, weight 0): the surface's light is its emissive colour.
+    R::StandardMaterial glow;
+    glow.baseColor = {0.0F, 0.0F, 0.0F, 1.0F};
+    glow.emissive = {0.6F, 0.3F, 0.1F};
+    R::ColorGrading g{};
+    g.global.exposure = 0.5F;
+    g.global.temperature = -0.05F;
+    g.midtones.saturation = 1.5F;
+    g.global.postSaturation = 0.8F;
+    for (const auto method : {R::Tonemapping::Method::Reinhard, R::Tonemapping::Method::Linear, R::Tonemapping::Method::None}) {
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(std::nullopt));
+        R::Pass3D pass = Scene();
+        pass.lighting.tonemapping = static_cast<std::uint8_t>(method);
+        pass.lighting.grading = R::ViewColorGradingOf(g);
+        pass.materials = {Standard(glow)};
+        Quad(pass, 0, 0, 8, 8, 0);
+        commands.passes.push_back(std::move(pass));
+        const Picture p = c.Frame(commands);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+        const R::Color8 expected = CG::GradeToBytes(method, {0.6, 0.3, 0.1}, g);
+        CHECK_MESSAGE(Matches(p, 0, 0, 8, 8, [&](std::uint32_t, std::uint32_t) { return expected; }),
+                      "[gl-grading-in-shader] method " << static_cast<int>(method) << ": graded, curved, graded, encoded (None: not graded)");
+    }
 }
 
 } // namespace GYO::Plugins::SDLGPU

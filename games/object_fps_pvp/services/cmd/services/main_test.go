@@ -21,7 +21,7 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(maps) == 0 || maps[0] != "pvp_training_v1" {
+	if len(maps) == 0 || maps[0] != "safehouse_team" {
 		t.Fatalf("the shipped expeditions are %v", maps)
 	}
 	// --team-rules wins over the content; without either, any team rule.
@@ -30,6 +30,14 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	}
 	if none, _ := teamRulesOf("", ""); none != nil {
 		t.Fatalf("no --team-rules and no --content gives %v, want none (any)", none)
+	}
+}
+
+// The save service is gone (save-loadout declaration 6.7): "saves" is no service.
+func TestThereIsNoSaveService(t *testing.T) {
+	err := run("saves", nil)
+	if err == nil || err.Error() != `unknown service "saves"` {
+		t.Fatalf("services saves gives %v, want unknown service", err)
 	}
 }
 

@@ -155,7 +155,7 @@ window-1 與 tool-chunked 的 dev_log；主 checkout `build/evidence/tool-v8-vox
 - **`.vox` 匯入**（原 TODO #5，併入 #9 第 2 項）：
   - `.vox` → 一個記憶體中的 prefab，參數是比例（每個 vox 體素是 k×k×k 格，k 是正整數；參照門高 2 m＝4 格）。不支援縮小（那是重採樣）。
   - 調色盤：每個用到的 vox 顏色變成一種 cube 方塊，名字由索引產生（例如 `vox_017`），之後照一般貼上對應。
-  - 現有的 `vox_to_grid.py`（主 checkout 證據夾）是手動階段的腳本；升成工具命令符合 AGENTS §5 的「手動 → Script → Tool」，且壓力已出現（已用兩次）。
+  - 現有的 `vox_to_grid.py`（主 checkout 證據夾）是手動階段的腳本；升成工具命令符合 舊 AGENTS §5 的「手動 → Script → Tool」，且壓力已出現（已用兩次）。
 - **貼放是「蓋章」，不是「實例」**：貼上後的格子就是地圖的格子，和 prefab 檔沒有連結；改 prefab 檔不會更新已貼的位置。
   - 理由：若要保留連結，地圖就得在烘焙時讀 prefab 檔或另存「放置表」，那是場景（放置）的職責；依 `v8-arch-map-scene-split`，這個編輯器只編幾何。
   - 若之後場景編輯器想「放置 voxel prefab 的實例」，格子就有了第二個讀者，觸發 RC 1（格子要搬進 Engine）。本頁不做，列在 §5。
@@ -389,10 +389,10 @@ TODO #9 的第 3 項：地面、水面、整片牆。
 | 2 形狀需要 box 以外的幾何 | 不會 | — |
 | 3 （已處理） | — | — |
 | 4 每加功能都要重驗 Engine 規則 | 不會 | 新功能不重做 Engine 的檢查 |
-| 5 單區塊重烘超過 16 ms，或一次變更要重烘超過它的區塊與鄰區塊 | 要量 | 大面積填充重烘很多區塊，但都是「它的區塊」，不觸發；單區塊時間由 `ve-scale-measure` 確認。調色盤變更本來就整張重烘（architecture.md 已寫明），大地圖上的 35 s（推算）是**另一個壓力**：不在 RC 5 的字句內，但屬 AGENTS §2「執行時的性能超過預算」，量到時報告 |
+| 5 單區塊重烘超過 16 ms，或一次變更要重烘超過它的區塊與鄰區塊 | 要量 | 大面積填充重烘很多區塊，但都是「它的區塊」，不觸發；單區塊時間由 `ve-scale-measure` 確認。調色盤變更本來就整張重烘（architecture.md 已寫明），大地圖上的 35 s（推算）是**另一個壓力**：不在 RC 5 的字句內，但屬 舊 AGENTS §2「執行時的性能超過預算」，量到時報告 |
 | 6 greedy 留下可見的裂縫 | 不相關 | — |
 
-**新的壓力（AGENTS §2，「Architecture の反復を計画する条件」）**：§1 的格子檔上限與記憶體，若 `ve-scale-measure` 量到 #9 的地圖放不進，就是「Feature 無法在不破壞 Contract 的前提下實現」。屆時照 §2 的順序：先看 Contract 的變更（提高上限，§2.6 (i)）夠不夠，不夠才改 Architecture（分檔）。
+**新的壓力（舊 AGENTS §2，「Architecture の反復を計画する条件」）**：§1 的格子檔上限與記憶體，若 `ve-scale-measure` 量到 #9 的地圖放不進，就是「Feature 無法在不破壞 Contract 的前提下實現」。屆時照 §2 的順序：先看 Contract 的變更（提高上限，§2.6 (i)）夠不夠，不夠才改 Architecture（分檔）。
 
 ### 5.4 Architecture Delta 的草稿
 

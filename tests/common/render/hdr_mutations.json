@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of HDR and tonemapping (render-pipeline declaration section 16 and its revision 16.8, v8-arch-gyo2-render-a4; 判定 H1 to H6; render RD-4, RD-11, RD-13 to RD-15). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gh- mutants need a GPU (label gpu, Lavapipe); the shader ones (Tonemapping.hlsli, Color.hlsli, LinearColour.hlsli, tonemapping.frag.hlsl) rebuild the embedded shaders. Retired with revision 16.8: the CPU curves' mutants (tm-reinhard-formula, tm-luminance-weights, tm-aces-fit, tm-boring-curve, tm-pbr-toe, tm-negative-kept, tm-luminance-black: the CPU curves are now the tests' own reference, TonemappingReference.hpp, checked against Bevy's values; the Engine's curves are the shader's, guarded by the gh- ones), the sRGB functions' (tm-encode-*, tm-decode-toe: render uses Math's DecodeSrgb / EncodeSrgb, guarded by math's tests), Exposure's (tm-exposure-*, re-hdr-exposure-ignored: Exposure moved to B4), tm-bytes-alpha (the tests' reference), gh-method-values (one list of values for both sides now, TonemappingMethods.h: a wrong value is the same on both sides), tm-sync-per-camera and re-hdr's per-target picture (a picture per camera now). Not added (with the reason): the shader's negative channels taken as 0 and its black guard (no GPU stimulus is negative or black under that curve); the tonemapping pass's alpha (every stimulus has alpha 1); a picture put in retained (no code names a picture there: camera_render retains targets of source cameras only); the backend's texture flag (GPUTexture::linear) apart from gh-linear-flag-not-pushed (2D) and gh-3d-linear-flag-not-set (3D; the same wrong flag reaches the shader).",
+  "description": "Declared mutants of HDR and tonemapping (render-pipeline declaration section 16 and its revision 16.8, v8-arch-gyo2-render-a4; 判定 H1 to H6; render RD-4, RD-11, RD-13 to RD-15). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gh- mutants need a GPU (label gpu, Lavapipe); the shader ones (Tonemapping.hlsli, Color.hlsli, LinearColour.hlsli, tonemapping.frag.hlsl) rebuild the embedded shaders. Retired with revision 16.8: the CPU curves' mutants (tm-reinhard-formula, tm-luminance-weights, tm-aces-fit, tm-boring-curve, tm-pbr-toe, tm-negative-kept, tm-luminance-black: the CPU curves are now the tests' own reference, TonemappingReference.hpp, checked against Bevy's values; the Engine's curves are the shader's, guarded by the gh- ones), the sRGB functions' (tm-encode-*, tm-decode-toe: render uses Math's DecodeSrgb / EncodeSrgb, guarded by math's tests), Exposure's (tm-exposure-*, re-hdr-exposure-ignored: Exposure moved to B4), tm-bytes-alpha (the tests' reference), gh-method-values (one list of values for both sides now, TonemappingMethods.h: a wrong value is the same on both sides), tm-sync-per-camera and re-hdr's per-target picture (a picture per camera now). Not added (with the reason): the shader's negative channels taken as 0 and its black guard (no GPU stimulus is negative or black under that curve); the tonemapping pass's alpha (every stimulus has alpha 1); a picture put in retained (no code names a picture there: camera_render retains targets of source cameras only); the backend's texture flag (GPUTexture::linear) apart from gh-linear-flag-not-pushed (2D) and gh-3d-linear-flag-not-set (3D; the same wrong flag reaches the shader). Rewritten with D2 (v8-arch-gyo2-render-d2, render-pipeline D declaration 2.4): HdrTargets became CameraPictures, so the tm-sync-, cp-hdr- and re-hdr- finds follow the new code with their meaning kept; tm-sync-filter now guards the picture's Linear filter (Nearest before D2); cp-hdr-no-tonemapping now replaces the tonemapping by another output pass (expect cp-hdr-tonemap-pass).",
   "mutants": [
     {
       "id": "tm-default-method",
@@ -25,8 +25,8 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;",
-      "replace": "return ColourSpace::Encoded;",
+      "find": "    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n    case RenderTargetFormat::Rgba16Float:\n",
+      "replace": "    case RenderTargetFormat::Rgba16Float:\n    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",
       "expect": "\\[tm\\-colour\\-space\\]"
@@ -39,8 +39,8 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "SampledAsLinear(const TextureFormat format) noexcept { return format == TextureFormat::Rgba8UnormSrgb; }",
-      "replace": "SampledAsLinear(const TextureFormat format) noexcept { return false; }",
+      "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Rgba16Float;",
+      "replace": "    return false;",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",
       "expect": "\\[tm\\-sampled\\-linear\\]"
@@ -53,8 +53,8 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
-      "find": "TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}}",
-      "replace": "TonemappingParameters{{0.0F, static_cast<float>(method), 0.0F, 0.0F}}",
+      "find": "TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}",
+      "replace": "TonemappingParameters{{0.0F, static_cast<float>(method), 0.0F, 0.0F}",
       "target": "gyo_render_tests",
       "cases": "render: what a tonemapping pass*",
       "expect": "\\[tm\\-pass\\-method\\]"
@@ -95,8 +95,8 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "        if (p.camera == camera) return p.picture;",
-      "replace": "        return p.picture;",
+      "find": "        if (p.need.camera == camera) return &p;",
+      "replace": "        return &p;",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
       "expect": "\\[tm\\-sync\\-picture\\-per\\-camera\\]"
@@ -109,7 +109,7 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "        if (std::any_of(depths.begin(), depths.end(), [&](const HdrTargets::Depth& d) { return d.output == camera.output; })) continue;\n",
+      "find": "        if (std::any_of(depths.begin(), depths.end(), drawsWith)) return;\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
@@ -138,22 +138,22 @@
         "render RD-11"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "make(camera.output, RenderTargetFormat::Rgba16Float)",
-      "replace": "make(camera.output, RenderTargetFormat::Rgba8Unorm)",
+      "find": "need.hdr ? RenderTargetFormat::Rgba16Float : RenderTargetFormat::Rgba8Unorm",
+      "replace": "RenderTargetFormat::Rgba8Unorm",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
       "expect": "\\[tm\\-sync\\-format\\]"
     },
     {
       "id": "tm-sync-filter",
-      "what": "H1: the picture read between its texels (linear)",
+      "what": "H1 (D2 revised, render-pipeline D declaration 2.3 point 2 and 0.4): the picture read at its nearest texel, not linearly between its texels",
       "guards": [
         "render-pipeline-declaration 判定 H1",
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "desc.filter = TextureFilter::Nearest;",
-      "replace": "desc.filter = TextureFilter::Linear;",
+      "find": "desc.filter = TextureFilter::Linear;",
+      "replace": "desc.filter = TextureFilter::Nearest;",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
       "expect": "\\[tm\\-sync\\-format\\]"
@@ -166,7 +166,7 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "        if (kept != targets.pictures.end()) {",
+      "find": "        if (same != pictures.pictures.end()) {",
       "replace": "        if (false) {",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
@@ -180,8 +180,8 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "return p.camera == camera.camera && p.output == camera.output;",
-      "replace": "return p.camera == camera.camera;",
+      "find": "[&](const CameraPictures::Picture& p) { return p.need == need; });",
+      "replace": "[&](const CameraPictures::Picture& p) { return p.need.camera == need.camera; });",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
       "expect": "\\[tm\\-sync\\-moved\\]"
@@ -195,7 +195,7 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    for (const HdrTargets::Picture& gone : targets.pictures) textures.Release(gone.picture);\n",
+      "find": "        textures.Release(gone.picture.colour);\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*,render_extract: a Hdr camera on a render target*",
@@ -209,7 +209,7 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    for (const HdrTargets::Depth& gone : targets.depths) textures.Release(gone.depth);\n",
+      "find": "    for (const CameraPictures::Depth& gone : pictures.depths) textures.Release(gone.depth);\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
@@ -223,8 +223,8 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "return camera.hdr && phase <= CameraPhase::PostProcess ? camera.hdr : camera.target;",
-      "replace": "return camera.target;",
+      "find": "    if (!camera.picture) return camera.target;\n    switch (SurfaceOf(phase)) {",
+      "replace": "    return camera.target;\n    switch (SurfaceOf(phase)) {",
       "target": "gyo_render_tests",
       "cases": "pipeline3d: a Hdr camera's 3D pass*",
       "expect": "\\[p3\\-hdr\\-scene\\-target\\]"
@@ -237,9 +237,9 @@
         "render RD-14",
         "render-pipeline-declaration RP-4"
       ],
-      "file": "engine/modules/render/src/Compose.cpp",
-      "find": "camera.hdr && phase <= CameraPhase::PostProcess ?",
-      "replace": "camera.hdr && phase <= CameraPhase::Overlay ?",
+      "file": "engine/modules/render/include/engine/render/Compose.hpp",
+      "find": "    case CameraPhase::Overlay: return PhaseSurface::Target;",
+      "replace": "    case CameraPhase::Overlay: return PhaseSurface::Picture;",
       "target": "gyo_render_tests",
       "cases": "pipeline3d: a Hdr camera's 3D pass*",
       "expect": "\\[p3\\-phase\\-target\\-hdr\\]"
@@ -267,8 +267,8 @@
         "render-pipeline-declaration RP-3"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "        if (camera.hdr) out.passes.push_back(ClearOnly(",
-      "replace": "        if (false) out.passes.push_back(ClearOnly(",
+      "find": "        if (camera.picture) {\n            out.passes.push_back(ClearOnly(",
+      "replace": "        if (false) {\n            out.passes.push_back(ClearOnly(",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-all\\]"
@@ -309,7 +309,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "        } else if (camera.clear && !camera.hdr) {",
+      "find": "        } else if (camera.clear && !camera.picture) {",
       "replace": "        } else if (camera.clear) {",
       "target": "gyo_render_tests",
       "cases": "compose: a later Hdr camera*",
@@ -337,7 +337,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "first ? BlendMode::Opaque : BlendMode::Alpha",
+      "find": "first ? BlendMode::Opaque : BlendMode::Premultiplied",
       "replace": "BlendMode::Opaque",
       "target": "gyo_render_tests",
       "cases": "compose: a later Hdr camera*",
@@ -351,40 +351,40 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "first ? BlendMode::Opaque : BlendMode::Alpha",
-      "replace": "BlendMode::Alpha",
+      "find": "first ? BlendMode::Opaque : BlendMode::Premultiplied",
+      "replace": "BlendMode::Premultiplied",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-first\\-replaces\\]"
     },
     {
       "id": "cp-hdr-no-tonemapping",
-      "what": "H2: no tonemapping pass",
+      "what": "H2: a Hdr camera without its tonemapping pass (its light put on its target by the output pass alone)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "        if (camera.hdr) {\n            out.passes.push_back(TonemappingPass(",
-      "replace": "        if (false) {\n            out.passes.push_back(TonemappingPass(",
+      "find": "if (!camera.hdr || camera.tonemapping == Tonemapping::Method::None) return std::nullopt;",
+      "replace": "if (true) return std::nullopt;",
       "target": "gyo_render_tests",
-      "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-all\\]"
+      "cases": "compose: post-processing writes*",
+      "expect": "\\[pp\\-write\\-tonemapping\\]"
     },
     {
       "id": "cp-hdr-tonemapping-after-overlay",
-      "what": "H2: the Overlay before the tonemapping (the UI tonemapped over)",
+      "what": "H2: the Overlay before the output pass (the UI put through the picture)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14",
         "render-pipeline-declaration RP-4"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "        Append(phases.Through(CameraPhase::PostProcess), out);",
-      "replace": "        Append(phases.Through(CameraPhase::Overlay), out);",
+      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            Append(phases[phase], out);\n",
+      "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-placed\\]"
+      "expect": "\\[cp\\-hdr\\-output\\-placed\\]"
     },
     {
       "id": "cp-hdr-tonemapping-curve",
@@ -394,25 +394,25 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "PixelsOf(camera.computed.viewport), camera.tonemapping,",
-      "replace": "PixelsOf(camera.computed.viewport), Tonemapping::Method::None,",
+      "find": "write->destination, std::nullopt, camera.tonemapping, camera.grading, BlendMode::Opaque);",
+      "replace": "write->destination, std::nullopt, Tonemapping::Method::None, camera.grading, BlendMode::Opaque);",
       "target": "gyo_render_tests",
-      "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
+      "cases": "compose: post-processing writes*",
+      "expect": "\\[pp\\-write\\-tonemapping\\-curve\\]"
     },
     {
       "id": "cp-hdr-tonemapping-whole",
-      "what": "H2: the tonemapping pass over the whole target, not the camera's viewport",
+      "what": "H2: the output pass over the whole target, not the camera's viewport (D3 revision 1: the tonemapping writes the whole picture, the output pass the viewport)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(shaders, *camera.hdr, camera.target, PixelsOf(camera.computed.viewport),",
-      "replace": "TonemappingPass(shaders, *camera.hdr, camera.target, std::nullopt,",
+      "find": "space, camera.target, PixelsOf(camera.computed.viewport), blend));",
+      "replace": "space, camera.target, std::nullopt, blend));",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
+      "expect": "\\[cp\\-hdr\\-output\\-pass\\]"
     },
     {
       "id": "re-hdr-no-picture",
@@ -421,9 +421,9 @@
         "render-pipeline-declaration 判定 H3",
         "render RD-13"
       ],
-      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "if (camera.is3d && hdr.Contains(camera.entity)) withHdr.push_back(Render::HdrCamera{camera.entity, camera.target});",
-      "replace": "",
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;",
+      "replace": "    if (samples <= 1 && !postProcessed) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Hdr 3D cameras*",
       "expect": "\\[re\\-hdr\\-picture\\]"
@@ -437,22 +437,22 @@
         "render-pipeline-declaration RP-4"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "if (camera.is3d && hdr.Contains(camera.entity)) withHdr",
-      "replace": "if (hdr.Contains(camera.entity)) withHdr",
+      "find": "        if (!camera.is3d) continue;\n        camera.hdr = hdr.Contains(camera.entity);",
+      "replace": "        camera.hdr = hdr.Contains(camera.entity);\n        if (!camera.is3d) continue;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Hdr 3D cameras*",
       "expect": "\\[re\\-hdr\\-2d\\-ignored\\]"
     },
     {
       "id": "re-hdr-depth-hdr-only",
-      "what": "H3: only Hdr cameras test the target's shared depth",
+      "what": "H3: only cameras with a picture test the target's shared depth",
       "guards": [
         "render-pipeline-declaration 判定 H3",
         "render RD-13"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "        if (camera.is3d) camera.depth = targets.Read().DepthOf(camera.target);",
-      "replace": "        if (camera.hdr) camera.depth = targets.Read().DepthOf(camera.target);",
+      "find": "        camera.depth = pictures.Read().DepthOf(camera.target, samples);",
+      "replace": "        if (camera.picture) camera.depth = pictures.Read().DepthOf(camera.target, samples);",
       "target": "gyo_render_tests",
       "cases": "render_extract: Hdr 3D cameras*",
       "expect": "\\[re\\-hdr\\-depth\\-shared\\]"
@@ -508,8 +508,8 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
-      "find": "Tonemap((uint)tonemapping.x, light.rgb)",
-      "replace": "Tonemap((uint)tonemapping.y, light.rgb)",
+      "find": "ToneMapping((uint)tonemapping.x, straight, grading)",
+      "replace": "ToneMapping((uint)tonemapping.y, straight, grading)",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: light past 1*",
       "expect": "\\[gh\\-curve\\-reinhard\\]"
@@ -600,16 +600,16 @@
     },
     {
       "id": "gh-pixel-stretched",
-      "what": "H6: the picture stretched over the pass's viewport, not read at its own pixels",
+      "what": "H6: the picture stretched over the output pass's viewport, not read at its own pixels (D3 revision 1: the tonemapping writes the whole picture, the output pass the viewport, so the property is the output pass's; the same change in the tonemapping shader reads the same texels and is not a mutant)",
       "guards": [
         "render-pipeline-declaration 判定 H6",
         "render RD-14"
       ],
-      "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
+      "file": "engine/modules/render/shaders/output_linear.frag.hlsl",
       "find": "picture.Sample(pictureSampler, input.position.xy / float2(width, height))",
       "replace": "picture.Sample(pictureSampler, input.uv)",
       "target": "gyo_sdl_gpu_tests",
-      "cases": "sdl_gpu hdr: the tonemapping pass reads*",
+      "cases": "sdl_gpu hdr: the output pass reads*",
       "expect": "\\[gh\\-pixel\\-mapped\\]"
     },
     {
@@ -635,8 +635,8 @@
         "render-pipeline-declaration 17.6 RD-16"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "        return on.space == R::ColourSpace::Linear ? material.linear : material.encoded;",
-      "replace": "        return material.encoded;",
+      "find": "        return R::ShaderIdFor(material, R::FragmentKey(on.space, dither));",
+      "replace": "        return R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded, dither));",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: the unlit 3D pass*",
       "expect": "\\[gh\\-unlit\\-linear\\]"
@@ -734,8 +734,8 @@
         "render RD-14"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "        const SDL_GPUColorTargetDescription target = ColorTarget(format, blend);\n        SDL_GPUGraphicsPipelineCreateInfo info{};\n        info.vertex_shader = fullscreenVertex;",
-      "replace": "        const SDL_GPUColorTargetDescription target = ColorTarget(format, R::BlendMode::Opaque);\n        SDL_GPUGraphicsPipelineCreateInfo info{};\n        info.vertex_shader = fullscreenVertex;",
+      "find": "std::vector<SDL_GPUColorTargetDescription> targetDescriptions{ColorTarget(format, blend)};",
+      "replace": "std::vector<SDL_GPUColorTargetDescription> targetDescriptions{ColorTarget(format, R::BlendMode::Opaque)};",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: composed*",
       "expect": "\\[gh\\-blend\\-over\\]"

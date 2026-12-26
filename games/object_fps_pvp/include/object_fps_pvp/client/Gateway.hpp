@@ -5,7 +5,7 @@
 // an idempotency key of its own (the same key when a call is tried again).
 //
 //   - the messages: the requests (GatewayRequest) and what their answers say (ParseSession, ParseRooms, ParseRoom,
-//     ParseSave, ErrorCodeOf). Pure: no socket, no clock.
+//     ErrorCodeOf). Pure: no socket, no clock.
 //   - GatewayClient: one call at a time over GYO::Http, driven by the caller's Update once a frame (it never blocks);
 //     it opens the session first, and opens it again once when an answer says it is gone (401). The Frame World keeps
 //     it in a Resource carried from screen to screen (the session, and a call still going, go along).
@@ -64,12 +64,8 @@ struct Room final {
     std::uint64_t owner = 0;
     std::vector<RoomMember> members;
     std::optional<RoomConnect> connect;
-};
-
-// A player's save as GET /v1/saves/me gives it: the body is the game's (match/PlayerSave.hpp), null when never written.
-struct SaveAnswer final {
-    std::uint64_t version = 0;
-    std::string body;  // the body's JSON text ("null": never written)
+    // Why the room's last start found no Match (an error code; empty: none since its last start). Only there.
+    std::string startError;
 };
 
 // One call: what to send. key: the idempotency key (empty: a read, sent without one).
@@ -88,7 +84,6 @@ struct GatewayRequest final {
 [[nodiscard]] GatewayRequest ReadyRequest(std::uint64_t room, bool ready, std::string key);
 [[nodiscard]] GatewayRequest StartRequest(std::uint64_t room, std::string key);
 [[nodiscard]] GatewayRequest LeaveRequest(std::uint64_t room, std::string key);
-[[nodiscard]] GatewayRequest SaveRequest();
 
 // The HTTP request to the Gateway at host ("A.B.C.D:P"), with the session's token when one is given.
 [[nodiscard]] GYO::Engine::Http::HttpRequest ToHttp(const GatewayRequest& request, const std::string& host,
@@ -98,7 +93,6 @@ struct GatewayRequest final {
 [[nodiscard]] std::optional<GatewaySession> ParseSession(const std::string& body, std::string& error);
 [[nodiscard]] std::optional<std::vector<Room>> ParseRooms(const std::string& body, std::string& error);
 [[nodiscard]] std::optional<Room> ParseRoom(const std::string& body, std::string& error);
-[[nodiscard]] std::optional<SaveAnswer> ParseSave(const std::string& body, std::string& error);
 // The error answer's code ({"error": "<code>"}); empty when the body has none.
 [[nodiscard]] std::string ErrorCodeOf(const std::string& body);
 
@@ -137,6 +131,7 @@ struct GatewayCallRecord final {
 
 class GatewayClient final {
 public:
+    static constexpr bool kInSummary = false;
     // gateway: its address; signIn: this player's (no device id: unavailable says why, and every call then ends at once
     // with "no_device"); timeout: how long a call may go without its answer.
     GatewayClient(GYO::Engine::OS::SocketAddress gateway, GatewaySignIn signIn, std::string unavailable = {},
@@ -191,6 +186,5 @@ private:
     std::optional<Going> current_;
     std::vector<GatewayCallRecord> calls_;
 };
-inline void HashValue(GYO::Kernel::Hasher&, const GatewayClient&) {}
 
 } // namespace object_fps_pvp::client

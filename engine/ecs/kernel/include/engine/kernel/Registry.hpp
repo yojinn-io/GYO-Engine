@@ -151,10 +151,13 @@ template <auto Fn, class V>
 struct Mount {
     std::string schedule{};
     std::string stage{};
-    // Names of Systems, sets or sync points of the same schedule.
-    std::vector<std::string> before{};
-    std::vector<std::string> after{};
-    std::vector<std::string> sets{};
+    // Systems, sets or sync points of the same schedule. A target the schedule
+    // does not have makes no edge (FrozenRegistry::UnresolvedOrders).
+    std::vector<OrderTarget> before{};
+    std::vector<OrderTarget> after{};
+    // Sets of the same schedule to join (set labels only); one the schedule does
+    // not declare makes no member (FrozenRegistry::UnresolvedOrders).
+    std::vector<SetTarget> sets{};
     std::vector<ConditionRef> conditions{};
 };
 
@@ -182,7 +185,28 @@ enum class StagePlace : std::uint8_t {
 
 namespace Detail {
 struct RegistryData;
-}
+
+// What a registration keeps of a type: its layout and whether World::Summary hashes its values. One place for
+// every registration, the kernel's own included, so the check below holds for all of them.
+struct TypeShape {
+    std::size_t size;
+    std::size_t align;
+    bool trivialRelocate;
+    // Whether World::Summary hashes the type's values (Hash.hpp, kInSummary).
+    bool inSummary;
+
+    template <class T>
+    static TypeShape Of() noexcept {
+        static_assert(!(ExcludedFromSummary<T> && Hashable<T>),
+                      "GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED: a type that declares kInSummary = false has no "
+                      "HashValue: the World summary and the authority digest hash through the same function (DI-KS 27)");
+        return TypeShape{.size = sizeof(T),
+                         .align = alignof(T),
+                         .trivialRelocate = std::is_trivially_copyable_v<T>,
+                         .inSummary = !ExcludedFromSummary<T>};
+    }
+};
+} // namespace Detail
 
 // Who registers (the orchestration layer gives it; declaration 3.2): the kernel
 // only stores it, compares two for equality and prints the name. The first
@@ -249,16 +273,31 @@ public:
 
     // A pushed event type (event cursor declaration 3.3, 5.2): Trigger runs its
     // observers; nothing is kept. Add<T> and Remove<T> are the kernel's own.
+    // E::PropagateAlong, when E declares it, names the source type R of a
+    // relationship registered by this round (kernel event propagation
+    // declaration 5.1; R-E4 when it is not): a targeted trigger then goes up
+    // along R after its target's observers.
     template <class E>
     EventTypeId Event(EventOptions options) {
         static_assert(std::is_object_v<E> && !std::is_const_v<E>, "an event is a non-const object type");
         static_assert(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event,
-                      "Add<T> and Remove<T> are the kernel's own events; they are not registered");
-        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options));
+                      "Add<T>, Remove<T> and TargetDespawned<R> are the kernel's own events; they are not registered");
+        if constexpr (Detail::PropagationOf<E>::kDeclared) {
+            using Along = typename Detail::PropagationOf<E>::Along;
+            static_assert(kRelationshipSource<Along>,
+                          "GYO_KERNEL_REJECT_EVENT_PROPAGATE_ALONG: E::PropagateAlong names a relationship's source "
+                          "type (static constexpr RelationshipKind kRelationship and static EntityId TargetOf(const R&), "
+                          "registered with Registrar::Relationship<R>)");
+            if constexpr (kRelationshipSource<Along>) {
+                return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), KeyOf<Along>(), Along::kRelationship.source);
+            }
+        }
+        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), std::nullopt, "");
     }
 
     // An observer of E (event cursor declaration 3.3, 5.2): an event type
-    // (Registrar::Event), or Add<T> / Remove<T> of a component T. Fn is a
+    // (Registrar::Event), Add<T> / Remove<T> of a component T, or TargetDespawned<R> of a relationship whose
+    // source type is R (kernel-follow-target declaration 3.5.3). Fn is a
     // System function (its access derived from its signature and verified)
     // with exactly one On<E>; it may hold MessageReader (it is a reader with a
     // cursor of its own) and Commands, never ExclusiveWorld (so it runs no
@@ -274,8 +313,14 @@ public:
                       "schedule (event cursor declaration 3.3)");
         static_assert(Detail::ObserverTakesOwnEvent<E, Fn>(),
                       "GYO_KERNEL_REJECT_OBSERVER_ON: an observer of E has exactly one On<E> parameter");
+        constexpr bool kOfRelationship = Detail::ObservedOf<E>::trigger != ObserverTrigger::TargetDespawned ||
+                                         kRelationshipSource<typename Detail::ObservedOf<E>::Type>;
+        static_assert(kOfRelationship,
+                      "GYO_KERNEL_REJECT_TARGET_DESPAWNED_NOT_RELATIONSHIP: TargetDespawned<R> names a relationship's "
+                      "source type (static constexpr RelationshipKind kRelationship and static EntityId TargetOf(const R&), "
+                      "registered with Registrar::Relationship<R>)");
         if constexpr (SystemRejectionOfFunction<Fn>() == Rejection::None && !Detail::ObserverHoldsExclusiveWorld<Fn>() &&
-                      Detail::ObserverTakesOwnEvent<E, Fn>()) {
+                      Detail::ObserverTakesOwnEvent<E, Fn>() && kOfRelationship) {
             using Pointer = typename Detail::Signature<decltype(Fn)>::Pointer;
             RegisterObserver(KeyOf<E>(), Detail::ObservedOf<E>::trigger, KeyOf<typename Detail::ObservedOf<E>::Type>(),
                              std::move(options), Detail::ResolverOf<Pointer>::value,
@@ -399,16 +444,7 @@ private:
     friend class Registry;
     friend struct TypeKeyCollisionProbe;
 
-    struct Shape {
-        std::size_t size;
-        std::size_t align;
-        bool trivialRelocate;
-
-        template <class T>
-        static Shape Of() noexcept {
-            return Shape{sizeof(T), alignof(T), std::is_trivially_copyable_v<T>};
-        }
-    };
+    using Shape = Detail::TypeShape;
 
     Registrar(Detail::RegistryData& data, std::uint32_t owner) : data_(&data), owner_(owner) {}
 
@@ -418,7 +454,9 @@ private:
                               Detail::RelationshipOps ops);
     ResourceId RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make);
     MessageTypeId RegisterMessage(TypeKey key, Shape shape, MessageOptions options, Detail::MakeMessagesFn make);
-    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options);
+    // along, alongName: E::PropagateAlong's key and R::kRelationship.source (none and "" when E does not propagate).
+    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along,
+                              const char* alongName);
     void RegisterObserver(TypeKey event, ObserverTrigger trigger, TypeKey observed, ObserverOptions options,
                           Detail::ResolveFn resolve, Detail::RunFn run, std::source_location source);
     SetId RegisterNamedSet(TypeKey key, std::string name);
@@ -461,6 +499,10 @@ struct SchedulerShuffleProbe {
 // One per World. Registered by the Registry before any owner (ResourceId 0).
 // hookRoundLimit is in no fingerprint; 0 is a GYO_ASSERT when a Run starts.
 struct KernelSettings {
+    // Not simulation data (LIM-6: in no digest): left out of World::Summary, so
+    // the summary does not depend on the verification switch.
+    static constexpr bool kInSummary = false;
+
     bool accessVerification = false;
     bool breakOnKernelError = false;
     std::uint32_t hookRoundLimit = 8;
@@ -520,6 +562,8 @@ struct ColumnInfo {
     std::size_t size;
     std::size_t align;
     bool trivialRelocate;
+    // Whether World::Summary hashes the column (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -528,6 +572,8 @@ struct ResourceInfo {
     std::size_t size;
     std::size_t align;
     bool threadBound;
+    // Whether World::Summary hashes the resource (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -563,6 +609,8 @@ struct MessageInfo {
     std::string name;
     std::string owner;
     std::uint32_t capacity = 1024;
+    // Whether World::Summary hashes the buffer (false: the type declares kInSummary = false).
+    bool inSummary = true;
     // Derived at every BuildPlans: every reader, by (registrationSeq, mount,
     // condition) order, then the observers in Registrar::Observer order (DI-KS 25).
     std::vector<MessageReaderInfo> readers;
@@ -576,6 +624,10 @@ struct MessageInfo {
 struct EventInfo {
     std::string name;
     std::string owner;
+    // The source component of the relationship its triggers propagate along
+    // (E::PropagateAlong; kernel event propagation declaration 5.1); empty when
+    // they do not propagate.
+    std::string propagateAlong;
 };
 
 // One observer (Registrar::Observer; event cursor declaration 5.2): what it
@@ -686,6 +738,33 @@ struct OrderEdge {
     friend bool operator==(const OrderEdge&, const OrderEdge&) = default;
 };
 
+// What an unresolved order asked for (UnresolvedOrder::relation).
+enum class OrderRelation : std::uint8_t {
+    Before,
+    After,
+    // Joining a set the schedule does not declare (no Registrar::Set).
+    InSet,
+};
+
+// One order or set membership whose target the schedule does not have: the
+// Module that registers it was not loaded, or the target was removed
+// (RemoveSystem). It makes no edge and is no startup error; it is listed for
+// diagnosis only (FrozenRegistry::UnresolvedOrders). An order to a declared set
+// with no members is resolved: it makes no edge and is not listed.
+struct UnresolvedOrder {
+    std::string schedule;
+    // The System or set that declared the order.
+    std::string subject;
+    // The subject is a set (SetOptions), not a System.
+    bool subjectIsSet;
+    OrderRelation relation;
+    std::string target;
+    // The target is a set label's (always for InSet).
+    bool targetIsSet;
+
+    friend bool operator==(const UnresolvedOrder&, const UnresolvedOrder&) = default;
+};
+
 // One conflicting pair with no order path that the Scheduler ordered by
 // registration (spec D.2 step 10): listed at diagnostic level.
 // There is no ambiguity error (v8-arch-gyo2-no-ambiguity-detection): a Serial
@@ -744,6 +823,11 @@ public:
     // schedule. A rollback Module reads it (its Derived order check, R-7) instead
     // of resolving the order rules again.
     [[nodiscard]] std::span<const OrderEdge> OrderGraph(std::string_view schedule) const noexcept;
+    // Every order and set membership with no target in its schedule: schedule
+    // by schedule in registration order; within one, Systems in registrationSeq
+    // order, then sets in registration order. An author's test may require it
+    // to be empty.
+    [[nodiscard]] std::span<const UnresolvedOrder> UnresolvedOrders() const noexcept;
     // Members of a named set (spec S13), in registration order of the members.
     [[nodiscard]] std::vector<ComponentId> SetMembers(SetId set) const;
     [[nodiscard]] std::span<const EffectInfo> Effects() const noexcept;

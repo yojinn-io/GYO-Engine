@@ -26,72 +26,14 @@ using namespace voxel_map_editor;
 using voxel_map_editor::test::ReadFixture;
 using voxel_map_editor::test::ReadText;
 using voxel_map_editor::test::TestGrid;
+using voxel_map_editor::test::Random;
+using voxel_map_editor::test::RandomGrid;
+using voxel_map_editor::test::SameTexts;
+using voxel_map_editor::test::Texts;
+using voxel_map_editor::test::Work;
 namespace VM = GYO::Engine::VoxelMap;
 
 namespace {
-
-// A fixed linear congruential generator: the same sets on every platform.
-struct Random final {
-    std::uint64_t state;
-    std::int32_t Next(const std::uint32_t bound) {
-        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
-        return static_cast<std::int32_t>((state >> 33) % bound);
-    }
-    Cell AnyCell() {
-        const auto block = static_cast<std::uint16_t>(1 + Next(3));
-        return {block, static_cast<std::uint8_t>(Next(24))};
-    }
-    // A cell near chunk borders (around -16, 0 and 16 on x and z, 0 to 17 on y).
-    Vec3i NearBorders() {
-        const auto around = [this](const std::int32_t centre) { return centre - 3 + Next(6); };
-        const std::array<std::int32_t, 3> centres{-16, 0, 16};
-        return {around(centres[static_cast<std::size_t>(Next(3))]), Next(18),
-                around(centres[static_cast<std::size_t>(Next(3))])};
-    }
-};
-
-// Three random shapes of 1 to 3 boxes anywhere in the cell (off the 8-unit lattice, overlapping), one block each.
-void RandomShapes(GridDocument& grid, Random& random) {
-    grid.shapes.clear();
-    for (int s = 0; s < 3; ++s) {
-        Shape shape{"s" + std::to_string(s), {}};
-        const int boxes = 1 + random.Next(3);
-        for (int b = 0; b < boxes; ++b) {
-            Box box;
-            for (std::size_t axis = 0; axis < 3; ++axis) {
-                box.minimum[axis] = random.Next(16);
-                box.maximum[axis] =
-                    box.minimum[axis] + 1 + random.Next(static_cast<std::uint32_t>(16 - box.minimum[axis]));
-            }
-            shape.boxes.push_back(box);
-        }
-        grid.shapes.push_back(shape);
-    }
-    for (std::size_t b = 0; b < grid.blocks.size(); ++b) grid.blocks[b].shape = static_cast<std::uint32_t>(b);
-}
-
-GridDocument RandomGrid(Random& random, const bool randomShapes = false) {
-    auto grid = TestGrid();
-    if (randomShapes) RandomShapes(grid, random);
-    const int count = 20 + random.Next(80);
-    for (int i = 0; i < count; ++i) grid.Set(random.NearBorders(), random.AnyCell());
-    grid.Set({40, 0, 40}, {1, 0}); // never edited, so a grid never becomes empty
-    return grid;
-}
-
-MapText Texts(const BakedMap& map) {
-    const std::string source = "test";
-    auto text = WriteMap(map, AsBytes(source));
-    REQUIRE_MESSAGE(text, (text ? std::string() : text.error().message + " " + text.error().detail));
-    return std::move(text).value();
-}
-
-bool SameTexts(const MapText& a, const MapText& b) {
-    if (a.index != b.index || a.regions.size() != b.regions.size()) return false;
-    for (std::size_t i = 0; i < a.regions.size(); ++i)
-        if (a.regions[i].file != b.regions[i].file || a.regions[i].text != b.regions[i].text) return false;
-    return true;
-}
 
 // Every face square of a quad set: (direction, plane, palette name, u, v), in map units.
 using Square = std::tuple<int, std::int32_t, std::string, std::int32_t, std::int32_t>;
@@ -203,13 +145,6 @@ std::set<Vec3i> UnitBlocks(const std::vector<Box>& boxes) {
 
 std::int64_t Volume(const Box& b) {
     return std::int64_t{b.maximum[0] - b.minimum[0]} * (b.maximum[1] - b.minimum[1]) * (b.maximum[2] - b.minimum[2]);
-}
-
-std::filesystem::path Work(const std::string& name) {
-    const auto path = std::filesystem::path(GYO_VOXEL_MAP_WORK) / name;
-    std::filesystem::remove_all(path);
-    std::filesystem::create_directories(path);
-    return path;
 }
 
 std::set<std::string> RegionFilesIn(const std::filesystem::path& directory) {
@@ -627,4 +562,88 @@ TEST_CASE("synthetic: the building map bakes and reads back, the same every time
     const auto again = BakeMap(BuildingGrid());
     REQUIRE(again);
     CHECK(SameTexts(text, Texts(*again)));
+}
+
+// ---- rebaking the touched chunks (master's VoxelMapChunkedTests.cpp, as it was)
+
+namespace {
+
+// Edits cells near chunk borders four times; after each, a rebake of the touched chunks gives the texts of a whole bake.
+void CheckRebakes(Random& random, const int rounds, const bool randomShapes) {
+    for (int round = 0; round < rounds; ++round) {
+        auto grid = RandomGrid(random, randomShapes);
+        auto map = BakeMap(grid);
+        REQUIRE(map);
+        for (int step = 0; step < 4; ++step) {
+            std::vector<Vec3i> cells;
+            const int count = 1 + random.Next(8);
+            for (int i = 0; i < count; ++i) {
+                const auto cell = random.NearBorders();
+                grid.Set(cell, random.Next(3) == 0 ? Cell{} : random.AnyCell());
+                cells.push_back(cell);
+            }
+            const auto touched = ChunksTouchedBy(cells);
+            const std::vector<Vec3i> keys(touched.begin(), touched.end());
+            REQUIRE(RebakeChunks(grid, *map, keys));
+            const auto whole = BakeMap(grid);
+            REQUIRE(whole);
+            CHECK_MESSAGE(SameTexts(Texts(*map), Texts(*whole)), "round " << round << " step " << step);
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("map: a rebake of the touched chunks equals a whole bake (200 edit sequences)") {
+    Random random{0x2545F4914F6CDD1DULL};
+    CheckRebakes(random, 200, false);
+}
+
+TEST_CASE("map: a rebake of the touched chunks equals a whole bake with random shapes (100 edit sequences)") {
+    Random random{0xBB67AE8584CAA73BULL};
+    CheckRebakes(random, 100, true);
+}
+
+TEST_CASE("map: a palette change rebakes everything") {
+    auto grid = TestGrid();
+    grid.Set({0, 0, 0}, {1, 0});
+    grid.Set({20, 0, 0}, {2, 0});
+    auto map = BakeMap(grid);
+    REQUIRE(map);
+    grid.blocks[0].color = {9, 9, 9, 255};
+    const std::vector<Vec3i> none;
+    REQUIRE(RebakeChunks(grid, *map, none));
+    const auto whole = BakeMap(grid);
+    REQUIRE(whole);
+    CHECK(SameTexts(Texts(*map), Texts(*whole)));
+}
+
+TEST_CASE("map: a shape edit or a block's new shape rebakes everything") {
+    auto grid = TestGrid();
+    grid.Set({0, 0, 0}, {2, 0});
+    grid.Set({40, 0, 0}, {2, 0});
+    auto map = BakeMap(grid);
+    REQUIRE(map);
+    const std::vector<Vec3i> none;
+    grid.shapes[1].boxes = {{{0, 0, 0}, {16, 4, 16}}};
+    REQUIRE(RebakeChunks(grid, *map, none));
+    auto whole = BakeMap(grid);
+    REQUIRE(whole);
+    CHECK(SameTexts(Texts(*map), Texts(*whole)));
+    grid.blocks[1].shape = 2;
+    REQUIRE(RebakeChunks(grid, *map, none));
+    whole = BakeMap(grid);
+    REQUIRE(whole);
+    CHECK(SameTexts(Texts(*map), Texts(*whole)));
+}
+
+TEST_CASE("map: the chunks a change touches") {
+    const std::vector<Vec3i> corner{{0, 0, 0}};
+    CHECK(ChunksTouchedBy(corner) == std::set<Vec3i>{{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}, {0, 0, 0}});
+    const std::vector<Vec3i> farSide{{15, 5, 15}};
+    CHECK(ChunksTouchedBy(farSide) == std::set<Vec3i>{{0, 0, 0}, {1, 0, 0}, {0, 0, 1}});
+    const std::vector<Vec3i> negative{{-1, 5, 7}};
+    CHECK(ChunksTouchedBy(negative) == std::set<Vec3i>{{-1, 0, 0}, {0, 0, 0}});
+    const std::vector<Vec3i> inside{{-24, 7, 40}};
+    CHECK(ChunksTouchedBy(inside) == std::set<Vec3i>{{-2, 0, 2}});
 }

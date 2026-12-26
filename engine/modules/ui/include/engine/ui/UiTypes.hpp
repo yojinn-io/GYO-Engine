@@ -5,10 +5,12 @@
 // (UiTypes.hpp); the draw list is one step further than master's: text is laid out and its glyphs placed in the
 // atlas here, so a renderer only copies rectangles (Bevy rasterizes in the main world too, bevy_ui text_system).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -104,6 +106,23 @@ enum class UiVerticalAlign : std::uint8_t {
     Bottom,
 };
 
+// What a line of text wider than its bounds does (gyo.ui's text_overflow, version 3).
+enum class UiTextOverflow : std::uint8_t {
+    // Laid out whole; what is past the element is clipped.
+    Clip,
+    // Cut at a grapheme boundary and ended with an ellipsis, so that it fits the bounds' width.
+    Ellipsis,
+};
+
+// Where a text's lines break (gyo.ui's line_break, version 4; Bevy's LineBreak, bevy_text/src/text.rs).
+enum class UiLineBreak : std::uint8_t {
+    // Only at mandatory breaks (a line feed and the like).
+    NoWrap,
+    // Also at the text Module's break opportunities (UAX #14), to fit the bounds' width; a word with no opportunity
+    // that does not fit runs past it.
+    WordBoundary,
+};
+
 struct UiNumberFormat final {
     std::uint8_t decimals{};
     bool showPlus{};
@@ -111,7 +130,8 @@ struct UiNumberFormat final {
     friend bool operator==(const UiNumberFormat&, const UiNumberFormat&) = default;
 };
 
-using UiScalarValue = std::variant<std::string, std::int64_t, double, bool>;
+// Version 8 adds a colour (a list item field of type color), last so that the indices before it stay.
+using UiScalarValue = std::variant<std::string, std::int64_t, double, bool, UiColor>;
 
 struct UiListItem final {
     std::map<std::string, UiScalarValue, std::less<>> fields;
@@ -125,18 +145,11 @@ struct UiList final {
     friend bool operator==(const UiList&, const UiList&) = default;
 };
 
-using UiBindingValue = std::variant<std::string, std::int64_t, double, bool, UiList>;
+// Version 8 adds a colour (a binding of type color), last so that the indices before it stay.
+using UiBindingValue = std::variant<std::string, std::int64_t, double, bool, UiList, UiColor>;
 using UiBindingTable = std::unordered_map<std::string, UiBindingValue>;
 
 using UiActionPayload = std::variant<std::monostate, double, std::string>;
-
-struct UiActionEvent final {
-    std::string action;
-    std::string sourceElement;
-    UiActionPayload payload;
-
-    friend bool operator==(const UiActionEvent&, const UiActionEvent&) = default;
-};
 
 // One edit of the text field being edited. Which key means which edit is the input mapping's (world_ui's default
 // MapUiInput, or the author's); what each edit does is ui's.
@@ -161,8 +174,10 @@ struct UiTextInput final {
     friend bool operator==(const UiTextInput&, const UiTextInput&) = default;
 };
 
-// One frame of neutral input (master's UiInputFrame). Pixels are those of the area the UI is laid out in.
+// One frame of the keyboard's and the gamepad's input (master's UiInputFrame). The pointer is not in it: it comes from
+// picking's events (world_ui, Design Invariant UI-14).
 struct UiInput final {
+    static constexpr bool kInSummary = false;
     // While a text field is being edited, activate submits it and cancel discards the edit.
     std::vector<UiTextInput> text;
     bool focusPreviousPressed{};
@@ -171,11 +186,6 @@ struct UiInput final {
     bool adjustNextPressed{};
     bool activatePressed{};
     bool cancelPressed{};
-    bool pointerAvailable{};
-    Math::Vec2 pointerPixels{};
-    bool pointerPrimaryPressed{};
-    bool pointerPrimaryHeld{};
-    bool pointerPrimaryReleased{};
 };
 
 // No clip: everything.
@@ -195,6 +205,29 @@ struct UiQuadDraw final {
     Math::Rect clip{kNoClip};
 };
 
+// A rectangle with a border or rounded corners (version 9's radius and border). The edges of rect and the border's
+// widths are whole pixels, and the border lies inside rect.
+struct UiBoxDraw final {
+    Math::Rect rect{};
+    // Inside the border; none: only the border.
+    std::optional<UiColor> fill;
+    // Left, top, right, bottom; the two across from each other fit in rect.
+    std::array<float, 4> border{};
+    UiColor borderColor{};
+    // Top left, top right, bottom right, bottom left; they fit in rect beside each other and beside the border.
+    std::array<float, 4> radius{};
+    Math::Rect clip{kNoClip};
+};
+
+// How an image is cut into nine parts (version 9's slice). ui does not know the picture's size, so ui_render turns the
+// insets into pixels of the screen.
+struct UiImageSlice final {
+    // Left, top, right, bottom, in the picture's pixels, from the edges of sourceUv's region.
+    std::array<float, 4> insets{};
+    // The pixels of the screen a pixel of the picture is drawn at in the corners.
+    float scale{1.0F};
+};
+
 // An image element: a region of a picture named by its asset id.
 struct UiImageDraw final {
     Math::Rect rect{};
@@ -203,6 +236,8 @@ struct UiImageDraw final {
     std::string textureAsset;
     UiColor tint{};
     Math::Rect clip{kNoClip};
+    // None: stretched whole. Sliced, rect's edges are whole pixels.
+    std::optional<UiImageSlice> slice{};
 };
 
 // One glyph: a rectangle of a page of UiText's atlas (whole pixels), drawn at rect (whole pixels, the glyph's
@@ -216,18 +251,10 @@ struct UiGlyphDraw final {
     Math::Rect clip{kNoClip};
 };
 
-using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw>;
+using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw, UiBoxDraw>;
 
 struct UiDrawList final {
     std::vector<UiDrawCommand> commands;
-};
-
-struct UiInteractionState final {
-    std::string activeCanvas;
-    std::string focusedElement;
-    std::string capturedElement;
-    // The text field being edited; text input is wanted while it is not empty.
-    std::string editingElement;
 };
 
 [[nodiscard]] UiResult<UiColor> DecodeSrgbHexColor(std::string_view value, std::string_view source = {},

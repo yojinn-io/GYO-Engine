@@ -25,7 +25,7 @@ E0 時      日誌的那一筆 Fatal 帶 trace_path（當下的路徑）
 
 ## Design Invariants
 
-守衛欄：行為的測試和機制同時寫；綁實作方式的含入掃描在情境測試第 4 段通過之後才立（AGENTS §3）。突變清單 `tests/common/trace/mutations.json`（前綴 `tr-`，`guards` 寫條號）。
+守衛欄：行為的測試和機制同時寫；綁實作方式的含入掃描在情境測試第 4 段通過之後才立（舊 AGENTS §3）。突變清單 `tests/common/trace/mutations.json`（前綴 `tr-`，`guards` 寫條號）。
 
 <a id="tr-1"></a>
 **TR-1 入口。** 發段的路只有 Base 的門面；Kernel、編排層、Module 不依賴 trace Module。trace Module 只含入 Base、Logging、Time 與自己。

@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +27,9 @@ type fakeProvider struct {
 	specs  []matches.Spec
 	refuse bool
 	ended  chan struct{}
+	// hold, when set, keeps each Start until it is closed: a Match slow to
+	// come up.
+	hold chan struct{}
 }
 
 func newFakeProvider() *fakeProvider {
@@ -36,6 +38,12 @@ func newFakeProvider() *fakeProvider {
 
 func (p *fakeProvider) Start(_ context.Context, spec matches.Spec) (matches.Running, error) {
 	p.mu.Lock()
+	hold := p.hold
+	p.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.refuse {
 		return matches.Running{}, fmt.Errorf("refused")
@@ -43,6 +51,13 @@ func (p *fakeProvider) Start(_ context.Context, spec matches.Spec) (matches.Runn
 	p.keys[spec.MatchID] = spec.Key
 	p.specs = append(p.specs, spec)
 	return matches.Running{Address: "127.0.0.1:7801", Ended: p.ended, Stop: func() {}}, nil
+}
+
+// started is how many Matches it was asked for, and what for.
+func (p *fakeProvider) started() []matches.Spec {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]matches.Spec{}, p.specs...)
 }
 
 // player is one Client of the gateway's external protocol.
@@ -92,6 +107,30 @@ func (p *player) refused(method, path string, in any, wantStatus int, wantCode s
 	if status != wantStatus || out["error"] != wantCode {
 		p.t.Fatalf("%s %s: %d %v, want %d %s", method, path, status, out, wantStatus, wantCode)
 	}
+}
+
+// settled reads the room until its start has settled (no longer starting)
+// and gives that read.
+func (p *player) settled(room map[string]any) map[string]any {
+	p.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		view := p.must(http.MethodGet, roomPath(room, ""), "", nil)
+		if view["state"] != "starting" || time.Now().After(deadline) {
+			return view
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// startAndWait starts the room (the owner) and reads it until the start has
+// settled.
+func (p *player) startAndWait(room map[string]any) map[string]any {
+	p.t.Helper()
+	if answer := p.must(http.MethodPost, roomPath(room, "start"), "", nil); answer["state"] != "starting" {
+		p.t.Fatalf("the start answered %v, want the room starting", answer)
+	}
+	return p.settled(room)
 }
 
 func signIn(t *testing.T, s *Stack, device string) *player {
@@ -144,22 +183,23 @@ func TestTwoPlayersCreateJoinReadyStartAndGetTheirTargets(t *testing.T) {
 	host.refused(http.MethodPost, roomPath(room, "start"), nil, http.StatusConflict, "not_all_ready")
 	guest.must(http.MethodPost, roomPath(room, "ready"), "ready-2", map[string]bool{"ready": true})
 	guest.refused(http.MethodPost, roomPath(room, "start"), nil, http.StatusForbidden, "not_owner")
-	started := host.must(http.MethodPost, roomPath(room, "start"), "start-1", nil)
-	if started["state"] != "started" {
+	// The start answers at once (starting); the room says how it went.
+	if answer := host.must(http.MethodPost, roomPath(room, "start"), "start-1", nil); answer["state"] != "starting" {
+		t.Fatalf("the start answered %v, want the room starting", answer)
+	}
+	if started := host.settled(room); started["state"] != "started" {
 		t.Fatalf("the started room is %v", started)
 	}
 
-	if len(provider.specs) != 1 || provider.specs[0].TeamRules != "survival" || provider.specs[0].Map != "pvp_training_v1" || provider.specs[0].Capacity != 2 {
-		t.Fatalf("the provider was asked %+v, want one survival pvp_training_v1 Match of 2", provider.specs)
+	specs := provider.started()
+	if len(specs) != 1 || specs[0].TeamRules != "survival" || specs[0].Map != "pvp_training_v1" || specs[0].Capacity != 2 {
+		t.Fatalf("the provider was asked %+v, want one survival pvp_training_v1 Match of 2", specs)
 	}
-	spec := provider.specs[0]
+	spec := specs[0]
 	if len(spec.Players) != 2 || spec.Players[0] == spec.Players[1] ||
 		(spec.Players[0].UserID != host.user && spec.Players[1].UserID != host.user) ||
 		(spec.Players[0].UserID != guest.user && spec.Players[1].UserID != guest.user) {
 		t.Fatalf("the Match waits for %v, want the room's members %d and %d", spec.Players, host.user, guest.user)
-	}
-	if spec.Saves != strings.TrimPrefix(s.SavesURL, "http://") {
-		t.Fatalf("the Match is given the save service at %q, want %s", spec.Saves, s.SavesURL)
 	}
 	for _, p := range []*player{host, guest} {
 		view := p.must(http.MethodGet, roomPath(room, ""), "", nil)
@@ -215,11 +255,12 @@ func TestTheNamesGoFromTheSignInToTheRoomAndTheMatch(t *testing.T) {
 	}
 	host.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
 	guest.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
-	host.must(http.MethodPost, roomPath(room, "start"), "", nil)
-	if len(provider.specs) != 1 || len(provider.specs[0].Players) != 2 {
-		t.Fatalf("the provider was asked %+v", provider.specs)
+	host.startAndWait(room)
+	specs := provider.started()
+	if len(specs) != 1 || len(specs[0].Players) != 2 {
+		t.Fatalf("the provider was asked %+v", specs)
 	}
-	for _, player := range provider.specs[0].Players {
+	for _, player := range specs[0].Players {
 		if player.Name != want[player.UserID] {
 			t.Fatalf("the Match is told user %d is named %q, want %q", player.UserID, player.Name, want[player.UserID])
 		}
@@ -231,7 +272,7 @@ func TestAStartedRoomCannotBeEntered(t *testing.T) {
 	host, late := signIn(t, s, "host"), signIn(t, s, "late")
 	room := host.must(http.MethodPost, "/v1/rooms", "", map[string]string{"team_rules": "survival", "map": "pvp_training_v1"})
 	host.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
-	host.must(http.MethodPost, roomPath(room, "start"), "", nil)
+	host.startAndWait(room)
 	late.refused(http.MethodPost, roomPath(room, "join"), nil, http.StatusConflict, "room_started")
 	if rooms := late.must(http.MethodGet, "/v1/rooms", "", nil)["rooms"].([]any); len(rooms) != 0 {
 		t.Fatalf("a started room is listed: %v", rooms)
@@ -256,9 +297,55 @@ func TestARefusedAllocationOpensTheRoomAgain(t *testing.T) {
 	host := signIn(t, s, "host")
 	room := host.must(http.MethodPost, "/v1/rooms", "", map[string]string{"team_rules": "survival", "map": "pvp_training_v1"})
 	host.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
-	host.refused(http.MethodPost, roomPath(room, "start"), nil, http.StatusServiceUnavailable, "no_match_available")
-	if view := host.must(http.MethodGet, roomPath(room, ""), "", nil); view["state"] != "open" {
-		t.Fatalf("after a refused allocation the room is %v, want open", view["state"])
+	// The start answers at once; the room opens again and says why, to every
+	// member, until the next start.
+	view := host.startAndWait(room)
+	if view["state"] != "open" || view["start_error"] != "no_match_available" {
+		t.Fatalf("after a refused allocation the room is %v, want open with start_error no_match_available", view)
+	}
+	provider.mu.Lock()
+	provider.refuse = false
+	provider.mu.Unlock()
+	if answer := host.must(http.MethodPost, roomPath(room, "start"), "", nil); answer["start_error"] != nil {
+		t.Fatalf("the next start still says the last one failed: %v", answer)
+	}
+	if view := host.settled(room); view["state"] != "started" || view["start_error"] != nil {
+		t.Fatalf("the next start made the room %v, want started without start_error", view)
+	}
+}
+
+// The start answers before the Match is up (a Match slow to come up holds
+// nobody's request): every member reads the room starting, then started with
+// their own connect. A start of a room already starting is the same start.
+func TestTheStartAnswersBeforeTheMatchAndEveryMemberReadsIt(t *testing.T) {
+	provider := newFakeProvider()
+	provider.hold = make(chan struct{})
+	s := start(t, provider)
+	// The Match comes up when the test says so, or when it ends (a failure on the way leaves no Start held).
+	release := sync.OnceFunc(func() { close(provider.hold) })
+	t.Cleanup(release)
+	host, guest := signIn(t, s, "host"), signIn(t, s, "guest")
+	room := host.must(http.MethodPost, "/v1/rooms", "", map[string]string{"team_rules": "survival", "map": "pvp_training_v1"})
+	guest.must(http.MethodPost, roomPath(room, "join"), "", nil)
+	host.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
+	guest.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
+	if answer := host.must(http.MethodPost, roomPath(room, "start"), "first", nil); answer["state"] != "starting" {
+		t.Fatalf("the start answered %v while the Match was coming up, want starting", answer)
+	}
+	if view := guest.must(http.MethodGet, roomPath(room, ""), "", nil); view["state"] != "starting" || view["connect"] != nil {
+		t.Fatalf("the guest reads %v while the Match is coming up, want starting without a connect", view)
+	}
+	if again := host.must(http.MethodPost, roomPath(room, "start"), "second", nil); again["state"] != "starting" {
+		t.Fatalf("a second start of the starting room answered %v, want the room starting", again)
+	}
+	release()
+	for _, p := range []*player{host, guest} {
+		if view := p.settled(room); view["state"] != "started" || view["connect"] == nil {
+			t.Fatalf("user %d reads %v once the Match is up, want started with a connect", p.user, view)
+		}
+	}
+	if specs := provider.started(); len(specs) != 1 {
+		t.Fatalf("the provider was asked for %d Matches, want one", len(specs))
 	}
 }
 
@@ -328,23 +415,11 @@ func TestTheSameDeviceIsTheSameUser(t *testing.T) {
 	}
 }
 
-func TestAPlayerReadsTheirOwnSaveThroughTheGateway(t *testing.T) {
+// The save is the Client's own file (save-loadout declaration 6.7): the Gateway has no save route.
+func TestTheGatewayHasNoSaveRoute(t *testing.T) {
 	s := start(t, newFakeProvider())
 	p := signIn(t, s, "saver")
-	// The Match writes (the internal protocol, user 0 = the system).
-	write, _ := http.NewRequest(http.MethodPut, s.SavesURL+"/internal/v1/saves/"+strconv.FormatUint(p.user, 10),
-		bytes.NewReader([]byte(`{"version":0,"body":{"saveVersion":1,"kills":3}}`)))
-	write.Header.Set("X-GYO-User", "0")
-	response, err := http.DefaultClient.Do(write)
-	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("the Match's write: %v %v", response, err)
-	}
-	response.Body.Close()
-	save := p.must(http.MethodGet, "/v1/saves/me", "", nil)
-	if save["version"].(float64) != 1 || save["body"].(map[string]any)["kills"].(float64) != 3 {
-		t.Fatalf("the player's save is %v", save)
-	}
-	// The external protocol has no write.
+	p.refused(http.MethodGet, "/v1/saves/me", nil, http.StatusNotFound, "unknown_route")
 	p.refused(http.MethodPut, "/v1/saves/me", map[string]any{"version": 1, "body": map[string]int{"kills": 99}}, http.StatusNotFound, "unknown_route")
 }
 
@@ -361,8 +436,8 @@ func TestAMemberGetsAFreshTokenUntilTheMatchEnds(t *testing.T) {
 	host := signIn(t, s, "host")
 	room := host.must(http.MethodPost, "/v1/rooms", "", map[string]string{"team_rules": "survival", "map": "pvp_training_v1"})
 	host.must(http.MethodPost, roomPath(room, "ready"), "", map[string]bool{"ready": true})
-	host.must(http.MethodPost, roomPath(room, "start"), "", nil)
-	spec := provider.specs[0]
+	host.startAndWait(room)
+	spec := provider.started()[0]
 	mu.Lock()
 	now = now.Add(time.Hour) // long past the first token's expiry
 	mu.Unlock()

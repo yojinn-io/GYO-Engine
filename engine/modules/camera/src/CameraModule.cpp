@@ -55,7 +55,9 @@ CameraTarget TargetFromCamera(const Camera&) { return CameraTarget{}; }
 ComputedCamera ComputedFromCamera(const Camera&) { return ComputedCamera{}; }
 CameraView ViewFromCamera(const Camera&) { return CameraView{}; }
 
-constexpr const char* kUpdateCameras = "UpdateCameras";
+struct UpdateCamerasSystem final {
+    static constexpr std::string_view kName = "UpdateCameras";
+};
 
 // Bevy's camera_system: every frame, every camera with a Projection; written only when the value differs, so
 // Changed<ComputedCamera> means it changed (CM-3, CCR-8).
@@ -108,13 +110,13 @@ void CameraModule::Build(Orchestration::WorldSetup& setup) {
     r.InitialValue<CameraTarget, &TargetFromCamera>();
     r.InitialValue<ComputedCamera, &ComputedFromCamera>();
     r.InitialValue<CameraView, &ViewFromCamera>();
-    r.Set({.name = std::string(kUpdateSet), .schedule = options.schedule});
+    r.Set({.name = std::string(UpdateSet::kName), .schedule = options.schedule});
     Kernel::SystemOptions update;
-    update.name = kUpdateCameras;
+    update.name = std::string(UpdateCamerasSystem::kName);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kUpdateSet));
+    mount.sets.push_back(UpdateSet{});
     update.mounts.push_back(std::move(mount));
     r.AddSystem<&UpdateCameras>(std::move(update));
     // In the same set, after UpdateCameras and after the propagation: CameraOptions names transform's schedule and
@@ -124,9 +126,9 @@ void CameraModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount viewMount;
     viewMount.schedule = options.schedule;
     viewMount.stage = options.stage;
-    viewMount.sets.push_back(std::string(kUpdateSet));
-    viewMount.after.push_back(kUpdateCameras);
-    viewMount.after.push_back(std::string(Transform::kPropagateSet));
+    viewMount.sets.push_back(UpdateSet{});
+    viewMount.after.push_back(UpdateCamerasSystem{});
+    viewMount.after.push_back(Transform::PropagateSet{});
     views.mounts.push_back(std::move(viewMount));
     r.AddSystem<&UpdateCameraViews>(std::move(views));
     // Empty unless a value is already there (carried over, O-7).

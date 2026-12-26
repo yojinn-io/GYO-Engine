@@ -28,3 +28,7 @@ target_compile_definitions(gyo_stb_image PUBLIC
     STBI_NO_FAILURE_STRINGS
     STBI_MAX_DIMENSIONS=16384
 )
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake). The fetched
+# file carries its license inside; LICENSE.txt is that text, verbatim.
+gyo_third_party_license(gyo_stb_image NAME "stb_image" FILES LICENSE.txt)

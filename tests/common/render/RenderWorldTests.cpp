@@ -27,7 +27,9 @@ std::vector<std::string> trail;
 int passesToWrite = 0;
 
 K::SystemResult Produce(K::ResMut<R::RenderCommands> commands, K::ResMut<R::RenderTextures> textures) {
-    for (int i = 0; i < passesToWrite; ++i) commands.Get().passes.push_back(R::Pass2D{});
+    // Made in place: a temporary RenderPass moved in has GCC 14 read the larger alternatives' members it never had
+    // (-Wmaybe-uninitialized on the variant's move).
+    for (int i = 0; i < passesToWrite; ++i) commands.Get().passes.emplace_back(std::in_place_type<R::Pass2D>);
     if (passesToWrite > 0) textures.Get().Create(R::TextureDesc{1, 1}, std::vector<std::uint8_t>(4, 255));
     passesToWrite = 0;
     trail.push_back("produce");

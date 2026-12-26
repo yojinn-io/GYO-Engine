@@ -6,10 +6,10 @@
 #include <limits>
 #include <string_view>
 
-// Copied unchanged from master tests/common/ui/UiLayoutGolden.hpp (only the namespace changed; ui.zh-Hant.md 6.1).
-// Exact layout and draw-list regression tables for UiRuntime, captured on
-// master 43bccad (math-foundation B5 prerequisite) with
-// EvaluatePreviewLayout / ComposePreview on the first canvas of kDocument
+// Copied from master tests/common/ui/UiLayoutGolden.hpp (only the namespace and this note changed; ui.zh-Hant.md 6.1).
+// Exact layout and draw-list regression tables, captured on master 43bccad
+// (math-foundation B5 prerequisite) with master's UiRuntime (its
+// EvaluatePreviewLayout / ComposePreview, since removed) on the first canvas of kDocument
 // (UiTestDocument.hpp) and kGoldenSourceDocument (UiGoldenDocument.hpp).
 //
 // Geometry is stored as IEEE-754 binary32 bit patterns and compared with

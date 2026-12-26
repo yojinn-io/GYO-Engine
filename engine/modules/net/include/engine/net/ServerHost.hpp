@@ -43,8 +43,7 @@ public:
     ServerHost(SessionSettings settings, HandshakeFacts facts, std::uint64_t secret, std::uint64_t idSeed,
                Admission admission = {});
 
-    // The server World's facts (they may change before a client connects: a restored allotter range).
-    void SetFacts(HandshakeFacts facts) { facts_ = std::move(facts); }
+    // The connection's facts every handshake is compared with (the World's are compared at each resync).
     [[nodiscard]] const HandshakeFacts& Facts() const noexcept { return facts_; }
 
     void Receive(Endpoint from, std::span<const std::byte> datagram, NetTime now);
@@ -61,9 +60,17 @@ public:
     [[nodiscard]] std::size_t ConnectionCount() const noexcept { return peers_.size(); }
     [[nodiscard]] std::vector<std::uint32_t> ConnectionIds() const;
     [[nodiscard]] std::uint64_t UserIdOf(std::uint32_t connectionId) const;
-    // The client World's epoch on one connection (R2): from its request, changed by its resyncs.
+    // The client World's epoch on one connection (R2): its last resync's (0 before any; nothing of a World goes either
+    // way before one).
     [[nodiscard]] std::uint32_t EpochOf(std::uint32_t connectionId) const;
-    void SetEpoch(std::uint32_t connectionId, std::uint32_t epoch);
+    // The server World generation the client World on one connection asked for with its last resync (none: it has not
+    // asked yet; every client World asks, the World generation gate), and whether that server World refused it (its
+    // World facts differ; revision 2, 2.7).
+    [[nodiscard]] std::optional<std::uint32_t> AskedGenerationOf(std::uint32_t connectionId) const;
+    [[nodiscard]] bool RefusedOf(std::uint32_t connectionId) const;
+    // The last resync on one connection: its client World's epoch, the generation it asked for, refused or not. The
+    // epoch outlives the server World that read it (R2: a later server World's ledger starts with it).
+    void SetResync(std::uint32_t connectionId, std::uint32_t generation, std::uint32_t epoch, bool refused);
     // The bytes of every datagram sent on one connection so far (G-8).
     [[nodiscard]] std::uint64_t BytesSentTo(std::uint32_t connectionId) const;
     [[nodiscard]] Connection* Find(std::uint32_t connectionId) noexcept;
@@ -75,6 +82,8 @@ private:
         std::uint64_t userId = 0;
         std::uint64_t salt = 0;
         std::uint32_t epoch = 0;
+        std::optional<std::uint32_t> generation;
+        bool refused = false;
         Connection connection;
         NetTime lastReceived{0};
         NetTime lastSent{0};

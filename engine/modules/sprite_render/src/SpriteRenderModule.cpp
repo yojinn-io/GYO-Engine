@@ -115,7 +115,7 @@ void SpriteRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&ExtractSprites2d>(std::move(extract));
 
     Kernel::SystemOptions queue;
-    queue.name = "Queue2dPasses";
+    queue.name = std::string(Queue2dPassesSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;

@@ -1138,8 +1138,8 @@
       "id": "au-loop-flag-dropped",
       "what": "The submitter does not carry the loop flag to the audio thread",
       "file": "engine/modules/audio/src/Mixer.cpp",
-      "find": "                         handle, entry, 0, request.loop})) {",
-      "replace": "                         handle, entry, 0, false})) {",
+      "find": "                         handle, entry, 0, request.loop, request.clipOffset})) {",
+      "replace": "                         handle, entry, 0, false, request.clipOffset})) {",
       "target": "gyo_audio_tests",
       "cases": "*intro then a loop*",
       "expect": "is NOT correct",
@@ -1175,6 +1175,36 @@
       "guards": [
         "audio 第 2 節（增益的變化）",
         "audio DI 8"
+      ]
+    },
+    {
+      "id": "au-offset-not-applied",
+      "what": "The voice starts every play at the clip's frame 0, ignoring its offset (the offset reaches the voice mixer but is not used)",
+      "file": "engine/modules/audio/src/VoiceMixer.cpp",
+      "find": "                  play.clipOffset, GainRamp{left, left}",
+      "replace": "                  0, GainRamp{left, left}",
+      "target": "gyo_audio_tests",
+      "cases": "*starts a play at its clip offset*",
+      "expect": "is NOT correct",
+      "guards": [
+        "audio 第 2 節（起始偏移）",
+        "audio Design Invariant 10",
+        "audio Replacement Criteria 6"
+      ]
+    },
+    {
+      "id": "au-offset-not-carried",
+      "what": "The submitter does not carry the offset to the audio thread (au-offset-not-applied mutates the voice mixer, this one the ring's Play command)",
+      "file": "engine/modules/audio/src/Mixer.cpp",
+      "find": "                                          command.clipOffset});",
+      "replace": "                                          0});",
+      "target": "gyo_audio_tests",
+      "cases": "*starts a play at its clip offset*",
+      "expect": "is NOT correct",
+      "guards": [
+        "audio 第 2 節（起始偏移）",
+        "audio Design Invariant 10",
+        "audio Replacement Criteria 6"
       ]
     }
   ]

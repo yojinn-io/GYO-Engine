@@ -27,7 +27,7 @@ func recording(t *testing.T) (*httptest.Server, *[]http.Header) {
 func TestTheGatewayCarriesWhoAndTheKey(t *testing.T) {
 	key := bytes.Repeat([]byte{9}, token.KeySize)
 	service, seen := recording(t)
-	front, _ := New(Config{Identity: service.URL, Rooms: service.URL, Saves: service.URL, SessionKey: key})
+	front, _ := New(Config{Identity: service.URL, Rooms: service.URL, SessionKey: key})
 	handler := front.Handler()
 
 	login := httptest.NewRequest(http.MethodPost, "/v1/session", strings.NewReader(`{"deviceId":"d"}`))
@@ -42,15 +42,8 @@ func TestTheGatewayCarriesWhoAndTheKey(t *testing.T) {
 	create.Header.Set(api.HeaderUser, "99")
 	handler.ServeHTTP(httptest.NewRecorder(), create)
 
-	save := httptest.NewRequest(http.MethodGet, "/v1/saves/me", nil)
-	save.Header.Set("Authorization", create.Header.Get("Authorization"))
-	handler.ServeHTTP(httptest.NewRecorder(), save)
-
-	if len(*seen) != 3 {
-		t.Fatalf("internal requests %d, want 3", len(*seen))
-	}
-	if names := (*seen)[2].Values(api.HeaderName); len(names) != 0 || (*seen)[2].Get(api.HeaderUser) != "7" {
-		t.Fatalf("the save request carried user %q and name %v: the save service gets the user only", (*seen)[2].Get(api.HeaderUser), names)
+	if len(*seen) != 2 {
+		t.Fatalf("internal requests %d, want 2", len(*seen))
 	}
 	if users := (*seen)[0].Values(api.HeaderUser); len(users) != 0 {
 		t.Fatalf("the sign-in carried a user %v: an anonymous request has none", users)

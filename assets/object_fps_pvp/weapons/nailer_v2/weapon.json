@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "rules": {
     "shot_damage": 25,
     "maximum_shot_damage": 50,
@@ -10,17 +10,7 @@
     "automatic": false,
     "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" }
   },
-  "third_person": {
-    "clips": {
-      "idle": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Idle_Loop" },
-      "aim_up": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Up" },
-      "aim_neutral": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Neutral" },
-      "aim_down": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Down" },
-      "shoot": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Shoot" },
-      "reload": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Reload" }
-    },
-    "shot_seconds": 0.1666667
-  },
+  "third_person": { "hold": "pistol", "shot_seconds": 0.1666667 },
   "viewmodel": "viewmodel/nailer_v2_viewmodel.json",
   "world": "world/character.json"
 }

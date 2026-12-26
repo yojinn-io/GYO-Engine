@@ -6,6 +6,8 @@
 
 **2026-11-28 修訂（`v8-arch-gyo2-map-scene-split`）**：Scene 照使用者 2026-11-27 的決定改成「裝修資料」，遊戲流程的畫面改寫 Screen（第 4.3 節的 Scene 列）。改了什麼見附錄 B 的〈2026-11-28 的修訂〉。
 
+**2026-12-11 修訂（`v8-arch-gyo2-1211-imgui-tool-window`）**：4.1 的 Plugin 列補一條通用規則：建在某個 Plugin 上的共用件，和那個 Plugin 放在一起、用它的名字開頭（使用者 2026-12-11）。
+
 v3 和 v2 的差別：
 - 詞條不增不減，處置大多不變（變的見附錄 B）。
 - 「意思」一欄改寫成技術定義：讀者不必知道這個專案的歷史，也看得懂這個詞在 GYO2 指什麼。
@@ -44,20 +46,20 @@ v3 和 v2 的差別：
 這個分法帶出的後續（都還沒做，列著等之後判）：
 - 帶過來的 audio、之後的渲染與輸入，各自算 Module 還是 Plugin，要用同一個問題逐一問。
 - SDL 與 JSON 函式庫帶回 gyo2 時歸 Module。（2026-11-16 起 SDL 改為 Plugin，JSON 仍是 Module，見本節末。）
-- AGENTS §6 的用詞要照這個分法改（見下）。
+- 舊 AGENTS §6 的用詞要照這個分法改（見下）。
 
 **同日再追加**（回覆上面三個後續）：
 
 > Match 不算完整遊戲，而且這個應該屬於產品端。
 
-> （AGENTS §6 的用詞）改，雖然 master 還在用，不過以 GYO2 優先。
+> （舊 AGENTS §6 的用詞）改，雖然 master 還在用，不過以 GYO2 優先。
 
 > （舊設計裡定名為 App 的那個型別）這個不叫 App 了，太模糊 直接用 Product
 
 照這段話定的：
 - **通用機制裡那個「一個 World 加上跑它的 Executor」的型別叫 `Product`。** 「App」這個詞在 gyo2 的新文件裡不用。
 - **「遊戲成不成立」看的是完整的遊戲。** Match 不算完整的遊戲，它屬於產品端；不拿它當 Module 分法的反例。
-- **AGENTS §6 的用詞要改**，以 gyo2 為準；master 的 AGENTS 不動。條文的改法另給使用者看過再改。
+- **舊 AGENTS §6 的用詞要改**，以 gyo2 為準；master 的 AGENTS 不動。條文的改法另給使用者看過再改。
 
 **2026-11-16 改定**（使用者，從任務卡 gyo2-kernel-app-boundary 分出的側邊會話；決定表 `v8-arch-gyo2-module-plugin-owner-definition`，取代 `v8-arch-gyo2-module-plugin-game-tool` 的判準）：
 
@@ -123,7 +125,7 @@ v3 和 v2 的差別：
 | Resource | World 裡不屬於任何實體的值；每個型別最多一個。例：設定、統計、和外部交換資料的緩衝 | 加限定詞 | 一律寫英文「Resource」。中文「資源」留給性能預算與 OS 資源（記憶體、檔案、執行緒）。GPU 上的物件叫什麼，另定 |
 | System | 一個普通函式，World 在 schedule 裡呼叫它。參數的型別就是它的存取宣告（讀什麼、寫什麼）；回傳 `SystemResult`。詳見 [System 說明頁](system-contract-page.zh-Hant.md) | 沿用 | AGENTS 的「子系統」寫全稱「Subsystem」 |
 | Schedule | 一組 System 與它們的執行計畫：有名字、屬於一個 clock domain（或不屬於）、分成依序執行的 stage、指定由哪個執行緒角色呼叫。System 的先後由 `before`／`after` 排出，不照登記的先後。名字由產品給，通用機制不內建任何 schedule | 沿用 | 動詞「排程」的一般語意照用 |
-| Plugin | **第三方官方維護、接進來用的部分**：在 Engine 外，產品選用。例：SDL 家族（視窗、輸入、GPU 後端、SDL_image、SDL_ttf）、ImGui。以 `plugins/` 下的一個套件交付 | 加限定詞 | 一個 Plugin 往 World 登記用的類別寫「`Plugin` 型別」：啟動時向 Registry 登記元件、Resource、事件、System 與 schedule，只在啟動時被呼叫。Module 用的另一種是「`Module` 型別」（見 4.3）。現行程式只有單一的 `Plugin` 型別，Module 也用它；拆成兩種是使用者 2026-11-14 的決定，程式還沒改（第 6 節第 2 點）。AGENTS 的「Plugin System」照原文。和 Module 是一對，見 4.3 |
+| Plugin | **第三方官方維護、接進來用的部分**：在 Engine 外，產品選用。例：SDL 家族（視窗、輸入、GPU 後端、SDL_image、SDL_ttf）、ImGui。以 `plugins/` 下的一個套件交付。建在某個 Plugin 上的共用件，和那個 Plugin 放在一起、用它的名字開頭（例：`plugins/imgui_tool_window/`，建在 ImGui 上、工具共用的視窗；和 `imgui`、`world_imgui`、`imgui_render` 並排，是獨立的 target） | 加限定詞 | 一個 Plugin 往 World 登記用的類別寫「`Plugin` 型別」：啟動時向 Registry 登記元件、Resource、事件、System 與 schedule，只在啟動時被呼叫。Module 用的另一種是「`Module` 型別」（見 4.3）。現行程式只有單一的 `Plugin` 型別，Module 也用它；拆成兩種是使用者 2026-11-14 的決定，程式還沒改（第 6 節第 2 點）。AGENTS 的「Plugin System」照原文。和 Module 是一對，見 4.3 |
 | State Machine（狀態機） | **一個 World 一份的全局狀態機**：一種狀態的現在的值、換值的要求、每個值的進入與離開的 schedule、子狀態與 run 條件（`engine/modules/state_machine`，[條文頁](state-machine.zh-Hant.md)）。例：主選單／關卡中、暫停、天氣 | 沿用 | AI 這類每個實體一份的狀態機不用這一層，之後另外取名。單獨寫「State」時一律加限定詞：「狀態（狀態機）」、欄角色 `Role::State`、World 自己的狀態（Ready／Running）、AGENTS 的 State Authority 各不相同 |
 | Product | **`Product` 型別**：一個 World、建出它的凍結 Registry，以及依序執行 schedule 的 Executor，三者的組合。它本身不持有執行緒；`Run(schedule)` 由 runner 呼叫。System 回 `Err` 時，它把錯誤交給產品登記的 handler 一次，並讓 World 進入 Interrupted | 加限定詞 | AGENTS 的 Product（有 owner 的遊戲或工具）寫中文「產品」；產品分 Game 與 Tool 兩種。程式與文件裡寫成 `Product`（程式碼格式）時才指型別。「App」不用 |
 | Extract | 從一個 World 單向讀資料到另一個 World 的步驟：在標成 extract 的 schedule 裡，System 用 `Extract<Read<T>>`、`ExtractRes<T>` 唯讀地看來源 World，寫進自己的 World。來源不能寫。典型用途是把模擬的資料交給渲染 | 沿用 | 同左 |
@@ -150,8 +152,8 @@ v3 和 v2 的差別：
 | Event | **World 的事件**：System 用 `EventWriter<E>` 送出、用 `EventReader<E>` 讀的一筆訊息。每種事件屬於一個 clock domain，只能在那個 domain 的 schedule 裡讀寫；排在寫入者後面的 System，同一個 tick 就讀得到；每個 tick 的清理點（預設是最後一個 stage 結束時）丟掉這個 tick 以前的事件 | 加限定詞 | 輸入、檔案變更、動畫等其他領域的事件寫全名（`InputEvent`、`FileChangeEvent`）。之後若改叫 Message，會撞到日誌與 wire 的「訊息」，另定 |
 | Snapshot | 不單用 | 加限定詞 | 某一刻狀態的完整拷貝，依用途寫「wire 快照」（網路上傳給對方的狀態）、「回滾快照」（倒回去重算用）、「驗證快照」（比對兩次執行是否一致用） |
 | Registry、登記表 | **Registry**：收下產品給的 `Plugin` 清單，依序讓每個 plugin 登記，檢查全部登記，凍結，並替每個 schedule 排出執行計畫（Plan）。凍結後不能再登記 | 加限定詞 | 建置系統的產品清單寫「產品登記檔」。決定舊概念去留的那張表寫「去留登記表」 |
-| Layer | 不單用 | 加限定詞 | 「架構層」：Engine、plugins、產品這種依賴方向固定的分層。「基盤／應用之分」：AGENTS §2 依「改了它上面要跟著改多少」的分法。「渲染層」：畫面合成的一層 |
-| Module | **我們自己維護、介面是我們的部分**：在 Engine 裡，以 `engine/<名字>/` 一個目錄、一個 CMake target 交付。用到外部函式庫、但外部函式庫完全藏在我們的介面後面的也算，例：JSON（yyjson 是外部的，介面是我們的）。例：Kernel、時間、執行緒、OS、math、JSON、狀態機、audio、網路 | 沿用 | Go 的 module、C++20 的 module 照各自語言的意思，寫「Go module」「C++ module」。一個 Module 往 World 登記用的類別寫「`Module` 型別」（使用者 2026-11-14 定拆型別，程式還沒改；不進 World 的 Module 沒有它）。Module 的登記檔寫「Module 登記檔」。和 Plugin 是一對：判準是誰維護、介面是誰的（使用者 2026-11-16，第 0 節末；取代 2026-11-14 的「少了它，完整的遊戲還成不成立」）。AGENTS §1、§3、§12 的「Module」是一般的程式模組，照原文讀 |
+| Layer | 不單用 | 加限定詞 | 「架構層」：Engine、plugins、產品這種依賴方向固定的分層。「基盤／應用之分」：舊 AGENTS §2 依「改了它上面要跟著改多少」的分法。「渲染層」：畫面合成的一層 |
+| Module | **我們自己維護、介面是我們的部分**：在 Engine 裡，以 `engine/<名字>/` 一個目錄、一個 CMake target 交付。用到外部函式庫、但外部函式庫完全藏在我們的介面後面的也算，例：JSON（yyjson 是外部的，介面是我們的）。例：Kernel、時間、執行緒、OS、math、JSON、狀態機、audio、網路 | 沿用 | Go 的 module、C++20 的 module 照各自語言的意思，寫「Go module」「C++ module」。一個 Module 往 World 登記用的類別寫「`Module` 型別」（使用者 2026-11-14 定拆型別，程式還沒改；不進 World 的 Module 沒有它）。Module 的登記檔寫「Module 登記檔」。和 Plugin 是一對：判準是誰維護、介面是誰的（使用者 2026-11-16，第 0 節末；取代 2026-11-14 的「少了它，完整的遊戲還成不成立」）。舊 AGENTS §1、§3、§12 的「Module」是一般的程式模組，照原文讀 |
 | Stage | 不單用 | 加限定詞 | schedule 的一段寫「stage（舊）」：一個 schedule 由幾個 stage 依序組成，每個 stage 結束時有一個同步點，套用這段裡記下的延後變更。打包的暫存目錄、shader 的階段（`ShaderStage`）照各自領域的詞。「stage」不當動詞用 |
 | Scene | **裝修資料**：擺在地圖之上、會互動、有狀態的物件（門、箱子、NPC 的位置、可撿的物品）的擺放。地圖是毛坯房，Scene 是裝修。物件生成後是一般的實體，狀態放在實體上。Scene 是另一個配置檔，地位和地圖檔一樣 | 用它命名這個概念（使用者 2026-11-27） | 遊戲流程的畫面（開場、主選單等）寫 Screen。渲染的輸入寫「渲染輸入」。地圖加裝修合起來的整份關卡資料寫「關卡內容」。Bevy 的 `Scene`（`bevy_scene`，可以生成的實體範本）提到時寫「Bevy 的 Scene」 |
 | Input | **玩家的輸入**（鍵盤、滑鼠、手把），以及處理它的輸入模組 | 加限定詞 | 欄角色 Input（可以被入口 System 寫的決定性資料）寫「Input 欄角色（舊）」 |
@@ -163,8 +165,8 @@ v3 和 v2 的差別：
 
 | 詞 | 在 GYO2 的意思 | 處置 | 其他意思與寫法 |
 |---|---|---|---|
-| Runtime | 不拿來指元件或型別 | 替換 | 原本指「把一個 World 跑起來的那個型別」的，寫 `Product`。「Runtime Error」照用：執行時才會發生、程式應該處理的狀況（檔案不在、斷線），相對於 Programmer Error。AGENTS §8 的 Runtime（執行中的遊戲，相對於 Editor）照原文 |
-| Host | 不拿來指元件或型別 | 替換 | 原本 Host 做的事分兩個詞：**組裝（setup）**＝產品啟動時列出要用的 `Plugin`、建 Registry 與 `Product` 的那一段；**runner**＝跑主迴圈、反覆呼叫 `Product::Run` 的函式（每個 `Product` 一個，由某個 `Plugin` 在啟動時裝上）。哪件事歸誰，由去留登記表判。AGENTS §2 的 host（搭載基盤的一個應用）與 CI 的 host（建置機）照原文 |
+| Runtime | 不拿來指元件或型別 | 替換 | 原本指「把一個 World 跑起來的那個型別」的，寫 `Product`。「Runtime Error」照用：執行時才會發生、程式應該處理的狀況（檔案不在、斷線），相對於 Programmer Error。舊 AGENTS §8 的 Runtime（執行中的遊戲，相對於 Editor）照原文 |
+| Host | 不拿來指元件或型別 | 替換 | 原本 Host 做的事分兩個詞：**組裝（setup）**＝產品啟動時列出要用的 `Plugin`、建 Registry 與 `Product` 的那一段；**runner**＝跑主迴圈、反覆呼叫 `Product::Run` 的函式（每個 `Product` 一個，由某個 `Plugin` 在啟動時裝上）。哪件事歸誰，由去留登記表判。舊 AGENTS §2 的 host（搭載基盤的一個應用）與 CI 的 host（建置機）照原文 |
 | Shell | 目前沒有對應的概念 | 暫留 | 遇到時解釋。命令列的 shell 照一般語意 |
 | Session | 一段有開始與結束的期間 | 暫留 | 遇到時解釋它指哪一種：AGENTS 的 session、工具的編輯階段、實機場次、一條連線 |
 | Service | **獨立行程的後端服務**：例：`services/` 下的 Go service | 加限定詞 | 在 World 之外替 System 做 IO 的部分寫「World 外的 IO（舊稱外部服務）」 |
@@ -176,7 +178,7 @@ v3 和 v2 的差別：
 
 ## 5. 這張表不做的事
 
-- 不改 AGENTS。AGENTS 的 Component、Runtime、host、Plugin System、資源，新文件引用時照它的原文讀。（AGENTS §6 的用詞要照第 0 節改，那是另一件事，條文先給使用者看。）
+- 不改 AGENTS。AGENTS 的 Component、Runtime、host、Plugin System、資源，新文件引用時照它的原文讀。（舊 AGENTS §6 的用詞要照第 0 節改，那是另一件事，條文先給使用者看。）
 - 不改 master，也不改 gyo2 上帶過來的程式。
 - 不替還沒有程式、也還沒判的概念取名字。
 
@@ -247,7 +249,7 @@ v3 和 v2 的差別：
 | Event | (i) `AnimationEvent`、`InputEvent`、`FileChangeEvent`；(ii) 舊 Kernel 設計：World 裡的事件緩衝；(iii) 這一版 Bevy：緩衝的叫 `Message`（`bevy_ecs/src/message/mod.rs:100`），`Event` 留給觸發式的（`bevy_ecs/src/event/mod.rs:89`） | 不加限定指 (ii)，照程式定義 |
 | Snapshot | (i) PvP wire 的 `WorldSnapshot`、`SnapshotFrame`；(ii) 舊 Kernel 設計：回滾用、驗證用的快照 | 寫法同 v2，定義改成用途 |
 | Registry、登記表 | (i) 舊 Kernel 設計的 `Registry.hpp`；(ii) 建置的 `GyoGameRegistry.cmake`、共用解析 `GyoRegistryCsv.cmake`、`games.csv`（2026-11-23 前叫 `GyoAppRegistry.cmake`、`projects.csv`，`v8-arch-gyo2-build-games-dir`）；(iii) `LoaderRegistry`（沒帶過來）；(iv) [判斷機制](rebuild-judgment-rules.zh-Hant.md)第 5 節的登記表 | (i) 照程式定義 |
-| Layer | (i) AGENTS §6 的架構層；(ii) AGENTS §2「層の区別」；(iii) `CompositeLayer`（`RenderTypes.hpp:98`） | 同 v2 |
+| Layer | (i) 舊 AGENTS §6 的架構層；(ii) 舊 AGENTS §2「層の区別」；(iii) `CompositeLayer`（`RenderTypes.hpp:98`） | 同 v2 |
 | Module | (i) engine 的模組；(ii) Go module；(iii) C++20 module。使用者 2026-11-14 給了 Module 與 Plugin 的分法（第 0 節）；2026-11-16 改成「誰維護、介面是誰的」（第 0 節末） | 照第 0 節末的定義 |
 | Stage | (i) 打包的 stage 目錄；(ii) `ShaderStage`（`ShaderTypes.hpp:18`）；(iii) 舊 Kernel 設計：schedule 裡固定順序的一段；(iv) 舊設計的動詞：`StageMembershipRequests`；Bevy 沒有 stage，用 `SystemSet` | (iii) 寫「stage（舊）」 |
 | Scene | (i) `SceneCapture`（`Renderer.hpp:12`）、`PreviewScene`；(ii) 舊 Kernel 設計：Loading 的「場景」階段、渲染的輸入；(iii) Bevy 的 `Scene`（`bevy_scene/src/scene.rs:49`）：可以生成的實體範本；(iv) gyo2 的遊戲流程畫面：object_fps_pvp 的 `Scene::Splash` 等（`ClientWorld.cpp:2276`） | 同 v2；2026-11-28 起見附錄 B 的〈2026-11-28 的修訂〉 |
@@ -260,7 +262,7 @@ v3 和 v2 的差別：
 
 | 詞 | 以前的意思與出處 | v3 怎麼處理 |
 |---|---|---|
-| Runtime | (i) 錯誤契約的 Runtime Error；(ii) AGENTS §8 的 Runtime（AGENTS.md:522）；(iii) 舊的 `engine/runtime` 模組與 `UiRuntime`（沒帶過來）；(iv) 舊 Kernel 設計：後來定名 App、再改叫 `Product` 的那個型別 | 替換（使用者 2026-11-14）。gyo2 的 `Product.hpp` 註解仍寫 "spec section 0 \"Runtime\""，那是出處的引用 |
+| Runtime | (i) 錯誤契約的 Runtime Error；(ii) 舊 AGENTS §8 的 Runtime（AGENTS.md:522）；(iii) 舊的 `engine/runtime` 模組與 `UiRuntime`（沒帶過來）；(iv) 舊 Kernel 設計：後來定名 App、再改叫 `Product` 的那個型別 | 替換（使用者 2026-11-14）。gyo2 的 `Product.hpp` 註解仍寫 "spec section 0 \"Runtime\""，那是出處的引用 |
 | Host | (i) AGENTS.md:147 的 host；(ii) CI 的 host；(iii) 舊程式的 `MatchRuntimeHost`、`IpcHost`（沒帶過來）；(iv) 舊 Kernel 設計：提供 runner 的一方加 main | 替換（使用者 2026-11-14）。先前的提案「main」看起來像主執行緒（執行緒角色也有一個叫 Main），所以使用者定名「組裝（setup）」。runner 的說法照 Bevy 的 `set_runner`（`bevy_app/src/app.rs:224`）。gyo2 程式的註解仍寫 Host（例：`Registry.hpp` 的 "the Host's list"、`Declarations.hpp` 的 "Given by the Host"） |
 | Shell | 舊 framework 的 `WindowShellClient`、`ImGuiShellClient`（沒帶過來） | 暫留 |
 | Session | (i) AGENTS.md:276 的 session；(ii) 工具的編輯階段；(iii) 實機場次（field-session）；(iv) 連線 | 暫留 |
@@ -308,7 +310,7 @@ v3 和 v2 的差別：
 | Role | 執行緒的改叫 ThreadRole | 執行緒的保有原詞（帶過來的 threads 先占） |
 | Service | IO 的概念改叫 IO worker | 寫「World 外的 IO（舊稱外部服務）」：worker 會和執行緒的角色相撞 |
 | Frame | World F 照 Bevy 改名 | 寫「Frame domain（舊）」；另補音訊幀 |
-| Layer | 渲染的叫 RenderLayers | 寫「渲染層」；另補 AGENTS §2 的意思 |
+| Layer | 渲染的叫 RenderLayers | 寫「渲染層」；另補 舊 AGENTS §2 的意思 |
 | App | 沿用 Bevy 的意思；建置的改名 game 或 product | 名字保留、不定義內容（後由使用者改為 Product） |
 | Component | ECS 沿用，建置的改名 | 四個意思各加限定詞；AGENTS 的照原文 |
 | Plugin | 只當登記單位 | 「plugin 套件」與「`Plugin` 型別」分開 |

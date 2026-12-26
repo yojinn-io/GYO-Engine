@@ -6,8 +6,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <ostream>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -17,8 +19,12 @@
 #include "engine/model/ModelData.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Pipeline3d.hpp"
+#include "engine/render/Prepass.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderAbi.hpp"
+#include "engine/render/Shadows.hpp"
 #include "engine/transform/Transform.hpp"
 
 namespace C = GYO::Engine::Camera;
@@ -64,8 +70,7 @@ R::Extracted3dItem Item(const std::uint64_t entity, const float z, const R::Blen
 // The materials the items name: 0, the white texture's unlit (every Item's); 1, the unlit one of texture 7.
 R::ExtractedMaterial Unlit(const R::TextureId texture) {
     R::ExtractedMaterial material;
-    material.encoded = R::ShaderId{1};
-    material.linear = R::ShaderId{2};
+    material.shaders = {{R::FragmentKey(R::ColourSpace::Encoded), R::ShaderId{1}}, {R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{2}}};
     material.textures = {texture};
     return material;
 }
@@ -78,7 +83,7 @@ TEST_CASE("pipeline3d: a 3D camera's pass: opaque near to far, then blended far 
                                           Item(5, 1.0F, R::BlendMode::Opaque, false), Item(6, 30.0F, R::BlendMode::Alpha, false), Item(7, 5.0F)};
     items.push_back(Item(8, 2.0F));
     items.back().layers = 2;
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     std::vector<std::uint32_t> order;
     for (const R::Draw3D& d : pass->draws) order.push_back(d.mesh.value);
@@ -98,7 +103,7 @@ TEST_CASE("pipeline3d: a 3D camera's pass: opaque near to far, then blended far 
     CHECK_MESSAGE(pass->clearDepth, "[p3-clear-depth] the camera's depth setting (cleared by default)");
     R::ExtractedCamera keeps = Camera3d();
     keeps.clearDepth = false;
-    const std::optional<R::Pass3D> kept = R::Queue3d(keeps, items, kMaterials);
+    const std::optional<R::Pass3D> kept = R::Queue3d(keeps, items, kMaterials, {});
     REQUIRE(kept.has_value());
     CHECK_MESSAGE(!kept->clearDepth, "[p3-clear-depth] a camera that keeps the depth");
 }
@@ -113,7 +118,7 @@ TEST_CASE("pipeline3d: a skinned item's vertices go into the pass, each draw nam
     b.world = At(0, 0, 6.0F);
     b.vertices.resize(4);
     b.indices = {0, 1, 2, 0, 2, 3};
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), std::vector<R::Extracted3dItem>{a, b}, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), std::vector<R::Extracted3dItem>{a, b}, kMaterials, {});
     REQUIRE(pass.has_value());
     REQUIRE(pass->draws.size() == 2);
     CHECK_MESSAGE((pass->vertices.size() == 7 && pass->indices.size() == 9), "[p3-own-geometry] both items' vertices and indices");
@@ -152,7 +157,7 @@ TEST_CASE("pipeline3d: opaque items of one mesh, texture and pipeline are instan
     items.back().cull = R::CullMode::Back;  // another cull
     items.push_back(Copy(8, 1.0F));
     items.back().depthWrite = false;  // another depth write
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 8, "[in-every-item] every item is an instance");
     CHECK_MESSAGE(pass->draws.size() == 5, "[in-one-draw] the four copies are one draw, the four others one each");
@@ -209,7 +214,7 @@ TEST_CASE("pipeline3d: materials of one value are one; items of materials that d
     items[2].material = b;
     items[3].material = b;
     items[3].mesh = R::MeshId{11};
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, materials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, materials, {});
     REQUIRE(pass.has_value());
     REQUIRE_MESSAGE(pass->draws.size() == 3, "[in-parameters-apart] the copies of a are one draw; b's copy and the other mesh one each");
     CHECK_MESSAGE((Reds(*pass, pass->draws[0]) == std::vector<std::uint32_t>{1, 2} && Reds(*pass, pass->draws[1]) == std::vector<std::uint32_t>{3}),
@@ -220,7 +225,7 @@ TEST_CASE("pipeline3d: materials of one value are one; items of materials that d
                   "[p3-pass-materials-named] each draw names its own material in the pass");
     // A pass naming only the second material of the extract holds that one alone.
     std::vector<R::Extracted3dItem> onlyB{items[2]};
-    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), onlyB, materials);
+    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), onlyB, materials, {});
     REQUIRE(other.has_value());
     CHECK_MESSAGE((other->materials.size() == 1 && other->materials[0] == materials[b] && other->draws[0].material == 0),
                   "[p3-pass-materials-own] a pass's materials are its draws', from 0");
@@ -244,7 +249,7 @@ TEST_CASE("pipeline3d: blended and overlay items join only their neighbours of t
     items.push_back(Copy(8, 4.0F));
     items.back().mesh = R::MeshId{30};
     items.back().depthTest = false;
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     std::vector<std::vector<std::uint32_t>> draws;
     for (const R::Draw3D& d : pass->draws) draws.push_back(Reds(*pass, d));
@@ -272,7 +277,7 @@ TEST_CASE("pipeline3d: culled items and items of other layers are not instances;
     skinned.entity = 6;
     skinned.world = At(0, 0, 10.0F);
     items.push_back(skinned);
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, {});
     REQUIRE(pass.has_value());
     REQUIRE(!pass->draws.empty());
     CHECK_MESSAGE(Reds(*pass, pass->draws[0]) == (std::vector<std::uint32_t>{1, 4}), "[in-culled-out] the culled and the other layer's are no instances");
@@ -285,10 +290,10 @@ TEST_CASE("pipeline3d: a 2D camera or a camera without a size draws no 3D pass")
     R::ExtractedCamera camera = Camera3d();
     camera.is3d = false;
     camera.is2d = true;
-    CHECK_MESSAGE(!R::Queue3d(camera, {}, kMaterials).has_value(), "[p3-2d-camera] a 2D camera");
+    CHECK_MESSAGE(!R::Queue3d(camera, {}, kMaterials, {}).has_value(), "[p3-2d-camera] a 2D camera");
     R::ExtractedCamera invalid = Camera3d();
     invalid.computed.valid = false;
-    CHECK_MESSAGE(!R::Queue3d(invalid, {}, kMaterials).has_value(), "[p3-invalid-camera]");
+    CHECK_MESSAGE(!R::Queue3d(invalid, {}, kMaterials, {}).has_value(), "[p3-invalid-camera]");
 }
 
 TEST_CASE("pipeline3d: CPU skinning follows the model's formula: weights x joint x inverse bind") {
@@ -555,35 +560,39 @@ TEST_CASE("pipeline3d: skinning multiplies the joint by the inverse bind in that
 
 TEST_CASE("pipeline3d: a Hdr camera's 3D pass draws on its picture, testing its target's shared depth") {
     R::ExtractedCamera camera = Camera3d(R::TextureId{5});
-    camera.hdr = R::TextureId{20};
+    camera.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
+    camera.hdr = true;
     camera.depth = R::TextureId{21};
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->target == R::TextureId{20}, "[p3-hdr-scene-target] its picture, not its target");
     CHECK_MESSAGE(pass->depth == R::TextureId{21}, "[p3-hdr-depth] the depth of its target, shared by the 3D cameras there");
-    camera.hdr = std::nullopt;
-    CHECK_MESSAGE(R::Queue3d(camera, {}, kMaterials)->target == R::TextureId{5}, "[p3-scene-target] without Hdr, its target");
+    camera.picture = std::nullopt;
+    camera.hdr = false;
+    CHECK_MESSAGE(R::Queue3d(camera, {}, kMaterials, {})->target == R::TextureId{5}, "[p3-scene-target] without Hdr, its target");
     CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::Overlay) == R::TextureId{5}), "[p3-phase-target-plain] every phase on its target");
-    camera.hdr = R::TextureId{20};
+    camera.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
+    camera.hdr = true;
     CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::PostProcess) == R::TextureId{20} &&
                    R::PhaseTarget(camera, R::CameraPhase::Transparent) == R::TextureId{20} &&
                    R::PhaseTarget(camera, R::CameraPhase::Overlay) == R::TextureId{5}),
                   "[p3-phase-target-hdr] up to PostProcess on the picture, Overlay on the target");
 }
 
-TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after PostProcess, then its Overlay") {
+TEST_CASE("compose: a Hdr camera clears its picture, draws there, puts it on its target after PostProcess, then its Overlay") {
     R::RenderTextures textures;
     const R::TextureId picture = textures.CreateTarget(R::RenderTargetDesc{R::FollowTarget{}, R::RenderTargetFormat::Rgba16Float});
     R::ExtractedCameras cameras;
     R::ExtractedCamera world = Camera3d(std::nullopt, 0);
     world.clear = R::Color8{1, 2, 3, 255};
-    world.hdr = picture;
+    world.picture = R::CameraPicture{picture, std::nullopt, std::nullopt};
+    world.hdr = true;
     world.tonemapping = R::Tonemapping::Method::AcesFitted;
     world.computed.viewport = C::Viewport{{10, 0}, {80, 100}};
     cameras.cameras = {world};
     R::CameraPasses passes;
     passes.byCamera.resize(1);
-    passes.byCamera[0][R::CameraPhase::Opaque].push_back(*R::Queue3d(world, {}, kMaterials));
+    passes.byCamera[0][R::CameraPhase::Opaque].push_back(*R::Queue3d(world, {}, kMaterials, {}));
     R::PassFullscreen post;
     post.target = R::TextureId{30};
     passes.byCamera[0][R::CameraPhase::PostProcess].push_back(post);
@@ -592,7 +601,7 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     R::RenderCommands out;
     R::RenderShaders shaders;
     R::ComposePasses(cameras, passes, shaders, out);
-    REQUIRE_MESSAGE(out.passes.size() == 6, "[cp-hdr-all] the target's clear, the picture's clear, the scene, post, tonemapping, overlay");
+    REQUIRE_MESSAGE(out.passes.size() == 6, "[cp-hdr-all] the target's clear, the picture's clear, the scene, post, output, overlay");
     const auto* outputClear = std::get_if<R::Pass2D>(&out.passes[0]);
     CHECK_MESSAGE((outputClear != nullptr && !outputClear->target && outputClear->clear == R::Color8{1, 2, 3, 255}),
                   "[cp-hdr-output-cleared] the first camera on its target clears the target whole (the bars), as without Hdr");
@@ -603,20 +612,19 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     const auto* scene = std::get_if<R::Pass3D>(&out.passes[2]);
     CHECK_MESSAGE((scene != nullptr && scene->target == picture), "[cp-hdr-scene] its scene on the picture");
     const auto* posted = std::get_if<R::PassFullscreen>(&out.passes[3]);
-    CHECK_MESSAGE((posted != nullptr && posted->target == R::TextureId{30}), "[cp-hdr-tonemap-after-post] its PostProcess passes before the tonemapping");
+    CHECK_MESSAGE((posted != nullptr && posted->target == R::TextureId{30}), "[cp-hdr-output-after-post] its PostProcess passes (its tonemapping among them) before the output pass");
     const auto* tonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
-    REQUIRE_MESSAGE(tonemap != nullptr, "[cp-hdr-tonemap-placed] the tonemapping right after its PostProcess passes");
-    const R::PassFullscreen expected =
-        R::TonemappingPass(shaders, picture, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::Tonemapping::Method::AcesFitted, R::BlendMode::Opaque);
+    REQUIRE_MESSAGE(tonemap != nullptr, "[cp-hdr-output-placed] the output pass right after its PostProcess passes");
+    const R::PassFullscreen expected = R::OutputPass(shaders, picture, R::ColourSpace::Linear, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::BlendMode::Opaque);
     CHECK_MESSAGE((tonemap->target == expected.target && tonemap->viewport == expected.viewport && tonemap->shader == expected.shader &&
                    tonemap->inputs == expected.inputs && tonemap->parameters == expected.parameters),
-                  "[cp-hdr-tonemap-pass] the picture through its curve onto its target, over its viewport");
+                  "[cp-hdr-output-pass] the current picture encoded onto its target, over its viewport");
     CHECK_MESSAGE(tonemap->blend == R::BlendMode::Opaque, "[cp-hdr-first-replaces] the first camera on its target replaces what is there");
-    CHECK_MESSAGE(std::holds_alternative<R::Pass2D>(out.passes[5]), "[cp-hdr-tonemap-before-overlay] its Overlay after the tonemapping");
+    CHECK_MESSAGE(std::holds_alternative<R::Pass2D>(out.passes[5]), "[cp-hdr-output-before-overlay] its Overlay after the output pass");
     CHECK_MESSAGE(!R::FirstUnwrittenRead(out, textures).has_value(), "[cp-hdr-written-before-read] the picture is drawn before it is sampled (RP-3)");
 }
 
-TEST_CASE("compose: a later Hdr camera clears only its own picture and blends its tonemapping over what earlier cameras drew") {
+TEST_CASE("compose: a later Hdr camera clears only its own picture and blends its output pass over what earlier cameras drew") {
     R::ExtractedCameras cameras;
     // A 2D background camera, then a Hdr camera on the left half with a colour, then one over the whole target with none.
     R::ExtractedCamera background = Camera3d(std::nullopt, 0);
@@ -625,28 +633,493 @@ TEST_CASE("compose: a later Hdr camera clears only its own picture and blends it
     background.clear = R::Color8{7, 7, 7, 255};
     R::ExtractedCamera left = Camera3d(std::nullopt, 1);
     left.clear = R::Color8{9, 9, 9, 255};
-    left.hdr = R::TextureId{20};
+    left.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
+    left.hdr = true;
     left.computed.viewport = C::Viewport{{0, 0}, {50, 100}};
     R::ExtractedCamera over = Camera3d(std::nullopt, 2);
     over.clear = std::nullopt;
-    over.hdr = R::TextureId{21};
+    over.picture = R::CameraPicture{R::TextureId{21}, std::nullopt, std::nullopt};
+    over.hdr = true;
     cameras.cameras = {background, left, over};
     R::CameraPasses passes;
     passes.byCamera.resize(3);
     R::RenderCommands out;
     R::RenderShaders shaders;
     R::ComposePasses(cameras, passes, shaders, out);
-    REQUIRE_MESSAGE(out.passes.size() == 5, "[cp-hdr-later-all] the background's clear; each Hdr camera's picture clear and tonemapping");
+    REQUIRE_MESSAGE(out.passes.size() == 5, "[cp-hdr-later-all] the background's clear; each Hdr camera's picture clear and output pass");
     const auto* leftClear = std::get_if<R::Pass2D>(&out.passes[1]);
     CHECK_MESSAGE((leftClear != nullptr && leftClear->target == R::TextureId{20} && leftClear->clear == R::Color8{9, 9, 9, 255}),
                   "[cp-hdr-own-picture] a later Hdr camera with a colour clears its own picture, nothing of the target");
     const auto* leftTonemap = std::get_if<R::PassFullscreen>(&out.passes[2]);
-    CHECK_MESSAGE((leftTonemap != nullptr && leftTonemap->blend == R::BlendMode::Alpha && leftTonemap->viewport == R::PixelRect{0, 0, 50, 100}),
-                  "[cp-hdr-later-blends] a camera not the first on its target blends its tonemapping over its viewport");
+    CHECK_MESSAGE((leftTonemap != nullptr && leftTonemap->blend == R::BlendMode::Premultiplied && leftTonemap->viewport == R::PixelRect{0, 0, 50, 100}),
+                  "[cp-hdr-later-blends] a camera not the first on its target blends its output pass over its viewport");
     const auto* overClear = std::get_if<R::Pass2D>(&out.passes[3]);
     CHECK_MESSAGE((overClear != nullptr && overClear->target == R::TextureId{21} && overClear->clear == R::Color8{0, 0, 0, 0}),
                   "[cp-hdr-none-transparent] a camera without a colour clears its picture to transparent black: what is under it stays");
     const auto* overTonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
-    CHECK_MESSAGE((overTonemap != nullptr && overTonemap->inputs[0] == R::TextureId{21} && overTonemap->blend == R::BlendMode::Alpha),
-                  "[cp-hdr-each-tonemaps] each Hdr camera tonemaps its own picture");
+    CHECK_MESSAGE((overTonemap != nullptr && overTonemap->inputs[0] == R::TextureId{21} && overTonemap->blend == R::BlendMode::Premultiplied),
+                  "[cp-hdr-each-own-picture] each Hdr camera puts its own picture on the target");
+}
+
+TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vertex stage; two materials of another vertex stage are two draws") {
+    // E declaration E.3.4, M4.
+    std::vector<R::Extracted3dItem> items{Item(1, 3.0F), Item(2, 4.0F)};
+    items[0].mesh = R::MeshId{10};
+    items[1].mesh = R::MeshId{10};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
+    REQUIRE(pass.has_value());
+    const M::Matrix4 world = At(1, 0, -2);
+    bool same = true;
+    for (std::size_t i = 0; i < 16; ++i) same = same && Near(pass->worldFromView.values[i], world.values[i]);
+    CHECK_MESSAGE(same, "[e0-world-from-view] the camera's GlobalTransform");
+    CHECK_MESSAGE((Near(pass->lodPosition.x, 1.0F) && Near(pass->lodPosition.y, 0.0F) && Near(pass->lodPosition.z, -2.0F)),
+                  "[e0-lod-position] the camera's position");
+    CHECK_MESSAGE(pass->visibilityRanges.empty(), "[e0-ranges-empty] no visibility ranges (F2 fills them)");
+    REQUIRE_MESSAGE(pass->draws.size() == 1, "one mesh, one material: one draw");
+    // The same mesh with a material that differs from the first in its vertex stage alone.
+    std::vector<R::ExtractedMaterial> materials = kMaterials;
+    R::ExtractedMaterial billboard = kMaterials[0];
+    R::SetShader(billboard, R::VertexKey(), R::ShaderId{9});
+    const std::uint32_t other = R::AddMaterial(materials, billboard);
+    items[1].material = other;
+    const std::optional<R::Pass3D> two = R::Queue3d(Camera3d(), items, materials, {});
+    REQUIRE(two.has_value());
+    CHECK_MESSAGE((other == 2 && two->draws.size() == 2 && two->materials.size() == 2), "[e0-vertex-apart] another vertex stage: another material, another draw");
+}
+
+TEST_CASE("pipeline3d: the frame's visibility ranges go into the 3D and shadow passes; instances name theirs; crossfading ones are draws of their own (F2-T3)") {
+    // F declaration 2.4 F2-T3, Design Invariants RD-4 and IN-1.
+    R::VisibilityRange fadeOut;
+    fadeOut.endMargin = {10.0F, 30.0F};
+    R::VisibilityRange fadeIn;
+    fadeIn.startMargin = {10.0F, 30.0F};
+    fadeIn.endMargin = {50.0F, 60.0F};
+    std::vector<M::Vec4> ranges;
+    CHECK_MESSAGE((R::AddVisibilityRange(ranges, fadeOut) == 0 && R::AddVisibilityRange(ranges, fadeIn) == 1 && R::AddVisibilityRange(ranges, fadeOut) == 0 &&
+                   ranges.size() == 2),
+                  "[lf-table-once] a range already there is named, not added");
+    // Four items of one mesh and material: 1 and 3 crossfade by fadeIn, 2 by fadeOut, 4 does not.
+    std::vector<R::Extracted3dItem> items{Item(1, 3.0F), Item(2, 4.0F), Item(3, 5.0F), Item(4, 6.0F)};
+    for (R::Extracted3dItem& item : items) item.mesh = R::MeshId{10};
+    items[0].crossfade = items[1].crossfade = items[2].crossfade = true;
+    items[0].visibilityRange = items[2].visibilityRange = 1;
+    items[1].visibilityRange = 0;
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {}, ranges);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE((pass->visibilityRanges.size() == 2 && pass->visibilityRanges[0].z == 10.0F && pass->visibilityRanges[1].x == 10.0F),
+                  "[lf-pass-table] the pass holds the frame's table");
+    REQUIRE_MESSAGE(pass->draws.size() == 2, "[lf-key-crossfade] one mesh and material: the crossfading instances one draw, the other another");
+    std::size_t fading = 0;
+    for (const R::Draw3D& draw : pass->draws) {
+        for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+            const R::Instance3D& instance = pass->instances[i];
+            const auto entity = static_cast<std::size_t>(std::lround(instance.world.values[14])) - 2;  // Item's z is entity + 2
+            if (!draw.crossfade) {
+                CHECK_MESSAGE(entity == 4, "[lf-key-crossfade] the draw that does not crossfade is item 4's");
+                continue;
+            }
+            ++fading;
+            CHECK_MESSAGE(instance.visibilityRange == items[entity - 1].visibilityRange, "[lf-instance-range] each instance names its item's range");
+        }
+    }
+    CHECK_MESSAGE(fading == 3, "[lf-key-crossfade] three instances crossfade");
+
+    // A shadow pass of the same items: the table, and the same draws apart.
+    R::ShadowCascade cascade;
+    const R::PassDepth shadow = R::ShadowPassFor(R::CastersFor(items, 1, M::Matrix4{}), kMaterials, cascade, R::TextureId{42}, 0, M::Vec3{}, ranges);
+    CHECK_MESSAGE(shadow.visibilityRanges.size() == 2, "[lf-shadow-table] the shadow pass holds the table");
+    REQUIRE_MESSAGE(shadow.draws.size() == 2, "[lf-shadow-key] its crossfading casters one draw, the other another");
+    std::size_t shadowFading = 0;
+    for (const R::DepthDraw& draw : shadow.draws) {
+        if (!draw.crossfade) continue;
+        for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+            const auto entity = static_cast<std::size_t>(std::lround(shadow.instances[i].world.values[14])) - 2;
+            CHECK_MESSAGE(shadow.instances[i].visibilityRange == items[entity - 1].visibilityRange, "[lf-shadow-range] each caster names its range");
+            ++shadowFading;
+        }
+    }
+    CHECK_MESSAGE(shadowFading == 3, "[lf-shadow-key] three casters crossfade");
+}
+
+namespace {
+
+// A draw another Module queued (RD-26): a quad of its own at (0, 0, z), one instance per red, in that order.
+R::Queued3dDraw Queued(const std::uint64_t entity, const float z, const R::BlendMode blend, const std::vector<std::uint8_t>& reds,
+                       const bool depthTest = true) {
+    R::Queued3dDraw draw;
+    draw.entity = entity;
+    draw.origin = {0.0F, 0.0F, z};
+    draw.material = kMaterials[0];
+    draw.blend = blend;
+    draw.depthTest = depthTest;
+    draw.depthWrite = blend == R::BlendMode::Opaque;
+    draw.vertices.resize(4);
+    draw.indices = {0, 3, 2, 0, 2, 1};
+    for (const std::uint8_t red : reds) draw.instances.push_back(R::Instance3D{At(0, 0, z), R::Color8{red, 0, 0, 255}, 0});
+    return draw;
+}
+
+// The first instance's red of each draw (an item's entity, a queued draw's first red), in the pass's order.
+std::vector<std::uint32_t> FirstReds(const R::Pass3D& pass) {
+    std::vector<std::uint32_t> out;
+    for (const R::Draw3D& d : pass.draws) out.push_back(pass.instances[d.instanceOffset].color.r);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("pipeline3d: queued draws sort among the items by their group and distance, each a draw of its own") {
+    // E declaration E.4.2 (RD-26): Queue3d is the one sorter of a camera's draws.
+    const auto blended = [](const std::uint64_t entity, const float z) {
+        R::Extracted3dItem item = Copy(entity, z);
+        item.mesh = R::MeshId{20};
+        item.blend = R::BlendMode::Alpha;
+        return item;
+    };
+    std::vector<R::Extracted3dItem> items{Copy(1, 5.0F), blended(2, 10.0F), blended(3, 4.0F)};
+    items.push_back(Copy(4, 1.0F));
+    items.back().depthTest = false;
+    std::vector<R::Queued3dDraw> queued{Queued(60, 7.0F, R::BlendMode::Alpha, {60, 61}), Queued(70, 3.0F, R::BlendMode::Opaque, {70}),
+                                        Queued(80, 50.0F, R::BlendMode::Alpha, {80}, false)};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    const std::vector<std::uint32_t> firsts = FirstReds(*pass);
+    CHECK_MESSAGE((firsts.size() >= 2 && firsts[0] == 70 && firsts[1] == 1), "[q3-opaque-group] an opaque queued draw sorts near to far among the opaque");
+    CHECK_MESSAGE((firsts.size() >= 5 && firsts[2] == 2 && firsts[3] == 60 && firsts[4] == 3),
+                  "[q3-blend-distance] a blended queued draw sorts far to near among the blended, by its origin");
+    CHECK_MESSAGE((firsts.size() == 7 && firsts[5] == 80 && firsts[6] == 4), "[q3-overlay-group] a queued draw not depth-tested sorts among the overlays");
+    // The blended queued draw: its own geometry and instances, in its order.
+    REQUIRE(pass->draws.size() == 7);
+    const R::Draw3D& own = pass->draws[3];
+    CHECK_MESSAGE((own.mesh == R::MeshId{} && own.indexCount == 6 && own.instanceCount == 2 && Reds(*pass, own) == std::vector<std::uint32_t>{60, 61}),
+                  "[q3-own-draw] a queued draw is one draw of its geometry and every instance of it, in its order");
+    bool indices = own.indexOffset + 6 <= pass->indices.size();
+    for (std::uint32_t i = 0; indices && i < 6; ++i) indices = pass->indices[own.indexOffset + i] == queued[0].indices[i];
+    CHECK_MESSAGE((indices && own.vertexOffset + 4 <= pass->vertices.size()), "[q3-own-geometry] its vertices and indices go into the pass at its range");
+    CHECK_MESSAGE((own.blend == R::BlendMode::Alpha && !own.depthWrite && pass->draws[5].depthTest == false),
+                  "[q3-own-state] a queued draw keeps its blend, depth write and depth test");
+}
+
+TEST_CASE("pipeline3d: queued draws never join anything; their materials are put in by value") {
+    // Two queued draws of one material and geometry side by side, and a blended item of the same material next to them.
+    R::Extracted3dItem item = Copy(1, 9.0F);
+    item.blend = R::BlendMode::Alpha;
+    item.material = 1;
+    std::vector<R::Extracted3dItem> items{item};
+    std::vector<R::Queued3dDraw> queued{Queued(60, 8.0F, R::BlendMode::Alpha, {60}), Queued(61, 7.5F, R::BlendMode::Alpha, {61})};
+    queued[0].material = kMaterials[1];
+    queued[1].material = kMaterials[1];
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(FirstReds(*pass) == (std::vector<std::uint32_t>{1, 60, 61}), "[q3-no-join] a queued draw neither joins nor takes in a neighbour");
+    CHECK_MESSAGE((pass->materials.size() == 1 && pass->materials[0] == kMaterials[1] && pass->draws.size() == 3 && pass->draws[0].material == 0 &&
+                   pass->draws[1].material == 0 && pass->draws[2].material == 0),
+                  "[q3-material-value] a queued draw's material equal to an item's is the same one in the pass");
+    // A material no item names is added after the items'.
+    queued[1].material = Unlit(R::TextureId{9});
+    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(other.has_value());
+    CHECK_MESSAGE((other->materials.size() == 2 && other->draws.size() == 3 && other->materials[other->draws[2].material] == queued[1].material &&
+                   other->materials[other->draws[0].material] == kMaterials[1]),
+                  "[q3-material-new] a material of its own is put in once, each draw naming its own");
+}
+
+TEST_CASE("pipeline3d: at one distance an item comes before a queued draw of its entity; a draw of nothing is left out") {
+    std::vector<R::Extracted3dItem> items{Copy(5, 6.0F)};
+    std::vector<R::Queued3dDraw> queued{Queued(5, 6.0F, R::BlendMode::Opaque, {90}), Queued(6, 2.0F, R::BlendMode::Opaque, {})};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(FirstReds(*pass) == (std::vector<std::uint32_t>{5, 90}), "[q3-tie-item-first] ties of distance and entity: the item first");
+    CHECK_MESSAGE(pass->draws.size() == 2, "[q3-empty-left-out] a queued draw without instances draws nothing");
+}
+
+// ---- A camera's picture with MSAA and FXAA (render-pipeline D declaration 2.4, D2-2). Tags "[aa-...]" are
+// antialias_mutations.json's.
+
+namespace {
+
+// The name of a full-screen pass's shader ("" for another kind of pass or no name).
+std::string ShaderOf(const R::RenderPass& pass, const R::RenderShaders& shaders) {
+    const auto* f = std::get_if<R::PassFullscreen>(&pass);
+    const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+    return name != nullptr ? *name : std::string{};
+}
+
+} // namespace
+
+TEST_CASE("pipeline3d: a multisampled camera draws its scene on its multisampled picture, PostProcess on its picture, Overlay on its target") {
+    R::ExtractedCamera camera = Camera3d(R::TextureId{5});
+    camera.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
+    camera.picture->multisampled = R::TextureId{22};
+    camera.depth = R::TextureId{21};
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials, {});
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE((pass->target == R::TextureId{22} && pass->depth == R::TextureId{21}), "[aa-scene-multisampled] its scene on its multisampled picture");
+    CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::Prepass) == R::TextureId{22} && R::PhaseTarget(camera, R::CameraPhase::Opaque) == R::TextureId{22} &&
+                   R::PhaseTarget(camera, R::CameraPhase::Transparent) == R::TextureId{22}),
+                  "[aa-phase-multisampled] Prepass to Transparent on the multisampled picture");
+    CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::PostProcess) == R::TextureId{20} && R::PhaseTarget(camera, R::CameraPhase::Overlay) == R::TextureId{5}),
+                  "[aa-phase-resolved] PostProcess on the resolved picture, Overlay on the target");
+}
+
+TEST_CASE("compose: a multisampled camera clears its multisampled picture, resolves it after Transparent, then PostProcess, copy, Overlay") {
+    R::RenderTextures textures;
+    const R::TextureId picture = textures.CreateTarget(R::RenderTargetDesc{R::FollowTarget{}});
+    const R::TextureId multisampled = textures.CreateTarget(R::RenderTargetDesc{.size = R::FollowTarget{}, .samples = 4});
+    const R::TextureId depth = textures.CreateTarget(R::RenderTargetDesc{.size = R::FollowTarget{}, .format = R::RenderTargetFormat::Depth, .samples = 4});
+    R::ExtractedCameras cameras;
+    R::ExtractedCamera world = Camera3d(std::nullopt, 0);
+    world.clear = R::Color8{1, 2, 3, 255};
+    world.picture = R::CameraPicture{picture, std::nullopt, std::nullopt};
+    world.picture->multisampled = multisampled;
+    world.depth = depth;
+    world.computed.viewport = C::Viewport{{10, 0}, {80, 100}};
+    cameras.cameras = {world};
+    R::CameraPasses passes;
+    passes.byCamera.resize(1);
+    passes.byCamera[0][R::CameraPhase::Opaque].push_back(*R::Queue3d(world, {}, kMaterials, {}));
+    R::Pass2D blended;
+    blended.target = R::PhaseTarget(world, R::CameraPhase::Transparent);
+    passes.byCamera[0][R::CameraPhase::Transparent].push_back(blended);
+    R::PassFullscreen post;
+    post.target = picture;
+    post.inputs = {};
+    passes.byCamera[0][R::CameraPhase::PostProcess].push_back(post);
+    R::Pass2D overlay;
+    passes.byCamera[0][R::CameraPhase::Overlay].push_back(overlay);
+    R::RenderCommands out;
+    R::RenderShaders shaders;
+    R::ComposePasses(cameras, passes, shaders, out);
+    REQUIRE_MESSAGE(out.passes.size() == 8, "[aa-msaa-all] target clear, multisampled clear, scene, transparent, resolve, post, copy, overlay");
+    const auto* cleared = std::get_if<R::Pass2D>(&out.passes[1]);
+    CHECK_MESSAGE((cleared != nullptr && cleared->target == multisampled && cleared->clear == R::Color8{1, 2, 3, 255}),
+                  "[aa-msaa-clear-multisampled] the multisampled picture cleared whole, not the resolved one");
+    const auto* transparent = std::get_if<R::Pass2D>(&out.passes[3]);
+    CHECK_MESSAGE((transparent != nullptr && transparent->target == multisampled), "[aa-msaa-transparent-before-resolve] Transparent before the resolve");
+    const auto* resolve = std::get_if<R::PassResolve>(&out.passes[4]);
+    CHECK_MESSAGE((resolve != nullptr && resolve->source == multisampled && resolve->target == picture),
+                  "[aa-msaa-resolve-placed] the resolve after Transparent, before PostProcess");
+    CHECK_MESSAGE((std::holds_alternative<R::PassFullscreen>(out.passes[5]) && std::get<R::PassFullscreen>(out.passes[5]).target == picture),
+                  "[aa-msaa-post-after-resolve] PostProcess on the resolved picture");
+    const auto* copy = std::get_if<R::PassFullscreen>(&out.passes[6]);
+    REQUIRE_MESSAGE((copy != nullptr && ShaderOf(out.passes[6], shaders) == "copy.frag"), "[aa-msaa-copy] a camera with Msaa alone is copied onto its target");
+    CHECK_MESSAGE((!copy->target && copy->inputs == std::vector<R::TextureId>{picture} && copy->viewport == R::PixelRect{10, 0, 80, 100} &&
+                   copy->blend == R::BlendMode::Opaque && copy->parameters.empty()),
+                  "[aa-msaa-copy-pass] its picture onto its target over its viewport, the first replacing");
+    CHECK_MESSAGE(std::holds_alternative<R::Pass2D>(out.passes[7]), "[aa-msaa-overlay-last] its Overlay after its output pass");
+    CHECK_MESSAGE(!R::FirstUnwrittenRead(out, textures).has_value(), "[aa-msaa-written] each picture drawn before it is read (RP-3)");
+    CHECK_MESSAGE(!R::FirstMultisampledRead(out, textures).has_value(), "[aa-msaa-not-sampled] nothing samples the multisampled picture");
+    CHECK_MESSAGE(!R::FirstMismatchedResolve(out, textures).has_value(), "[aa-msaa-resolve-fits] the resolve fits");
+    CHECK_MESSAGE(!R::FirstDepthOfOtherSamples(out, textures).has_value(), "[aa-msaa-depth-samples] the scene's depth of its picture's samples");
+}
+
+TEST_CASE("compose: the output pass of each picture: linear light encoded, bytes copied, the current picture; a later camera's blends") {
+    R::ExtractedCamera hdr = Camera3d(std::nullopt, 0);
+    hdr.clear = R::Color8{1, 1, 1, 255};
+    hdr.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
+    hdr.hdr = true;
+    R::ExtractedCamera second = Camera3d(std::nullopt, 1);
+    second.picture = R::CameraPicture{R::TextureId{21}, std::nullopt, R::TextureId{31}};
+    second.secondCurrent = true;
+    second.hdr = true;
+    second.computed.viewport = C::Viewport{{0, 0}, {50, 100}};
+    R::ExtractedCamera bytes = Camera3d(std::nullopt, 2);
+    bytes.picture = R::CameraPicture{R::TextureId{22}, std::nullopt, std::nullopt};
+    bytes.fxaa = R::Fxaa{};
+    R::ExtractedCamera msaa = Camera3d(std::nullopt, 3);
+    msaa.picture = R::CameraPicture{R::TextureId{23}, std::nullopt, std::nullopt};
+    msaa.picture->multisampled = R::TextureId{33};
+    R::ExtractedCamera plain = Camera3d(std::nullopt, 4);
+    R::ExtractedCameras cameras;
+    cameras.cameras = {hdr, second, bytes, msaa, plain};
+    R::CameraPasses passes;
+    passes.byCamera.resize(5);
+    R::RenderCommands out;
+    R::RenderShaders shaders;
+    R::ComposePasses(cameras, passes, shaders, out);
+    // hdr: target clear, picture clear, output; second: picture clear, output; bytes: picture clear, copy; msaa:
+    // multisampled clear, resolve, copy; plain: nothing. No tonemapping or FXAA: those are PostProcess passes.
+    REQUIRE_MESSAGE(out.passes.size() == 10, "[aa-output-all] each camera's clear and output pass; none for a camera without a picture");
+    const auto* hdrOut = std::get_if<R::PassFullscreen>(&out.passes[2]);
+    CHECK_MESSAGE((hdrOut != nullptr && ShaderOf(out.passes[2], shaders) == "output_linear.frag" && !hdrOut->target &&
+                   hdrOut->inputs == std::vector<R::TextureId>{R::TextureId{20}} && hdrOut->blend == R::BlendMode::Opaque),
+                  "[aa-output-hdr] a picture of linear light: the linear output pass onto its target, the first replacing");
+    const auto* secondOut = std::get_if<R::PassFullscreen>(&out.passes[4]);
+    CHECK_MESSAGE((secondOut != nullptr && ShaderOf(out.passes[4], shaders) == "output_linear.frag" &&
+                   secondOut->inputs == std::vector<R::TextureId>{R::TextureId{31}} && secondOut->viewport == R::PixelRect{0, 0, 50, 100}),
+                  "[aa-output-current] the output pass reads the current picture (the second after an odd number of writes), over its viewport");
+    CHECK_MESSAGE(secondOut->blend == R::BlendMode::Premultiplied, "[aa-output-later-blends] a later camera's output pass blends");
+    const auto* bytesOut = std::get_if<R::PassFullscreen>(&out.passes[6]);
+    CHECK_MESSAGE((bytesOut != nullptr && ShaderOf(out.passes[6], shaders) == "copy.frag" && bytesOut->inputs == std::vector<R::TextureId>{R::TextureId{22}} &&
+                   !bytesOut->target && bytesOut->blend == R::BlendMode::Premultiplied),
+                  "[aa-output-bytes] a picture of bytes: the copy of it onto its target");
+    CHECK_MESSAGE(std::holds_alternative<R::PassResolve>(out.passes[8]), "[aa-output-msaa-resolve] Msaa: its resolve");
+    const auto* copyOut = std::get_if<R::PassFullscreen>(&out.passes[9]);
+    CHECK_MESSAGE((copyOut != nullptr && ShaderOf(out.passes[9], shaders) == "copy.frag" && copyOut->inputs == std::vector<R::TextureId>{R::TextureId{23}} &&
+                   copyOut->blend == R::BlendMode::Premultiplied),
+                  "[aa-output-copy] Msaa alone: the copy of its picture");
+}
+
+TEST_CASE("compose: post-processing writes: each pass reads the current picture and writes the other; tonemapping, then FXAA") {
+    R::RenderTextures textures;
+    textures.SetMainSize(R::TargetSize{8, 8});
+    R::CameraPictures pictures;
+    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, true, 1}, {2, std::nullopt, false, 1}, {3, std::nullopt, true, 1}},
+                          textures, pictures);
+    R::RenderShaders shaders;
+    R::ExtractedCamera hdrFxaa = Camera3d(std::nullopt, 0);
+    hdrFxaa.entity = 1;
+    hdrFxaa.picture = pictures.Of(1)->picture;
+    hdrFxaa.hdr = true;
+    hdrFxaa.tonemapping = R::Tonemapping::Method::AcesFitted;
+    hdrFxaa.fxaa = R::Fxaa{R::Fxaa::Sensitivity::Low, R::Fxaa::Sensitivity::Ultra};
+    const R::TextureId colour = hdrFxaa.picture->colour;
+    const std::optional<R::PassFullscreen> tonemapping = R::CameraTonemappingPass(shaders, hdrFxaa, pictures, textures);
+    REQUIRE_MESSAGE(tonemapping, "[pp-write-tonemapping] a Hdr camera with a curve has a tonemapping pass");
+    REQUIRE(hdrFxaa.picture->second);
+    const R::TextureId second = *hdrFxaa.picture->second;
+    CHECK_MESSAGE((*shaders.NameOf(tonemapping->shader) == "tonemapping.frag" && tonemapping->inputs == std::vector<R::TextureId>{colour} &&
+                   tonemapping->target == second && !tonemapping->viewport && tonemapping->blend == R::BlendMode::Opaque &&
+                   R::CurrentPicture(hdrFxaa) == second && pictures.Of(1)->picture.second == second),
+                  "[pp-write-tonemapping] tonemapping reads the picture and writes the whole second one, which becomes current");
+    const R::PassFullscreen curve = R::TonemappingPass(shaders, colour, second, std::nullopt, hdrFxaa.tonemapping, hdrFxaa.grading, R::BlendMode::Opaque);
+    CHECK_MESSAGE((hdrFxaa.tonemapping != R::Tonemapping::Method::None && tonemapping->parameters == curve.parameters),
+                  "[pp-write-tonemapping-curve] by the camera's method and grading");
+    const std::optional<R::PassFullscreen> fxaa = R::CameraFxaaPass(shaders, hdrFxaa, pictures, textures);
+    REQUIRE(fxaa);
+    const R::ShaderAbi::FxaaParameters low = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),
+                                                                            static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Ultra), true);
+    CHECK_MESSAGE((*shaders.NameOf(fxaa->shader) == "fxaa.frag" && fxaa->inputs == std::vector<R::TextureId>{second} && fxaa->target == colour &&
+                   !fxaa->viewport && R::CurrentPicture(hdrFxaa) == colour && fxaa->parameters.size() == sizeof(low) &&
+                   std::memcmp(fxaa->parameters.data(), &low, sizeof(low)) == 0),
+                  "[pp-write-fxaa] FXAA reads that and writes the first again, its luma of linear light, its thresholds each its own");
+    R::ExtractedCamera bytes = Camera3d(std::nullopt, 1);
+    bytes.entity = 2;
+    bytes.picture = pictures.Of(2)->picture;
+    bytes.fxaa = R::Fxaa{};
+    CHECK_MESSAGE(!R::CameraTonemappingPass(shaders, bytes, pictures, textures), "[pp-write-no-hdr] no tonemapping without Hdr");
+    const std::optional<R::PassFullscreen> bytesFxaa = R::CameraFxaaPass(shaders, bytes, pictures, textures);
+    REQUIRE(bytesFxaa);
+    R::ShaderAbi::FxaaParameters lanes{};
+    std::memcpy(&lanes, bytesFxaa->parameters.data(), sizeof(lanes));
+    CHECK_MESSAGE((bytesFxaa->inputs == std::vector<R::TextureId>{bytes.picture->colour} && lanes.lanes[2] == 0.0F),
+                  "[pp-write-fxaa-bytes] FXAA of a picture of bytes takes its luma as it is");
+    R::ExtractedCamera none = Camera3d(std::nullopt, 2);
+    none.entity = 3;
+    none.picture = pictures.Of(3)->picture;
+    none.hdr = true;
+    none.tonemapping = R::Tonemapping::Method::None;
+    CHECK_MESSAGE((!R::CameraTonemappingPass(shaders, none, pictures, textures) && R::CurrentPicture(none) == none.picture->colour && !none.picture->second),
+                  "[pp-write-none] Tonemapping None: no tonemapping pass (Bevy's), the picture stays current, no second picture made");
+    R::ExtractedCamera plain = Camera3d(std::nullopt, 3);
+    plain.fxaa = R::Fxaa{};
+    CHECK_MESSAGE(!R::CameraFxaaPass(shaders, plain, pictures, textures), "[pp-write-no-picture] a camera without a picture takes no write");
+}
+
+TEST_CASE("pipeline3d: a TAA camera's Queue3d draws jittered and gives the frame before beside its pass, in its order; another camera's not") {
+    R::ExtractedCamera camera = Camera3d();
+    R::CameraTaa taa;
+    taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
+    camera.taa = taa;
+    // A TAA camera has motion (ExtractCameraMotion gives it its history beside its TAA).
+    camera.history = R::CameraHistory{};
+    // a, b: one retained mesh (one draw of two instances), a moved; c, d: skinned, c's vertices moved; e: a queued draw.
+    R::Extracted3dItem a = Item(1, 2.0F);
+    a.mesh = R::MeshId{7};
+    a.indexCount = 3;
+    a.color = R::Color8{1, 0, 0, 255};
+    a.previousWorld = At(-1.0F, 0.0F, 2.0F);
+    R::Extracted3dItem b = a;
+    b.entity = 2;
+    b.world = At(0.0F, 0.0F, 3.0F);
+    b.color = R::Color8{2, 0, 0, 255};
+    b.previousWorld.reset();
+    R::Extracted3dItem c = Item(3, 4.0F);
+    c.mesh = R::MeshId{};
+    c.vertices = std::vector<R::Vertex3D>(3);
+    c.vertices[1].position = {1.0F, 0.0F, 0.0F};
+    c.previousVertices = std::vector<R::Vertex3D>(3);
+    c.previousVertices[1].position = {0.5F, 0.0F, 0.0F};
+    c.indices = {0, 1, 2};
+    c.color = R::Color8{3, 0, 0, 255};
+    R::Extracted3dItem d = c;
+    d.entity = 4;
+    d.world = At(0.0F, 0.0F, 5.0F);
+    d.previousVertices.clear();
+    d.color = R::Color8{4, 0, 0, 255};
+    R::Queued3dDraw e;
+    e.entity = 5;
+    e.mesh = R::MeshId{8};
+    e.indexCount = 3;
+    e.origin = {0.0F, 0.0F, 6.0F};
+    e.instances = {R::Instance3D{At(0.0F, 0.0F, 6.0F), R::Color8{5, 0, 0, 255}, 0, 0}};
+    const std::vector<R::Extracted3dItem> items{a, b, c, d};
+    const std::vector<R::Queued3dDraw> queued{e};
+    R::PreviousGeometry previous;
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, queued, {}, &previous);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(pass->clipFromWorld.values == taa.jitteredClipFromWorld.values, "[taa-queue-jittered] the 3D pass draws jittered (ClipFromWorld3d)");
+    REQUIRE_MESSAGE((previous.instances.size() == pass->instances.size() && previous.vertices.size() == pass->vertices.size()),
+                    "[taa-queue-previous-aligned] one previous instance per instance, one previous vertex per vertex");
+    for (std::size_t i = 0; i < pass->instances.size(); ++i) {
+        const R::Instance3D& now = pass->instances[i];
+        const R::Instance3D& before = previous.instances[i];
+        CHECK_MESSAGE(before.color == now.color, "[taa-queue-previous-order] in the instance's place");
+        const std::uint8_t which = now.color.r;
+        const M::Matrix4 expected = which == 1 ? At(-1.0F, 0.0F, 2.0F) : now.world;
+        CHECK_MESSAGE(before.world.values == expected.values, "[taa-queue-previous-world] its previousWorld, else its world: item " << int{which});
+    }
+    // c's vertices then d's, each draw's at its vertex offset.
+    bool sawC = false;
+    for (const R::Draw3D& draw : pass->draws) {
+        if (draw.mesh != R::MeshId{} || draw.instanceCount != 1) continue;
+        const std::uint8_t which = pass->instances[draw.instanceOffset].color.r;
+        const float expected = which == 3 ? 0.5F : 1.0F;
+        CHECK_MESSAGE(previous.vertices[draw.vertexOffset + 1].position.x == expected, "[taa-queue-previous-vertices] its previousVertices, else its vertices");
+        sawC = sawC || which == 3;
+    }
+    CHECK(sawC);
+
+    R::PreviousGeometry none;
+    const std::optional<R::Pass3D> plain = R::Queue3d(Camera3d(), items, kMaterials, queued, {}, &none);
+    REQUIRE(plain.has_value());
+    CHECK_MESSAGE((none.instances.empty() && none.vertices.empty() && plain->clipFromWorld.values == Camera3d().view.clipFromWorld.values),
+                  "[taa-queue-none] no TAA: unjittered, no frame before");
+}
+
+TEST_CASE("pipeline3d: a TAA camera's prepass writes its motion by its unjittered views and the frame before; another's prepass none") {
+    R::ExtractedCamera camera = Camera3d();
+    camera.prepass = true;
+    camera.depth = R::TextureId{9};
+    R::CameraTaa taa;
+    taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
+    R::CameraHistory history;
+    history.reset = false;
+    history.previousClipFromWorld = At(0.0F, 0.25F, 0.0F);
+    camera.history = history;
+    camera.taa = taa;
+    camera.motion = R::TextureId{10};
+    R::Extracted3dItem a = Item(1, 2.0F);
+    a.mesh = R::MeshId{7};
+    a.indexCount = 3;
+    a.previousWorld = At(-1.0F, 0.0F, 2.0F);
+    const std::vector<R::Extracted3dItem> items{a};
+    R::PreviousGeometry previous;
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, {}, {}, &previous);
+    REQUIRE(pass.has_value());
+    const std::optional<R::PassDepth> prepass = R::PrepassOf(camera, *pass, previous);
+    REQUIRE(prepass.has_value());
+    CHECK_MESSAGE((prepass->motion == camera.motion && prepass->motionClipFromWorld.values == camera.view.clipFromWorld.values &&
+                   prepass->previousClipFromWorld.values == history.previousClipFromWorld.values),
+                  "[taa-prepass-motion] its motion target, this frame's view and the frame before's, both unjittered");
+    CHECK_MESSAGE((prepass->clipFromWorld.values == taa.jitteredClipFromWorld.values && prepass->previousInstances.size() == 1 &&
+                   prepass->previousInstances[0].world.values == At(-1.0F, 0.0F, 2.0F).values),
+                  "[taa-prepass-previous] its depth jittered as the scene's; the frame before's instance");
+    R::ExtractedCamera other = camera;
+    other.taa.reset();
+    other.history.reset();
+    other.motion.reset();
+    const std::optional<R::PassDepth> plain = R::PrepassOf(other, *pass);
+    REQUIRE(plain.has_value());
+    CHECK_MESSAGE((!plain->motion && plain->previousInstances.empty()), "[taa-prepass-none] no TAA: no motion (C4's prepass as it was)");
 }

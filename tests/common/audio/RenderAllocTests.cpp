@@ -280,6 +280,29 @@ TEST_CASE("Audio Mixer changes gains and loops without allocating, and lets go o
     CHECK(rig.mixer.Stats().gainsMatched == 6);
 }
 
+TEST_CASE("Audio Mixer plays from a clip offset without allocating, and lets go of the clip on the call after it ended") {
+    // Replacement Criterion 6 for the start offset (v8-arch-gyo2-cutscene
+    // audio-offset): Render allocates and frees nothing for a play that starts
+    // part way through its clip, or past its end; the clip is let go on the
+    // first call after its play ended, as for a play from frame 0.
+    const std::uint64_t one = FreesOfOneClip();
+    for (const std::uint32_t offset : {60u, 100u}) {
+        CAPTURE(offset);
+        Rig rig = MakeRig(2, 8);
+        {
+            PlayRequest request{Constant(100, 300), kAnchor};
+            request.clipOffset = offset;
+            REQUIRE(rig.submitter.Play(request));
+        } // the caller holds no reference any more
+        Counted counted;
+        static_cast<void>(RenderCounted(rig.mixer, counted));
+        CHECK(counted.allocations == 0);
+        CHECK(counted.frees == 0);
+        const Counted next = Count([&] { CHECK(rig.submitter.Stop(SoundHandle{}, kAnchor)); });
+        CHECK(next.frees == one);
+    }
+}
+
 TEST_CASE("Audio Submitter lets go of the clips handed back on each of its calls") {
     // Declaration 10.3 (b): Play, Stop with a valid handle, Stop with an invalid
     // one, StopAll and the destructor each first let go of what came back.

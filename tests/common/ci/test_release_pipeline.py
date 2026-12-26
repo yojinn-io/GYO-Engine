@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -385,11 +386,10 @@ class PackageTests(unittest.TestCase):
                         validate_archive(item.name, item.data, platform, COMMIT)
 
     def test_unix_executable_requires_owner_execute_mode(self):
-        for platform in ("linux-x64", "macos-arm64"):
-            for mode in (0o644, 0o001, 0o010):
-                item = package(platform, executable_mode=mode)
-                with self.subTest(platform=platform, mode=mode), self.assertRaisesRegex(ReleaseError, "execute permission"):
-                    validate_archive(item.name, item.data, platform, COMMIT)
+        for mode in (0o644, 0o001, 0o010):
+            item = package("linux-x64", executable_mode=mode)
+            with self.subTest(mode=mode), self.assertRaisesRegex(ReleaseError, "execute permission"):
+                validate_archive(item.name, item.data, item.platform, COMMIT)
         item = package("windows-x64", executable_mode=0o644)
         validate_archive(item.name, item.data, item.platform, COMMIT)
 
@@ -505,13 +505,16 @@ class PackageTests(unittest.TestCase):
         self.assertIn("does not match the selected source commit", result.stderr)
 
     def test_missing_platform_and_unexpected_file_fail(self):
-        self.write_packages(packages()[:2])
+        self.write_packages(packages()[:1])
         with self.assertRaisesRegex(ReleaseError, "missing="):
             load_packages(self.work, COMMIT)
         self.write_packages()
-        (self.work / "extra.txt").write_text("unexpected")
-        with self.assertRaisesRegex(ReleaseError, "extra="):
-            load_packages(self.work, COMMIT)
+        # A package of a platform that is not published is as unexpected as any other file.
+        for name in ("extra.txt", "gyo-sample_game-macos-arm64.tar.gz"):
+            (self.work / name).write_text("unexpected")
+            with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, f"extra=.*{re.escape(name)}"):
+                load_packages(self.work, COMMIT)
+            (self.work / name).unlink()
 
     def test_bad_sha256_fails(self):
         self.write_packages()
@@ -701,7 +704,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(api.release["target_commitish"], "master")
 
     def test_missing_platform_or_invalid_archive_never_creates_a_tag(self):
-        for inputs in (packages()[:2], [package(commit=OTHER_COMMIT), *packages()[1:]],
+        for inputs in (packages()[:1], [package(commit=OTHER_COMMIT), *packages()[1:]],
                        [package(omit=("bin/sample.exe",)), *packages()[1:]]):
             api = FakeApi(release=False, commit=None)
             with self.subTest(inputs=inputs), self.assertRaises(ReleaseError):
@@ -739,10 +742,18 @@ class DraftTests(unittest.TestCase):
     def test_existing_wrong_commit_or_corrupt_checksum_blocks_all_uploads(self):
         for wrong_commit in (True, False):
             api = FakeApi()
-            item = package("macos-arm64", OTHER_COMMIT if wrong_commit else COMMIT)
+            item = package("linux-x64", OTHER_COMMIT if wrong_commit else COMMIT)
             api.add_asset(item.name, item.data)
             api.add_asset(item.name + ".sha256", item.checksum_data if wrong_commit else b"corrupt")
             with self.subTest(wrong_commit=wrong_commit), self.assertRaises(ReleaseError):
+                prepare_draft(api, "v1.2.3", COMMIT, False, packages())
+            self.assertEqual(api.mutations, [])
+
+    def test_an_archive_of_an_unpublished_platform_in_the_draft_blocks_every_mutation(self):
+        for name in ("gyo-sample_game-macos-arm64.tar.gz", "gyo-sample_game-macos-arm64.tar.gz.sha256"):
+            api = FakeApi()
+            api.add_asset(name, b"left from when macOS was published")
+            with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, "unexpected managed"):
                 prepare_draft(api, "v1.2.3", COMMIT, False, packages())
             self.assertEqual(api.mutations, [])
 

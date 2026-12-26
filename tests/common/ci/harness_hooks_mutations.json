@@ -1,0 +1,754 @@
+{
+ "version": 1,
+ "description": "Clause mutants of v8-arch-gyo2-harness-hooks (docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md): the push gate, the local check's verdicts, the host's give-way and the time box. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/harness_hooks_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first).",
+ "mutants": [
+  {
+   "id": "hh-gate-passes-without-record",
+   "what": "the push gate lets a tree without a passed record through",
+   "file": "build/ci/local/local_check.py",
+   "find": "                if repository.tree(revision) not in passed:",
+   "replace": "                if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_push_without_a_record_is_blocked ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-gate-judges-head",
+   "what": "the push gate judges the checked-out HEAD instead of the pushed revision",
+   "file": "build/ci/local/local_check.py",
+   "find": "                if repository.tree(revision) not in passed:",
+   "replace": "                if repository.tree() not in passed:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_pushed_revision_is_judged_not_the_checked_out_one ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-gate-trusts-failed-record",
+   "what": "the push gate takes any record of the tree, passed or not (but one whose Linux segment failed)",
+   "file": "build/ci/local/local_check.py",
+   "find": "            elif entry.get(\"passed\"):\n",
+   "replace": "            else:\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_failed_record_does_not_open_the_gate ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-hint-decides-permission",
+   "what": "the gate that does not block yet also decides the permission (allow) instead of leaving the normal flow",
+   "file": "build/ci/local/local_check.py",
+   "find": "        print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\":",
+   "replace": "        print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"additionalContext\":",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs ",
+   "guards": [
+    "harness-hooks-declaration 6.1"
+   ]
+  },
+  {
+   "id": "hh-documents-fail",
+   "what": "document findings fail the check while they are to be reported only",
+   "file": "build/ci/local/local_check.py",
+   "find": "    return SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
+   "replace": "    return bool(entry[\"documents\"])",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_document_findings_are_reported_without_failing ",
+   "guards": [
+    "harness-hooks-declaration 3.1"
+   ]
+  },
+  {
+   "id": "hh-linux-failure-passes",
+   "what": "a failed Linux build, warning or test passes the check",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if mac_blocks or entry[\"linux\"][\"result\"] == \"failed\":",
+   "replace": "    if mac_blocks:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_linux_failure_fails ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-host-ignores-mutation-caps",
+   "what": "the check starts without counting the running mutation containers' CPU caps",
+   "file": "build/ci/local/local_check.py",
+   "find": "self.busy_cpus() + self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]",
+   "replace": "self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_mutation_caps_with_four_more_above_sixteen_queue_then_degrade ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-unreachable-not-degraded",
+   "what": "an unanswered docker context counts as reachable",
+   "file": "build/ci/local/local_check.py",
+   "find": "        except subprocess.TimeoutExpired:\n            return False",
+   "replace": "        except subprocess.TimeoutExpired:\n            return True",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_unanswered_connection_is_unreachable ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-lru-removes-other-label",
+   "what": "making room may delete volumes that are not the check's (no label filter)",
+   "file": "build/ci/local/local_check.py",
+   "find": "        return self.text(\"volume\", \"ls\", \"--filter\", f\"label={self.linux['label']}\", \"--format\", \"{{.Name}}\").split()",
+   "replace": "        return self.text(\"volume\", \"ls\", \"--format\", \"{{.Name}}\").split()",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-stop-leaves-container",
+   "what": "a stopped or timed-out check leaves its container on the host",
+   "file": "build/ci/local/local_check.py",
+   "find": "        host.docker(\"kill\", linux[\"container\"])\n        host.release_lock()",
+   "replace": "        host.release_lock()",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_stopped_check_leaves_nothing_on_the_host ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-docs-change-builds",
+   "what": "a change only under docs/ is built",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if builds_nothing(repository.changed(base, \"HEAD\")):\n",
+   "replace": "    if not repository.changed(base, \"HEAD\"):\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_documentation_change_builds_nothing ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-waiting-counts-as-work",
+   "what": "the time box counts long gaps (waiting) as work",
+   "file": "build/ci/local/hint_hook.py",
+   "find": "(gap if 0 <= gap <= SETTINGS[\"gap_seconds\"] else 0)",
+   "replace": "gap",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_hint_hook.py"
+   ],
+   "expect": "(FAIL|ERROR): test_gaps_longer_than_the_limit_are_waiting ",
+   "guards": [
+    "harness-hooks-declaration 4"
+   ]
+  },
+  {
+   "id": "hh-unregistered-timed",
+   "what": "a tool call starts timing without a registered time box",
+   "file": "build/ci/local/hint_hook.py",
+   "find": "    box = read_box(path)\n    if box is None:\n        return 0",
+   "replace": "    box = read_box(path)\n    if box is None:\n        write_box(path, {\"label\": \"?\", \"hours\": 1, \"worktree\": str(top), \"worked\": 0.0, \"last\": time.time(), \"overrun\": False})\n        return 0",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_hint_hook.py"
+   ],
+   "expect": "(FAIL|ERROR): test_nothing_is_timed_without_a_registered_box ",
+   "guards": [
+    "harness-hooks-declaration 9"
+   ]
+  },
+  {
+   "id": "hh-report-only-blocks",
+   "what": "the gate that is to report only blocks anyway",
+   "file": "build/ci/local/local_check.py",
+   "find": "    blocking = SETTINGS[\"gate\"][\"blocking\"] and bool(missing)",
+   "replace": "    blocking = bool(missing)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs ",
+   "guards": [
+    "harness-hooks-declaration 6.1"
+   ]
+  },
+  {
+   "id": "hh-two-checks-share-the-slot",
+   "what": "two checks that saw the host free both go on (no slot to take)",
+   "file": "build/ci/local/local_check.py",
+   "find": "                    and self.take_lock(image)):",
+   "replace": "                    and True):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_slot_taken_by_another_check_queues_then_degrades ",
+   "guards": [
+    "harness-hooks-declaration 3.4"
+   ]
+  },
+  {
+   "id": "hh-deletion-judged",
+   "what": "a branch deletion is judged as a push of that branch",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if none:\n        return target, []\n",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.4"
+   ]
+  },
+  {
+   "id": "ps-rule-class-misses-guards-deletion",
+   "what": "a deleted guarding mutant is not reported",
+   "file": "tools/merge_step.py",
+   "find": "            weakened.append(f\"{path}: guarding mutant {identifier} deleted\")",
+   "replace": "            pass",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_deleting_a_guarding_mutant_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-misses-changed-expect",
+   "what": "a changed field of a guarding mutant is not listed for the main session",
+   "file": "tools/merge_step.py",
+   "find": "        changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))",
+   "replace": "        changed = sorted(key for key in (\"find\",) if now.get(key) != mutant.get(key))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-milestone-counts-docs-only",
+   "what": "documentation-only merges are counted toward the milestone",
+   "file": "tools/merge_step.py",
+   "find": "        if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f\"{commit}^1\", commit)):",
+   "replace": "        if match:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_program_changing_merges_count ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-decides-merge",
+   "what": "a guarding mutant listed for review makes the change rule-class",
+   "file": "tools/merge_step.py",
+   "find": "                review.extend(changed)",
+   "replace": "                reasons.extend(changed)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-guards-shrink-free",
+   "what": "taking one clause off a mutant's guards is not rule-class",
+   "file": "tools/merge_step.py",
+   "find": "        dropped = sorted(set(mutant[\"guards\"]) - set(now.get(\"guards\") or []))",
+   "replace": "        dropped = [] if now.get(\"guards\") else mutant[\"guards\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_taking_one_clause_off_the_guards_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-broken-list-read-empty",
+   "what": "a mutant list that does not parse is read as empty",
+   "file": "tools/merge_step.py",
+   "find": "        raise ValueError(f\"{where}: not a mutant list ({error})\") from None",
+   "replace": "        return {}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_list_that_does_not_parse_is_an_error_not_an_empty_list ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-rules-read-from-change",
+   "what": "the rule list is read from the change under judgement instead of the merge base",
+   "file": "tools/merge_step.py",
+   "find": "    rules = settings_at(root, start, arguments.rules, RULES)",
+   "replace": "    rules = settings_at(root, arguments.head, arguments.rules, RULES)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_rules_are_read_at_the_merge_base_not_from_the_change ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-paths-unlisted",
+   "what": "a change to a review path is not listed for the main session",
+   "file": "tools/merge_step.py",
+   "find": "            review.append(f\"{path}: changed\")\n            continue",
+   "replace": "            continue",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_review_paths_are_listed_and_do_not_decide ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "hh-redirection-is-a-refspec",
+   "what": "a redirection (2>&1, > file) is read as words of the push, so its descriptor or target becomes a refspec",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if token and set(token) <= set(\"();<>|&\\n\") and is_redirection(token):",
+   "replace": "        if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ]
+  },
+  {
+   "file": "build/ci/local/local_check.py",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ],
+   "id": "hh-descriptor-kept",
+   "what": "the descriptor of 2>&1 is kept and read as a refspec",
+   "find": "            match = DESCRIPTOR.match(command, index)",
+   "replace": "            match = None"
+  },
+  {
+   "file": "build/ci/local/local_check.py",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ],
+   "id": "hh-spaced-number-dropped",
+   "what": "a number separated from the redirection by a space (a real argument) is dropped as a descriptor",
+   "find": "DESCRIPTOR = re.compile(r\"(\\d+|\\{[A-Za-z_][A-Za-z0-9_]*\\})(?=[<>])\")",
+   "replace": "DESCRIPTOR = re.compile(r\"(\\d+|\\{[A-Za-z_][A-Za-z0-9_]*\\})(?=\\s*[<>])\")"
+  },
+  {
+   "id": "documents-resident-counts-imports",
+   "what": "the line limit counts the imported files again",
+   "file": "build/ci/local/local_check.py",
+   "find": "    lines = len(data.decode(errors=\"replace\").splitlines())\n    size, missing, seen = 0, [], set()",
+   "replace": "    lines = len(data.decode(errors=\"replace\").splitlines())\n    lines += sum(len((repository.show(revision, target) or \"\").splitlines()) for target in imports(data.decode(), root))\n    size, missing, seen = 0, [], set()",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_line_limit_counts_the_rules_alone ",
+   "guards": [
+    "harness-resident-trim-declaration 3"
+   ]
+  },
+  {
+   "id": "documents-bytes-unchecked",
+   "what": "the byte limit of the rules with their imports is not checked",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if size > limits[\"resident_bytes\"]:",
+   "replace": "    if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_imports_over_the_byte_limit_are_reported ",
+   "guards": [
+    "harness-resident-trim-declaration 3"
+   ]
+  },
+  {
+   "id": "documents-imports-one-level",
+   "what": "imported files are not followed into the files they import",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if depth < limits[\"import_depth\"]:",
+   "replace": "        if depth < 1:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_nested_and_inline_imports_count_but_code_does_not ",
+   "guards": [
+    "harness-resident-trim-declaration 3"
+   ]
+  },
+  {
+   "id": "documents-missing-rules-reported",
+   "what": "a tree without its resident rules measures nothing and reports nothing",
+   "file": "build/ci/local/local_check.py",
+   "find": "    pending = [(root, 0)]\n",
+   "replace": "    pending = [(root, 0)] if data else []\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_tree_without_resident_rules_is_reported ",
+   "guards": [
+    "harness-process-doc-declaration P7"
+   ]
+  },
+  {
+   "id": "documents-fix-rebuilds",
+   "what": "a build whose documents failed is not reused after they are fixed",
+   "file": "build/ci/local/local_check.py",
+   "find": "for entry in records.built(builds) if entry.get(\"branch\") == branch or linux_failed(entry)]",
+   "replace": "for entry in records.passed() if entry.get(\"branch\") == branch or linux_failed(entry)]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_build_whose_documents_failed_is_reused_once_they_are_fixed ",
+   "guards": [
+    "harness-process-doc-declaration P7"
+   ]
+  },
+  {
+   "id": "lc-linux-only-passes",
+   "what": "a check without the Mac segment is recorded as a passed one, so it opens the push gate",
+   "file": "build/ci/local/local_check.py",
+   "find": "entry[\"build\"] in (*BUILT, \"exempt\")",
+   "replace": "entry[\"build\"] in (*BUILT, \"exempt\", LINUX_ONLY)",
+   "expect": "(FAIL|ERROR): test_a_check_without_the_mac_is_no_passed_one ",
+   "guards": [
+    "harness-mutation-tool-2-declaration 1(4)"
+   ],
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ]
+  },
+  {
+   "id": "lc-data-file-not-reused",
+   "what": "the reuse of a build does not know the data files, so a snapshot committed after a passed build builds everything again",
+   "file": "build/ci/local/local_check.py",
+   "find": "or builds_nothing(repository.changed(entry[\"tree\"], tree)):",
+   "replace": "or ci_scope.docs_only(repository.changed(entry[\"tree\"], tree)):",
+   "expect": "(FAIL|ERROR): test_a_tree_differing_only_in_a_data_file_reuses_the_build ",
+   "guards": [
+    "harness-mutation-tool-2-declaration 1(3)"
+   ],
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ]
+  }
+ ]
+}

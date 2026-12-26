@@ -12,6 +12,7 @@
 // "before" the next one.
 
 #include "engine/kernel/Kernel.hpp"
+#include "OrderName.hpp"
 #include "RegistryFingerprint.hpp"
 
 #include <algorithm>
@@ -50,7 +51,7 @@ void RegisterOne(Registrar& r) {
     Mount m;
     m.schedule = "Update";
     m.stage = "Stage" + std::to_string(S % kStages);
-    if (S % 10 == 0 && S + kStages < kSystems) m.before = {"System" + std::to_string(S + kStages)};
+    if constexpr (S % 10 == 0 && S + kStages < kSystems) m.before = {GYO::Test::NumberedOrderName<"System", S + kStages>{}};
     r.AddSystem<&Work<S>>({.name = "System" + std::to_string(S), .mounts = {m}});
 }
 

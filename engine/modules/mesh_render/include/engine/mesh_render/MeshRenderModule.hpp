@@ -16,9 +16,15 @@
 //   A handed model (Render::HandedModel) has its vertices taken once every mesh of it without a skin is made.
 //   MeshRenderOptions::meshBytesPerFrame limits the bytes of new meshes a frame makes (RenderModelMeshes); how many
 //   wait goes to the Product's MeshRenderStatus.
+// - QueueShadowPasses, in the same stage before Queue3dPasses: cuts each 3D camera's shadowed directional lights into
+//   cascades, takes the frame's shadow array from render_world's RenderTargetCache (render's ShadowMaps) and puts one
+//   depth-only pass per cascade in the camera's Prepass (C declaration 2.3 point 5).
 // - Queue3dPasses, in MeshRenderOptions::schedule / stage (Main / Update): puts each extracted 3D camera's Queue3d
-//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass);
-//   camera_render composes them.
+//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass) and,
+//   for a camera with a prepass, its prepass and SSAO passes in its Prepass phase after the shadows (render's
+//   Prepass.hpp: the 3D pass keeps the prepass's depth and reads the occlusion), the
+//   draws other Modules made for the camera (render's Queued3dDraws, written before it; effect_render's) sorted among
+//   its own, and empties Queued3dDraws; camera_render composes them.
 //
 // The source World needs transform, camera, world_render and world_asset (else R-E4).
 
@@ -27,6 +33,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "engine/orchestration/Module.hpp"
@@ -35,6 +42,12 @@
 #include "engine/render/Pipeline3d.hpp"
 
 namespace GYO::Engine::MeshRender {
+
+// The System that queues the 3D passes, as an order target: a Module that writes Queued3dDraws mounts its System
+// before it.
+struct Queue3dPassesSystem final {
+    static constexpr std::string_view kName = "Queue3dPasses";
+};
 
 // Where Queue3dPasses runs (WorldDescription::options; none given: the default skeleton).
 struct MeshRenderOptions final {
@@ -68,10 +81,42 @@ public:
     // drawn, the picture is darker than the scene says.
     [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
     void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
+    // The shadow cascades the last frame's 3D cameras could not cut (render's CameraShadows::cascadesDropped), summed
+    // over the cameras: those distances have no shadow.
+    [[nodiscard]] std::uint64_t ShadowCascadesDropped() const noexcept { return cascadesDropped_.load(std::memory_order_relaxed); }
+    void SetShadowCascadesDropped(const std::uint64_t dropped) noexcept { cascadesDropped_.store(dropped, std::memory_order_relaxed); }
+    // The point and spot lights whose shadow maps are enabled that the last frame drew no shadow for, past its room
+    // (render's PunctualShadowPlan::dropped: kMaxPointLightShadows cubes, the shadow array's kMaxTargetLayers layers
+    // after the cameras' cascades): they light the scene without a shadow.
+    [[nodiscard]] std::uint64_t ShadowMapsDropped() const noexcept { return shadowMapsDropped_.load(std::memory_order_relaxed); }
+    void SetShadowMapsDropped(const std::uint64_t dropped) noexcept { shadowMapsDropped_.store(dropped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with ScreenSpaceAmbientOcclusion that did not draw it: a camera with Msaa above Off
+    // (render's SsaoSkipped; C declaration 5.3 point 6; Bevy asks for Msaa::Off) or of an empty viewport. Their lit
+    // materials take no occlusion.
+    [[nodiscard]] std::uint64_t SsaoSkipped() const noexcept { return ssaoSkipped_.load(std::memory_order_relaxed); }
+    void SetSsaoSkipped(const std::uint64_t skipped) noexcept { ssaoSkipped_.store(skipped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with TemporalAntiAliasing that did not draw it: a camera with Msaa above Off (render's
+    // IsMultisampled; D declaration 2.3 point 5; Bevy asks for Msaa::Off). Their pictures are not anti-aliased by it.
+    [[nodiscard]] std::uint64_t TaaSkipped() const noexcept { return taaSkipped_.load(std::memory_order_relaxed); }
+    void SetTaaSkipped(const std::uint64_t skipped) noexcept { taaSkipped_.store(skipped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with DepthOfField that did not draw it: a camera with Msaa above Off (render's
+    // IsMultisampled; G declaration 1.2 point 2: SDL samples no multisampled depth). Their pictures are not blurred.
+    [[nodiscard]] std::uint64_t DepthOfFieldSkipped() const noexcept { return depthOfFieldSkipped_.load(std::memory_order_relaxed); }
+    void SetDepthOfFieldSkipped(const std::uint64_t skipped) noexcept { depthOfFieldSkipped_.store(skipped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with MotionBlur that did not draw it: a camera with Msaa above Off (render's
+    // IsMultisampled; G declaration 2.3 point 1: its motion target is single-sampled). Their pictures are not blurred.
+    [[nodiscard]] std::uint64_t MotionBlurSkipped() const noexcept { return motionBlurSkipped_.load(std::memory_order_relaxed); }
+    void SetMotionBlurSkipped(const std::uint64_t skipped) noexcept { motionBlurSkipped_.store(skipped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
     std::atomic<std::uint64_t> dropped_{0};
+    std::atomic<std::uint64_t> cascadesDropped_{0};
+    std::atomic<std::uint64_t> shadowMapsDropped_{0};
+    std::atomic<std::uint64_t> ssaoSkipped_{0};
+    std::atomic<std::uint64_t> taaSkipped_{0};
+    std::atomic<std::uint64_t> depthOfFieldSkipped_{0};
+    std::atomic<std::uint64_t> motionBlurSkipped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

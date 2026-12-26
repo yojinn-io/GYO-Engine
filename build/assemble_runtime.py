@@ -5,8 +5,13 @@ Manual equivalent: copy content.json, its catalogs and the files they list below
 bin/assets/<product>. A catalog entry's path names its source: an entry whose
 (type, format) has a registered processor (--processors) is deployed as what
 that processor made of the source, at the same path, with the deployed catalog
-naming the processor's output format and settings (asset_processing.py).
+naming the processor's output format and settings, unless the processor kept
+the source (asset_processing.py).
 Nothing else is converted, and there is no source-tree fallback.
+
+With --report, the assembly removes that file first and, whether it succeeds or
+fails, writes what became of each deployed file there (REPORT_VERSION): processed,
+cached (a processed result read from the cache), kept or copied, or what failed.
 """
 
 import argparse
@@ -22,8 +27,11 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from content_contract import CONTENT_JSON, decode_json, relative_path, validate_content, read_catalogs, effective_format
-from asset_processing import Digests, Job, ProcessorTable, canonical, process, read_processor_table
+from asset_processing import Digests, Job, ProcessingError, ProcessorTable, canonical, process, read_processor_table
 from workspace import TemporaryDirectory
+
+
+REPORT_VERSION = 1
 
 
 def document(path):
@@ -73,7 +81,7 @@ def deployed_catalog(catalog, jobs, results):
     """The catalog as deployed: each processed entry names its output format and settings."""
     deployed = copy.deepcopy(catalog)
     for entry in deployed["assets"]:
-        if entry["path"] in results:
+        if entry["path"] in results and not results[entry["path"]].kept:
             entry["format"] = jobs[entry["path"]].processor.output_format
             if results[entry["path"]].settings is None:
                 entry.pop("settings", None)
@@ -82,8 +90,30 @@ def deployed_catalog(catalog, jobs, results):
     return (json.dumps(deployed, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def content_files(product, assets, table, cache):
+def report_entries(catalogs, jobs, results):
+    """What became of each deployed file other than a catalog, in deployment order."""
+    ids = {}
+    for catalog in catalogs.values():
+        for entry in catalog["assets"]:
+            ids.setdefault(entry["path"], []).append(entry["id"])
+    entries = []
+    for path, listed in ids.items():
+        if path in catalogs:
+            continue
+        result = results.get(path)
+        if result is None:
+            entries.append({"path": path, "ids": listed, "result": "copied", "processor": None})
+            continue
+        kind = "kept" if result.kept else "cached" if result.cached else "processed"
+        entries.append({"path": path, "ids": listed, "result": kind, "processor": jobs[path].processor.name,
+                        "cached": result.cached})
+    return entries
+
+
+def content_files(product, assets, table, cache, entries=None):
     """[(deployed relative path, Path or bytes)] in writing order: files, then catalogs, then content.json.
+
+    entries, when given, receives report_entries.
 
     Every source is validated and processed first; a processed result is read
     from the cache, which must outlive the deployment.
@@ -100,12 +130,14 @@ def content_files(product, assets, table, cache):
     for result in results.values():
         if result.log:
             print(result.log, end="" if result.log.endswith("\n") else "\n")
-    files = [(path, results[path].output if path in results else source)
-             for path, source in sources.items() if path not in catalogs]
+    converted = {path: result.output for path, result in results.items() if not result.kept}
+    files = [(path, converted.get(path, source)) for path, source in sources.items() if path not in catalogs]
     for name, catalog in catalogs.items():
-        touched = any(entry["path"] in results for entry in catalog["assets"])
+        touched = any(entry["path"] in converted for entry in catalog["assets"])
         files.append((name, deployed_catalog(catalog, jobs, results) if touched else regular(assets, name)))
     files.append((CONTENT_JSON, descriptor))
+    if entries is not None:
+        entries.extend(report_entries(catalogs, jobs, results))
     return files
 
 
@@ -139,7 +171,7 @@ def deploy(destination, files):
             path.rmdir()
 
 
-def assemble(product, stage, assets=None, executable=None, processors=None, cache=None):
+def assemble(product, stage, assets=None, executable=None, processors=None, cache=None, entries=None):
     if not re.fullmatch(r"[a-z][a-z0-9_]*", product):
         raise ValueError("Invalid product identity")
     if assets is None and (processors is not None or cache is not None):
@@ -155,7 +187,7 @@ def assemble(product, stage, assets=None, executable=None, processors=None, cach
             if cache is None:
                 cache = Path(scope.enter_context(TemporaryDirectory(prefix="gyo-content-cache-")))
             # Validate and process the complete source set before touching an earlier successful stage.
-            files = content_files(product, assets.resolve(strict=True), table, cache.resolve())
+            files = content_files(product, assets.resolve(strict=True), table, cache.resolve(), entries)
         if executable is not None:
             executable = executable.resolve(strict=True)
             (stage / "bin").mkdir(parents=True, exist_ok=True)
@@ -169,6 +201,20 @@ def assemble(product, stage, assets=None, executable=None, processors=None, cach
         deploy(destination, files)
 
 
+def failure_of(error):
+    """The report's failure: the processed file that failed, or what failed before any (path, ids, processor None)."""
+    if isinstance(error, ProcessingError):
+        return {"path": error.job.relative, "ids": list(error.job.ids), "processor": error.job.processor.name,
+                "problem": error.problem, "log": error.log}
+    return {"path": None, "ids": None, "processor": None, "problem": str(error), "log": ""}
+
+
+def write_report(path, product, entries, error):
+    report = {"version": REPORT_VERSION, "product": product, "succeeded": error is None,
+              "entries": entries if error is None else [], "failure": None if error is None else failure_of(error)}
+    replace_file(path, (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--product", required=True)
@@ -177,11 +223,26 @@ def main():
     parser.add_argument("--processors", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--executable", type=Path)
+    parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    # The old report goes first: one left from an earlier run never stands for this one.
+    if args.report is not None:
+        try:
+            args.report.unlink(missing_ok=True)
+        except OSError as error:
+            parser.exit(1, f"Runtime assembly could not remove the earlier report {args.report}: {error}\n")
+    entries, failed = [], None
     try:
-        assemble(args.product, args.stage, args.assets, args.executable, args.processors, args.cache)
+        assemble(args.product, args.stage, args.assets, args.executable, args.processors, args.cache, entries)
     except (ValueError, OSError) as error:
-        parser.exit(1, f"Runtime assembly failed: {error}\n")
+        failed = error
+    if args.report is not None:
+        try:
+            write_report(args.report, args.product, entries, failed)
+        except OSError as error:
+            parser.exit(1, f"Runtime assembly could not write its report {args.report}: {error}\n")
+    if failed is not None:
+        parser.exit(1, f"Runtime assembly failed: {failed}\n")
 
 
 if __name__ == "__main__":

@@ -10,12 +10,16 @@
 #include "engine/asset/AssetLoader.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/image/ImageData.hpp"
+#include "engine/image/Mips.hpp"
 
-// The image loader: type "image", format "png" (version 1), the Data Contract
+// The image loader: type "image", format "png" (version 2), the Data Contract
 // in docs/architecture/target/v2/image.zh-Hant.md section 3. Every PNG colour
-// type and bit depth comes out as the one layout of ImageData (RGBA8, top row
-// first). The settings choose the colour space. No references. A product
-// registers it with AssetLoaderRegistry::Register<PngLoader>().
+// type and bit depth comes out as Rgba8 (top row first). The settings choose
+// the colour space and whether the image gets its mip chain (GenerateMips, as
+// the texture processor makes it); the processing request "compress" is taken
+// and not used (an image no processor handled is not compressed). No
+// references. A product registers it with
+// AssetLoaderRegistry::Register<PngLoader>().
 
 namespace GYO::Engine::Image {
 
@@ -49,6 +53,12 @@ enum class PngLoaderCode : std::uint8_t {
 
 struct PngSettings final {
     ColorSpace colorSpace = ColorSpace::Srgb;
+    // Load with the full mip chain (GenerateMips).
+    bool mipmaps = false;
+    // A normal map (Linear only): its mip levels are made unit length again.
+    bool normalMap = false;
+    // A request to the texture processor; the loader takes it and does not use it.
+    bool compress = false;
 
     [[nodiscard]] friend bool operator==(const PngSettings&, const PngSettings&) = default;
 };
@@ -67,8 +77,10 @@ public:
     // the engine targets must support (Direct3D 12, Vulkan and Metal).
     static constexpr std::uint32_t kMaxDimension = 16384;
 
-    // No settings: sRGB. {"colorSpace": "srgb" | "linear"}; any other member
-    // or value is BadSettings.
+    // No settings: sRGB, one level. {"colorSpace": "srgb" | "linear",
+    // "mipmaps": bool, "normalMap": bool, "compress": bool}, each member
+    // optional; any other member or value, or "normalMap": true without
+    // "colorSpace": "linear" (Bevy's NormalMapMustBeLinear), is BadSettings.
     [[nodiscard]] Base::Result<Settings, Asset::LoaderFailure<Code>> ParseSettings(
         std::optional<std::string_view> settingsJson) const;
 

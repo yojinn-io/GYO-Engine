@@ -21,9 +21,9 @@ namespace {
 
 // What a World's reader of AssetModified got (the author's Resource; not hashed).
 struct Received {
+    static constexpr bool kInSummary = false;
     std::vector<std::string> ids;
 };
-inline void HashValue(K::Hasher&, const Received&) {}
 
 K::SystemResult Receive(K::MessageReader<WA::AssetModified> reader, K::ResMut<Received> received) {
     for (const WA::AssetModified* message : reader.Read()) received->ids.push_back(message->id.Text());

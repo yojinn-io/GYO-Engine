@@ -88,8 +88,8 @@ StartOutcome VoiceMixer::ScheduleChecked(const ScheduledPlay& play) noexcept {
     }
     const std::int64_t left = ToQ16(play.gainLeft);
     const std::int64_t right = ToQ16(play.gainRight);
-    *free = Voice{true, play.loop, start, std::numeric_limits<std::int64_t>::max(), play.cookie, play.lease, 0,
-                  GainRamp{left, left}, GainRamp{right, right}, start, 0, play.clip};
+    *free = Voice{true, play.loop, start, std::numeric_limits<std::int64_t>::max(), play.cookie, play.lease,
+                  play.clipOffset, GainRamp{left, left}, GainRamp{right, right}, start, 0, play.clip};
     return outcome;
 }
 

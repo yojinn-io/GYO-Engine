@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -28,7 +29,9 @@ struct VisibilityOptions final {
 };
 
 // The public set of the check (Bevy's VisibilitySystems::CheckVisibility), in VisibilityOptions::schedule.
-inline constexpr std::string_view kCheckSet = "CheckVisibility";
+struct CheckSet final : Kernel::SetLabel {
+    static constexpr std::string_view kName = "CheckVisibility";
+};
 
 class VisibilityModule final : public Orchestration::Module {
 public:

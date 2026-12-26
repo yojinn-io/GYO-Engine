@@ -50,6 +50,25 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
     return out;
 }
 
+std::optional<TextureFormat> TextureFormatOf(const Image::ImageFormat image, const TextureFormat sampled) noexcept {
+    const bool decoded = SampledAsLinear(sampled);
+    switch (image) {
+    case Image::ImageFormat::Rgba8: return decoded ? TextureFormat::Rgba8UnormSrgb : TextureFormat::Rgba8Unorm;
+    case Image::ImageFormat::Bc7: return decoded ? TextureFormat::Bc7RgbaUnormSrgb : TextureFormat::Bc7RgbaUnorm;
+    case Image::ImageFormat::Bc5:
+        if (decoded) return std::nullopt;
+        return TextureFormat::Bc5RgUnorm;
+    case Image::ImageFormat::Rgba16Float: return TextureFormat::Rgba16Float;
+    }
+    return std::nullopt;
+}
+
+std::optional<CubeFaces> CubeOf(const Image::ImageData& image) noexcept {
+    if (image.Shape() == Image::ImageShape::Cube) return CubeFaces{image.Width(), image.LevelCount()};
+    if (image.LevelCount() == 1 && Image::IsStackedCube(image.Width(), image.Height())) return CubeFaces{image.Width(), 1};
+    return std::nullopt;
+}
+
 std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::ImageData* data,
                                            std::shared_ptr<const Image::ImageData> holder, RenderTextures& textures,
                                            Math::Vec2& size) {
@@ -66,18 +85,39 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
         if (!key.asset.empty()) {
             for (auto it = entries_.begin(); it != entries_.end();) {
                 if (it->first.asset == key.asset && (it->first.life != key.life || it->first.revision != key.revision)) {
-                    textures.Release(it->second.texture);
+                    if (it->second.texture) textures.Release(*it->second.texture);
                     it = entries_.erase(it);
                 } else {
                     ++it;
                 }
             }
         }
-        const std::span<const std::uint8_t> pixels = data->Pixels();
-        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},
-                                             std::vector<std::uint8_t>(pixels.begin(), pixels.end()));
-        Entry entry{id, Math::Vec2{static_cast<float>(data->Width()), static_cast<float>(data->Height())}, std::move(holder), false};
-        found = entries_.emplace(key, std::move(entry)).first;
+        Math::Vec2 pictureSize{static_cast<float>(data->Width()), static_cast<float>(data->Height())};
+        const std::optional<TextureFormat> format = TextureFormatOf(data->Format(), key.format);
+        const std::string name = key.asset.empty() ? std::string("an image the author holds") : key.asset;
+        std::optional<TextureDesc> desc;
+        if (!format) {
+            lastRefusal_ = "a BC5 picture (a normal map's two channels) sampled decoded as colour: " + name;
+        } else if (key.shape == TextureShape::Cube) {
+            if (const std::optional<CubeFaces> cube = CubeOf(*data)) {
+                desc = TextureDesc{cube->size, cube->size, key.filter, *format, cube->levels, TextureShape::Cube};
+                pictureSize = Math::Vec2{static_cast<float>(cube->size), static_cast<float>(cube->size)};
+            } else {
+                lastRefusal_ = "a picture sampled as a cube that is neither a cube nor six faces stacked: " + name;
+            }
+        } else if (data->Shape() != Image::ImageShape::Plane) {
+            lastRefusal_ = "a cube sampled as a plane picture: " + name;
+        } else {
+            desc = TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()};
+        }
+        std::optional<TextureId> id;
+        if (desc) {
+            const std::span<const std::uint8_t> bytes = data->Bytes();
+            id = textures.Create(*desc, std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
+        } else {
+            ++refused_;
+        }
+        found = entries_.emplace(key, Entry{id, pictureSize, std::move(holder), false}).first;
     }
     found->second.used = true;
     size = found->second.size;
@@ -88,7 +128,7 @@ void RenderImages::EndFrame(RenderTextures& textures) {
     for (auto it = entries_.begin(); it != entries_.end();) {
         Entry& entry = it->second;
         if (it->first.held != nullptr && !entry.used) {
-            textures.Release(entry.texture);
+            if (entry.texture) textures.Release(*entry.texture);
             it = entries_.erase(it);
             continue;
         }
@@ -97,21 +137,27 @@ void RenderImages::EndFrame(RenderTextures& textures) {
     }
 }
 
+Math::Rect SpriteBounds(const Sprite& sprite, const Math::Vec2 pictureSize) noexcept {
+    const Math::Vec2 regionSize = sprite.rect ? Math::Vec2{sprite.rect->width, sprite.rect->height} : pictureSize;
+    const Math::Vec2 size = sprite.customSize.value_or(regionSize);
+    return Math::Rect{(-0.5F - sprite.anchor.x) * size.x, (-0.5F - sprite.anchor.y) * size.y, size.x, size.y};
+}
+
 void SpriteGeometry(const Sprite& sprite, const Math::Vec2 pictureSize, std::vector<Vertex2D>& vertices,
                     std::vector<std::uint32_t>& indices) {
     Math::Rect region{0.0F, 0.0F, pictureSize.x, pictureSize.y};
     if (sprite.rect) region = *sprite.rect;
-    const Math::Vec2 size = sprite.customSize.value_or(Math::Vec2{region.width, region.height});
     float u0 = region.x / pictureSize.x;
     float u1 = (region.x + region.width) / pictureSize.x;
     float v0 = region.y / pictureSize.y;
     float v1 = (region.y + region.height) / pictureSize.y;
     if (sprite.flipX) std::swap(u0, u1);
     if (sprite.flipY) std::swap(v0, v1);
-    const float left = (-0.5F - sprite.anchor.x) * size.x;
-    const float bottom = (-0.5F - sprite.anchor.y) * size.y;
-    const float right = left + size.x;
-    const float top = bottom + size.y;
+    const Math::Rect bounds = SpriteBounds(sprite, pictureSize);
+    const float left = bounds.x;
+    const float bottom = bounds.y;
+    const float right = left + bounds.width;
+    const float top = bottom + bounds.height;
     const auto base = static_cast<std::uint32_t>(vertices.size());
     // y up: the picture's top row (v0) at the top edge.
     vertices.push_back(Vertex2D{{left, top}, {u0, v0}, sprite.color});

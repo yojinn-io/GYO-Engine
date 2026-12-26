@@ -183,7 +183,7 @@ v8-arch-gyo2-render-pipeline
 │   ├── B2 render-game-shader     P22：共通內容管線、遊戲 shader、ShaderData asset
 │   ├── B3 render-hot-reload      asset 的 Modified＋監看；shader blob 與材質檔
 │   └── B4 render-lights-pbr      方向／點／聚光、環境光、StandardMaterial、法線圖、tangent、Exposure（A4 審查後移來）
-├── C 陰影與環境
+├── C 陰影與環境（小宣告在分頁 render-c-shadow-environment-declaration.zh-Hant.md）
 │   ├── C1 render-shadow-csm      方向光的 cascaded shadow map
 │   ├── C2 render-shadow-point-spot 點光 cube、聚光
 │   ├── C3 render-sky-ibl         skybox、IBL（工具烘預先濾波）
@@ -193,12 +193,17 @@ v8-arch-gyo2-render-pipeline
 │   ├── D2 render-msaa-fxaa       MSAA（含 resolve）、FXAA
 │   └── D3 render-taa             motion vector prepass、jitter、歷史（RC-RD 5）
 ├── E 效果
+│   ├── E0 render-material-shader 材質的 vertex 階段、variant 表（容得下 C4、F2 的軸）
 │   ├── E1 render-particles       發射器（來源）＋CPU 模擬（渲染 World）＋實例化、加色混合
 │   ├── E2 render-trails          拖尾（面向相機的帶）
 │   └── E3 render-decals          ForwardDecal
-└── F 效能
-    ├── F1 render-texture-compress mip、KTX2（BC7／BC5）、轉檔工具
-    └── F2 render-lod-fade        VisibilityRange 的 dither 漸變（代理網格仍是大地圖 S7）
+├── F 效能
+│   ├── F1 render-texture-compress mip、KTX2（BC7／BC5）、轉檔工具（小宣告：分頁 render-pipeline-f-declaration 第 1 節）
+│   └── F2 render-lod-fade        VisibilityRange 的 dither 漸變（代理網格仍是大地圖 S7；小宣告：同頁第 2 節）
+└── G 景深＋動態模糊（#416 Q7 A 加進清單；小宣告：分頁 render-pipeline-g-declaration）
+    ├── G1 render-g1              DepthOfField（Gaussian／Bokeh）
+    ├── G2 render-g2              MotionVectorPrepass、motion 的歷史一般化、MotionBlur
+    └── G3 render-g3              timeline_render：過場的軌道寫景深
 ```
 
 ### 5.1 批次表
@@ -222,17 +227,23 @@ v8-arch-gyo2-render-pipeline
 | D1 render-bloom-fog-grading | 上段（公開介面） | Opus／high、Opus／high、Opus | A4 | cpu：bloom 的 mip 鏈大小、霧與 grading 的純函式。gpu：一個很亮的像素擴散到鄰近；遠處的像素混向霧色 | 14～20 h |
 | D2 render-msaa-fxaa | 上段（公開介面；target 的 sample 數） | Opus／high、Opus／high、Opus | A4 | gpu：斜邊的像素在 MSAA 下是中間值、resolve 後的 target 可取樣；FXAA 讓斜邊變平滑（像素對照） | 12～18 h |
 | D3 render-taa | 上段（RC-RD 5：相機在渲染 World 的跨幀狀態；Extract 的對應） | Opus／high、Opus／high、Opus（四個衝突點的設計可提 xhigh，要同意） | C4、D2 | cpu：jitter 序列固定；鏡頭切換時歷史重設；來源替換時歷史丟掉。gpu：靜止場景數幀後收斂到 MSAA 參考 | 20～30 h |
-| E1 render-particles | 上段（公開介面：發射器；`BlendMode::Add`） | Opus／high、Opus／high、Opus | B1、A4 | cpu：發射數、壽命、渲染 World 外沒有模擬狀態（Match 不帶）。gpu：加色混合的像素是和；實例化成一個 draw | 18～26 h |
-| E2 render-trails | 下段（用 E1 與 `Pass3D` 自己的頂點；只加一個元件）＊加新的 pass 種類時改上段 | Opus／high、Opus／high、Opus | E1 | cpu：點列 → 面向相機的帶（寬度、朝向）。gpu：線段沿途的像素 | 8～12 h |
-| E3 render-decals | 上段（公開介面） | Opus／high、Opus／high、Opus | B4、C4 | gpu：牆上的 decal 只改盒子內、表面上的像素；邊緣照深度淡出 | 12～18 h |
-| F1 render-texture-compress | 上段（資料形式：壓縮貼圖的契約；工具的輸出） | Opus／high、Opus／high、Opus | A1 | 工具：PNG → KTX2 的 mip 數、格式、尺寸不是 4 的倍數時失敗。cpu：loader 讀出 mip 與格式。gpu：取樣值和參考解碼的差在容許內；縮小時取到對的 mip；不支援的格式走明確的退路（Lavapipe 不支援 BC 時，這條要另寫怎麼在 CI 驗） | 16～24 h |
-| F2 render-lod-fade | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變） | Opus／high、Opus／high、Opus | B1 | gpu：margin 中間兩個 LOD 各占的像素比例接近漸變係數 | 8～12 h |
+| E0 render-material-shader（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.3 節；2026-12-03 主會話新增） | 上段（公開介面：`Material3d` 的 vertex 階段；資料形式：`ShaderData` version 3；ABI） | Opus／high、Opus／high、Opus | B1、B2、B4、C1 | cpu：variant 的查法與退回、`ShaderData` version 3 的讀、vertex 階段的接受規則。gpu：材質的 vertex shader 改變像素的位置；沒有 vertex 階段的畫面不變 | 11～15 h |
+| E1 render-particles（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.4 節） | 上段（公開介面：發射器；`BlendMode::Add`） | Opus／high、Opus／high、Opus | E0、B1、A4 | cpu：發射數、壽命、渲染 World 外沒有模擬狀態（Match 不帶）。gpu：加色混合的像素是和；實例化成一個 draw | 18～26 h |
+| E2 render-trails（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.5 節） | 下段（用 E1 與 `Pass3D` 自己的頂點；只加一個元件）＊加新的 pass 種類時改上段 | Opus／high、Opus／high、Opus | E1 | cpu：點列 → 面向相機的帶（寬度、朝向）。gpu：線段沿途的像素 | 8～12 h |
+| E3 render-decals（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.6 節） | 上段（公開介面） | Opus／high、Opus／high、Opus | B4、C4 | gpu：牆上的 decal 只改盒子內、表面上的像素；邊緣照深度淡出 | 12～18 h |
+| F1 render-texture-compress（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1 節） | 上段（資料形式：壓縮貼圖的契約；工具的輸出） | Opus／high、Opus／high、Opus | A1 | 工具：PNG → KTX2 的 mip 數、格式、尺寸不是 4 的倍數時失敗。cpu：loader 讀出 mip 與格式。gpu：取樣值和參考解碼的差在容許內；縮小時取到對的 mip；不支援的格式走明確的退路（Lavapipe 不支援 BC 時，這條要另寫怎麼在 CI 驗） | 16～24 h |
+| F2 render-lod-fade（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 2 節） | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變；Q-F2-1 B：等級在 vertex shader 算、VS-1 改寫） | Opus／high、Opus／high、Opus | B1、E0、C4 | gpu：等級的式子與相鄰兩級的 dither 互補（逐像素精確，分頁第 2.4 節） | 8～12 h（分頁估 14～22 h） |
 
-合計粗估 290～430 h（未量）。
+| G1 render-g1（小宣告：[G 段分頁](render-pipeline-g-declaration.zh-Hant.md)第 1 節；#416 Q7 A 加進清單） | 上段（公開介面：`DepthOfField`；後處理鏈的位置） | Opus／high、Opus／high、Opus | D 段 | cpu：CoC 係數對照 Bevy、pass 的順序（bloom 之後、tonemapping 之前）。gpu：焦平面上的像素不變、模糊的像素和 CPU 參考差 ≤ 2 | 18～26 h |
+| G2 render-g2（同頁第 2 節） | 上段（公開介面：`MotionBlur`、`MotionVectorPrepass`；D3 的歷史放寬） | Opus／high、Opus／high、Opus | G1 | cpu：只開 motion blur 的相機也有 motion vector 與前一幀；重設那一幀不跑。gpu：靜止場景不變、平移的方塊和 CPU 參考差 ≤ 2 | 22～32 h |
+| G3 render-g3（同頁第 3 節） | 上段（新的膠水 Module 與種類名） | Opus／high、Opus／high、Opus | G1 | cpu：`depthOfField.focalDistance`／`apertureFStops` 的曲線寫進 `DepthOfField` | 4～6 h |
+
+合計粗估 290～430 h（未量；G 段 44～64 h 不在內，2026-12-02 #416 Q7 A 加進清單）。
 
 - **並行**：A3 與 A4 可並行；B2、B3 與 B4 在 B1 之後可並行（碰同檔時協調）；F1 在 A1 之後任何時候；C 與 D、E 在各自的前置之後可並行。照 `split-large-task-integrator-first`：改基盤介面（`RenderCommands`、`CameraPasses`）的 A1、A2、B1 不和別批並寫。
 - **PR**：照 `fewer-prs`，建議一段一條線（A、B、C、D、E、F 各一個 PR，段內各批各自 commit）；由主會話定。
 - **每批的小宣告**：開工前寫判定、測試、突變（D184：每批只跑相關突變）；合併前照批次表〈每批的設計審查〉審查。
+  - D 段（D1～D3）的小宣告在分頁 [render-pipeline-d-declaration.zh-Hant.md](render-pipeline-d-declaration.zh-Hant.md)（2026-12-02；C、E、F 段同時寫宣告，分頁不占本文件的節號）。
 - **開工時交使用者的待問**：
   - **B4**：`StandardMaterial` 要不要也帶 unlit 旗標（Bevy 的 `unlit`、Godot 的 `SHADING_MODE_UNSHADED`、glTF 的 `KHR_materials_unlit`），還是照 B1 維持獨立的內建 unlit 材質（使用者 2026-11-30 定 B1 先獨立、B4 再問，HANDOFF `v8-arch-gyo2-render-b1-self-judged`，第 17.10 節）。同批另有 RC-A4-7（加打光後 tonemapping 的預設曲線，第 16.9 節）。
 - **Object_PvP 的接法**（路線 (A)）：每批做完，由 PvP 卡在 Object_PvP 的模式配置接上（例：「核心 PvP」模式先不開光照，畫面照舊）；這條線不改 PvP 的遊戲程式，除了驗收要的最小場景。
@@ -256,7 +267,7 @@ v8-arch-gyo2-render-pipeline
 ## 8. 不做／留給別條線
 
 - LOD 代理網格（大地圖 S7，延後；歸大地圖線）、遮擋剔除、GPU 剔除＋indirect（RC-IN2）。
-- 烘焙光照（lightmap）、GI、反射探針的即時更新、volumetric、SSR、DOF、motion blur、OIT、meshlet（Bevy 有，清單沒點名）。
+- 烘焙光照（lightmap）、GI、反射探針的即時更新、volumetric、SSR、OIT、meshlet（Bevy 有，清單沒點名）。DOF、motion blur 原本也在這一列；2026-12-02 #416 過場宣告 Q7 A（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`）推翻，加進清單成為 G 段（[G 段分頁](render-pipeline-g-declaration.zh-Hant.md)）。
 - HDR 顯示器輸出（swapchain 的 HDR composition）。
 - 2D 的光照、2D 的後處理（現在的 2D pass 不動；2D 相機要後處理時另議）。
 - `voxel_map` 的頂點壓縮（要遊戲 shader，B2 之後由大地圖線或 PvP 判要不要做）。

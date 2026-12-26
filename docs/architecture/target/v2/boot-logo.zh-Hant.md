@@ -1,6 +1,6 @@
 # Engine 的啟動 Logo（`engine/modules/boot_logo`）
 
-更新：2026-11-29（最長等 30 秒，`v8-arch-gyo2-boot-logo-max-wait`；使用者：「現在就加上。最長30秒」）；2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：[事前宣告](boot-logo-declaration.zh-Hant.md)修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-12-05（BL-5 改寫：作者的圖讀不到改成告知、只畫背景，`v8-arch-gyo2-boot-logo-unreadable`，#433 寫死必填的修正 B4；**BL-5 的最終文字在合併前核准**）；2026-11-29（最長等 30 秒，`v8-arch-gyo2-boot-logo-max-wait`；使用者：「現在就加上。最長30秒」）；2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：[事前宣告](boot-logo-declaration.zh-Hant.md)修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/boot_logo/`（`GYO::Engine::BootLogo`，target `GYO::BootLogo`，登記單位 `BootLogoModule`）。行為測試：`tests/common/boot_logo/`（ctest `boot_logo.module`）、Object_PvP 的開始畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「the start screen …」）。
 
@@ -31,7 +31,7 @@ GYO::Render、GYO::Image、GYO::Asset（程式庫）、GYO::RenderWorld、GYO::W
 - **不持有閘門的情況**：`enabled` 是 false，或帶了卻沒有任何畫圖的 World 有它（名單沒列）。生成照 O-14 原本的規則結束。
 - **畫法**：`kBootLogoStage`（插在 `render_world` 的 `kSubmitStage` 之前）裡，在 `RenderCommands` 最後補一個 2D pass：先畫整個主目標的底色方塊，再貼圖。圖用 `RenderTextures` 從 CPU 像素建，淡完放掉。主目標的大小還不知道時只畫底色（view 是單位正方形）。
 - **主目標的大小**：相機的 `CameraTargetSizes` 的目標 0（`window_camera` 從視窗寫）。畫圖的 World 有 `extractFrom` 時在 extract schedule 從來源 World 讀；沒有時從自己讀（這時 World 要有 `camera`）。
-- **作者的圖讀不到**：啟動錯誤（`Configure` 回報），`Product::Build` 失敗。BL-E1：路徑不是 content path，或產品沒給 content root。BL-E2：檔案讀不到。BL-E3：不是 image Module 解得開的 PNG。Engine 不拿自己的圖代替（§1.9）。
+- **作者的圖讀不到**：不是啟動錯誤，Product 照常建起來。Logo 不畫圖、只畫背景，時間、閘門、淡出都和有圖時一樣。原因放在 Product buffer 的 `BootLogoPicture`，`Failure()` 回傳 `PictureFailure`（碼 `PictureFailureCode`，`ToString` 是 BL-E1～BL-E3；message 帶作者寫的路徑）；圖畫得出來或 Logo 關掉時是 null。BL-E1：路徑不是 content path，或產品沒給 content root。BL-E2：檔案讀不到。BL-E3：不是 image Module 解得開的 PNG。要不要記 log、要不要停，由產品決定（AGENTS §1.9；同 `sdl_audio` 的 `AudioOutput::Failure()`）。Engine 不拿自己的圖代替。
 - **輸入**：Logo 期間作者的 World 照樣收到輸入的 `Message`，但掛 `AfterGenerating` 的遊戲邏輯不跑，所以不會點到看不見的菜單。
 
 ## 3. Design Invariants
@@ -40,7 +40,7 @@ GYO::Render、GYO::Image、GYO::Asset（程式庫）、GYO::RenderWorld、GYO::W
 - **BL-2 畫在最上層。** Logo 的 pass 是那一幀 `RenderCommands` 的最後一個，蓋住整個主目標（靠 `kBootLogoStage` 插在 `kSubmitStage` 之前；產品自己在兩者之間再插 stage 時，它的 pass 會在 Logo 之後）。
 - **BL-3 收起的條件。** 不透明，直到從第一幀起過了最短時間、而且沒有 World 還在靠自己生成（最多等 30 秒）；之後 0.5 秒線性淡出；淡完不再畫、放掉貼圖與圖。Engine 不猜作者在讀什麼，只看生成。
 - **BL-4 Logo 期間還沒進入正式遊戲。** 有畫圖的 World 加入時持有 Product 的生成閘門，淡完才放開；所以遊戲（`AfterGenerating`）在 Logo 淡完之後才開始。關掉或沒有 World 畫它時不持有。一個 Product 一次：替換 World 不會再顯示。
-- **BL-5 讀不到是錯誤。** 作者的圖讀不到是啟動錯誤（BL-E1～BL-E3），說明發生了什麼，不換成 Engine 的圖。
+- **BL-5 讀不到是告知，不是啟動錯誤。** 作者的圖讀不到時，Logo 只畫背景，時間與閘門照常；`BootLogoPicture::Failure()` 說明發生了什麼（BL-E1～BL-E3），怎麼處理由作者決定。不換成 Engine 的圖。
 - **BL-6 Engine 的圖在程式裡。** Engine 的 Logo 在建置時嵌進程式，不依賴作者的 content root 和 catalog。
 
 守衛：`boot_logo.module`（`tests/common/boot_logo/BootLogoTests.cpp`，標籤 `[bl-…]`）、`orchestration.O-14` 的閘門兩案、`cmake.UnitRegistry`（`default=follow`）、`object_connect.runtime`「the music waits for the engine's boot logo to fade」、Object_PvP 的開始畫面（`[pvp-splash-…]`）。

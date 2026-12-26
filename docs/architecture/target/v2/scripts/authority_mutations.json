@@ -513,11 +513,24 @@
     "authority DI-A 5"
    ],
    "file": "engine/modules/authority/src/ServerAuthorityStrategy.cpp",
-   "find": "            out.Str(observer.trigger == Kernel::ObserverTrigger::Event ? registry.Events()[observer.id].name\n                                                                      : registry.Components()[observer.id].name);",
-   "replace": "",
+   "find": "                out.Str(registry.Events()[observer.id].name);\n                out.Str(registry.Events()[observer.id].propagateAlong);\n            } else {\n                out.Str(registry.Components()[observer.id].name);\n            }",
+   "replace": "                out.Str(registry.Events()[observer.id].propagateAlong);\n            }",
    "target": "gyo_authority_tests",
    "cases": "authority consistency: each item*",
    "expect": "\\[au\\-fp\\-c\\-observer\\-target\\]"
+  },
+  {
+   "id": "au-fp-propagate-dropped",
+   "what": "an event observer's propagation (EventInfo::propagateAlong) is not in the fingerprint. Only it catches the relationship an event propagates along",
+   "guards": [
+    "authority DI-A 5"
+   ],
+   "file": "engine/modules/authority/src/ServerAuthorityStrategy.cpp",
+   "find": "                out.Str(registry.Events()[observer.id].propagateAlong);\n",
+   "replace": "",
+   "target": "gyo_authority_tests",
+   "cases": "authority consistency: each item*",
+   "expect": "\\[au\\-fp\\-c\\-observer\\-propagation\\]"
   },
   {
    "id": "au-fp-skip-condition-taken",

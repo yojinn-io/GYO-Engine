@@ -193,7 +193,7 @@ void BuildSound(O::WorldSetup& setup) {
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
-    mount.after = {"object_connect.PresentMenus"};
+    mount.after = {PresentMenusSystem{}};
     mount.conditions = {O::AfterGenerating()};
     options.mounts.push_back(std::move(mount));
     r.AddSystem<&PlaySounds>(std::move(options));

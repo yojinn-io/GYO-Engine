@@ -9,8 +9,9 @@ include_guard(GLOBAL)
 # that (TYPE, FROM) into what is deployed, of format TO. Only units a build
 # configures can register (Design Invariant SDL-2), and only the products
 # carrying UNIT use it. COMMAND is the program and its fixed arguments (the
-# assembler appends --input, --settings, --output, --output-settings and
-# --dependencies); DEPENDS names the targets or files that make it.
+# assembler appends --input, --settings, --output, --output-settings,
+# --dependencies and --keep: asset_processing.py's command line contract,
+# version 2); DEPENDS names the targets or files that make it.
 function(gyo_register_content_processor)
     cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;VERSION;UNIT;TYPE;FROM;TO" "COMMAND;DEPENDS")
     if(DEFINED ARG_UNPARSED_ARGUMENTS OR NOT ARG_NAME OR "${ARG_VERSION}" STREQUAL "" OR NOT ARG_UNIT
@@ -91,10 +92,10 @@ function(_gyo_content_json_string value output)
     set(${output} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
-# The processor table (asset_processing.py, version 1) of one product: the
+# The processor table (asset_processing.py, version 2) of one product: the
 # processors its units registered and every required format.
 function(_gyo_content_processor_table product units table_output depends_output)
-    set(table "{\"version\":1,\"processors\":[],\"required\":[]}")
+    set(table "{\"version\":2,\"processors\":[],\"required\":[]}")
     set(depends "")
     get_property(names GLOBAL PROPERTY GYO_CONTENT_PROCESSORS)
     set(index 0)
@@ -163,6 +164,30 @@ function(_gyo_content_target name python arguments depends)
     endif()
 endfunction()
 
+# bake.json (version 1) of one product: the command that brings its content up to date and the report its assembly
+# writes, so a tool runs it without knowing where cmake is, how the content target is named or where the report goes
+# (asset.zh-Hant.md section 10).
+function(_gyo_content_bake_file product path report)
+    set(command "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target "gyo_${product}--content")
+    get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(multi_config)
+        list(GET CMAKE_CONFIGURATION_TYPES 0 configuration)
+        list(APPEND command --config "${configuration}")
+    endif()
+    _gyo_content_json_string("${product}" quoted_product)
+    set(document "{\"version\":1,\"command\":[]}")
+    string(JSON document SET "${document}" product "${quoted_product}")
+    _gyo_content_json_string("${report}" quoted_report)
+    string(JSON document SET "${document}" report "${quoted_report}")
+    set(index 0)
+    foreach(part IN LISTS command)
+        _gyo_content_json_string("${part}" quoted)
+        string(JSON document SET "${document}" command ${index} "${quoted}")
+        math(EXPR index "${index} + 1")
+    endforeach()
+    file(GENERATE OUTPUT "${path}" CONTENT "${document}\n")
+endfunction()
+
 # Called once every product and Plugin is configured (build/cmake/GyoBuild.cmake).
 function(gyo_finalize_content)
     get_property(products GLOBAL PROPERTY GYO_CONTENT_PRODUCTS)
@@ -180,9 +205,14 @@ function(gyo_finalize_content)
             set(work "${CMAKE_BINARY_DIR}/content/${product}")
             file(GENERATE OUTPUT "${work}/processors.json" CONTENT "${table}\n")
             set(content_args --assets "${root}" --processors "${work}/processors.json" --cache "${work}/cache")
+            # The product's own assembly reports what it did; bake.json names the target that runs it.
+            set(report_args --report "${work}/report.json")
+            _gyo_content_bake_file("${product}" "${work}/bake.json" "${work}/report.json")
+        else()
+            set(report_args "")
         endif()
         _gyo_content_target(gyo_${product}--content "${python}"
-            "--product;${product};--stage;${GYO_OUTPUT_ROOT}/${product};${content_args}" "${depends}")
+            "--product;${product};--stage;${GYO_OUTPUT_ROOT}/${product};${content_args};${report_args}" "${depends}")
         add_dependencies(${target} gyo_${product}--content)
         set(arguments "")
         foreach(argument IN LISTS content_args)

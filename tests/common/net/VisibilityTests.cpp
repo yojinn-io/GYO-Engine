@@ -64,6 +64,12 @@ private:
     std::vector<N::MemoryLink> ends_;
 };
 
+// I4-net N1: user 1's PeerVisibility sees every entity and hides E1 (Hide works with everything too).
+bool& HideInEverything() {
+    static bool on = false;
+    return on;
+}
+
 // The rule: what user sees at the server's tick.
 bool Sees(const std::uint64_t user, const K::EntityId entity, const std::uint64_t tick) {
     if (user == 1) return entity != kE2 || tick < 40 || tick >= 80;
@@ -81,6 +87,10 @@ K::SystemResult See(K::ExclusiveWorld<> world) {
         visibility.everything = false;
         for (const K::EntityId entity : {kE1, kE2, kE3}) {
             if (Sees(**user, entity, tick)) visibility.Show(entity);
+        }
+        if (**user == 1 && HideInEverything()) {
+            visibility = N::PeerVisibility{};
+            visibility.Hide(kE1);
         }
         if (**user == 1 && tick < PrivateUntil()) visibility.ShowPrivate<Secret>(kE3);
         if (auto inserted = world.Insert(peer, std::move(visibility)); !inserted) return GYO::Engine::Base::Err(std::move(inserted).error());
@@ -254,4 +264,43 @@ TEST_CASE("visibility: a private component a Peer stops being shown is taken off
     CHECK_MESSAGE(visible.Client(0).Get<Secret>(kE3) == nullptr, "a private component no longer shown is taken off at that client");
     CHECK_MESSAGE(visible.Client(0).Get<Position>(kE3) != nullptr, "the entity itself stays (only the component's scope changed)");
     CHECK(visible.Server().Get<Secret>(kE3) != nullptr);
+}
+
+TEST_CASE("visibility: Show and Hide of one entity, the later call wins [nt-vis-last-call-wins]") {
+    N::PeerVisibility listed;
+    listed.everything = false;
+    listed.Show(kE1);
+    listed.Hide(kE1);
+    listed.Hide(kE2);
+    listed.Show(kE2);
+    CHECK_MESSAGE(!listed.Sees(kE1), "[nt-vis-last-call-wins] shown then hidden: not seen");
+    CHECK_MESSAGE(listed.Hides(kE1), "[nt-vis-last-call-wins] shown then hidden: hidden");
+    CHECK_MESSAGE(listed.Sees(kE2), "[nt-vis-last-call-wins] hidden then shown: seen");
+    CHECK_MESSAGE(!listed.Hides(kE2), "[nt-vis-last-call-wins] hidden then shown: not hidden");
+    // Each entity in one state: taken out of the hidden list, the hidden one is unsaid, not shown.
+    listed.hidden.clear();
+    CHECK_MESSAGE(!listed.Sees(kE1), "[nt-vis-last-call-wins] the hidden entity is not also shown");
+    N::PeerVisibility all;
+    all.Hide(kE3);
+    CHECK(!all.Sees(kE3));
+    CHECK(all.Sees(kE1));
+}
+
+TEST_CASE("visibility: an entity hidden while every entity is seen is not sent [nt-vis-hide-everything]") {
+    PrivateUntil() = ~std::uint64_t{0};
+    HideInEverything() = true;
+    Visible visible;
+    int e1Frames = 0, e2Frames = 0, e3Frames = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        visible.Frame();
+        e1Frames += visible.Client(0).Get<Position>(kE1) != nullptr ? 1 : 0;
+        e2Frames += visible.Client(0).Get<Position>(kE2) != nullptr ? 1 : 0;
+        e3Frames += visible.Client(0).Get<Position>(kE3) != nullptr ? 1 : 0;
+    }
+    HideInEverything() = false;
+    MESSAGE("hide with everything: client 1 had E1/E2/E3 in " << e1Frames << "/" << e2Frames << "/" << e3Frames << " frames");
+    CHECK_MESSAGE(e1Frames == 0, "[nt-vis-hide-everything] the hidden entity is never sent");
+    CHECK_MESSAGE(e2Frames > 0, "[nt-vis-hide-everything] the others are seen (everything)");
+    CHECK(e3Frames > 0);
+    CHECK(visible.Client(1).Get<Position>(kE2) != nullptr);
 }

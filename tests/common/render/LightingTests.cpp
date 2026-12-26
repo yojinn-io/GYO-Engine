@@ -131,7 +131,7 @@ TEST_CASE("pipeline3d: a view's lights are those of its layers; the point and sp
     lights.lights.push_back(Directional(5));
     lights.lights.push_back(Directional(6, 2));
     std::uint64_t dropped = 0;
-    const R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    const R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     const auto has = [&](const float z) {
         return std::count_if(view.points.begin(), view.points.end(), [&](const R::ViewPointLight& p) { return Near(p.position.z, z); });
     };
@@ -152,7 +152,7 @@ TEST_CASE("pipeline3d: Queue3d's pass starts with its camera's part of the light
     R::ExtractedCamera camera = Camera3d();
     camera.exposure = 0.5F;
     camera.tonemapping = R::Tonemapping::Method::Reinhard;
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {});
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {}, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE((Near(pass->lighting.cameraPosition, {1.0F, 0.0F, -2.0F}) && pass->lighting.exposure == 0.5F &&
                    pass->lighting.tonemapping == GYO_TONEMAP_REINHARD && pass->lighting.points.empty() && pass->lighting.directional.empty()),
@@ -166,7 +166,7 @@ TEST_CASE("pipeline3d: a view's lights in order; point lights before spot lights
     lights.lights.push_back(Point(30, {1.0F, 0.0F, 5.0F}));
     lights.lights.push_back(Point(20, {1.0F, 0.0F, 6.0F}));
     std::uint64_t dropped = 0;
-    R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     REQUIRE(view.points.size() == 3);
     CHECK_MESSAGE((Near(view.points[0].position.z, 6.0F) && Near(view.points[1].position.z, 5.0F) && view.points[2].spotScale > 0.0F),
                   "[lt-order] the point lights by entity (20, 30), then the spot light");
@@ -174,7 +174,7 @@ TEST_CASE("pipeline3d: a view's lights in order; point lights before spot lights
     for (std::uint64_t e = 0; e < Abi::kMaxPointLights + 3; ++e) lights.lights.push_back(Point(1000 - e, {1.0F, 0.0F, 5.0F + 0.01F * e}));
     for (std::uint64_t e = 0; e < Abi::kMaxDirectionalLights + 2; ++e) lights.lights.push_back(Directional(5000 + e));
     dropped = 0;
-    view = R::LightsFor(camera, lights, dropped);
+    view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(view.points.size() == Abi::kMaxPointLights, "[lt-limit-points] at most kMaxPointLights point and spot lights");
     CHECK_MESSAGE(view.directional.size() == Abi::kMaxDirectionalLights, "[lt-limit-directional] at most kMaxDirectionalLights directional lights");
     CHECK_MESSAGE(dropped == 5, "[lt-dropped] the lights left out are counted (3 + 2)");
@@ -189,13 +189,13 @@ TEST_CASE("pipeline3d: a view's lighting has its camera's position; exposure and
     R::ExtractedLights lights;
     lights.globalAmbient = {1.0F, 2.0F, 3.0F};
     std::uint64_t dropped = 0;
-    R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(Near(view.cameraPosition, {1.0F, 0.0F, -2.0F}), "[lt-camera-position] where the camera is");
     CHECK_MESSAGE((view.exposure == 0.25F && view.tonemapping == GYO_TONEMAP_ACES_FITTED), "[lt-camera-exposure-curve] its exposure and its curve");
     CHECK_MESSAGE(Near(view.ambient, {1.0F, 2.0F, 3.0F}), "[lt-ambient-global] the global ambient light");
     lights.cameras.push_back(R::CameraAmbient{8, {7.0F, 7.0F, 7.0F}});
     lights.cameras.push_back(R::CameraAmbient{9, {4.0F, 5.0F, 6.0F}});
-    view = R::LightsFor(camera, lights, dropped);
+    view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(Near(view.ambient, {4.0F, 5.0F, 6.0F}), "[lt-ambient-own] its own AmbientLight, not another camera's");
 }
 
@@ -217,7 +217,7 @@ TEST_CASE("render: StandardMaterial's defaults are Bevy's; StandardMaterialOf ma
     material.cull = R::CullMode::None;
     material.blend = R::BlendMode::Alpha;
     const R::Material3d made = R::StandardMaterialOf(material);
-    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).encoded == "standard.frag" && std::get<R::MaterialShader>(made.shader).linear == "standard_linear.frag"), "[sm-shaders] the lit pair");
+    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "standard.frag"}, {R::FragmentKey(R::ColourSpace::Encoded, true), "standard_dither.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "standard_linear.frag"}, {R::FragmentKey(R::ColourSpace::Linear, true), "standard_linear_dither.frag"}}), "[sm-shaders] the lit pair, each with its dithered variant (F2)");
     REQUIRE(made.textures.size() == 4);
     CHECK_MESSAGE((made.textures[0].format == R::TextureFormat::Rgba8UnormSrgb && made.textures[1].format == R::TextureFormat::Rgba8UnormSrgb),
                   "[sm-formats-colour] the base colour and emissive pictures sampled decoded");
@@ -241,7 +241,7 @@ TEST_CASE("render: StandardMaterialOf with unlit: the unlit pair; the base colou
     material.unlit = true;
     material.baseColor = {0.5F, 1.0F, 0.25F, 1.0F};
     const R::Material3d made = R::StandardMaterialOf(material);
-    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).encoded == "standard_unlit.frag" && std::get<R::MaterialShader>(made.shader).linear == "standard_unlit_linear.frag"), "[sm-unlit] the unlit pair");
+    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "standard_unlit.frag"}, {R::FragmentKey(R::ColourSpace::Encoded, true), "standard_unlit_dither.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "standard_unlit_linear.frag"}, {R::FragmentKey(R::ColourSpace::Linear, true), "standard_unlit_linear_dither.frag"}}), "[sm-unlit] the unlit pair, each with its dithered variant (F2)");
     CHECK_MESSAGE((made.textures.size() == 1 && made.textures[0].format == R::TextureFormat::Rgba8UnormSrgb), "[sm-unlit-texture] its base colour picture");
     CHECK_MESSAGE(ParametersOf(made).baseColor[2] == 0.25F, "[sm-unlit-parameters] its base colour");
     CHECK_MESSAGE(R::UnlitMaterial({}).textures[0].format == R::TextureFormat::Rgba8Unorm, "[mt-format-default] B1's unlit material samples as stored");
@@ -257,7 +257,7 @@ TEST_CASE("render: the 3D vertex and lighting ABI") {
     view.exposure = 0.5F;
     view.ambient = {4.0F, 5.0F, 6.0F};
     view.tonemapping = GYO_TONEMAP_REINHARD;
-    view.directional.push_back(R::ViewDirectionalLight{{0.0F, 1.0F, 0.0F}, {7.0F, 8.0F, 9.0F}});
+    view.directional.push_back(R::ViewDirectionalLight{{0.0F, 1.0F, 0.0F}, {7.0F, 8.0F, 9.0F}, std::nullopt});
     view.points.resize(3);
     const Abi::GpuView g = Abi::ToGpu(view);
     CHECK_MESSAGE((g.cameraPositionExposure[2] == 3.0F && g.cameraPositionExposure[3] == 0.5F && g.ambient[1] == 5.0F), "[rd-abi-lighting-view] camera, exposure, ambient");

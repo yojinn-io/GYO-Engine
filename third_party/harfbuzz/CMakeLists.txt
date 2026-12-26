@@ -25,3 +25,6 @@ target_compile_features(gyo_harfbuzz PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(gyo_harfbuzz PRIVATE /bigobj)
 endif()
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_harfbuzz NAME "HarfBuzz" FILES "${harfbuzz_SOURCE_DIR}/COPYING")

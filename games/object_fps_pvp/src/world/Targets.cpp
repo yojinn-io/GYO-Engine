@@ -53,7 +53,9 @@ T::Transform TargetPose(const TargetShape& shape) {
 
 namespace {
 
-constexpr const char* kDamageTargets = "DamageTargets";
+struct DamageTargetsSystem final {
+    static constexpr std::string_view kName = "DamageTargets";
+};
 
 N::Codec<TargetState> TargetStateCodec() {
     return {[](N::NetWriter& w, const TargetState& v) {
@@ -82,18 +84,24 @@ K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::W
 }
 
 // The authority, FixedUpdate/PostUpdate after DamageTargets: a target with nothing left breaks at this step; a broken
-// one is whole again once its reset time has passed.
-K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape>> targets, K::Res<WT::Tick> tick,
+// one is whole again once its reset time has passed. A shot answers for a whole target only: broken, it is not
+// Shootable (its collider stays: it still stops shots and bodies, and the shot names nothing); whole, it is again.
+K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape>> targets, K::Query<K::Read<Shootable>> shootable,
+                             K::CommandsFor<K::Inserts<Shootable>, K::Removes<Shootable>> commands, K::Res<WT::Tick> tick,
                              K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = static_cast<std::uint64_t>(time->delta);
-    targets.ForEach([&](K::EntityId, K::Mut<TargetState> state, const TargetShape& shape) {
+    targets.ForEach([&](const K::EntityId id, K::Mut<TargetState> state, const TargetShape& shape) {
         const TargetState& was = state.Read();
         if (was.brokenTick == 0) {
             if (was.hp == 0) state->brokenTick = now;
         } else if (now >= was.brokenTick + sim::TicksFor(shape.resetSeconds, step)) {
             state.Get() = TargetState{shape.health, 0};
         }
+        const bool whole = state.Read().brokenTick == 0;
+        const bool answers = shootable.Contains(id);
+        if (whole && !answers) commands.Insert(id, Shootable{});
+        if (!whole && answers) commands.Remove<Shootable>(id);
     });
     return {};
 }
@@ -112,7 +120,7 @@ TargetBar Bar(const Json::Value& value) {
 }
 
 // A target's data: at, yaw, size, health, reset_seconds, overhead, optional name, color.
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     TargetShape shape;
     try {
         data::OnlyMembers(data, {"at", "yaw", "size", "health", "reset_seconds", "overhead", "name", "color"}, "a target");
@@ -129,10 +137,7 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTabl
             shape.name = data::String(data::Member(data, "name"), "name");
             if (shape.name.size() > kMaxTargetNameBytes) throw std::runtime_error("name is longer than " + std::to_string(kMaxTargetNameBytes) + " bytes");
         }
-        shape.color = data::Vector3(data::Member(data, "color"), "color");
-        for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
-            if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
-        }
+        shape.color = data::Color(data::Member(data, "color"), "color");
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
@@ -159,8 +164,8 @@ SceneKind TargetsKind() {
         r.Component<TargetShape>({.name = "TargetShape"});
         A::AuthorityEntry(setup).Component<TargetState>("TargetState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
-        r.AddSystem<&DamageTargets>(FixedSystem(kDamageTargets, std::string(O::DefaultSchedules::postUpdate), {kJudgeShots}, Networked(setup)));
-        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {kDamageTargets}, Networked(setup)));
+        r.AddSystem<&DamageTargets>(FixedSystem(std::string(DamageTargetsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {JudgeShotsSystem{}}, Networked(setup)));
+        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {DamageTargetsSystem{}}, Networked(setup)));
     };
     kind.readScene = &ReadTarget;
     return kind;

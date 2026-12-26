@@ -33,8 +33,8 @@ from test_release_pipeline import (APP, COMMIT, OTHER_COMMIT, FakeApi, FakeGit, 
 
 SECOND = "second_app"
 ROLE = "relay"
-# A game on every platform with a service on two of them, and a game without Linux.
-REGISTRY_PAIRS = [(APP, platform) for platform in RELEASE_PLATFORMS] + [(SECOND, "windows-x64"), (SECOND, "macos-arm64")]
+# A game on every platform with a service on both, and a game without Linux.
+REGISTRY_PAIRS = [(APP, platform) for platform in reversed(RELEASE_PLATFORMS)] + [(SECOND, "windows-x64")]
 SERVICE_PLATFORMS = ("linux-x64", "windows-x64")
 # 2026-10-02T12:00:00Z
 COMMITTED_AT = 1790942400
@@ -77,7 +77,7 @@ class TrainDerivationTests(unittest.TestCase):
         self.assertEqual(trains[TOOLS_TRAIN].pairs, [("toolchain", platform) for platform in RELEASE_PLATFORMS])
         self.assertEqual(trains[APP].pairs, [(APP, platform) for platform in RELEASE_PLATFORMS])
         # Platforms follow the release platform order, not registry order.
-        self.assertEqual(trains[SECOND].platforms, ("windows-x64", "macos-arm64"))
+        self.assertEqual(trains[SECOND].platforms, ("windows-x64",))
         self.assertEqual(derive_trains([]), {TOOLS_TRAIN: trains[TOOLS_TRAIN]})
         self.assertEqual(train_matrix(trains), {"include": [
             {"train": TOOLS_TRAIN, "product": "toolchain"}, {"train": APP, "product": APP},
@@ -85,7 +85,7 @@ class TrainDerivationTests(unittest.TestCase):
 
     def test_reserved_duplicate_and_invalid_registry_rows_fail(self):
         for pairs in ([("tools", "linux-x64")], [("toolchain", "linux-x64")], [(APP, "linux-x64")] * 2,
-                      [(APP, "linux-arm64")], [("Bad-Name", "linux-x64")]):
+                      [(APP, "linux-arm64")], [(APP, "macos-arm64")], [("Bad-Name", "linux-x64")]):
             with self.subTest(pairs=pairs), self.assertRaises((ReleaseError, ValueError)):
                 derive_trains(pairs)
 
@@ -489,12 +489,15 @@ class ManagedAssetTests(unittest.TestCase):
     def test_unexpected_service_asset_in_a_draft_blocks_every_mutation(self):
         train = derive_trains(REGISTRY_PAIRS)[SECOND]
         items = [package(platform, product=SECOND) for platform in train.platforms]
-        api = FakeApi()
-        api.release["tag_name"] = f"{SECOND}-v1.0.0"
-        api.add_asset(f"gyo-{SECOND}-{ROLE}-windows-x64.tar.gz", b"stray")
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ReleaseError, "unexpected managed"):
-            prepare_draft(api, f"{SECOND}-v1.0.0", COMMIT, False, items, expected_pairs=train.pairs)
-        self.assertEqual(api.mutations, [])
+        # An archive of a platform that is not published (any more) is as unexpected as one of another role.
+        for stray in (f"gyo-{SECOND}-{ROLE}-windows-x64.tar.gz", f"gyo-{SECOND}-{ROLE}-macos-arm64.tar.gz"):
+            api = FakeApi()
+            api.release["tag_name"] = f"{SECOND}-v1.0.0"
+            api.add_asset(stray, b"stray")
+            with self.subTest(stray=stray), contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex(ReleaseError, "unexpected managed"):
+                prepare_draft(api, f"{SECOND}-v1.0.0", COMMIT, False, items, expected_pairs=train.pairs)
+            self.assertEqual(api.mutations, [])
 
 
 class NotesTests(unittest.TestCase):
@@ -567,18 +570,18 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
     def test_schema_accepts_declared_items_in_platform_order_and_no_section(self):
         document = {"version": 1, "checks": [], "release_evidence": [
-            evidence_entry(), evidence_entry("gpu_visual", ["macos-arm64", "linux-x64"], "Physical GPU visual check")]}
+            evidence_entry(), evidence_entry("gpu_visual", ["linux-x64", "macos-arm64", "windows-x64"], "Physical GPU visual check")]}
         self.assertEqual(validate_release_evidence(document), (
             EvidenceItem("visible_latency", "Timed GUI latency run on a real display", tuple(RELEASE_PLATFORMS)),
-            EvidenceItem("gpu_visual", "Physical GPU visual check", ("linux-x64", "macos-arm64"))))
+            EvidenceItem("gpu_visual", "Physical GPU visual check", ("windows-x64", "linux-x64"))))
 
     def test_local_only_platforms_carry_no_release_evidence(self):
-        # Products declare evidence for every platform they build on; macos-x64
-        # is never published, so it is dropped, and an item naming only it fails.
-        mixed = {"release_evidence": [evidence_entry(platforms=["macos-x64", "linux-x64"])]}
+        # Products declare evidence for every platform they build on; macOS
+        # is not published, so it is dropped, and an item naming only it fails.
+        mixed = {"release_evidence": [evidence_entry(platforms=["macos-x64", "linux-x64", "macos-arm64"])]}
         self.assertEqual(validate_release_evidence(mixed)[0].platforms, ("linux-x64",))
         with self.assertRaisesRegex(ReleaseError, "names no release platform"):
-            validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-x64"])]})
+            validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-x64", "macos-arm64"])]})
         with self.assertRaisesRegex(ReleaseError, "needs unique platforms"):
             validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-universal"])]})
         self.assertEqual(validate_release_evidence({"version": 1, "checks": []}), ())
@@ -619,7 +622,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
         # SECOND has no Linux row, so the Linux-only item does not apply to it.
         required = train_release_evidence(self.trains[SECOND], self.root)
         self.assertEqual(required, (EvidenceItem("visible_latency", "Timed GUI latency run on a real display",
-                                                 ("windows-x64", "macos-arm64")),))
+                                                 ("windows-x64",)),))
         self.assertEqual(train_release_evidence(self.trains[APP], self.root), ())
 
     def test_tools_train_never_requires_evidence(self):
@@ -664,14 +667,14 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_formal_notes_carry_a_checklist_and_snapshots_never_do(self):
         train = self.trains[APP]
         descriptions = [describe_item(quick_package(platform), "quick") for platform in RELEASE_PLATFORMS]
-        items = (EvidenceItem("visible_latency", "Timed GUI latency run", ("linux-x64", "macos-arm64")),
+        items = (EvidenceItem("visible_latency", "Timed GUI latency run", ("windows-x64", "linux-x64")),
                  EvidenceItem("gpu_visual", "Physical GPU visual check", ("windows-x64",)))
         notes = render_notes(train=train, commit=COMMIT, profile="release", descriptions=descriptions,
                              snapshot=False, evidence=items, evidence_reference="https://example.test/issues/42")
         self.assertIn("### Real-device evidence (L4)", notes)
         self.assertIn("Evidence: <https://example.test/issues/42>\n", notes)
         self.assertIn("the publisher confirms every item", notes)
-        self.assertIn("- [ ] `visible_latency` (linux-x64, macos-arm64): Timed GUI latency run\n", notes)
+        self.assertIn("- [ ] `visible_latency` (windows-x64, linux-x64): Timed GUI latency run\n", notes)
         self.assertIn("- [ ] `gpu_visual` (windows-x64): Physical GPU visual check\n", notes)
         self.assertLess(notes.index("### CI verification"), notes.index("### Real-device evidence (L4)"))
         plain = render_notes(train=train, commit=COMMIT, profile="release", descriptions=descriptions, snapshot=False)
@@ -772,13 +775,13 @@ class SnapshotApi(FakeApi):
 class SnapshotPublishTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.train = derive_trains(REGISTRY_PAIRS)[SECOND]
-        self.items = [quick_package(platform, SECOND) for platform in self.train.platforms]
+        self.train = derive_trains(REGISTRY_PAIRS)[APP]
+        self.items = [quick_package(platform, APP) for platform in self.train.platforms]
         self.tag = snapshot_tag(self.train, COMMIT, COMMITTED_AT)
-        self.older = [snapshot_release(SECOND, f"202609{day:02d}", f"{day:07x}", day) for day in range(1, 7)]
+        self.older = [snapshot_release(APP, f"202609{day:02d}", f"{day:07x}", day) for day in range(1, 7)]
         self.unrelated = [snapshot_release("tools", "20260901", "0000001", 90),
-                          {"id": 91, "tag_name": f"{SECOND}-v1.0.0", "draft": False, "prerelease": True},
-                          snapshot_release(SECOND, "20260801", "0000002", 92, draft=True)]
+                          {"id": 91, "tag_name": f"{APP}-v1.0.0", "draft": False, "prerelease": True},
+                          snapshot_release(APP, "20260801", "0000002", 92, draft=True)]
 
     def publish(self, api, items=None):
         return publish_snapshot(api, self.train, self.tag, COMMIT, self.items if items is None else items,
@@ -798,16 +801,16 @@ class SnapshotPublishTests(unittest.TestCase):
         self.assertEqual(kinds[2:patch_index], [("UPLOAD", "upload")] * (2 * len(self.items)))
         self.assertEqual(api.mutations[patch_index][2], {"draft": False, "prerelease": True, "make_latest": "false"})
         # Five kept: the new one and the four newest older snapshots.
-        self.assertEqual(api.deleted_tags, [f"{SECOND}-snapshot-202609{day:02d}-{day:07x}" for day in (2, 1)])
+        self.assertEqual(api.deleted_tags, [f"{APP}-snapshot-202609{day:02d}-{day:07x}" for day in (2, 1)])
         self.assertEqual(sorted(release["id"] for release in api.other_releases), [3, 4, 5, 6, 90, 91, 92])
         self.assertEqual(result["published"], "true")
         self.assertEqual(result["tag"], self.tag)
         self.assertEqual(result["deleted"], ",".join(api.deleted_tags))
 
     def test_orphaned_snapshot_tags_of_this_train_are_swept(self):
-        orphan = f"{SECOND}-snapshot-20260815-abcdef0"
+        orphan = f"{APP}-snapshot-20260815-abcdef0"
         api = SnapshotApi(self.older[:1] + self.unrelated,
-                          tags=(orphan, f"{SECOND}-v0.9.0", "tools-snapshot-20260815-abcdef0", f"{SECOND}_two-snapshot-20260815-abcdef0"))
+                          tags=(orphan, f"{APP}-v0.9.0", "tools-snapshot-20260815-abcdef0", f"{APP}_two-snapshot-20260815-abcdef0"))
         result = self.publish(api)
         # Only the release-less snapshot tag of this train; releases, formal
         # tags and other trains' tags are never touched.
@@ -843,7 +846,7 @@ class SnapshotPublishTests(unittest.TestCase):
     def test_rerun_of_an_older_default_branch_commit_is_skipped_without_mutation(self):
         # A newer default-branch commit already has a snapshot; this run's
         # commit is its ancestor, so publishing would rank stale state newest.
-        newer = [snapshot_release(SECOND, f"202610{day:02d}", f"{day:07x}", 100 + day) for day in range(3, 5)]
+        newer = [snapshot_release(APP, f"202610{day:02d}", f"{day:07x}", 100 + day) for day in range(3, 5)]
         api = SnapshotApi(newer, tag_commits={newer[-1]["tag_name"]: OTHER_COMMIT}, ancestry={(COMMIT, OTHER_COMMIT)})
         result = self.publish(api)
         self.assertEqual(result["published"], "false")
@@ -858,7 +861,7 @@ class SnapshotPublishTests(unittest.TestCase):
     def test_later_push_of_an_older_dated_commit_is_published_and_kept(self):
         # Five snapshots dated and published 3-7 October; this push's head is
         # dated 2 October but descends from none of them (not an ancestor).
-        newer = [snapshot_release(SECOND, f"202610{day:02d}", f"{day:07x}", 100 + day) for day in range(3, 8)]
+        newer = [snapshot_release(APP, f"202610{day:02d}", f"{day:07x}", 100 + day) for day in range(3, 8)]
         api = SnapshotApi(newer, tag_commits={newer[-1]["tag_name"]: OTHER_COMMIT}, ancestry={(OTHER_COMMIT, COMMIT)})
         result = self.publish(api)
         self.assertEqual(result["published"], "true")
@@ -879,11 +882,11 @@ class SnapshotPublishTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "promoted"):
             self.publish(api)
         # Release-profile packages are not snapshot evidence, and vice versa.
-        release_items = [package(platform, product=SECOND) for platform in self.train.platforms]
+        release_items = [package(platform, product=APP) for platform in self.train.platforms]
         with self.assertRaisesRegex(ReleaseError, "identity/profile"):
             self.publish(SnapshotApi(), release_items)
         with self.assertRaises(ReleaseError):
-            publish_snapshot(SnapshotApi(), self.train, f"{SECOND}-v1.0.0", COMMIT, self.items,
+            publish_snapshot(SnapshotApi(), self.train, f"{APP}-v1.0.0", COMMIT, self.items,
                              expected_pairs=self.train.pairs, expected_services=set(), notes="")
         self.assertEqual(api.mutations, [])
 

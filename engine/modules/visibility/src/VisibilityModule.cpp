@@ -76,15 +76,15 @@ void VisibilityModule::Build(Orchestration::WorldSetup& setup) {
     const VisibilityOptions* given = setup.Options<VisibilityOptions>();
     const VisibilityOptions options = given != nullptr ? *given : VisibilityOptions{};
     Kernel::Registrar& r = setup.Registrar();
-    r.Set({.name = std::string(kCheckSet), .schedule = options.schedule});
+    r.Set({.name = std::string(CheckSet::kName), .schedule = options.schedule});
     Kernel::SystemOptions check;
     check.name = "CheckVisibility";
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kCheckSet));
-    mount.after.push_back(std::string(Transform::kPropagateSet));
-    mount.after.push_back(std::string(Camera::kUpdateSet));
+    mount.sets.push_back(CheckSet{});
+    mount.after.push_back(Transform::PropagateSet{});
+    mount.after.push_back(Camera::UpdateSet{});
     check.mounts.push_back(std::move(mount));
     r.AddSystem<&CheckVisibility>(std::move(check));
 }

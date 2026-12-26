@@ -1,9 +1,19 @@
 """Temporary workspaces with inherited Windows ACLs, including restricted CI tokens."""
 
+import os
 from pathlib import Path
 import shutil
+import stat
 import tempfile
 import uuid
+
+
+def remove_read_only(function, path, error):
+    """Git writes its objects read-only, and Windows refuses to delete such files: make writable, then retry."""
+    if not isinstance(error, PermissionError):
+        raise error
+    os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
+    function(path)
 
 
 class TemporaryDirectory:
@@ -21,7 +31,7 @@ class TemporaryDirectory:
         if target.parent != self.parent or target.name != self.path.name:
             raise RuntimeError("Refusing cleanup outside this temporary workspace")
         if target.exists():
-            shutil.rmtree(target)
+            shutil.rmtree(target, onexc=remove_read_only)
 
     def __enter__(self):
         return self.name

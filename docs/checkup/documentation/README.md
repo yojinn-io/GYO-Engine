@@ -7,14 +7,14 @@ Owner：文件整理。本資料夾只放文件健檢；架構漂移健檢由另
 ## 檢查什麼
 
 1. **與程式碼不符**：CMake target、選項、preset、函式與 API 名稱、檔案路徑、登錄 CSV、workflow 與腳本名稱、協議版本與欄位。
-2. **狀態不符**：計畫 README 的進度表、HANDOFF 開頭、批次文件開頭、穩定基線與 dev_log 的狀態行，和 `git log --merges` 的 PR 編號、合併 commit 是否一致；
+2. **狀態不符**：計畫 README 的進度表、HANDOFF 開頭、批次文件開頭、穩定基線的狀態行，和 `git log --merges` 的 PR 編號、合併 commit 是否一致；
    舊版本的入口頁是否指向新的穩定基線。
 3. **斷鏈**：markdown 連結、圖片、錨點（GitHub slug 規則，全形標點會被去掉）、反引號中的 repo 路徑。
 4. **各語言版本**：README 三語、`releasing`、`rendering_architecture`、`object_fps/acceptance` 的結構與反引號內容是否一致。
-5. **dev_log 缺漏**：計畫已完成的批次有沒有 dev_log，計畫 README 有沒有列出（AGENTS.md §15：dev_log 由做那一批的會話撰寫，圖書管理員只負責找出缺漏並回報、補寫）。
+5. **已結束批次的收尾**（2026-12-22 起取代「dev_log 缺漏」；不再寫、也不補寫 dev_log，`docs/architecture/target/v2/card-flow.zh-Hant.md` 第 4.7 節）：第一行有批次標記、PR 已合併的文件有沒有搬進冷庫（同檔第 5.3 節第 12 步）；仍有效的結論有沒有登記到 HANDOFF 的合併列或〈後續小事〉。
 6. **用字**：繁中檔案不混簡體字與日文字形，避免大陸用語（生命週期、資料、介面、滑鼠、預設、執行緒、記憶體、快取、伺服器、網路等）。
-7. **規則的遵守**（2026-10-27 起）：抽查上一份報告以來的 PR 與 dev_log，對照幾條可以從紀錄確認的規則，記下有沒有違反、違反的是 `AGENTS.md`、`agents/effort-gearbox.md` 或 `agents/navigator.md` 的哪一節。例如：每批都有 dev_log（`AGENTS.md` §15）、事前宣告在量測前核准（§14.1）、計測批次的報告以收支行開頭（§14 開頭）、上限或架構壓力是否先記錄回報、沒有在功能任務裡就地改架構（`AGENTS.md` §2「Architecture の反復を計画する条件」）、當作基盤處理的計劃有沒有附「予見の根拠」表並寫明判斷為基盤的理由（同節「基盤 Architecture」）、跨多批的 Architecture Delta 各批有沒有引用計畫的七項、只寫差分（§3）、新建或改判定的 Design Invariants 守衛 Test 與驗收判定 Test，報告有沒有寫突變一覽的對抗檢查（檢查者模型、發現數、補後的檢出數／總數）、突變的預期失敗有沒有寫成能辨認是哪條突變造成的、宣告或報告裡「該当なし／參照 0 件／不碰」的根據有沒有寫掃描手段與已知正例的命中（§14.2）、刪除或合併 Test 時有沒有逐條交代判定守的性質（§14.4）。另外記下兩條規則對同一個情境給出不同答案的地方。目的是累積「哪一節撐不住」的證據；只記錄，不改規則，要不要改由使用者決定。
-8. **證據的所在**（2026-10-31 起）：`git grep -nE 'scratchpad|side-session-notes|/private/tmp|/tmp/|\.claude/worktrees/' -- '*.md' ':!docs/dev_logs/*'`。命中的分成兩種：把會消失的位置**當作證據的所在**，違反 `AGENTS.md` §15，報告後請負責的會話把證據移到固定位置並改寫所在，或補註「未保留」；**程序上的用法**（例如 `math-foundation/PLAN.md` 把 `<scratchpad>` 當輸出位置）和已標「未保留」「只作出處」的不算。dev_log 是歷史紀錄，不改寫。`.claude/worktrees/` 是 agent 的暫時工作樹，完成後會被清掉，同樣算會消失的位置。
+7. **規則的遵守**（2026-10-27 起；2026-12-20 例子改成現行規則）：抽查上一份報告以來的 PR（含說明），對照幾條可以從紀錄確認的規則，記下有沒有違反、違反的是 `AGENTS.md`、`agents/effort-gearbox.md`、`agents/navigator.md` 或 `docs/architecture/target/v2/card-flow.zh-Hant.md` 第 2 節〈開卡 brief 的固定項〉的哪一處。例如：PR 說明有沒有〈合併前核准頁〉一節（card-flow 第 4.7 節）、參考實作的比較有沒有附檔名與行號（`AGENTS.md` §2-1）、報告有沒有把沒跑的寫成沒跑、失敗附輸出（§2-4）、缺陷是否照「重現 → 失敗的 Test → 修」的順序、有沒有為了讓 Test 通過而改 Test（§2-5）、推翻使用者決定或動 §1 之前有沒有先問（§2-6）、有沒有為了防誤用加守衛（§3）、合併是否來自使用者的「合併」或常設授權、規則類 PR 有沒有等使用者（§4）、子 Agent 有沒有寫明模型與檔位（§4、`agents/navigator.md`〈モデルを決める人〉）、純粹 Code Review 的模型與給的範圍（`agents/navigator.md`〈純粋な Code Review〉）。另外記下兩條規則對同一個情境給出不同答案的地方。目的是累積「哪一條撐不住」的證據；只記錄，不改規則，要不要改由使用者決定。
+8. **證據的所在**（2026-10-31 起）：`git grep -nE 'scratchpad|side-session-notes|/private/tmp|/tmp/|\.claude/worktrees/' -- '*.md' ':!docs/dev_logs/*'`。命中的分成兩種：把會消失的位置**當作證據的所在**，違反 `docs/architecture/target/v2/card-flow.zh-Hant.md` 第 11 節〈工具與環境〉第 3 點（證據放主 checkout `build/evidence/<批次>/`），報告後請負責的會話把證據移到固定位置並改寫所在，或補註「未保留」；**程序上的用法**（例如 `math-foundation/PLAN.md` 把 `<scratchpad>` 當輸出位置）和已標「未保留」「只作出處」的不算。dev_log 是歷史紀錄，不改寫。`.claude/worktrees/` 是 agent 的暫時工作樹，完成後會被清掉，同樣算會消失的位置。
 9. **目標架構與現況分開**（2026-11-11 起）：規則在 `docs/architecture/target/README.md`。逐項核對：
    - `target/` 的每份部件文件，標題下第一行是兩種固定 Status 行之一（`target/README.md` 本身不算）。
    - 標 `implemented in <batch-id>` 的文件，對應批次合併後有沒有久留未搬回 `docs/architecture/`。
@@ -26,7 +26,7 @@ Owner：文件整理。本資料夾只放文件健檢；架構漂移健檢由另
    - 入口 `docs/architecture/README.md`（2026-11-13 起）：四個固定條目（`Design Invariants`、`Batch declaration checks`、`Layers and dependencies`、`Naming`）的名字沒變，連結與錨點都有效（錨點由中文標題產生，標題一改就斷）；條目指向的權威文件仍是 target 或已搬回的頂層檔，搬回後連結有跟著改。
    - legacy（2026-11-12 起，`v8-arch-docs-legacy`）：`target/README.md` 列的 legacy 檔，檔頭一行以 `> **Legacy**` 開頭；抽查上次以來對 legacy 檔的變更，只限「仍存在的程式的現況」與「仍有測試守衛的 Design Invariants」兩類（加上把被取代的條文標「已被取代（批次代號）」），新的設計決定寫在 legacy 檔就回報架構師。
 
-不算問題的：dev_log 與帶日期的快照是歷史紀錄，本文不改寫，只在狀態行補「後續」；明確標示為歷史的舊路徑；
+不算問題的：既有的 dev_log 與帶日期的快照是歷史紀錄，本文不改寫，後續登記在 HANDOFF 的合併列或〈後續小事〉；明確標示為歷史的舊路徑；
 `build/target/` 與本機日誌等不納入版控的證據路徑；範例佔位名稱（`my_game` 等）。
 
 ## 手動步驟

@@ -1,0 +1,16 @@
+{
+  "version": 5,
+  "id": "safehouse_team",
+  "width": 18,
+  "depth": 14,
+  "map": "object_fps_pvp.map.safehouse_team",
+  "scene": "scenes/safehouse_team.json",
+  "floor": 0,
+  "kill_height": -10,
+  "spawns": [
+    {"position": [4.0, 0, 4.0], "yaw": 1.5707963},
+    {"position": [5.0, 0, 4.0], "yaw": 1.5707963},
+    {"position": [4.0, 0, 5.0], "yaw": 1.5707963},
+    {"position": [5.0, 0, 5.0], "yaw": 1.5707963}
+  ]
+}

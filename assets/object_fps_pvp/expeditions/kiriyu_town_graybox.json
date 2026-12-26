@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "kiriyu_town_graybox",
   "name": "kiriyu_town_graybox",
-  "legs": [ { "arena": "kiriyu_town_graybox" } ],
+  "legs": [ { "arena": "kiriyu_town_graybox", "stage": "field" } ],
   "after_last": "leave"
 }

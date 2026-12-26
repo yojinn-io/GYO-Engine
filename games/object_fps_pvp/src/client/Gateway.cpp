@@ -45,6 +45,7 @@ Room RoomOf(const J::ObjectView& object) {
             room.members.push_back(std::move(read));
         }
     }
+    if (data::HasMember(object, "start_error")) room.startError = data::String(data::Member(object, "start_error"), "start_error");
     if (data::HasMember(object, "connect")) {
         const J::ObjectView connect = data::AsObject(data::Member(object, "connect"), "connect");
         room.connect = RoomConnect{data::String(data::Member(connect, "server"), "server"),
@@ -112,7 +113,6 @@ GatewayRequest ReadyRequest(const std::uint64_t room, const bool ready, std::str
 
 GatewayRequest StartRequest(const std::uint64_t room, std::string key) { return {"POST", RoomTarget(room, "start"), {}, std::move(key)}; }
 GatewayRequest LeaveRequest(const std::uint64_t room, std::string key) { return {"POST", RoomTarget(room, "leave"), {}, std::move(key)}; }
-GatewayRequest SaveRequest() { return {"GET", "/v1/saves/me", {}, {}}; }
 
 H::HttpRequest ToHttp(const GatewayRequest& request, const std::string& host, const std::optional<GatewaySession>& session) {
     H::HttpRequest http;
@@ -145,18 +145,6 @@ std::optional<std::vector<Room>> ParseRooms(const std::string& body, std::string
 
 std::optional<Room> ParseRoom(const std::string& body, std::string& error) {
     return Parsed<Room>(body, error, [](const J::ObjectView& root) { return RoomOf(root); });
-}
-
-std::optional<SaveAnswer> ParseSave(const std::string& body, std::string& error) {
-    return Parsed<SaveAnswer>(body, error, [](const J::ObjectView& root) {
-        SaveAnswer answer;
-        answer.version = data::Unsigned(data::Member(root, "version"), "version");
-        // The body as its own JSON text (the save's reader parses it again: match/PlayerSave.hpp).
-        J::Writer writer(answer.body);
-        J::WriteValue(writer, data::Member(root, "body"));
-        (void)writer.Finish();
-        return answer;
-    });
 }
 
 std::string ErrorCodeOf(const std::string& body) {

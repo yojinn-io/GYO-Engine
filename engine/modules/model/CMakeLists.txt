@@ -12,6 +12,7 @@
 add_library(gyo_model STATIC
     src/Animation.cpp
     src/FbxLoader.cpp
+    src/Mask.cpp
     src/ModelData.cpp
     src/Retarget.cpp
     src/Tangents.cpp

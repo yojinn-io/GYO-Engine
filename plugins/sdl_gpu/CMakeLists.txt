@@ -99,10 +99,11 @@ string(JOIN "," gyo_shader_format_list ${gyo_shader_formats})
 
 get_target_property(gyo_render_shader_dir GYO::Render GYO_RENDER_SHADER_DIR)
 # The tonemapping methods' values and the lights' limits are one list each for C++ and HLSL, in render's include
-# directory (TonemappingMethods.h, LightingLimits.h).
+# directory (TonemappingMethods.h, LightingLimits.h, ViewTextures.h).
 file(GLOB gyo_render_shader_sources CONFIGURE_DEPENDS "${gyo_render_shader_dir}/*.hlsl" "${gyo_render_shader_dir}/*.hlsli"
      "${gyo_render_shader_dir}/../include/engine/render/TonemappingMethods.h"
-     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h")
+     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h"
+     "${gyo_render_shader_dir}/../include/engine/render/ViewTextures.h")
 set(gyo_embedded_shaders "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedShaders.cpp")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_command(OUTPUT "${gyo_embedded_shaders}"
@@ -115,13 +116,56 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
             --shader depth.vert vertex "${gyo_render_shader_dir}/depth.vert.hlsl"
             --shader depth.frag fragment "${gyo_render_shader_dir}/depth.frag.hlsl"
             --shader fullscreen.vert vertex "${gyo_render_shader_dir}/fullscreen.vert.hlsl"
+            --shader skybox.vert vertex "${gyo_render_shader_dir}/skybox.vert.hlsl"
+            --shader skybox.frag fragment "${gyo_render_shader_dir}/skybox.frag.hlsl"
+            --shader skybox_linear.frag fragment "${gyo_render_shader_dir}/skybox_linear.frag.hlsl"
+            --shader particle_billboard.vert vertex "${gyo_render_shader_dir}/particle_billboard.vert.hlsl"
+            --shader particle_velocity.vert vertex "${gyo_render_shader_dir}/particle_velocity.vert.hlsl"
+            --shader trail.vert vertex "${gyo_render_shader_dir}/trail.vert.hlsl"
             --shader pass2d_linear.frag fragment "${gyo_render_shader_dir}/pass2d_linear.frag.hlsl"
             --shader mesh3d_linear.frag fragment "${gyo_render_shader_dir}/mesh3d_linear.frag.hlsl"
             --shader tonemapping.frag fragment "${gyo_render_shader_dir}/tonemapping.frag.hlsl"
+            --shader copy.frag fragment "${gyo_render_shader_dir}/copy.frag.hlsl"
+            --shader output_linear.frag fragment "${gyo_render_shader_dir}/output_linear.frag.hlsl"
+            --shader fxaa.frag fragment "${gyo_render_shader_dir}/fxaa.frag.hlsl"
+            --shader bloom_downsample.frag fragment "${gyo_render_shader_dir}/bloom_downsample.frag.hlsl"
+            --shader bloom_upsample.frag fragment "${gyo_render_shader_dir}/bloom_upsample.frag.hlsl"
             --shader standard.frag fragment "${gyo_render_shader_dir}/standard.frag.hlsl"
             --shader standard_linear.frag fragment "${gyo_render_shader_dir}/standard_linear.frag.hlsl"
             --shader standard_unlit.frag fragment "${gyo_render_shader_dir}/standard_unlit.frag.hlsl"
             --shader standard_unlit_linear.frag fragment "${gyo_render_shader_dir}/standard_unlit_linear.frag.hlsl"
+            --shader standard_decal.frag fragment "${gyo_render_shader_dir}/standard_decal.frag.hlsl"
+            --shader standard_decal_linear.frag fragment "${gyo_render_shader_dir}/standard_decal_linear.frag.hlsl"
+            --shader standard_unlit_decal.frag fragment "${gyo_render_shader_dir}/standard_unlit_decal.frag.hlsl"
+            --shader standard_unlit_decal_linear.frag fragment "${gyo_render_shader_dir}/standard_unlit_decal_linear.frag.hlsl"
+            --shader prepass_normal.frag fragment "${gyo_render_shader_dir}/prepass_normal.frag.hlsl"
+            --shader mesh3d_dither.vert vertex "${gyo_render_shader_dir}/mesh3d_dither.vert.hlsl"
+            --shader mesh3d_dither.frag fragment "${gyo_render_shader_dir}/mesh3d_dither.frag.hlsl"
+            --shader mesh3d_linear_dither.frag fragment "${gyo_render_shader_dir}/mesh3d_linear_dither.frag.hlsl"
+            --shader standard_dither.frag fragment "${gyo_render_shader_dir}/standard_dither.frag.hlsl"
+            --shader standard_linear_dither.frag fragment "${gyo_render_shader_dir}/standard_linear_dither.frag.hlsl"
+            --shader standard_unlit_dither.frag fragment "${gyo_render_shader_dir}/standard_unlit_dither.frag.hlsl"
+            --shader standard_unlit_linear_dither.frag fragment "${gyo_render_shader_dir}/standard_unlit_linear_dither.frag.hlsl"
+            --shader depth_dither.frag fragment "${gyo_render_shader_dir}/depth_dither.frag.hlsl"
+            --shader prepass_normal_dither.frag fragment "${gyo_render_shader_dir}/prepass_normal_dither.frag.hlsl"
+            --shader prepass_motion.vert vertex "${gyo_render_shader_dir}/prepass_motion.vert.hlsl"
+            --shader prepass_motion_dither.vert vertex "${gyo_render_shader_dir}/prepass_motion_dither.vert.hlsl"
+            --shader prepass_motion.frag fragment "${gyo_render_shader_dir}/prepass_motion.frag.hlsl"
+            --shader prepass_motion_dither.frag fragment "${gyo_render_shader_dir}/prepass_motion_dither.frag.hlsl"
+            --shader prepass_motion_static.frag fragment "${gyo_render_shader_dir}/prepass_motion_static.frag.hlsl"
+            --shader prepass_motion_static_dither.frag fragment "${gyo_render_shader_dir}/prepass_motion_static_dither.frag.hlsl"
+            --shader prepass_normal_motion.frag fragment "${gyo_render_shader_dir}/prepass_normal_motion.frag.hlsl"
+            --shader prepass_normal_motion_dither.frag fragment "${gyo_render_shader_dir}/prepass_normal_motion_dither.frag.hlsl"
+            --shader prepass_normal_motion_static.frag fragment "${gyo_render_shader_dir}/prepass_normal_motion_static.frag.hlsl"
+            --shader prepass_normal_motion_static_dither.frag fragment "${gyo_render_shader_dir}/prepass_normal_motion_static_dither.frag.hlsl"
+            --shader taa.frag fragment "${gyo_render_shader_dir}/taa.frag.hlsl"
+            --shader dof_gaussian.frag fragment "${gyo_render_shader_dir}/dof_gaussian.frag.hlsl"
+            --shader dof_bokeh_first.frag fragment "${gyo_render_shader_dir}/dof_bokeh_first.frag.hlsl"
+            --shader dof_bokeh_second.frag fragment "${gyo_render_shader_dir}/dof_bokeh_second.frag.hlsl"
+            --shader motion_blur.frag fragment "${gyo_render_shader_dir}/motion_blur.frag.hlsl"
+            --shader ssao_preprocess_depth.comp compute "${gyo_render_shader_dir}/ssao_preprocess_depth.comp.hlsl"
+            --shader ssao.comp compute "${gyo_render_shader_dir}/ssao.comp.hlsl"
+            --shader ssao_spatial_denoise.comp compute "${gyo_render_shader_dir}/ssao_spatial_denoise.comp.hlsl"
     DEPENDS ${gyo_render_shader_sources} ${gyo_shader_tool_dependency} "${gyo_shader_tool}"
     COMMENT "Compiling render's shaders for sdl_gpu (${gyo_shader_format_list})"
     VERBATIM)
@@ -129,7 +173,7 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
 # A game's shaders: catalog entries of type "shader" (HLSL in the product's assets), processed by the same tool at
 # assembly into render's shader file, one fragment shader per variant (render-pipeline declaration 18.3; the command
 # line of asset.zh-Hant.md section 10). Only products carrying sdl_gpu use it (UNIT).
-gyo_register_content_processor(NAME sdl_gpu.shader VERSION 2 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
+gyo_register_content_processor(NAME sdl_gpu.shader VERSION 4 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
     COMMAND "${gyo_shader_tool}" --process --include "${gyo_render_shader_dir}" --formats "${gyo_shader_format_list}" ${gyo_metal_args}
     DEPENDS ${gyo_shader_tool_dependency})
 
@@ -140,6 +184,16 @@ add_library(gyo_sdl_gpu STATIC
 )
 add_library(GYO::SDLGPU ALIAS gyo_sdl_gpu)
 
+# The window's Metal layer (client-flicker declaration, section 4): AppKit and Core Animation on Apple platforms, nothing
+# elsewhere. The platform picks the file here, so no source branches on it.
+if(APPLE)
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayer.mm)
+    set_source_files_properties(src/adapters/sdl/MetalLayer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(gyo_sdl_gpu PRIVATE "-framework AppKit" "-framework QuartzCore")
+else()
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayerNone.cpp)
+endif()
+
 target_include_directories(gyo_sdl_gpu
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -147,7 +201,7 @@ target_include_directories(gyo_sdl_gpu
 
 # The Modules it reads and GYO::SDL come from config/plugins.csv (O-6).
 target_link_libraries(gyo_sdl_gpu PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Math GYO::Time
-                      PRIVATE SDL3::SDL3-static)
+                      PRIVATE GYO::SDLLog SDL3::SDL3-static)
 gyo_link_registered_dependencies(sdl_gpu)
 target_compile_features(gyo_sdl_gpu PUBLIC cxx_std_20)
 if(MSVC)

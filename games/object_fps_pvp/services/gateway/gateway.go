@@ -24,10 +24,10 @@ const ProtocolVersion = 1
 
 type Config struct {
 	// The services behind it (base URLs of the internal protocol).
-	Identity, Rooms, Saves string
-	SessionKey             []byte
-	Now                    func() time.Time
-	HTTP                   *http.Client
+	Identity, Rooms string
+	SessionKey      []byte
+	Now             func() time.Time
+	HTTP            *http.Client
 }
 
 type Gateway struct {
@@ -70,10 +70,6 @@ func (g *Gateway) Handler() http.Handler {
 			}
 		}))
 	}
-	mux.HandleFunc("GET /v1/saves/me", g.signedIn(func(w http.ResponseWriter, r *http.Request, caller api.Caller) {
-		// The save service has no use for the name: only the rooms hear it (display-name declaration 6).
-		g.forward(w, r, g.config.Saves, "/internal/v1/saves/"+strconv.FormatUint(caller.User, 10), api.As(caller.User))
-	}))
 	return unknownAsJSON(mux)
 }
 

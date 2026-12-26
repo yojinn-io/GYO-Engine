@@ -46,6 +46,11 @@ std::string Numbers(const std::vector<Ping>& pings) {
 
 // A message type with no hash function (Summary reports it while a record of it is held).
 struct Quiet { std::uint32_t n; };
+// Declared out of the World summary (v8-arch-gyo2-summary-exclude).
+struct Muted {
+    static constexpr bool kInSummary = false;
+    std::uint32_t n;
+};
 
 // ---- Systems (captureless; what they see goes to Log())
 
@@ -66,6 +71,14 @@ SystemResult WriteQuiet(MessageWriter<Quiet> quiet) {
 }
 SystemResult ReadQuiet(MessageReader<Quiet> quiet) {
     static_cast<void>(quiet.Read());
+    return Ok();
+}
+SystemResult WriteMuted(MessageWriter<Muted> muted) {
+    muted.Send(Muted{1});
+    return Ok();
+}
+SystemResult ReadMuted(MessageReader<Muted> muted) {
+    static_cast<void>(muted.Read());
     return Ok();
 }
 
@@ -539,7 +552,7 @@ TEST_CASE("J-36: the Registry's readers: a named set's run condition; two Messag
                                Data(r);
                                r.Set({.name = "Gated", .schedule = "Tick"}, {Condition<&HasPings>("HasPings")});
                                SystemOptions member = B("Member", "B");
-                               member.mounts[0].sets = {"Gated"};
+                               member.mounts[0].sets = {SetName<"Gated">{}};
                                r.AddSystem<&Reader>(std::move(member));
                                r.AddSystem<&ReadsWithTwoReaders>(B("Twice", "C"));
                            }}});
@@ -621,6 +634,27 @@ TEST_CASE("J-36: the World summary hashes a held message's payload, and reports 
     const auto held = rig->world().Summary();
     REQUIRE_MESSAGE(!held, "[ks-hash-missing-message] a held record of a message with no HashValue went into the summary");
     CHECK_MESSAGE(held.error().detail.find("message Quiet") != std::string::npos, "[ks-hash-missing-message] " << held.error().Text());
+}
+
+// v8-arch-gyo2-summary-exclude (DI-KS 27): held records of a message type declared out of the summary are not in it,
+// and are no HashMissing.
+TEST_CASE("DI-KS 27: held records of a message type declared out of the summary leave nothing in it") {
+    const auto summary = [](bool write) {
+        auto rig = MakeRig([write](Registrar& r) {
+            Data(r);
+            r.Message<Muted>({.name = "Muted"});
+            // The reader runs before the writer: its cursor holds the record written after it.
+            r.AddSystem<&ReadMuted>(B("ReadMuted", "A"));
+            if (write) r.AddSystem<&WriteMuted>(B("WriteMuted", "B"));
+        }, false);
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        REQUIRE(rig->world().MessagePayloads<Muted>().size() == (write ? 1U : 0U));
+        CHECK_FALSE(rig->built.registry->Frozen().Messages()[*rig->built.registry->Frozen().MessageIdOf<Muted>()].inSummary);
+        const auto held = rig->world().Summary();
+        REQUIRE_MESSAGE(static_cast<bool>(held), "[ks-sx-message-no-missing] " << (held ? std::string() : held.error().Text()));
+        return *held;
+    };
+    CHECK_MESSAGE(summary(true) == summary(false), "[ks-sx-message-left-out] a held record of Muted changed the summary");
 }
 
 TEST_CASE("J-36: a System mounted in two schedules is listed as a writer for each mount") {

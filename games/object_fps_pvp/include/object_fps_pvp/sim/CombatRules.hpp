@@ -1,7 +1,7 @@
 #pragma once
 
 #include "object_fps_pvp/sim/Arena.hpp"
-#include "object_fps_pvp/sim/CharacterStats.hpp"
+#include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
@@ -14,18 +14,33 @@
 
 namespace object_fps_pvp::sim {
 
-// Where a shot hit a player. None: no player was hit.
-enum class HitPart : std::uint8_t { None = 0, Body = 1, Head = 2, Leg = 3 };
-
 // Whole points a player sees for milli-points: rounded up, so a living player (hp >= 1) never reads 0.
 [[nodiscard]] constexpr std::uint32_t DisplayPoints(const std::uint32_t milliPoints) noexcept {
     return milliPoints / 1000 + (milliPoints % 1000 != 0 ? 1U : 0U);
 }
 
-// The damage of one hit on part: the weapon's shotDamage x the target's permille of the part / 1000, at most the
-// weapon's maximumShotDamage and at most what the target has left (both final values: world/FinalStats.hpp). A shot
-// that hit no part deals none. HP and damage are in milli-points (100 HP is 100000).
-[[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target, HitPart part, std::uint32_t targetHp) noexcept;
+// The damage of one hit on a part: the weapon's shotDamage x the part's permille / 1000, at most the weapon's
+// maximumShotDamage (both final values: world/FinalStats.hpp). What the target has left is Hurt's. HP and damage are in
+// milli-points (100 HP is 100000).
+[[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, const BodyPart& part) noexcept;
+
+// What a character has left where it is struck: its HP, and the struck part's own (0: the part has none).
+struct HitPoints final {
+    std::uint32_t hp = 0;
+    std::uint32_t partHp = 0;
+    friend bool operator==(const HitPoints&, const HitPoints&) = default;
+};
+// What a hurt leaves, and the damage recorded: what the amount took off the HP (what a lethal part's end takes besides
+// is not the amount's).
+struct Hurting final {
+    HitPoints left;
+    std::uint32_t damage = 0;
+};
+
+// The one place a character loses HP to damage, whatever deals it (a shot, a punch, a fall): amount comes off its HP and
+// off the struck part's own, neither below 0; a lethal part whose own HP is gone takes the rest of the HP. part:
+// nullptr when the damage meets no part (a fall).
+[[nodiscard]] Hurting Hurt(const HitPoints& before, const BodyPart* part, std::uint32_t amount) noexcept;
 
 // The damage of one hit on what has no body parts (a target of the scene): the weapon's shotDamage, at most its
 // maximumShotDamage and at most what the target has left.
@@ -38,9 +53,6 @@ enum class HitPart : std::uint8_t { None = 0, Body = 1, Head = 2, Leg = 3 };
 // The unit direction a view looks at: yaw 0 looks at +Z and turns toward +X; a positive pitch looks down.
 [[nodiscard]] GYO::Engine::Math::Vec3 ViewDirection(float yaw, float pitch) noexcept;
 
-// At one distance, the higher part of a target counts: Head over Body over Leg.
-[[nodiscard]] int PartRank(HitPart part) noexcept;
-
 // What a shot met first: nothing within range, the world (whatever it is: the core dealt no damage), or a player (the
 // core dealt the damage).
 enum class ShotHitKind : std::uint8_t { Miss = 0, World = 1, Player = 2 };
@@ -52,7 +64,7 @@ struct WorldHitCandidate final {
     std::uint64_t target = 0;
 };
 
-// One player's candidate hit on a shot's ray.
+// One player's candidate hit on a shot's ray: how far the ray first meets it, and the part it strikes.
 struct PlayerHitCandidate final {
     std::uint64_t player = 0;
     float distance = 0.0F;

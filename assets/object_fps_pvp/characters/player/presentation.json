@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "character_asset_id": "object_fps_pvp.player.character",
   "reference_speed": 3.0,
   "locomotion": {
-    "walk_native_speed": 0.93,
-    "jog_native_speed": 6.0
+    "walk": { "clip": { "library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Walk_Loop" }, "native_speed": 0.93 },
+    "jog": { "clip": { "library": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Jog_Fwd_Loop" }, "native_speed": 6.0 }
   },
   "transition_seconds": 0.1,
   "max_frame_delta_seconds": 0.1,
@@ -18,7 +18,6 @@
     "up_pitch_radians": 1.4849,
     "down_pitch_radians": 1.5236
   },
-  "upper_body_root": "spine_01",
   "sockets": {
     "hand_r": "hand_r"
   }

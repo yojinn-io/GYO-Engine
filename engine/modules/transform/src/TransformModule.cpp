@@ -111,13 +111,13 @@ void TransformModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<GlobalTransform>({.name = "GlobalTransform"});
     r.InitialValue<GlobalTransform, &FromTransform>();
     r.Hook<Transform, &EnsureGlobalTransform>(Kernel::HookTrigger::OnAdd, {.name = "EnsureGlobalTransform"});
-    r.Set({.name = std::string(kPropagateSet), .schedule = options.schedule});
+    r.Set({.name = std::string(PropagateSet::kName), .schedule = options.schedule});
     Kernel::SystemOptions propagate;
     propagate.name = "PropagateTransforms";
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kPropagateSet));
+    mount.sets.push_back(PropagateSet{});
     propagate.mounts.push_back(std::move(mount));
     r.AddSystem<&PropagateTransforms>(std::move(propagate));
 }

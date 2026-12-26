@@ -50,3 +50,7 @@ set_target_properties(gyo_freetype PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED 
 if(MSVC)
     target_compile_definitions(gyo_freetype PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_freetype NAME "FreeType"
+                        FILES "${freetype_SOURCE_DIR}/LICENSE.TXT" "${freetype_SOURCE_DIR}/docs/FTL.TXT")

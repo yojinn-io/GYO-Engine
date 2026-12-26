@@ -170,7 +170,7 @@ inline K::SystemResult LoadSave(K::Res<WA::AssetRequests> requests, K::Res<WA::A
 }
 
 inline K::SystemOptions At(std::string name, std::string schedule, std::string stage,
-                           std::vector<std::string> sets = {}) {
+                           std::vector<K::SetTarget> sets = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -318,6 +318,13 @@ inline const WA::AssetRequests& RequestsOf(O::Product& product, std::string_view
     const WA::AssetRequests* requests = std::as_const(WorldOf(product, name)).Resource<WA::AssetRequests>();
     REQUIRE(requests != nullptr);
     return *requests;
+}
+// An Add the test expects the World's AssetRequests to take: its Handle (a refusal fails the test case).
+template <class T>
+Asset::Handle<T> AddedIn(O::Product& product, std::string_view world, std::string_view key, T value) {
+    auto added = RequestsOf(product, world).Add<T>(key, std::move(value));
+    REQUIRE_MESSAGE(static_cast<bool>(added), "the Add of " << key << " was refused");
+    return std::move(added).value();
 }
 inline Held& HeldOf(O::Product& product, std::string_view name) {
     Held* held = WorldOf(product, name).ResourceMut<Held>();

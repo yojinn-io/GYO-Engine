@@ -17,6 +17,18 @@ namespace Base = GYO::Engine::Base;
 namespace J = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
+namespace {
+
+// A switch a file of an earlier Client does not have: off.
+bool SwitchOf(const J::ObjectView& root, const std::string& name) {
+    if (!data::HasMember(root, name)) return false;
+    const auto on = data::Member(root, name).AsBool();
+    if (!on) throw std::runtime_error(name + " is not true or false");
+    return *on;
+}
+
+} // namespace
+
 std::string EncodeSettings(const ClientSettings& settings) {
     std::string out;
     J::Writer writer(out);
@@ -36,6 +48,16 @@ std::string EncodeSettings(const ClientSettings& settings) {
         writer.Key("name");
         writer.String(*settings.name);
     }
+    writer.Key("performanceOverlay");
+    writer.Bool(settings.performanceOverlay);
+    writer.Key("mouseSensitivity");
+    writer.Double(settings.mouseSensitivity);
+    writer.Key("developerMode");
+    writer.Bool(settings.developerMode);
+    writer.Key("showHitShapes");
+    writer.Bool(settings.showHitShapes);
+    writer.Key("showInteractables");
+    writer.Bool(settings.showInteractables);
     writer.EndObject();
     (void)writer.Finish();
     return out;
@@ -64,6 +86,17 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         if (!vsync) throw std::runtime_error("vsync is not true or false");
         settings.vsync = *vsync;
         if (data::HasMember(root, "name")) settings.name = data::String(data::Member(root, "name"), "name");
+        settings.performanceOverlay = SwitchOf(root, "performanceOverlay");
+        settings.developerMode = SwitchOf(root, "developerMode");
+        settings.showHitShapes = SwitchOf(root, "showHitShapes");
+        settings.showInteractables = SwitchOf(root, "showInteractables");
+        // Absent in a file an earlier Client wrote: the rate it played with.
+        if (data::HasMember(root, "mouseSensitivity")) {
+            settings.mouseSensitivity = data::Number(data::Member(root, "mouseSensitivity"), "mouseSensitivity");
+            // Judged as the controls take it (a float, as data::Positive does): 1e39 or 1e-50 is no turn.
+            const auto turned = static_cast<float>(settings.mouseSensitivity);
+            if (!std::isfinite(turned) || turned <= 0) throw std::runtime_error("mouseSensitivity is not a positive number");
+        }
         return settings;
     } catch (const std::runtime_error& failure) {
         error = failure.what();

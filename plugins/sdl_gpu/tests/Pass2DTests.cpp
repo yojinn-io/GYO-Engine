@@ -385,6 +385,10 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     GYO::Plugins::SDLWindow::SDLWindowOptions windowOptions;
     windowOptions.installRunner = false;
     d.options.Set(windowOptions);
+    // With the GPU API's validation, as every other sdl_gpu test's device (gpu-validation declaration, section 2.6).
+    G::SDLGPUOptions gpuOptions;
+    gpuOptions.validation = true;
+    d.options.Set(gpuOptions);
     O::WorldDescription w;
     w.name = "Main";
     w.build = [](O::WorldSetup& setup) {
@@ -403,7 +407,10 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     O::Product& product = **built;
     const G::SDLGPUStatus* status = product.Buffer().Find<G::SDLGPUStatus>();
     REQUIRE(status != nullptr);
-    MESSAGE("GPU driver: " << status->DriverName());
+    MESSAGE("GPU driver: " << status->DriverName() << ", device: " << status->DeviceName());
+    // The option reached the device (given, so GYO_GPU_VALIDATION does not change it).
+    CHECK_MESSAGE(status->Validation(),
+                  "[gp-frames-validation] the device has the validation SDLGPUOptions asked for");
     // The window shows up a few frames after it is made (the display maps it): frames until one is shown, at most 120,
     // pumping the OS events as a runner does.
     GYO::Plugins::SDLWindow::SDLWindowPump* pump = product.Buffer().Find<GYO::Plugins::SDLWindow::SDLWindowPump>();
@@ -421,6 +428,13 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     CHECK_MESSAGE(status->RefusedTextureAsks() == 0, "[gp-frames-asks] the texture ask was applied");
     CHECK_MESSAGE(status->SkippedDraws() == 0, "[gp-frames-draws] no draw skipped");
     CHECK_MESSAGE(!status->DriverName().empty(), "[gp-frames-driver] SDL names its driver");
+    // The device's name is the driver's to give (SDL_PROP_GPU_DEVICE_NAME_STRING may be absent: an empty name), so it is
+    // shown, not checked.
+    MESSAGE("[gp-frames-device] device: '" << status->DeviceName() << "'");
+    // The claimed window's compositing (client-flicker declaration, section 5): the Metal driver's window is always
+    // composited, any other driver's has no such switch.
+    CHECK_MESSAGE(status->Compositing() == (status->DriverName() == "metal" ? G::WindowCompositing::Kept : G::WindowCompositing::NotApplicable),
+                  "[gp-frames-compositing] " << G::ToString(status->Compositing()) << " on " << status->DriverName());
     CHECK_MESSAGE(status->TextureCount() == 1, "[gp-frames-texture] the texture asked for in the first frame has a GPU texture");
     // The passes' timing and the frames' GPU time through the status (render-pipeline declaration 15, T4): the last
     // frame's one pass; a frame seen done on the GPU, when one was by now (nothing waits for the GPU on the window, so
@@ -491,8 +505,9 @@ TEST_CASE("sdl_gpu budget: a common 2D game's frame") {
         Quad(pass, Rect{x, y, 40, 40}, R::Color8{255, 0, 0, 128});
     }
     commands.passes.push_back(std::move(pass));
-    // A device as a product has it: without SDL's validation.
-    auto made = G::GPUDevice::Create(nullptr, false);
+    // A device as a product has it: SDLGPUOptions' default (unset), so GYO_GPU_VALIDATION decides, which CI sets (the
+    // time printed is then the validation's).
+    auto made = G::GPUDevice::Create(nullptr, G::GPUDevice::ValidationWith(std::nullopt));
     REQUIRE(static_cast<bool>(made));
     G::GPUDevice& device = **made;
     G::FrameTally tally;

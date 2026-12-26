@@ -47,6 +47,7 @@ constexpr float kViewHeight = 720.0F;
 // The example's own state: frames left before it closes itself (-1: never), the frame count, sdl_gpu's status (put
 // by main after the Product was built) and the frame rate measured over the last second.
 struct Demo {
+    static constexpr bool kInSummary = false;
     std::int64_t framesLeft = -1;
     std::int64_t frame = 0;
     const G::SDLGPUStatus* gpu = nullptr;
@@ -56,7 +57,6 @@ struct Demo {
     // What was printed last (a line each time the mode, the size or the swapchain's mode changes).
     std::string printed;
 };
-void HashValue(K::Hasher&, const Demo&) {}
 
 void Quad(R::Pass2D& pass, const GYO::Engine::Math::Rect rect, const R::Color8 colour) {
     const auto base = static_cast<std::uint32_t>(pass.vertices.size());

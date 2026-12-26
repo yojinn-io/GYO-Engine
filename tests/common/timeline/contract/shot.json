@@ -1,0 +1,39 @@
+{
+  "schema": "gyo.timeline",
+  "version": 1,
+  "duration": 6.0,
+  "wrap": "clamp",
+  "tracks": [
+    {
+      "kind": "transform.translation",
+      "binding": "shot_camera",
+      "type": "vec3",
+      "keys": [
+        { "t": 0.0, "value": [0, 2, 8], "interp": "smooth" },
+        { "t": 3.0, "value": [2, 4, 4], "interp": "smooth" },
+        { "t": 6.0, "value": [4, 6, 0] }
+      ]
+    },
+    {
+      "kind": "camera.active",
+      "binding": "shot_camera",
+      "type": "bool",
+      "keys": [ { "t": 0.0, "value": true } ]
+    },
+    {
+      "kind": "camera.letterbox",
+      "binding": "shot_camera",
+      "type": "float",
+      "keys": [ { "t": 0.0, "value": 0.0 }, { "t": 0.5, "value": 0.12 } ]
+    },
+    {
+      "kind": "sound",
+      "binding": "sfx",
+      "segments": [ { "start": 0.5, "end": 4.0, "asset": "sounds.wind" } ]
+    }
+  ],
+  "markers": [
+    { "t": 3.0, "name": "halfway" },
+    { "t": 6.0, "name": "done", "payload": "next", "on_skip": true }
+  ]
+}

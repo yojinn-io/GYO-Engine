@@ -14,6 +14,9 @@
 
 #include <functional>
 #include <string>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 using namespace GYO::Test::Rollback;
 
@@ -191,10 +194,10 @@ TEST_CASE("rollback checks: R-7 follows a path of order edges, not only a direct
         K::SystemOptions compute = In("ComputeSpeed", "FixedUpdate", "Update");
         s.Registrar().AddSystem<&ComputeSpeed>(compute);
         K::SystemOptions middle = In("Middle", "FixedUpdate", "Update");
-        middle.mounts[0].after = {"ComputeSpeed"};
+        middle.mounts[0].after = {OrderName<"ComputeSpeed">{}};
         s.Registrar().AddSystem<&SendHit>(middle);
         K::SystemOptions read = In("ReadSpeed", "FixedUpdate", "Update");
-        read.mounts[0].after = {"Middle"};
+        read.mounts[0].after = {OrderName<"Middle">{}};
         s.Registrar().AddSystem<&ReadSpeed>(read);
         s.Registrar().AddSystem<&ReadHit>(In("ReadHit", "FixedUpdate", "PostUpdate"));
     });

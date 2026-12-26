@@ -17,7 +17,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 ```
 
 - 登記檔一列：`library_only=no`、`default=yes`、`depends` 空。
-- 標頭：`Transform.hpp`（`Transform`、`GlobalTransform`、`ToMatrix`、逐位元的 `==`、雜湊）、`TransformModule.hpp`（登記單位、`TransformOptions`、公開的 set 名 `kPropagateSet`）。
+- 標頭：`Transform.hpp`（`Transform`、`GlobalTransform`、`ToMatrix`、逐位元的 `==`、雜湊）、`TransformModule.hpp`（登記單位、`TransformOptions`、公開的 set 名 `PropagateSet`）。
 - namespace 與型別同名（`GYO::Engine::Transform::Transform`）：在別的單位裡寫 `Transform::Transform`（N13 的例外，同 `IO::Path`）。
 
 ## 2. 用法與後果

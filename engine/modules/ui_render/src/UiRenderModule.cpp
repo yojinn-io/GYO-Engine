@@ -22,6 +22,7 @@
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui_render/UiPass.hpp"
 #include "engine/world_asset/AssetView.hpp"
+#include "UiShapes.hpp"
 
 namespace GYO::Engine::UiRender {
 
@@ -96,16 +97,15 @@ SystemResult ExtractUi(Kernel::Extract<Kernel::Read<Ui::UiRoot>> roots, Kernel::
         for (const Ui::UiDrawCommand& command : state->drawList.commands) {
             const auto* image = std::get_if<Ui::UiImageDraw>(&command);
             if (image == nullptr) continue;
-            Render::TextureId texture{};
+            UiPicture picture;
             if (const Asset::Handle<Image::ImageData>* handle = state->Texture(image->textureAsset)) {
                 Render::ResolvedImage resolved =
                     Render::ResolveImage(Render::ImageRef{*handle}, Render::TextureFilter::Linear, view);
-                Math::Vec2 size{};
                 const std::optional<Render::TextureId> made =
-                    images.Get().Use(resolved.key, resolved.data, std::move(resolved.holder), textures.Get(), size);
-                if (made) texture = *made;
+                    images.Get().Use(resolved.key, resolved.data, std::move(resolved.holder), textures.Get(), picture.size);
+                if (made) picture.texture = *made;
             }
-            extracted.images.push_back(texture);
+            extracted.images.push_back(picture);
         }
         list.push_back(std::move(extracted));
     });
@@ -142,8 +142,21 @@ Render::Color8 ToColor8(const Ui::UiColor& color) noexcept {
             byte(color.alpha)};
 }
 
-void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<Render::TextureId>& images,
+void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<UiPicture>& images,
                       const UiAtlasTextures& atlas, Render::Pass2D& pass) {
+    // Room for all of it at once: a page of round frames takes longer to grow the two as they fill than to work out.
+    UiRoom room{pass.vertices.size(), pass.indices.size()};
+    for (const Ui::UiDrawCommand& command : drawList.commands) {
+        const UiRoom more = RoomFor(command);
+        room.vertices += more.vertices;
+        room.indices += more.indices;
+    }
+    // At least double what there was, as push_back does: the roots of a camera go into one pass one after another.
+    const auto grow = [](auto& items, const std::size_t size) {
+        if (size > items.capacity()) items.reserve(std::max(size, items.capacity() * 2));
+    };
+    grow(pass.vertices, room.vertices);
+    grow(pass.indices, room.indices);
     std::size_t image = 0;
     for (const Ui::UiDrawCommand& command : drawList.commands) {
         std::visit(
@@ -153,10 +166,12 @@ void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<Render::
                     AppendUiRect(pass, draw.rect, {0.0F, 0.0F, 1.0F, 1.0F}, ToColor8(draw.color), Render::TextureId{},
                                  draw.clip);
                 } else if constexpr (std::is_same_v<T, Ui::UiImageDraw>) {
-                    const Render::TextureId texture = image < images.size() ? images[image] : Render::TextureId{};
+                    const UiPicture picture = image < images.size() ? images[image] : UiPicture{};
                     ++image;
-                    if (texture == Render::TextureId{}) return;
-                    AppendUiRect(pass, draw.rect, draw.sourceUv, ToColor8(draw.tint), texture, draw.clip);
+                    if (picture.texture == Render::TextureId{}) return;
+                    AppendUiImage(pass, draw, picture);
+                } else if constexpr (std::is_same_v<T, Ui::UiBoxDraw>) {
+                    AppendUiBox(pass, draw);
                 } else {
                     if (draw.page >= atlas.pages.size()) return;
                     const Render::TextureDesc& size = atlas.sizes[draw.page];
@@ -169,45 +184,6 @@ void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<Render::
             },
             command);
     }
-}
-
-void AppendUiRect(Render::Pass2D& pass, const Math::Rect rect, const Math::Rect uv, const Render::Color8 color,
-                  const Render::TextureId texture, const Math::Rect clip) {
-    if (!(rect.width > 0.0F) || !(rect.height > 0.0F)) return;
-    std::optional<Math::Rect> drawClip;
-    if (clip.width < Ui::kNoClip.width || clip.height < Ui::kNoClip.height) {
-        if (!(clip.width > 0.0F) || !(clip.height > 0.0F)) return;
-        drawClip = clip;
-    }
-    const auto first = static_cast<std::uint32_t>(pass.vertices.size());
-    pass.vertices.push_back({{rect.x, rect.y}, {uv.x, uv.y}, color});
-    pass.vertices.push_back({{rect.x + rect.width, rect.y}, {uv.x + uv.width, uv.y}, color});
-    pass.vertices.push_back({{rect.x + rect.width, rect.y + rect.height}, {uv.x + uv.width, uv.y + uv.height}, color});
-    pass.vertices.push_back({{rect.x, rect.y + rect.height}, {uv.x, uv.y + uv.height}, color});
-    const auto indexOffset = static_cast<std::uint32_t>(pass.indices.size());
-    for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) pass.indices.push_back(first + corner);
-    const auto sameClip = [&drawClip](const std::optional<Math::Rect>& other) {
-        if (drawClip.has_value() != other.has_value()) return false;
-        if (!drawClip) return true;
-        return drawClip->x == other->x && drawClip->y == other->y && drawClip->width == other->width &&
-               drawClip->height == other->height;
-    };
-    if (!pass.draws.empty()) {
-        Render::Draw2D& last = pass.draws.back();
-        if (last.texture == texture && last.blend == Render::BlendMode::Alpha && sameClip(last.clip) &&
-            last.indexOffset + last.indexCount == indexOffset && last.vertexOffset == 0) {
-            last.indexCount += 6;
-            return;
-        }
-    }
-    Render::Draw2D draw;
-    draw.texture = texture;
-    draw.blend = Render::BlendMode::Alpha;
-    draw.clip = drawClip;
-    draw.indexOffset = indexOffset;
-    draw.indexCount = 6;
-    draw.vertexOffset = 0;
-    pass.draws.push_back(draw);
 }
 
 std::optional<Render::Pass2D> QueueUi(const Render::ExtractedCamera& camera, const std::vector<ExtractedUiRoot>& roots,
@@ -242,11 +218,11 @@ void UiRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&ExtractUi>(std::move(extract));
 
     Kernel::SystemOptions queue;
-    queue.name = "QueueUiPasses";
+    queue.name = std::string(QueueUiPassesSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;
-    queueMount.before.push_back(std::string(CameraRender::kComposeCameraPasses));
+    queueMount.before.push_back(CameraRender::ComposeCameraPassesSystem{});
     queue.mounts.push_back(std::move(queueMount));
     r.AddSystem<&QueueUiPasses>(std::move(queue));
 

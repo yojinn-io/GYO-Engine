@@ -28,7 +28,6 @@
 // (MC-2; the net Module's declaration section 13: not used).
 
 #include "engine/base/Result.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/TypeKey.hpp"
 
@@ -129,6 +128,8 @@ private:
 
 class RollbackInbox {
 public:
+    // The inbox is a buffer of what came, not simulation state: it is not in the World summary.
+    static constexpr bool kInSummary = false;
     RollbackInbox() = default;
     RollbackInbox(RollbackInbox&&) noexcept = default;
     RollbackInbox& operator=(RollbackInbox&&) noexcept = default;
@@ -286,8 +287,5 @@ private:
     std::map<Kernel::EntityId, std::set<std::uint64_t>> notSent_;
     std::optional<std::uint64_t> confirmed_;
 };
-
-// The inbox is a buffer of what came, not simulation state: nothing is hashed.
-inline void HashValue(Kernel::Hasher&, const RollbackInbox&) {}
 
 } // namespace GYO::Engine::Rollback

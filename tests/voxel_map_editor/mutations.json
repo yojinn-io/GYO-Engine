@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the voxel map editor's headless part (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line); big-map declaration section 4.1 (d1), (c) and (d2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the executable at <build>/../../_tools/voxel_map_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
+ "description": "Mutants of the voxel map editor (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line; big-map declaration section 4.1 (d1), (c) and (d2); the editing model and the window: tools-port declaration section 7.2, the tools-map- mutants). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
  "mutants": [
   {
    "id": "vme-grid-schema",
@@ -706,9 +706,10 @@
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -726,14 +727,15 @@
     "big-map-declaration 4.1 (d1)"
    ],
    "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "        return 4;\n    }\n    std::cout << \"same: \"",
-   "replace": "        return 0;\n    }\n    std::cout << \"same: \"",
+   "find": "    if (Different(reply.data)) {\n        std::cerr << reply.text;\n        return 4;",
+   "replace": "    if (Different(reply.data)) {\n        std::cerr << reply.text;\n        return 0;",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -750,15 +752,16 @@
    "guards": [
     "big-map-declaration 4.1 (d1)"
    ],
-   "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "options.excludeLayers.push_back(value);",
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            options.excludeLayers.emplace_back(*pattern.AsString());",
    "replace": "",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -768,6 +771,461 @@
    ],
    "expect": "import_gox: the output does not match",
    "timeout": 300
+  },
+  {
+   "id": "tools-map-rebake-all",
+   "what": "a cell edit rebakes and redraws every chunk, not only the chunks it touched",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "if (changes.whole || !map_) {",
+   "replace": "if (true) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W7 preview: a cell edit redraws only*",
+   "expect": "TEST CASE:\\s+W7 preview: a cell edit redraws only"
+  },
+  {
+   "id": "tools-map-undo-stroke-split",
+   "what": "each cell of a drag is an undo step of its own",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    if (before == value) return {};\n    const bool ownStroke = !stroke_;",
+   "replace": "    if (before == value) return {};\n    const bool ownStroke = true;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W2 undo: a drag is one step*",
+   "expect": "TEST CASE:\\s+W2 undo: a drag is one step"
+  },
+  {
+   "id": "tools-map-save-grid-only",
+   "what": "a save writes the grid and not its map",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "replace": "    if (files.grid.known) return {};\n    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W5 save: the grid*",
+   "expect": "TEST CASE:\\s+W5 save: the grid, then"
+  },
+  {
+   "id": "tools-map-key-swapped",
+   "what": "T, Goxel's add mode, chooses sub",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/gui/Shortcuts.cpp",
+   "find": "Shortcut{ImGuiKey_T, false, kEither, ModeAdd, false},",
+   "replace": "Shortcut{ImGuiKey_T, false, kEither, ModeSub, false},",
+   "target": "gyo_voxel_map_editor_gui_tests",
+   "cases": "The window's keys are Goxel's",
+   "expect": "TEST CASE:\\s+The window's keys are Goxel's"
+  },
+  {
+   "id": "vme-ops-undo-redoes",
+   "what": "voxel.undo redoes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, true); }",
+   "replace": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, false); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-stroke-steps",
+   "what": "an operation's cell sets are each a step of their own, so a brush stroke is several undo steps",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    session.BeginStroke();\n    std::size_t count = 0;",
+   "replace": "    std::size_t count = 0;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-overwrite-ignored",
+   "what": "voxel.save ignores overwrite and stops on a changed file even so",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "overwrite ? SaveMode::Overwrite : SaveMode::Checked",
+   "replace": "SaveMode::Checked",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-closed-says-open",
+   "what": "voxel.inspect says a grid is open when none is",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(false);",
+   "replace": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(true);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-closed]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-closed\\]"
+  },
+  {
+   "id": "vme-ops-box-unbounded",
+   "what": "a box with more cells than one edit may change is applied as no cells instead of refused",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    if (cells.empty()) {\n        return Base::Err(InvalidOption(",
+   "replace": "    if (false) {\n        return Base::Err(InvalidOption(",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-ops-block-twice",
+   "what": "--block may name one colour twice (the last shape wins)",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            if (!options.blockShapes.emplace(*colour, value.substr(equals + 1)).second) {",
+   "replace": "            if (!options.blockShapes.insert_or_assign(*colour, value.substr(equals + 1)).second && false) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-doc-save-unsynced",
+   "what": "saving writes the preview without the session's latest changes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Document.cpp",
+   "find": "    if (auto synced = SyncPreview(); !synced) return Base::Err(std::move(synced).error());\n",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-block-number-as-index",
+   "what": "a block's number is taken for its index in the list, one block off",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "return static_cast<std::size_t>(arguments.Integer(\"block\")) - 1; }",
+   "replace": "return static_cast<std::size_t>(arguments.Integer(\"block\")); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-blocks]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-blocks\\]"
+  },
+  {
+   "id": "vme-nav-no-clearance",
+   "what": "a cell where the body would touch a solid is kept",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
+   "find": "if (solid.low < to && solid.high > from) return false;",
+   "replace": "(void)solid;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
+  },
+  {
+   "id": "vme-nav-clearance-cell-middle",
+   "what": "the check asks whether the body fits in the middle of a cell, not anywhere in it",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
+   "find": "std::max(0, std::abs(cellsAway) - 1) * voxel.size",
+   "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
+  },
+  {
+   "id": "vme-nav-step-ignored",
+   "what": "the body takes no step whatever its max_step",
+   "guards": [
+    "navigation-declaration 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "Nav::StepUnits(source.body.maxStep, static_cast<float>(source.voxel.height))",
+   "replace": "0",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: takes a step*",
+   "expect": "CHECK\\( crossed\\(0\\.5, 0\\.5F\\) \\)"
+  },
+  {
+   "id": "vme-nav-solids-between",
+   "what": "a solid between voxels is rounded instead of refused, so the surface is of other solids than the game's",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.cpp",
+   "find": "if (!whole) {",
+   "replace": "if (false) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a solid between*",
+   "expect": "CHECK\\( refusal\\(\\{\\{1\\.0625, 0, 1\\}, \\{2, 1, 2\\}\\}\\) == between"
+  },
+  {
+   "id": "vme-nav-lift-too-high",
+   "what": "the check starts one voxel above a step, so a ledge that high is walked into across a corner",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
+   "find": "lift_(cells.maxStep)",
+   "replace": "lift_(cells.maxStep + 1)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
+  },
+  {
+   "id": "vme-nav-head-too-low",
+   "what": "the check ends one voxel below the head, so a ceiling that low is walked into across a corner",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
+   "find": "height_(cells.height)",
+   "replace": "height_(cells.height - 1)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
+  },
+  {
+   "id": "vme-nav-removes-any-listed",
+   "what": "bake-nav removes whatever file the old index lists",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
+   "find": "if (file && IsTileFile(std::string(*file)))",
+   "replace": "if (file)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "(removed == |kept)"
+  },
+  {
+   "id": "vme-nav-float-voxels",
+   "what": "a box on whole voxels is refused where a float is further off than a millionth",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
+   "find": "return std::max(1.0e-6, std::abs(cells) * 0x1p-22);",
+   "replace": "(void)cells;\n    return 1.0e-6;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: voxels no binary*",
+   "expect": "baked\\.has_value\\(\\)"
+  },
+  {
+   "id": "vme-nav-second-way-unsaid",
+   "what": "bake-nav is silent about a tile cut the second way",
+   "guards": [
+    "navigation 4.3"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "if (!tile.secondWay.empty()) baked.notes.push_back(tile.secondWay);",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a tile cut the second way*",
+   "expect": "REQUIRE\\( baked->notes\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "vme-nav-second-way-not-in-file",
+   "what": "the index calls a tile cut the second way a usual one",
+   "guards": [
+    "navigation 4.3"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "tile.secondWay.empty() ? kNavUsualMethod : kNavFallbackMethod",
+   "replace": "kNavUsualMethod",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a tile cut the second way*",
+   "expect": "method == \"monotone\""
+  },
+  {
+   "id": "vme-nav-stale-map",
+   "what": "data baked from another map is called up to date",
+   "guards": [
+    "navigation-declaration 8"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
+   "find": "if (mesh->mapSha256 != source.mapSha256) state.stale.push_back(\"the map changed\");",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "\"the map changed\""
+  },
+  {
+   "id": "vme-nav-stale-settings",
+   "what": "data baked from other settings is called up to date",
+   "guards": [
+    "navigation-declaration 8"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
+   "find": "        state.stale.push_back(\"the settings or the body table changed\");\n",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "\"the settings or the body table changed\""
+  },
+  {
+   "id": "vme-nav-polygon-area-unchecked",
+   "what": "a polygon over a place no floor is under is written",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(found - DoubleArea(corners)) > kSameArea)",
+   "replace": "if (found - DoubleArea(corners) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(missing\\) == \"polygons\\[1\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floor-area-unchecked",
+   "what": "a floor no polygon is over is written, or left out unsaid",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(covered[f] - DoubleArea(floors[f])) > kSameArea)",
+   "replace": "if (covered[f] - DoubleArea(floors[f]) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(bare\\) == \"floors\\[3\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floors-of-two-heights",
+   "what": "a region's cells are not parted by height, so floors are cut wrongly and can have another cell's height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": " && cells[end].at.y == cells[first].at.y",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: cells of one region and height*",
+   "expect": "REQUIRE\\( tile->floors\\.size\\(\\) == 3 \\)"
+  },
+  {
+   "id": "vme-nav-no-margin",
+   "what": "a tile is baked without what is around it, so its rim is a drop and a wall beyond it is not seen",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "cut.VolumeOf(index, body.radius + kMarginCells)",
+   "replace": "cut.VolumeOf(index, kMarginCells - kMarginCells)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a surface in tiles*",
+   "expect": "CHECK\\( PlacesOf\\(split\\) == PlacesOf\\(whole\\) \\)"
+  },
+  {
+   "id": "vme-nav-seam-over-two-floors",
+   "what": "a piece of a seam goes on where the floor changes its height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": "return std::tie(at.polygon, at.across, at.side, at.floor, at.floorAcross);",
+   "replace": "return std::tie(at.polygon, at.across, at.side);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams:*",
+   "expect": "SeamsOf\\(halves\\)"
+  },
+  {
+   "id": "vme-nav-seam-over-a-gap",
+   "what": "a piece of a seam goes on over a cell nobody can stand on",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": " && pieces.back().to == crossing.from",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams:*",
+   "expect": "SeamsOf\\(gap\\)"
+  },
+  {
+   "id": "vme-nav-second-body-radius",
+   "what": "every body's surface is made for the first one's radius",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSource.cpp",
+   "find": "        sources.back().body = std::move(body);\n",
+   "replace": "        sources.back().body = body;\n        sources.back().body.radius = chosen.front().radius;\n",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a tile for each region*",
+   "expect": "CHECK\\( \\(\\*sources\\)\\[1\\]\\.body\\.radius == 0\\.5F \\)"
+  },
+  {
+   "id": "vme-nav-line-between",
+   "what": "a line between voxels is rounded instead of refused, so a tile is not its region",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavTiles.cpp",
+   "find": "> Slack(at) && !between",
+   "replace": "> 1.0 && !between",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a line between voxels*",
+   "expect": "REQUIRE_FALSE\\( baked\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "vme-nav-farthest-tile",
+   "what": "what is outside every tile goes with the farthest one",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavTiles.cpp",
+   "find": "return away(a) < away(b);",
+   "replace": "return away(b) < away(a);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a column of cells*",
+   "expect": "cut->Owner\\("
+  },
+  {
+   "id": "vme-nav-seam-one-sided",
+   "what": "a seam is written although the other tile says nobody goes over there",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": "if (across == edges[other].end()) return Base::Err(NotMet(tiles[other].document.at, exit.to));",
+   "replace": "if (across == edges[other].end()) continue;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams: tiles that do not say*",
+   "expect": "REQUIRE_FALSE\\( seams\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "vme-nav-empty-space-counts",
+   "what": "the empty space of a tile counts as its size",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.cpp",
+   "find": "    CellSolids out;\n    const Math::Vec3i& low = volume.minimum;",
+   "replace": "    CellSolids out;\n    out.boxes.push_back({volume.minimum, volume.minimum + Math::Vec3i{1, 1, 1}});\n    out.volume = volume;\n    const Math::Vec3i& low = volume.minimum;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a tile is as large*",
+   "expect": "baked\\.has_value\\(\\)"
   }
  ]
 }

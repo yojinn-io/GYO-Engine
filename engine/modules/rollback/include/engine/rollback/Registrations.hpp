@@ -347,7 +347,8 @@ private:
 // lives beside the game's state, made outside the step: a connection's Peer entity (the net Module puts it on a
 // client's own Peer), a client's camera or the pictures of what it shows. Registered in a World that chose a
 // strategy (R-4: none without one).
-struct KeepThroughRollback final {};
-inline void HashValue(Kernel::Hasher&, const KeepThroughRollback&) {}
+struct KeepThroughRollback final {
+    static constexpr bool kInSummary = false;
+};
 
 } // namespace GYO::Engine::Rollback

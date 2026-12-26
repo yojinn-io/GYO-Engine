@@ -23,14 +23,18 @@
 // Peer's ledger on; the packet acks do not.
 
 #include <algorithm>
+#include <any>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -46,6 +50,7 @@
 #include "engine/kernel/TypeKey.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/net/Codec.hpp"
+#include "engine/net/Diff.hpp"
 #include "engine/net/FlatMap.hpp"
 #include "engine/net/NetService.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -56,6 +61,18 @@
 namespace GYO::Engine::Net {
 
 using ReplicaWorld = Kernel::ExclusiveWorld<>;
+
+// How a client World joins a server World (revision 2, 2.5). Automatic: it asks for the server World the connection
+// was told of (ServerWorld) as soon as it is told, and again for a newer one while it mirrors none. Manual: it asks
+// only when the author writes JoinServerWorld (Unity's AutomaticStateReplication off; bevy_replicon's own
+// authorization). A server World ignores it.
+enum class NetJoin : std::uint8_t { Automatic, Manual };
+
+// A World message a client World with NetJoin::Manual writes: ask for the server World of this generation (a resync).
+struct JoinServerWorld final {
+    std::uint32_t generation = 0;
+};
+inline void HashValue(Kernel::Hasher& h, const JoinServerWorld& v) { HashValue(h, v.generation); }
 
 // The World's net role, for the run conditions (registered only in a World with a role).
 struct NetWorldRole final {
@@ -115,7 +132,40 @@ struct ComponentEntry final {
         std::function<std::vector<Kernel::EntityId>(ReplicaWorld&, Kernel::EntityId)> sourcesOf;
     };
     std::optional<Source> source;
+    // A Diffable type (NetEntry::ReplicateDiff; net-sync-diff declaration 4.4-4.7). Its encode writes the whole value
+    // with its index (DiffForm::Whole); the operations go on the wire as DiffForm::Operations.
+    struct Diff {
+        // What the protocol hash takes in place of the codec's version (net-sync-diff-eb declaration 3.3): T's
+        // signature and kNetVersion, and T::Diff's signature.
+        std::string hashText;
+        // Server, once a frame before any Peer is sent: puts a history on every entity with T that has none, and
+        // clears the history of one whose T was written without ApplyDiff.
+        std::function<void(ReplicaWorld&)> check;
+        // Server: the entity's history now; nullopt when it has none.
+        struct State {
+            std::uint32_t index = 0;
+            std::uint32_t base = 0;
+            std::uint32_t held = 0;
+        };
+        std::function<std::optional<State>(ReplicaWorld&, Kernel::EntityId)> state;
+        // Server: writes the newest count operations of the entity's history, the oldest of them first.
+        std::function<void(ReplicaWorld&, Kernel::EntityId, std::uint32_t count, NetWriter&)> encodeNewest;
+        // Client: its value is a T (std::any holding T), so applying operations never goes through T's codec.
+        // Decodes a whole value (T's codec bytes) into value; false, value untouched: the bytes are not a T.
+        std::function<bool(std::span<const std::byte> whole, std::any& value)> decode;
+        // Reads count operations and applies all but the first skip of them to value, in place. false: an operation
+        // cannot be read or one does not apply (value may then hold some of them).
+        std::function<bool(std::any& value, NetReader& operations, std::uint16_t count, std::uint32_t skip)> applyOperations;
+        // Writes value as T's codec bytes into out (what the World and the rollback inbox are written from).
+        std::function<void(const std::any& value, std::vector<std::byte>& out)> encode;
+    };
+    std::optional<Diff> diff;
 };
+
+// How a Diffable component's value goes on the wire (net-sync-diff declaration 4.6): the first byte of its bytes.
+//   Whole:      u32 index, then T's codec bytes
+//   Operations: u32 to, u16 count (at least 1), then count operations (the operation codec's bytes), from to - count
+enum class DiffForm : std::uint8_t { Whole = 0, Operations = 1 };
 
 // One replicated Resource (Q8 (b)), type-erased where its types are known (ReplicateResource<R, V>).
 struct ResourceEntry final {
@@ -139,6 +189,10 @@ struct MessageEntryBase {
     std::uint32_t version = 1;
     std::uint16_t wire = 0;
     Kernel::TypeKey key;
+    // The product channel it goes on (NetProductOptions::channels, by name), and that channel's transport index;
+    // nullopt when the Product has no such channel (NT-E7: the World is not built).
+    std::string channel;
+    std::optional<std::size_t> channelIndex;
     virtual ~MessageEntryBase() = default;
 };
 
@@ -148,6 +202,83 @@ struct MessageEntry final : MessageEntryBase {
     // The Peer entity to send one message to; nullopt: every Peer.
     std::function<std::optional<Kernel::EntityId>(const M&)> recipient;
 };
+
+// A server message of the connection, not of a server World (revision 2, 2.3): registered once, in the Product's
+// NetProductOptions (AddConnectionMessage), never in a World, so every World of the Product and both ends of a
+// connection read it alike. Part of the transport hash, compared at the handshake. The server sends it on its channel
+// as soon as it is written, whether the Peer is ready or not, under the generation of the World that wrote it; the
+// client hands it out as FromServerWorld<M> in whichever client World runs, bound or not, refused or not.
+struct ConnectionMessageEntryBase {
+    std::string name;
+    std::uint32_t version = 1;
+    Kernel::TypeKey key;
+    // The product channel it goes on (NetProductOptions::channels, by name; NT-E7 when there is none, or it does not
+    // carry messages from the server).
+    std::string channel;
+    // Registers it in a World with a net role: M, FromServerWorld<M>, and the System that sends M (server) or hands out
+    // FromServerWorld<M> (client). The World's author registers neither message.
+    virtual void Install(Orchestration::WorldSetup& setup, NetRole role) const = 0;
+    virtual ~ConnectionMessageEntryBase() = default;
+};
+
+template <class M>
+struct ConnectionMessageEntry final : ConnectionMessageEntryBase {
+    Codec<M> codec;
+    // The Peer entity to send one message to; nullopt: every Peer.
+    std::function<std::optional<Kernel::EntityId>(const M&)> recipient;
+    void Install(Orchestration::WorldSetup& setup, NetRole role) const override;
+};
+
+// Registers the connection-scoped server message M in the Product (revision 2, 2.3): name, channel and codec, once,
+// at both ends alike (the transport hash compares them). The order does not matter: its name is its identity, and its
+// wire id is its place among them by name (NetService::ConnectionMessages). A name given twice: NT-E8.
+template <class M>
+void AddConnectionMessage(NetProductOptions& options, std::string name, std::string channel, Codec<M> codec,
+                          std::function<std::optional<Kernel::EntityId>(const M&)> recipient = {}) {
+    GYO_ASSERT(codec.encode && codec.decode && "AddConnectionMessage<M>: give M's codec (encode and decode)");
+    auto entry = std::make_shared<ConnectionMessageEntry<M>>();
+    entry->name = std::move(name);
+    entry->version = codec.version;
+    entry->key = Kernel::KeyOf<M>();
+    entry->channel = std::move(channel);
+    entry->codec = std::move(codec);
+    entry->recipient = std::move(recipient);
+    options.connectionMessages.push_back(std::move(entry));
+}
+
+// What a server World receives for a client message M (NetEntry::ClientMessage<M>): the message, the Peer entity of the
+// connection it came on, and that Peer's userId (P12: the product maps it to its player).
+template <class M>
+struct FromPeer final {
+    // FromPeer<M> follows M: in the World summary when M is, left out when M is.
+    static constexpr bool kInSummary = !Kernel::ExcludedFromSummary<M>;
+
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    M message{};
+};
+// What a client World receives for a connection-scoped server message M (AddConnectionMessage<M>): the message
+// and the generation of the server World that wrote it (revision 2, 2.3). Handed out by whichever client World runs
+// when it arrives, bound or not; the newest is the author's to keep (a value carried over).
+template <class M>
+struct FromServerWorld final {
+    static constexpr bool kInSummary = !Kernel::ExcludedFromSummary<M>;
+
+    std::uint32_t generation = 0;
+    M message{};
+};
+template <Kernel::Hashable M>
+void HashValue(Kernel::Hasher& h, const FromServerWorld<M>& v) {
+    HashValue(h, v.generation);
+    HashValue(h, v.message);
+}
+
+template <Kernel::Hashable M>
+void HashValue(Kernel::Hasher& h, const FromPeer<M>& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.userId);
+    HashValue(h, v.message);
+}
 
 // One input type (D-11), type-erased where its type is known (NetEntry::Input<T>).
 struct InputEntry final {
@@ -174,6 +305,8 @@ struct NetRegistry final {
     std::vector<std::shared_ptr<const ComponentEntry>> components;
     std::vector<std::shared_ptr<const ResourceEntry>> resources;
     std::vector<std::shared_ptr<const MessageEntryBase>> messages;
+    // The messages a client sends to the server (NetEntry::ClientMessage<M>); their wire ids are their own.
+    std::vector<std::shared_ptr<const MessageEntryBase>> clientMessages;
     std::vector<std::shared_ptr<const InputEntry>> inputs;
 
     // The protocol hash: names, order and codec versions.
@@ -181,6 +314,13 @@ struct NetRegistry final {
     template <class M>
     [[nodiscard]] const MessageEntry<M>* Message() const {
         for (const auto& entry : messages) {
+            if (entry->key == Kernel::KeyOf<M>()) return static_cast<const MessageEntry<M>*>(entry.get());
+        }
+        return nullptr;
+    }
+    template <class M>
+    [[nodiscard]] const MessageEntry<M>* ClientMessage() const {
+        for (const auto& entry : clientMessages) {
             if (entry->key == Kernel::KeyOf<M>()) return static_cast<const MessageEntry<M>*>(entry.get());
         }
         return nullptr;
@@ -193,15 +333,27 @@ struct NetRegistrations final {
     NetRegistry registry;
     // The server's value bytes per tick and Peer (0: no limit; NetEntry::ValueBytesPerTick).
     std::uint32_t valueBytesPerTick = 0;
+    // The server's spawn bytes per tick and Peer (0: no limit; NetEntry::SpawnBytesPerTick).
+    std::uint32_t spawnBytesPerTick = 0;
 };
 
+// A connection whose Peer was ready for a server message, and the epoch of the client World it was ready for.
+struct ReadyConnection final {
+    std::uint32_t connectionId = 0;
+    std::uint32_t epoch = 0;
+};
 // A message the server collected this frame (CollectServerMessages<M>), sent by ReplicateOut after the structure.
 struct OutgoingServerMessage final {
     std::uint16_t wire = 0;
     std::optional<Kernel::EntityId> recipient;
     std::vector<std::byte> bytes;
+    // The connections it is for, fixed when CollectServerMessage takes it: those whose Peer was ready then, each
+    // with the epoch of the client World it was ready for, in ascending connection id (Q3 = A: a Peer not ready then
+    // is not sent it later; bevy_replicon's MessageBuffer::exclude_client). Filled by CollectServerMessage.
+    std::vector<ReadyConnection> readyConnections{};
 };
 struct NetOutbox final {
+    static constexpr bool kInSummary = false;
     // Kept until a frame whose tick ReplicateOut has not sent yet takes them (B2: a frame without a fixed step sends
     // nothing, and its messages wait for the next tick).
     std::vector<OutgoingServerMessage> messages;
@@ -209,14 +361,31 @@ struct NetOutbox final {
     // without a step sends its own structure and values that frame, but no messages).
     std::optional<std::uint32_t> sentTick;
 };
-inline void HashValue(Kernel::Hasher&, const NetOutbox&) {}
+
+// A client message the server read (ReceiveClientMessages), kept until DeliverClientMessages hands it to the World in
+// the same frame: the Peer it came from, that Peer's userId and the payload.
+struct IncomingClientMessage final {
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    std::vector<std::byte> bytes;
+};
+struct NetInbox final {
+    static constexpr bool kInSummary = false;
+    // By the client message's wire id.
+    std::vector<std::vector<IncomingClientMessage>> byWire;
+    // Handed to the World as FromPeer<M>.
+    std::uint64_t delivered = 0;
+    // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
+    std::map<Kernel::EntityId, std::uint64_t> undecoded;
+};
 
 // Why a replication message or value was dropped (D-12): at the client (NetReplicaState), and at the server for what
 // a client sent (PeerLedger: Malformed, StaleEpoch, StaleGeneration).
 enum class ReplicaDrop : std::uint8_t {
-    // Of an older server World (generation).
+    // Of an older server World (generation; at the server, a resync for one not yet in its place too).
     StaleGeneration = 0,
-    // Of an earlier resync of this client.
+    // Of another resync of this client than the one in effect (at the server, a newer one too: no client World sends
+    // under it).
     StaleEpoch,
     // Cannot be read.
     Malformed,
@@ -231,11 +400,19 @@ enum class ReplicaDrop : std::uint8_t {
     // A relationship's source whose target is not alive at this client: not inserted (the kernel would take the
     // relationship the entity has off), the one it has kept (net-relationship declaration 6.2).
     RelationshipRejected,
+    // Of a server World newer than the one this client World mirrors: not written into it (the World generation gate).
+    NewerGeneration,
 };
-inline constexpr std::size_t kReplicaDropCount = 8;
+inline constexpr std::size_t kReplicaDropCount = static_cast<std::size_t>(ReplicaDrop::NewerGeneration) + 1;
 
 // The ledger of one Peer (declaration D-5; on the Peer entity, NT-10): what that client has been sent and has
 // confirmed. It decides what to send; it is not a copy of the game's state.
+// What a client confirmed of one Diffable component of one entity (net-sync-diff declaration 4.5): the index of the
+// newest value of it the client has (sent reliably with the structure, or confirmed in a value part).
+struct DiffCursor final {
+    std::uint16_t wire = 0;
+    std::uint32_t index = 0;
+};
 struct LedgerEntity final {
     // The replicated components the client has (bit = wire id).
     std::uint64_t mask = 0;
@@ -244,14 +421,43 @@ struct LedgerEntity final {
     // The World stamp when its relationship sources last went reliably: a source changed after it sends the
     // entity's structure again (a relationship never goes as a value: net-relationship declaration 6.2).
     Kernel::ChangeStamp relationshipStamp = 0;
+    // One per Diffable component in mask the client has a value of, by wire.
+    std::vector<DiffCursor> cursors{};
+    // The Diffable components the client asked to be sent whole (DiffReset), until it confirms one (bit = wire id).
+    std::uint64_t askedWhole = 0;
+};
+// A Diffable component's value a value part carried: the index it brings the client to.
+struct DiffSent final {
+    Kernel::EntityId entity = 0;
+    std::uint16_t wire = 0;
+    std::uint32_t index = 0;
+    // The whole value (its confirmation gives the client a cursor), or operations (theirs only moves one it has on: the
+    // client may have dropped them for want of a value to apply them to).
+    bool whole = true;
 };
 struct PendingPart final {
     Kernel::ChangeStamp stamp = 0;
     std::vector<Kernel::EntityId> entities;
     // The wire ids of the Resources this part carried.
     std::vector<std::uint16_t> resources{};
+    std::vector<DiffSent> diffs{};
 };
+// Why a Diffable component went whole (net-sync-diff declaration 4.10).
+enum class DiffWhole : std::uint8_t {
+    // With the structure (spawn, attach, replace, a component added or taken off, seen again).
+    Structure = 0,
+    // The client has no value of it the server knows of.
+    NoCursor,
+    // Written without ApplyDiff since the client's value.
+    AfterDirectWrite,
+    // The client's value is older than the operations the server keeps.
+    OutOfWindow,
+    // The client asked for it (it could not apply the operations).
+    ClientAsked,
+};
+inline constexpr std::size_t kDiffWholeCount = 5;
 struct PeerLedger final {
+    static constexpr bool kInSummary = false;
     FlatMap<Kernel::EntityId, LedgerEntity> entities;
     // Value parts sent and not confirmed, by (tick << 16) | part.
     FlatMap<std::uint64_t, PendingPart> pending;
@@ -260,13 +466,24 @@ struct PeerLedger final {
     // The tick of the newest structure update sent; nullopt before the first (S1: tick 0 is a structure tick too).
     std::optional<std::uint32_t> lastStructureTick;
     std::optional<std::uint32_t> lastSentTick;
+    // A structure update was refused (its queue full): the server messages of its tick need that tick (NT-12 (4)), so
+    // a later tick sends one even when nothing is left to change (its changes may have undone themselves).
+    bool structureOwed = false;
     // The client World's epoch, set by its resync (its World was replaced): older messages are dropped there.
     std::uint32_t epoch = 0;
+    // A refusal of the client World's resync (ResyncRefused, 2.7) the connection did not take (queue full): sent again
+    // before the next read, until taken or a later resync of the client takes its place. Empty: none waiting.
+    std::vector<std::byte> refusalUnsent;
     // Counts (G-5 item 4).
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
+    // Server messages for this Peer while its client World had not asked for this server World (not yet, or for another
+    // one; the World generation gate): not sent, not kept for later.
+    std::uint64_t serverMessagesWithheld = 0;
     std::uint64_t confirmationsReceived = 0;
+    // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
+    std::uint64_t clientMessagesReceived = 0;
     // Replicated Resource values sent (Q8 (b)).
     std::uint64_t resourceValuesSent = 0;
     // Reliable sends the connection refused (queue full, too large): the ledger did not move on for them.
@@ -282,6 +499,12 @@ struct PeerLedger final {
     // How many of the server's removed Placed entities (NetPlacedRecord::gone) this client was sent the despawn of.
     std::size_t placedGoneSent = 0;
     std::uint32_t longestWait = 0;
+    // I4-net N2: the accumulated priority and the ticks in a row of each new entity waiting for the spawn budget (not
+    // in the maps: none waiting), the count of entities deferred so (one per entity and tick) and the longest wait.
+    FlatMap<Kernel::EntityId, std::uint64_t> spawnWaiting;
+    FlatMap<Kernel::EntityId, std::uint32_t> spawnWaitedTicks;
+    std::uint64_t spawnsDeferred = 0;
+    std::uint32_t longestSpawnWait = 0;
     // Relationship sources whose target is not at this client (net-relationship declaration 6.4, Q-A2): the entities
     // withheld whole and the (entity, wire) withheld alone last tick, ascending, and each count of the moments one
     // went from sent to withheld.
@@ -295,22 +518,65 @@ struct PeerLedger final {
     std::uint64_t followCycles = 0;
     // What this client sent that the server dropped (confirmations, resyncs, inputs), by reason.
     std::array<std::uint64_t, kReplicaDropCount> drops{};
+    // Diffable components (net-sync-diff declaration 4.10): sent whole, by reason; sent as operations (values, and the
+    // operations in them); the client's requests for a whole value.
+    std::array<std::uint64_t, kDiffWholeCount> diffWholes{};
+    std::uint64_t diffMessages = 0;
+    std::uint64_t diffOps = 0;
+    std::uint64_t diffResetsReceived = 0;
 };
-inline void HashValue(Kernel::Hasher&, const PeerLedger&) {}
 
 // At the server: its Placed entities of the last frame, and every one it removed since (in order): a client puts its
 // own copy in, so a Placed entity removed before its Peer was sent it is removed there by this record (interact-door
 // declaration 4.3).
 struct NetPlacedRecord final {
+    static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> live;
     std::vector<Kernel::EntityId> gone;
 };
-inline void HashValue(Kernel::Hasher&, const NetPlacedRecord&) {}
 
+// A client message written before its client World mirrored a server World (NetReplicaState::waitingClientMessages).
+struct WaitingClientMessage final {
+    std::uint16_t wire = 0;
+    std::vector<std::byte> bytes;
+};
+// A connection-scoped server message that arrived (AddConnectionMessage): its wire id, the generation of the
+// server World that wrote it, and its payload; handed out this frame.
+struct ConnectionMessage final {
+    std::uint16_t wire = 0;
+    std::uint32_t generation = 0;
+    std::vector<std::byte> bytes;
+};
+
+// A retained message on a client: the server World of generation refused this client World (its World facts differ
+// from the server World's: reason and detail say which; revision 2, 2.7). Nothing of that server World is sent to it;
+// the connection goes on, and another client World may ask.
+struct ServerWorldRefused final {
+    std::uint32_t generation = 0;
+    DisconnectReason reason = DisconnectReason::ProtocolMismatch;
+    std::string detail;
+};
+inline void HashValue(Kernel::Hasher& h, const ServerWorldRefused& v) {
+    HashValue(h, v.generation);
+    HashValue(h, v.reason);
+    HashValue(h, v.detail);
+}
 
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
+    static constexpr bool kInSummary = false;
+    // The server World this client World mirrors: the generation of the first message of its own epoch; nullopt
+    // before. A newer generation's messages are not written into it.
     std::optional<std::uint32_t> generation;
+    // The generation this World last asked the server for with a resync (none: it has not asked yet).
+    std::optional<std::uint32_t> askedGeneration;
+    // The newest server World the connection was told of when this World last read (its ServerWorld messages; 0: none
+    // yet): an author who joins by hand (NetJoin::Manual) asks for it (revision 2, 2.2, 2.5).
+    std::uint32_t announcedGeneration = 0;
+    // NetJoin::Manual: the generation the author asked for with JoinServerWorld, not asked yet.
+    std::optional<std::uint32_t> joinRequested;
+    // Resyncs sent.
+    std::uint64_t resyncsSent = 0;
     // This client World's epoch: the NetService's count of client Worlds minus one (B1: it grows with every client
     // World of the Product and is never taken from a message).
     std::uint32_t epoch = 0;
@@ -351,6 +617,10 @@ struct NetReplicaState final {
     };
     std::vector<Held> heldMessages;
     std::vector<std::uint32_t> replacedGenerations;
+    // The refusals of the server World this World asked for (its World facts differ), until NotifyReplica tells them.
+    std::vector<ServerWorldRefused> refusals;
+    // The connection-scoped server messages that arrived this frame (DeliverConnectionMessages hands them out).
+    std::vector<ConnectionMessage> connectionMessages;
     // Counts (G-5 item 4).
     std::uint64_t structuresApplied = 0;
     std::uint64_t valuePartsProcessed = 0;
@@ -358,6 +628,14 @@ struct NetReplicaState final {
     std::uint64_t serverMessagesReceived = 0;
     std::uint64_t serverMessagesDelivered = 0;
     std::uint64_t confirmationsSent = 0;
+    // Client messages (NetEntry::ClientMessage): handed to the connection, written while there was none (not sent),
+    // and refused by the connection (queue full, too large; not sent again: the product sends again if it must).
+    std::uint64_t clientMessagesSent = 0;
+    std::uint64_t clientMessagesUnsent = 0;
+    std::uint64_t clientMessagesRejected = 0;
+    // Client messages written while connected before this World mirrored a server World (the World generation gate:
+    // it sends nothing before): sent in order once it does, with the generation it mirrors.
+    std::vector<WaitingClientMessage> waitingClientMessages;
     // The client's tick of its last input message (one a tick).
     std::optional<std::uint64_t> lastInputTick;
     // Values that were the World's already: not written (CCR-8).
@@ -404,15 +682,42 @@ struct NetReplicaState final {
     // Replacements applied (an entity's old copy despawned and a new one made in one structure update).
     std::uint64_t replaces = 0;
     std::array<std::uint64_t, kReplicaDropCount> drops{};
+    // Diffable components (net-sync-diff declaration 4.7): per (entity, wire), the newest value the server sent whole
+    // or as operations that this client has (its index and the T itself; the server's value, not the World's).
+    struct DiffBase {
+        std::uint32_t index = 0;
+        std::any value;
+    };
+    std::map<std::pair<Kernel::EntityId, std::uint16_t>, DiffBase> diffBases;
+    // K3, a component that rolls back: the values it had, by index, back to one older than the rollback depth (a late
+    // value part of an older tick is applied to one of them, not to the newest: MC-1).
+    struct DiffKept {
+        std::uint32_t index = 0;
+        std::uint32_t tick = 0;
+        std::any value;
+    };
+    std::map<std::pair<Kernel::EntityId, std::uint16_t>, std::vector<DiffKept>> diffKept;
+    // The values this client asked the server for whole (DiffReset), until one comes; and the requests not sent yet.
+    std::vector<std::pair<Kernel::EntityId, std::uint16_t>> diffAsked;
+    std::vector<std::pair<Kernel::EntityId, std::uint16_t>> diffResets;
+    std::uint64_t diffWholesApplied = 0;
+    std::uint64_t diffMessagesApplied = 0;
+    std::uint64_t diffOpsApplied = 0;
+    // Operations that start after the value here (none by design: DI-4), and the requests sent.
+    std::uint64_t diffGaps = 0;
+    std::uint64_t diffResetsSent = 0;
+    // K3: late values of an older tick made from a kept value.
+    std::uint64_t diffHistoryRebuilt = 0;
 };
-inline void HashValue(Kernel::Hasher&, const NetReplicaState&) {}
 
-// A retained message on a client: the server's World was replaced (a new generation). Whether to replace the
-// client World is the product's call; when it does, the new World asks the server for everything again.
+// A retained message on a client: the server's World was replaced (a new generation). The client World receives
+// nothing of the new one (the World generation gate); a new client World on the same connection asks the server for
+// everything of it again.
 struct ServerWorldReplaced final {
     std::uint32_t generation = 0;
 };
 inline void HashValue(Kernel::Hasher& h, const ServerWorldReplaced& v) { HashValue(h, v.generation); }
+
 
 // A retained message: the Link failed (E2; the World goes on). failures is the running count.
 struct NetLinkFailed final {
@@ -429,6 +734,7 @@ inline void HashValue(Kernel::Hasher& h, const NetLinkFailed& v) {
 // The World's way to the Product's NetService, the registrations and the World side of the connections (a
 // Resource the prepare function puts there: O-15).
 struct NetWorldLink final {
+    static constexpr bool kInSummary = false;
     NetService* service = nullptr;
     NetRole role = NetRole::Server;
     std::shared_ptr<const NetRegistry> registry;
@@ -437,25 +743,38 @@ struct NetWorldLink final {
     // Server: connection id -> Peer entity. Client: its one Peer entity (0: none yet) and whether its end was
     // reported.
     std::map<std::uint32_t, Kernel::EntityId> peers;
+    // Server: connection id -> the client World epoch told with PeerReady (its client World asked for this server World
+    // under that epoch; revision 2, 2.4).
+    std::map<std::uint32_t, std::uint32_t> ready;
+    // Server: this World's own generation (its prepare function's; revision 2, 2.1b), what it stamps, sends and
+    // compares with; and whether the connections were told of it.
+    std::uint32_t generation = 0;
+    bool announced = false;
+    // Server: the connections not yet told of this World (its ServerWorld, 2.2; the connection did not take it, queue
+    // full): told again each frame until taken.
+    std::set<std::uint32_t> untold;
+    // Whether the World is in its place (Orchestration's WorldSwap, read by ReceiveNet each frame): a World built aside
+    // does not touch the connection layer (revision 2, 2.1a). Every net System that does reads this first.
+    bool swappedIn = false;
+    // Client: how this World joins a server World (NetWorldOptions::join).
+    NetJoin join = NetJoin::Automatic;
     Kernel::EntityId clientPeer = 0;
     bool clientEndReported = false;
-    // A client World: its NetConnectTarget is read at its first frame (targetPending); a connection made for an
-    // earlier World asks for everything again under this World's epoch (resyncPending, R2).
+    // A client World: its NetConnectTarget is read at its first frame (targetPending); it asks for everything under its
+    // epoch with a resync (ApplyReplication, R2).
     bool targetPending = false;
-    std::uint32_t clientEpoch = 0;
-    bool resyncPending = false;
     std::uint64_t reportedLinkFailures = 0;
     // K3 (D-5): a client World with a rollback strategy. The replicated types the rollback Module rolls back (by wire
     // id) go into its inbox; the others are written directly, as at K1. depth: the strategy's DefaultInputLength (the
     // official strategy's depth), for dropping a value older than the confirmed point by more (0: none dropped).
     bool rollsBack = false;
-    // Server: the value bytes per tick and Peer (step 5; 0: no limit).
+    // Server: the value bytes per tick and Peer (step 5; 0: no limit), and the spawn bytes (I4-net N2; 0: no limit).
     std::uint32_t valueBytesPerTick = 0;
+    std::uint32_t spawnBytesPerTick = 0;
     std::vector<bool> rollbackComponents;
     std::vector<bool> rollbackResources;
     std::uint32_t rollbackDepth = 0;
 };
-inline void HashValue(Kernel::Hasher&, const NetWorldLink&) {}
 
 // The time the player saw when it gave an input (C-IN2): a Match tick and the fraction towards the next one. The
 // fraction is one byte, as lightyear's Overstep goes on the wire (crates/core/core/src/time.rs:25-33, 90-104: a
@@ -490,6 +809,7 @@ struct InputCounts final {
 // controlled entity's T in step n. lightyear's InputBuffer (crates/inputs/inputs/src/input_buffer.rs) is the shape.
 template <class T>
 struct PeerInput final {
+    static constexpr bool kInSummary = false;
     struct Slot {
         T value{};
         ViewTime view;
@@ -506,32 +826,37 @@ struct PeerInput final {
     // The client's product: the input of tick (a Match tick) and the time the player saw.
     void Set(const std::uint32_t tick, T value, const ViewTime view = {}) { slots[tick] = Slot{std::move(value), view}; }
 };
-template <class T>
-inline void HashValue(Kernel::Hasher&, const PeerInput<T>&) {}
 static_assert(Kernel::Detail::kStorable<PeerInput<int>>, "PeerInput<T> is an ECS component: nothrow movable (W-8)");
 
 // What a Peer sees (C-VIS1, C-VIS2; step 5): on the Peer entity at the server, written by the product (its own rule
 // decides; a System that fills it each tick, as replicon's ClientVisibility is filled). Without it the Peer sees every
 // replicated entity and no private component. An entity the Peer stops seeing is removed at that client (only
 // WhileVisible: replicon's ScopeLifetime::WhileVisible); seen again, it is sent whole under the same id.
+// Each entity is in one of three states for the Peer: shown (Show), unsaid (neither), hidden (Hide); the later call
+// wins. An entity that follows its relationship targets reads only the hidden state (I4-net N1): shown does not make
+// it come before its holder (net-relationship Q-A1 (i)), hidden keeps it away in both modes.
 struct PeerVisibility final {
-    // false: only the entities of `entities` (ascending; Show and Hide keep it so).
+    static constexpr bool kInSummary = false;
+    // false: only the shown entities are seen; true: every entity not hidden.
     bool everything = true;
+    // The shown and the hidden entities, each ascending and never both holding one (Show and Hide keep them so).
     std::vector<Kernel::EntityId> entities;
+    std::vector<Kernel::EntityId> hidden;
     // The private components this Peer sees, (entity, type), in no order (C-VIS2: replicon's visibility scoped to
     // components).
     std::vector<std::pair<Kernel::EntityId, Kernel::TypeKey>> privateComponents;
 
     void Show(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at == entities.end() || *at != entity) entities.insert(at, entity);
+        Insert(entities, entity);
+        Erase(hidden, entity);
     }
     void Hide(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at != entities.end() && *at == entity) entities.erase(at);
+        Erase(entities, entity);
+        Insert(hidden, entity);
     }
+    [[nodiscard]] bool Hides(Kernel::EntityId entity) const { return std::binary_search(hidden.begin(), hidden.end(), entity); }
     [[nodiscard]] bool Sees(Kernel::EntityId entity) const {
-        return everything || std::binary_search(entities.begin(), entities.end(), entity);
+        return !Hides(entity) && (everything || std::binary_search(entities.begin(), entities.end(), entity));
     }
     template <class T>
     void ShowPrivate(Kernel::EntityId entity) {
@@ -545,8 +870,17 @@ struct PeerVisibility final {
         return std::find(privateComponents.begin(), privateComponents.end(), std::pair<Kernel::EntityId, Kernel::TypeKey>{entity, key}) !=
                privateComponents.end();
     }
+
+private:
+    static void Insert(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at == ids.end() || *at != entity) ids.insert(at, entity);
+    }
+    static void Erase(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at != ids.end() && *at == entity) ids.erase(at);
+    }
 };
-inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 
 // An entity each end puts in under the same id before the first step (a scene's object: interact-door declaration
 // 4; the id is the identity, both ends allot it the same way, P1). Put by the product at both ends; not decision data,
@@ -554,8 +888,9 @@ inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 // it, and every time again, the client's entity is attached (the whole set written on it), never spawned; a Peer that
 // stops seeing it does not lose it: it is hidden at that client by the entity's WhenHidden rule. Only a despawn at
 // the server removes it at the client (sent to every Peer that has it, seen or not).
-struct Placed final {};
-inline void HashValue(Kernel::Hasher&, const Placed&) {}
+struct Placed final {
+    static constexpr bool kInSummary = false;
+};
 
 // What a client does with a Placed entity its Peer stops seeing (the two defaults of P2). Detach: the replicated
 // components are taken off, the entity and its own components stay (replicon's WhileVisible, its scope the replicated
@@ -571,8 +906,9 @@ inline void HashValue(Kernel::Hasher& h, const WhenHidden& v) { HashValue(h, sta
 
 // At a client: this Placed entity receives nothing from the server now (not attached yet, or hidden). Put and taken
 // off by the net Module; a local component, not decision data, not rolled back.
-struct NotReceiving final {};
-inline void HashValue(Kernel::Hasher&, const NotReceiving&) {}
+struct NotReceiving final {
+    static constexpr bool kInSummary = false;
+};
 
 // How much an entity's values matter when a tick's values do not fit the Peer's budget (step 5; author's, on the
 // entity at the server; without it 1). Each tick an entity's changed values wait, its accumulated priority grows by
@@ -674,6 +1010,9 @@ inline Kernel::SystemOptions MountedAt(std::string name, const std::string_view 
     return options;
 }
 
+// Server: one World message written (its outbox entry made): counted for the connections it is for (2.6) and queued.
+void CollectServerMessage(const NetWorldLink& link, OutgoingServerMessage out, NetOutbox& outbox);
+
 // Server, Main/PostUpdate: reads the World's M with its own cursor and queues each for ReplicateOut.
 template <class M>
 SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link,
@@ -685,7 +1024,71 @@ SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<
         if (entry->recipient) out.recipient = entry->recipient(*message);
         NetWriter writer(out.bytes);
         entry->codec.encode(writer, *message);
-        outbox->messages.push_back(std::move(out));
+        CollectServerMessage(*link, std::move(out), *outbox);
+    }
+    return {};
+}
+
+// Server: sends one connection-scoped message (its wire id, its bytes) to the connections it is for, at once (2.3);
+// from a World not in its place, counted and not sent (2.1a).
+void SendConnectionMessage(const NetWorldLink& link, const ConnectionMessageEntryBase& entry, std::uint16_t wire,
+                           std::optional<Kernel::EntityId> recipient, const std::vector<std::byte>& bytes);
+
+// The Product's entry for the connection-scoped message M and its wire id (its place in the Product's table).
+template <class M>
+struct FoundConnectionMessage {
+    const ConnectionMessageEntry<M>* entry = nullptr;
+    std::uint16_t wire = 0;
+};
+template <class M>
+FoundConnectionMessage<M> FindConnectionMessage(const NetService* service) {
+    if (service == nullptr) return {};
+    const auto& table = service->ConnectionMessages();
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        if (table[i]->key == Kernel::KeyOf<M>()) {
+            return {static_cast<const ConnectionMessageEntry<M>*>(table[i].get()), static_cast<std::uint16_t>(i)};
+        }
+    }
+    return {};
+}
+
+// Server, Main/PostUpdate: sends each connection-scoped M written this frame (revision 2, 2.3).
+template <class M>
+SystemResult SendConnectionMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link) {
+    const FoundConnectionMessage<M> found = FindConnectionMessage<M>(link->service);
+    for (const M* message : reader.Read()) {
+        if (found.entry == nullptr) continue;
+        std::vector<std::byte> bytes;
+        NetWriter writer(bytes);
+        found.entry->codec.encode(writer, *message);
+        SendConnectionMessage(*link, *found.entry, found.wire, found.entry->recipient ? found.entry->recipient(*message) : std::nullopt, bytes);
+    }
+    return {};
+}
+
+// Client, Main/PreUpdate: hands out the connection-scoped M that arrived this frame as FromServerWorld<M>, bound to a
+// server World or not (revision 2, 2.3); once each.
+template <class M>
+SystemResult DeliverConnectionMessages(Kernel::MessageWriter<FromServerWorld<M>> writer, Kernel::Res<NetWorldLink> link,
+                                       Kernel::ResMut<NetReplicaState> state) {
+    const FoundConnectionMessage<M> found = FindConnectionMessage<M>(link->service);
+    const ConnectionMessageEntry<M>* entry = found.entry;
+    if (entry == nullptr) return {};
+    auto& arrived = state->connectionMessages;
+    for (auto it = arrived.begin(); it != arrived.end();) {
+        if (it->wire != found.wire) {
+            ++it;
+            continue;
+        }
+        M message{};
+        NetReader reader(it->bytes);
+        if (entry->codec.decode(reader, message) && reader.Remaining() == 0) {
+            writer.Send(FromServerWorld<M>{it->generation, std::move(message)});
+            ++state->serverMessagesDelivered;
+        } else {
+            ++state->drops[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+        }
+        it = arrived.erase(it);
     }
     return {};
 }
@@ -714,13 +1117,91 @@ SystemResult DeliverServerMessages(Kernel::MessageWriter<M> writer, Kernel::Res<
     return {};
 }
 
+// Client: hands one client message's bytes to the connection on its channel (under the server World's generation and
+// this client World's epoch, as the inputs go), counting what happened.
+void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, std::uint16_t wire, std::span<const std::byte> bytes);
+
+// Client, Main/PostUpdate: reads the World's M with its own cursor and sends each to the server.
+template <class M>
+SystemResult CollectClientMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link,
+                                   Kernel::ResMut<NetReplicaState> state) {
+    const MessageEntry<M>* entry = link->registry->template ClientMessage<M>();
+    std::vector<std::byte> bytes;
+    for (const M* message : reader.Read()) {
+        bytes.clear();
+        NetWriter writer(bytes);
+        entry->codec.encode(writer, *message);
+        SendClientMessage(*link, state.Get(), entry->wire, bytes);
+    }
+    return {};
+}
+
+// Server, Main/PreUpdate: writes the M the clients sent (read by ReceiveClientMessages this frame) into the World's
+// Message<FromPeer<M>>; a payload M's codec cannot read is noted for its Peer's Malformed count.
+template <class M>
+SystemResult DeliverClientMessages(Kernel::MessageWriter<FromPeer<M>> writer, Kernel::Res<NetWorldLink> link,
+                                   Kernel::ResMut<NetInbox> inbox) {
+    const MessageEntry<M>* entry = link->registry->template ClientMessage<M>();
+    const auto& buckets = inbox.Read().byWire;
+    if (entry->wire >= buckets.size() || buckets[entry->wire].empty()) return {};
+    std::vector<IncomingClientMessage> taken;
+    taken.swap(inbox->byWire[entry->wire]);
+    for (IncomingClientMessage& message : taken) {
+        FromPeer<M> received{message.peer, message.userId, M{}};
+        NetReader reader(message.bytes);
+        if (entry->codec.decode(reader, received.message) && reader.Remaining() == 0) {
+            writer.Send(std::move(received));
+            ++inbox->delivered;
+        } else {
+            ++inbox->undecoded[message.peer];
+        }
+    }
+    return {};
+}
+
+// Server, Main/First after ReceiveNet: reads the clients' messages (the product's channels) into NetInbox.
+SystemResult ReceiveClientMessages(ReplicaWorld world);
+
 // Marks a System authority.OneEndOnly in a World with an authority strategy; nothing in one without (K1).
 void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, const std::string& reason);
 
 bool IsServer(Kernel::Res<NetWorldRole> role);
 bool IsClient(Kernel::Res<NetWorldRole> role);
+// Whether a value part's entries can be read whole: every length, wire id and Diffable form (net-sync-diff declaration
+// 4.7). The client applies and confirms only a part that can.
+bool ReadableValuePart(const NetRegistry& registry, std::span<const std::byte> entries);
+
+inline constexpr std::string_view kApplyInputPrefix = "ApplyInput:";
+inline constexpr std::string_view kPeerInputPrefix = "PeerInput:";
+
+// Prefix followed by T::kName, joined at compile time: an explicit name made from explicit names.
+template <const std::string_view& Prefix, class T>
+struct PrefixedName final {
+private:
+    static constexpr std::string_view kTail{T::kName};
+    static constexpr auto kChars = [] {
+        std::array<char, Prefix.size() + kTail.size()> chars{};
+        std::copy(Prefix.begin(), Prefix.end(), chars.begin());
+        std::copy(kTail.begin(), kTail.end(), chars.begin() + static_cast<std::ptrdiff_t>(Prefix.size()));
+        return chars;
+    }();
+
+public:
+    static constexpr std::string_view kName{kChars.data(), kChars.size()};
+};
 
 } // namespace Detail
+
+// An input type (NetEntry::Input<T>) names itself: T::kName is the input's name on the wire and in the fingerprints.
+template <class T>
+concept NamedInput = requires {
+    { T::kName } -> std::convertible_to<std::string_view>;
+};
+
+// The entry System of input T (NetEntry::Input<T>) as an order target: the System that writes the client's own
+// PeerInput<T> orders itself `before` it.
+template <NamedInput T>
+using ApplyInputSystem = Detail::PrefixedName<Detail::kApplyInputPrefix, T>;
 
 // D-13: the run conditions of logic that runs at one end. Register the same System at both ends with the condition,
 // so the consistency fingerprints stay the same; it does not run at the other end. Only in a World with a net role.
@@ -758,14 +1239,115 @@ public:
     explicit NetEntry(Orchestration::WorldSetup& setup);
 
     // A component the server replicates (T is registered by the author). The codec writes each field; there is no
-    // byte copy. A type without a default codec (not a number or an enum) and no codec given is a GYO_ASSERT.
+    // byte copy. A type without a default codec (not a number, an enum or an aggregate the net Module makes a codec
+    // for, FieldEncodable) and no codec given is a GYO_ASSERT.
     // The server's value bytes per tick and Peer (step 5; 0: no limit, the default). Over it, the values that do not
     // fit wait for a later tick by accumulated priority (NetPriority); a simulating client is told which (NotSent).
     void ValueBytesPerTick(std::uint32_t bytes) { table_->valueBytesPerTick = bytes; }
+    // The server's bytes per tick and Peer of the entities it starts sending (I4-net N2; 0: no limit, the default):
+    // the spawn operations of a structure update, each entity's whole. Over it, the new entities that do not fit wait
+    // for a later tick by accumulated priority (NetPriority), each with the new entities its relationships point at;
+    // they are not seen at that Peer until then. Attach, replace, change and removal are not counted.
+    void SpawnBytesPerTick(std::uint32_t bytes) { table_->spawnBytesPerTick = bytes; }
     // A relationship's source (Kernel::kRelationshipSource<T>) is replicated as any component; its target side is
     // not (the client's kernel keeps it from the sources). See the options for its visibility.
     template <class T>
     void Replicate(std::string name, Codec<T> codec = DefaultCodec<T>(), ReplicateOptions options = {}) {
+        table_->registry.components.push_back(MakeComponentEntry<T>(std::move(name), std::move(codec), options));
+    }
+
+    // A Diffable component (net-sync-diff declaration 4.1): replicated as Replicate<T> does, except that a Peer with
+    // a recent value is sent the operations recorded since (Net::ApplyDiff) instead of the whole value. Registers
+    // DiffHistory<T> in this World (the author's System that records declares it). Not a relationship's source.
+    // T and T::Diff go by the codecs made from their fields (FieldCodec; net-sync-diff-eb declaration 3.1): no codec
+    // is taken.
+    template <Diffable T>
+    void ReplicateDiff(std::string name, ReplicateOptions options = {}) {
+        static_assert(!Kernel::kRelationshipSource<T>, "NetEntry::ReplicateDiff<T>: a relationship's source goes whole with the structure");
+        const Codec<T> codec = FieldCodec<T>();
+        const Codec<typename T::Diff> diffCodec = FieldCodec<typename T::Diff>();
+        RegisterDiffHistory<T>(setup_->Registrar(), name);
+        auto entry = MakeComponentEntry<T>(std::move(name), codec, options);
+        ComponentEntry::Diff diff;
+        diff.hashText = "gen=" + FieldHashText<T>() + ":diff=" + FieldSignature<typename T::Diff>();
+        diff.check = [](ReplicaWorld& world) {
+            std::vector<Kernel::EntityId> ids;
+            world.template ReadColumn<T>([&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T&) { ids.push_back(id); });
+            for (const Kernel::EntityId id : ids) {
+                // An earlier id's Insert below runs hooks and observers, which may take T off a later id.
+                const auto lastWrite = world.template LastWrite<T>(id);
+                if (!lastWrite) continue;
+                const std::uint64_t written = *lastWrite;
+                const auto seen = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.lastWrite; });
+                if (seen && seen->has_value()) {
+                    if (**seen == written) continue;
+                    // Written without ApplyDiff (or T taken off and put back) since the history last saw it (DI-6).
+                    (void)world.template Modify<DiffHistory<T>>(id, [written](DiffHistory<T>& history) {
+                        history.Reset(1);
+                        history.lastWrite = written;
+                    });
+                    continue;
+                }
+                // No Peer was sent T before this: the history starts here.
+                DiffHistory<T> history;
+                history.lastWrite = written;
+                (void)world.Insert(id, std::move(history));
+            }
+        };
+        diff.state = [](ReplicaWorld& world, Kernel::EntityId id) -> std::optional<ComponentEntry::Diff::State> {
+            auto read = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) {
+                return ComponentEntry::Diff::State{history.index, history.base, history.Held()};
+            });
+            if (!read || !read->has_value()) return std::nullopt;
+            return **read;
+        };
+        diff.encodeNewest = [encode = diffCodec.encode](ReplicaWorld& world, Kernel::EntityId id, std::uint32_t count, NetWriter& writer) {
+            (void)world.template Read<DiffHistory<T>>(id, [&](const DiffHistory<T>& history) {
+                GYO_ASSERT(count <= history.Held());
+                for (std::uint32_t n = history.Held() - count; n < history.Held(); ++n) encode(writer, history.At(n));
+            });
+        };
+        diff.decode = [decode = codec.decode](std::span<const std::byte> whole, std::any& value) {
+            T decoded{};
+            NetReader reader(whole);
+            if (!decode(reader, decoded) || reader.Remaining() != 0) return false;
+            value = std::move(decoded);
+            return true;
+        };
+        diff.applyOperations = [decodeDiff = diffCodec.decode](std::any& value, NetReader& operations, std::uint16_t count,
+                                                               std::uint32_t skip) {
+            T* typed = std::any_cast<T>(&value);
+            GYO_ASSERT(typed != nullptr && "NetEntry::ReplicateDiff<T>: the client's value is a T");
+            for (std::uint32_t n = 0; n < count; ++n) {
+                typename T::Diff one{};
+                if (!decodeDiff(operations, one)) return false;
+                if (n >= skip && !T::ApplyDiff(*typed, one)) return false;
+            }
+            return true;
+        };
+        diff.encode = [encode = codec.encode](const std::any& value, std::vector<std::byte>& out) {
+            const T* typed = std::any_cast<T>(&value);
+            GYO_ASSERT(typed != nullptr && "NetEntry::ReplicateDiff<T>: the client's value is a T");
+            out.clear();
+            NetWriter writer(out);
+            encode(writer, *typed);
+        };
+        entry->diff = std::move(diff);
+        entry->encode = [encode = codec.encode](ReplicaWorld& world, Kernel::EntityId id, NetWriter& writer) {
+            const auto index = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.index; });
+            auto read = world.template Read<T>(id, [&](const T& value) {
+                writer.Value(static_cast<std::uint8_t>(DiffForm::Whole));
+                writer.Value(index && index->has_value() ? **index : std::uint32_t{0});
+                encode(writer, value);
+            });
+            return read.has_value() && *read;
+        };
+        table_->registry.components.push_back(std::move(entry));
+    }
+
+private:
+    template <class T>
+    std::shared_ptr<ComponentEntry> MakeComponentEntry(std::string name, Codec<T> codec, ReplicateOptions options) {
         static_assert(!Kernel::kRelationshipTarget<T>,
                       "GYO_NET_REJECT_REPLICATE_RELATIONSHIP_TARGET: replicate the relationship's source; its target side "
                       "is kept by the kernel at each end (net-relationship declaration 6.2)");
@@ -875,14 +1457,16 @@ public:
             (void)world.template Modify<Rollback::RollbackInbox>(
                 [&](Rollback::RollbackInbox& inbox) { inbox.template Removed<T>(id, tick); });
         };
-        table_->registry.components.push_back(std::move(entry));
+        return entry;
     }
+
+public:
 
     // A Resource R the server replicates as a value V (net-module declaration Q8 (b)); R is registered as a Resource by
     // the author at both ends. Every tick the server sends V when R was written since that Peer last confirmed it
     // (its changed stamp), in the first value part, under the same confirmation as the components. The client
     // writes it with apply once the structure the part needs is applied (K1, K2; K3 is NT-E5 until step 4).
-    //   codec  how V goes on the wire (DefaultCodec<V> for a number or an enum);
+    //   codec  how V goes on the wire (DefaultCodec<V> for a number, an enum or a FieldEncodable aggregate);
     //   read   server: the value of R to send, nullopt for none; empty when V is R (R itself);
     //   apply  client: writes the value; empty when V is R: SetResource<R>, not written when the codec gives the
     //          same bytes as the value there (CCR-8). An apply of the author's own compares first as well (CCR-8).
@@ -971,8 +1555,13 @@ public:
     // A World message M the server sends to every Peer (or to the one recipient names), after the structure update
     // of its tick; the client writes it into its Message<M> once that structure is applied. Not counted for the
     // confirmation point (D-7). M is registered as a Message by the author at both ends.
+    // It goes on the product channel named channel (NetProductOptions::channels; NT-E7 when there is none, or it does
+    // not carry messages from the server). Messages on one channel keep their order among themselves (a
+    // connection-scoped one, AddConnectionMessage, goes at once and may pass them); messages on different channels do
+    // not wait for each other, and none waits
+    // for the structure on another channel than to be handed out after it.
     template <class M>
-    void ServerMessage(std::string name, Codec<M> codec,
+    void ServerMessage(std::string name, std::string channel, Codec<M> codec,
                        std::function<std::optional<Kernel::EntityId>(const M&)> recipient = {}) {
         GYO_ASSERT(codec.encode && codec.decode && "NetEntry::ServerMessage<M>: give M's codec (encode and decode)");
         auto entry = std::make_shared<MessageEntry<M>>();
@@ -980,6 +1569,8 @@ public:
         entry->version = codec.version;
         entry->wire = static_cast<std::uint16_t>(table_->registry.messages.size());
         entry->key = Kernel::KeyOf<M>();
+        entry->channelIndex = ChannelIndexOf(channel);
+        entry->channel = std::move(channel);
         entry->codec = std::move(codec);
         entry->recipient = std::move(recipient);
         table_->registry.messages.push_back(entry);
@@ -994,13 +1585,45 @@ public:
         }
     }
 
-    // An input (D-11): T is a component on the player's entity at both ends, written by the entry System
-    // ApplyInput:<name> in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
+    // A World message M a client sends to the server (save-loadout declaration 5.2): the client's product writes M
+    // into its Message<M>; the client sends each one on the product channel named channel (NT-E7 when there is none,
+    // or it does not carry messages from the client) while it is connected (written with no connection, or refused by
+    // it: counted, not sent again); the server writes FromPeer<M> (the message, its
+    // Peer and that Peer's userId) into its Message<FromPeer<M>>. Not an input: it is bound to no tick, not predicted,
+    // not rolled back. M is registered as a Message by the author at both ends; FromPeer<M> is registered here at both
+    // ends (the same registrations at each end).
+    template <class M>
+    void ClientMessage(std::string name, std::string channel, Codec<M> codec) {
+        GYO_ASSERT(codec.encode && codec.decode && "NetEntry::ClientMessage<M>: give M's codec (encode and decode)");
+        auto entry = std::make_shared<MessageEntry<M>>();
+        entry->name = name;
+        entry->version = codec.version;
+        entry->wire = static_cast<std::uint16_t>(table_->registry.clientMessages.size());
+        entry->key = Kernel::KeyOf<M>();
+        entry->channelIndex = ChannelIndexOf(channel);
+        entry->channel = std::move(channel);
+        entry->codec = std::move(codec);
+        table_->registry.clientMessages.push_back(entry);
+        setup_->Registrar().Message<FromPeer<M>>({.name = "FromPeer:" + name});
+        if (table_->role == NetRole::Server) {
+            setup_->Registrar().AddSystem<&Detail::DeliverClientMessages<M>>(
+                Detail::MountedAt("DeliverClientMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
+            Detail::MarkOneEnd(*setup_, "DeliverClientMessages:" + name, "the net Module writes the clients' messages at the server");
+        } else if (table_->role == NetRole::Client) {
+            setup_->Registrar().AddSystem<&Detail::CollectClientMessages<M>>(
+                Detail::MountedAt("CollectClientMessages:" + name, Orchestration::DefaultSchedules::postUpdate));
+            Detail::MarkOneEnd(*setup_, "CollectClientMessages:" + name, "the net Module sends the client's messages");
+        }
+    }
+
+    // An input (D-11): T is a component on the player's entity at both ends, named by T::kName, written by the entry
+    // System ApplyInputSystem<T> (ApplyInput:<T::kName>) in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
     // product puts its inputs into its own Peer's PeerInput<T> (LocalInput<T>); the client sends one message a tick
     // with the last `redundancy` slots, Unreliable; the server keeps each (Peer, tick) once. T is registered by the
     // author (with authority.Component<T>(name, {.input = true}) for a decision input).
-    template <class T>
-    void Input(std::string name, InputOptions<T> options = {}) {
+    template <NamedInput T>
+    void Input(InputOptions<T> options = {}) {
+        const std::string name(T::kName);
         GYO_ASSERT(options.codec.encode && options.codec.decode && "NetEntry::Input<T>: give T's codec (encode and decode)");
         auto shared = std::make_shared<InputOptions<T>>(std::move(options));
         auto entry = std::make_shared<InputEntry>();
@@ -1102,9 +1725,9 @@ public:
         };
         table_->registry.inputs.push_back(std::move(entry));
         if (!table_->role) return;
-        setup_->Registrar().Component<PeerInput<T>>({.name = "PeerInput:" + name});
+        setup_->Registrar().Component<PeerInput<T>>({.name = std::string(Detail::kPeerInputPrefix) + name});
         Kernel::SystemOptions apply;
-        apply.name = "ApplyInput:" + name;
+        apply.name = std::string(ApplyInputSystem<T>::kName);
         Kernel::Mount mount;
         mount.schedule = fixedSchedule_;
         mount.stage = std::string(Orchestration::DefaultSchedules::first);
@@ -1119,6 +1742,12 @@ public:
     }
 
 private:
+    // The transport index of the product channel named channel, or nullopt (no NetService, no such channel).
+    [[nodiscard]] std::optional<std::size_t> ChannelIndexOf(const std::string& channel) const {
+        const NetService* service = setup_->ProductBuffer().Find<NetService>();
+        return service != nullptr ? service->ChannelIndex(channel) : std::nullopt;
+    }
+
     Orchestration::WorldSetup* setup_;
     NetRegistrations* table_;
     std::string fixedSchedule_ = std::string(Orchestration::DefaultSchedules::fixed);
@@ -1146,7 +1775,16 @@ template <class T>
 //   |error| > 10: JumpFixedSteps(round(error)) (also the first sync after connecting);
 //   |error| > 1 three times in a row with one sign: speed 1.05 (behind) or 1 / 1.05 (ahead);
 //   |error| <= 1: speed 1.
+// Nothing is estimated before the connection has handshakeSamples RTT samples (lightyear's handshake_pings,
+// sync.rs:85). A frame whose time no fixed step took (WorldTime::FixedStepSkipped: the World generating, or its own
+// fixed-step condition) leaves the sync (synced false, Tick not moved); the first frame that steps again jumps to
+// the target, as the first sync does. This is GYO's own: lightyear stops its clock while connected only when the
+// sync itself asks for it (PredictionWindowWait, sync.rs:375-401, keeping synced); a World held from outside, which
+// loses its lead, it does not handle. It reads FixedTime after the fixed-step stage (Main/Last follows
+// Main/FixedMainLoop in the default skeleton). A paused World's frame hands no time and counts as stepped.
 struct ClockSyncSettings final {
+    // The RTT samples the connection has before the first estimate.
+    std::uint8_t handshakeSamples = 3;
     double snapTicks = 10.0;
     double deadbandTicks = 1.0;
     std::uint8_t consecutive = 3;
@@ -1161,6 +1799,7 @@ struct ClockSyncSettings final {
     double highJitterMs = 10.0;
 };
 struct ClockSync final {
+    static constexpr bool kInSummary = false;
     ClockSyncSettings settings;
     bool synced = false;
     std::uint8_t consecutive = 0;
@@ -1171,7 +1810,8 @@ struct ClockSync final {
     // jitter in ticks. A product times what it shows of the Match with them: the newest state it can have is about
     // remoteTick - rttTicks / 2 (an interpolation timeline; lightyear's InterpolationTimeline follows
     // RemoteTimeline::current_estimate(), crates/replication/interpolation/src/timeline.rs:189-215, and does not take
-    // the RTT off). Valid while synced; the last values stay after a disconnect.
+    // the RTT off). Updated once the handshake is done, also while the World does not step; synced says whether Tick
+    // follows them. The last values stay after a disconnect.
     double remoteTick = 0.0;
     double rttTicks = 0.0;
     double jitterTicks = 0.0;
@@ -1185,7 +1825,6 @@ struct ClockSync final {
     std::uint32_t lastStampTick = 0;
     NetTime lastStampAt{0};
 };
-inline void HashValue(Kernel::Hasher&, const ClockSync&) {}
 
 namespace Detail {
 // The Systems NetModule registers for replication and inputs.
@@ -1194,7 +1833,33 @@ SystemResult ReceiveInputs(ReplicaWorld world);
 SystemResult SendInputs(ReplicaWorld world);
 SystemResult ReplicateOut(ReplicaWorld world);
 SystemResult ApplyReplication(ReplicaWorld world);
-SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced);
+SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced,
+                           Kernel::MessageWriter<ServerWorldRefused> refused);
+// Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the
+// next frame.
+SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state);
+// Client, Main/Last after TakeJoin, before SendNet: a manual client World sends the resync for the server World it
+// asked for in this same frame, not a frame later in ApplyReplication (Unity sends once NetworkStreamInGame is added;
+// bevy_replicon's author Systems run before its send).
+SystemResult SendJoin(ReplicaWorld world);
+// Server: tells a connection of the server World that met it (its Peer was made; revision 2, 2.2). False: the
+// connection did not take it (queue full), to be told again.
+[[nodiscard]] bool TellServerWorld(Connection& connection, std::uint32_t generation);
 } // namespace Detail
+
+template <class M>
+void ConnectionMessageEntry<M>::Install(Orchestration::WorldSetup& setup, const NetRole role) const {
+    Kernel::Registrar& r = setup.Registrar();
+    r.Message<M>({.name = name});
+    r.Message<FromServerWorld<M>>({.name = "FromServerWorld:" + name});
+    if (role == NetRole::Server) {
+        r.AddSystem<&Detail::SendConnectionMessages<M>>(
+            Detail::MountedAt("SendConnectionMessages:" + name, Orchestration::DefaultSchedules::postUpdate));
+    } else {
+        r.AddSystem<&Detail::DeliverConnectionMessages<M>>(
+            Detail::MountedAt("DeliverConnectionMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
+        Detail::MarkOneEnd(setup, "DeliverConnectionMessages:" + name, "the net Module writes the server's messages at the client");
+    }
+}
 
 } // namespace GYO::Engine::Net

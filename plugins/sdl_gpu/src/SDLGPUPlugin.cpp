@@ -70,6 +70,7 @@ public:
         refusedMeshAsks_ += tally.refusedMeshAsks;
         skippedDraws_ += tally.skippedDraws;
         unmappedPasses_ += tally.unmappedPasses;
+        fewerSamples_ += tally.fewerSamples;
     }
     // The number of a newly prepared World.
     std::uint64_t NextWorld() noexcept { return ++preparedWorlds_; }
@@ -93,10 +94,14 @@ public:
     std::uint64_t refusedMeshAsks_ = 0;
     std::uint64_t skippedDraws_ = 0;
     std::uint64_t unmappedPasses_ = 0;
+    std::uint64_t fewerSamples_ = 0;
     std::uint64_t presentModeSets_ = 0;
     std::uint64_t refusedPresentModes_ = 0;
     std::string lastFailure_;
     std::string driver_;
+    std::string deviceName_;
+    bool validation_ = false;
+    WindowCompositing compositing_ = WindowCompositing::NotApplicable;
 
 private:
     std::unique_ptr<GPUDevice> device_;
@@ -110,14 +115,14 @@ namespace {
 
 using SystemResult = Engine::Base::Result<void, Kernel::KernelError>;
 
-// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Hashes nothing: it points at
+// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Not in the World summary: it points at
 // a service outside the World (as sdl_window's handle).
 struct SDLGPUHandle final {
+    static constexpr bool kInSummary = false;
     Service* service = nullptr;
     // Which World this is, for the texture and mesh tables (Service::Submit).
     std::uint64_t world = 0;
 };
-inline void HashValue(Kernel::Hasher&, const SDLGPUHandle&) {}
 
 // render_world's Submit stage: the frame's presentation, asks and passes to the window. Reads the render World, writes
 // only the frame's receipt (SDL-5).
@@ -148,7 +153,11 @@ std::uint64_t SDLGPUStatus::RefusedTextureAsks() const { return service_->refuse
 std::uint64_t SDLGPUStatus::RefusedMeshAsks() const { return service_->refusedMeshAsks_; }
 std::uint64_t SDLGPUStatus::SkippedDraws() const { return service_->skippedDraws_; }
 std::uint64_t SDLGPUStatus::UnmappedPasses() const { return service_->unmappedPasses_; }
+std::uint64_t SDLGPUStatus::FewerSamples() const { return service_->fewerSamples_; }
+bool SDLGPUStatus::Validation() const { return service_->validation_; }
 const std::string& SDLGPUStatus::DriverName() const { return service_->driver_; }
+const std::string& SDLGPUStatus::DeviceName() const { return service_->deviceName_; }
+WindowCompositing SDLGPUStatus::Compositing() const { return service_->compositing_; }
 SwapchainPresentMode SDLGPUStatus::ActivePresentMode() const { return service_->ActivePresentMode(); }
 std::uint64_t SDLGPUStatus::PresentModeSets() const { return service_->presentModeSets_; }
 std::uint64_t SDLGPUStatus::RefusedPresentModes() const { return service_->refusedPresentModes_; }
@@ -168,16 +177,23 @@ void SDLGPUPlugin::Configure(O::ProductSetup& setup) {
         service_ = std::make_unique<Service>(nullptr);
         return;
     }
-    auto device = GPUDevice::Create(windows->main);
+    const SDLGPUOptions* given = setup.Options<SDLGPUOptions>();
+    auto device = GPUDevice::Create(windows->main, GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt));
     if (!device) {
         setup.Report("SDL-E3", std::string("sdl_gpu could not make the GPU device (") + ToString(device.error().code) +
                                   "): " + device.error().message);
         service_ = std::make_unique<Service>(nullptr);
         return;
     }
+    const bool validation = (*device)->Validation();
     const std::string driver = (*device)->DriverName();
+    const std::string deviceName = (*device)->DeviceName();
+    const WindowCompositing compositing = (*device)->Compositing();
     service_ = std::make_unique<Service>(std::move(*device));
     service_->driver_ = driver;
+    service_->deviceName_ = deviceName;
+    service_->validation_ = validation;
+    service_->compositing_ = compositing;
     Service& service = *service_;
     setup.Buffer().Create<SDLGPUStatus>(service);
     // After every World (O-15), before sdl_window's OnDestroy (registered earlier, so run later): the device lets the
@@ -190,7 +206,7 @@ void SDLGPUPlugin::Build(O::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<SDLGPUHandle>({.name = "SDLGPUHandle", .threadBound = true});
     Kernel::SystemOptions submit;
-    submit.name = "GPUSubmit";
+    submit.name = std::string(GPUSubmitSystem::kName);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = std::string(RW::kSubmitStage);

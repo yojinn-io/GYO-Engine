@@ -1,6 +1,7 @@
 {
   "version": 1,
   "expeditions": [
+    "safehouse_team.json",
     "pvp_training_v1.json",
     "pvp_corners_v1.json",
     "biome_trial.json",

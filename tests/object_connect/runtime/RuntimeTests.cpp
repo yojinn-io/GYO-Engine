@@ -58,6 +58,7 @@ using OC::GameScreen;
 
 // What the next frame's writer sends, as sdl_window would from the OS's events.
 struct Pending {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -71,6 +72,7 @@ struct Pending {
 // What the game asked of the window, kept across frames; the last frame's picture as render_world held it at its
 // Submit stage (where sdl_gpu would draw it), before Cleanup empties it.
 struct Asked {
+    static constexpr bool kInSummary = false;
     std::vector<W::WarpCursor> warps;
     GYO::Engine::Render::RenderCommands picture;
     std::size_t texturesMade = 0;
@@ -110,9 +112,6 @@ K::SystemResult ReadRequests(K::MessageReader<W::WarpCursor> warps, K::ResMut<As
     return {};
 }
 
-void HashValue(K::Hasher&, const Pending&) {}
-void HashValue(K::Hasher&, const Asked&) {}
-
 class Game {
 public:
     // withMixer: a mixer in the Product's buffer where sdl_audio puts its own (no device: the test renders it).
@@ -136,7 +135,7 @@ public:
             K::Mount writeMount;
             writeMount.schedule = std::string(O::DefaultSchedules::frame);
             writeMount.stage = std::string(O::DefaultSchedules::preUpdate);
-            writeMount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            writeMount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(writeMount));
             r.AddSystem<&WriteEvents>(std::move(write));
             K::SystemOptions read;
@@ -317,6 +316,10 @@ TEST_CASE("runtime: the content loads while the World generates") {
     Game game;
     game.LoadContent();
     K::World& w = game.World();
+    // Every order the game's World writes finds its target (Kernel FrozenRegistry::UnresolvedOrders).
+    for (const K::UnresolvedOrder& order : w.Types().UnresolvedOrders()) {
+        FAIL_CHECK("[oc-orders-resolved] " << order.schedule << ": " << order.subject << " -> " << order.target);
+    }
     const OW::Catalog* catalog = w.Resource<OW::Catalog>();
     REQUIRE(catalog != nullptr);
     CHECK(catalog->puzzles.GetPuzzles().size() == 20);
@@ -676,24 +679,81 @@ TEST_CASE("runtime: the music restarted while it comes back from a duck keeps co
     CHECK(after.gainsSubmitted == before.gainsSubmitted + 2);
 }
 
-TEST_CASE("runtime: a sound file that does not load leaves that sound silent and the game playing") {
-    namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "object_connect_runtime_missing_intro";
-    fs::remove_all(root);
-    fs::copy(OBJECT_CONNECT_CONTENT_ROOT, root, fs::copy_options::recursive);
-    fs::remove(root / "audio" / "bgm_start.wav");
-    {
-        Game game(root.string());
-        game.LoadContent();
-        game.OpenWindow();
-        const AU::MixerStats stats = game.Sound();
-        CHECK(stats.submitted == 1); // the loop alone
-        CHECK_FALSE(game.SoundState().intro.Valid());
-        CHECK(game.SoundState().loop.Valid());
-        game.Press(I::KeyCode::Enter);
-        CHECK(game.Screen() == GameScreen::LevelSelect);
+// A copy of the content with some files taken out (the game's own data: small).
+struct ContentWithout final {
+    std::filesystem::path root;
+    ContentWithout(const std::string& name, const std::vector<std::string>& removed) {
+        namespace fs = std::filesystem;
+        root = fs::temp_directory_path() / name;
+        fs::remove_all(root);
+        fs::copy(OBJECT_CONNECT_CONTENT_ROOT, root, fs::copy_options::recursive);
+        for (const std::string& file : removed) REQUIRE(fs::remove(root / file));
     }
-    fs::remove_all(root);
+    ContentWithout(const ContentWithout&) = delete;
+    ContentWithout& operator=(const ContentWithout&) = delete;
+    ~ContentWithout() {
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+    }
+};
+
+TEST_CASE("runtime: a sound file that does not load leaves that sound silent and the game playing") {
+    const ContentWithout content("object_connect_runtime_missing_intro", {"audio/bgm_start.wav"});
+    Game game(content.root.string());
+    game.LoadContent();
+    game.OpenWindow();
+    const AU::MixerStats stats = game.Sound();
+    CHECK(stats.submitted == 1); // the loop alone
+    CHECK_FALSE(game.SoundState().intro.Valid());
+    CHECK(game.SoundState().loop.Valid());
+    game.Press(I::KeyCode::Enter);
+    CHECK(game.Screen() == GameScreen::LevelSelect);
+}
+
+TEST_CASE("runtime: a node picture that does not load is drawn by the game, and the game plays") {
+    // heart.png is nodes.csv's, kidney.png a map's (stage_02).
+    const ContentWithout content("object_connect_runtime_missing_pictures",
+                                 {"assets/textures/node/heart.png", "assets/textures/node/kidney.png"});
+    Game game(content.root.string());
+    game.LoadContent();
+    game.OpenWindow();
+    CHECK_MESSAGE(game.World().Resource<OR::GameContent>()->loaded, "[oc-picture-optional]");
+    game.MoveTo(400.0f, 290.0f);
+    // The other five pictures are textures; the two missing are not (the drawing makes its own).
+    CHECK_MESSAGE(game.World().Resource<OR::DrawResources>()->nodeTextures.size() == 5, "[oc-picture-optional]");
+    game.Press(I::KeyCode::Enter);
+    game.Press(I::KeyCode::Enter);
+    game.Frame();
+    CHECK_MESSAGE(game.Screen() == GameScreen::Playing, "[oc-picture-optional] the first level plays");
+}
+
+TEST_CASE("runtime: a map that does not load still ends the World, naming it") {
+    const ContentWithout content("object_connect_runtime_missing_map", {"data/maps/stage_02.csv"});
+    Game game(content.root.string());
+    std::optional<std::string> failure;
+    for (int frame = 0; frame < 2000 && !failure && game.Generating(); ++frame) {
+        auto ran = game.TryFrame();
+        if (!ran) failure = ran.error().message + "\n" + ran.error().detail;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_MESSAGE(failure.has_value(), "[oc-map-required]");
+    CHECK_MESSAGE(failure->find("stage_02") != std::string::npos, "[oc-map-required] " << *failure);
+}
+
+TEST_CASE("runtime: a cursor picture that does not load: the system's cursor shows for that icon, the game's for the others") {
+    // mouse_icon_02.png is the Interactive icon's.
+    const ContentWithout content("object_connect_runtime_missing_cursor", {"assets/textures/mouse/mouse_icon_02.png"});
+    Game game(content.root.string());
+    game.LoadContent();
+    game.OpenWindow();
+    game.MoveTo(400.0f, 290.0f); // over "ゲーム開始"
+    CHECK(game.Cursor().icon == OC::MouseCursorIcon::Interactive);
+    CHECK_FALSE_MESSAGE(game.Cursor().custom, "[oc-cursor-optional] no picture: not the game's cursor");
+    CHECK_MESSAGE(game.World().Resource<W::WindowRequest>()->cursorVisible, "[oc-cursor-optional] the system's cursor shows");
+    game.MoveTo(400.0f, 340.0f); // the gap between the entries
+    CHECK(game.Cursor().icon == OC::MouseCursorIcon::Normal);
+    CHECK_MESSAGE(game.Cursor().custom, "[oc-cursor-optional] the others: the game's cursor");
+    CHECK_FALSE(game.World().Resource<W::WindowRequest>()->cursorVisible);
 }
 
 TEST_CASE("runtime: the duck ramps from the gain the mixer has, at the original's rate") {

@@ -1,0 +1,18 @@
+#pragma once
+
+#include "object_fps_pvp/sim/DeathRules.hpp"
+
+#include <chrono>
+#include <string>
+
+namespace object_fps_pvp::present {
+
+// What the HUD says of a round: apart from the System that draws it, as a picture of a text does not tell its words.
+
+// The time left before the leg's limit: minutes and seconds, a part of a second counted as one ("残り 14:59").
+[[nodiscard]] std::string TimeLeftText(std::chrono::nanoseconds left);
+
+// What a dead player waits for, by the death rules.
+[[nodiscard]] std::string DeadText(const sim::DeathRules& rules);
+
+} // namespace object_fps_pvp::present

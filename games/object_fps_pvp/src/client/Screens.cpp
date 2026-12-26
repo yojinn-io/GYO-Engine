@@ -2,10 +2,12 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/ScreenFigures.hpp"
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/camera/Camera.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/window/Window.hpp"
@@ -15,17 +17,22 @@
 
 #include "client/Pages.hpp"
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
+
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <variant>
 
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
+namespace N = GYO::Engine::Net;
 namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
+namespace PO = GYO::Engine::PerformanceOverlay;
 namespace T = GYO::Engine::Transform;
 namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
@@ -40,12 +47,19 @@ K::SystemResult CountFrames(K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequ
     return {};
 }
 
+// The settings in force show or hide the engine's performance overlay (written only when they differ).
+K::SystemResult FollowPerformanceOverlay(K::Res<ClientSettings> settings, K::ResMut<PO::PerformanceOverlayConfig> config) {
+    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;
+    return {};
+}
+
 // Whether the screen's document is shown; when it is not, why (its asset failed, or world_ui wrote the root's failure:
 // a document that does not validate, a missing binding, a font it could not add). Noted once for the program to log.
 K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::Res<WA::AssetView> view,
                               K::ResMut<FrameNotes> notes) {
     roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
-        if (state.runtime && !state.failure && !notes.Read().shown) notes->shown = true;
+        // (a backdrop alone is not the screen shown)
+        if (state.shown && !state.failure && root.acceptsInput && !notes.Read().shown) notes->shown = true;
         if (!notes.Read().failure.empty()) return;
         if (state.failure) {
             notes->failure = "the document of canvas '" + root.canvas + "': " + state.failure->message;
@@ -63,9 +77,9 @@ K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootSt
 // The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
 // scale were 1). Carried from screen to screen: the window is one.
 struct WindowFit final {
+    static constexpr bool kInSummary = false;
     float scale = 1.0F;
 };
-void HashValue(K::Hasher&, const WindowFit&) {}
 
 // The settings' resolution is in physical pixels: once the window says its scale factor (and whenever it changes: a
 // screen of another scale), it is asked for the logical size that shows them.
@@ -82,21 +96,22 @@ K::SystemResult FitWindow(K::Res<W::WindowState> window, K::Res<ClientSettings> 
 // is left.
 
 constexpr std::string_view kMenuInvitation = "モードを選んでください";
-constexpr K::EntityId kSettingsRoot = 3'000'032;
+// Where the player's character stands beside the menu.
+constexpr FigurePlace kMenuFigure{350.0F, 385.0F, 690.0F};
 
-// The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
+// The pages' documents (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
-    A::Handle<Ui::UiAsset> document;
+    static constexpr bool kInSummary = false;
+    A::Handle<Ui::UiAsset> title;     // the menu page's (pvp_title.json)
+    A::Handle<Ui::UiAsset> settings;  // the settings page's (pvp_menu.json)
     std::string status;
 };
-void HashValue(K::Hasher&, const MenuDocument&) {}
 
-// The settings page's own state: what the player is choosing (applied with 適用), and the file.
+// The settings page's own state: what the player is choosing (applied with 適用).
 struct SettingsEdit final {
+    static constexpr bool kInSummary = false;
     ClientSettings edited;
-    std::string path;
 };
-void HashValue(K::Hasher&, const SettingsEdit&) {}
 
 void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     const bool borderless = settings.window == W::WindowMode::BorderlessFullscreen;
@@ -104,35 +119,20 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("resolution", "解像度: " + ResolutionText(settings.resolution) + (borderless ? "（ウィンドウ時）" : ""));
     bindings.Set("window_mode", std::string(borderless ? "画面: 全画面（枠なし）" : "画面: ウィンドウ"));
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
-}
-
-Ui::UiRoot PageRoot(const MenuDocument& menu, std::string canvas) {
-    Ui::UiRoot root;
-    root.document = menu.document;
-    root.canvas = std::move(canvas);
-    root.camera = kScreenCamera;
-    return root;
-}
-
-using PageRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
-
-void TakeRoot(PageRoots& roots, const K::EntityId id) {
-    roots.Remove<Ui::UiRoot>(id);
-    roots.Remove<Ui::UiRootState>(id);
-    roots.Remove<Ui::UiBindings>(id);
+    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
+    bindings.Set("mouse_sensitivity", settings.mouseSensitivity);
+    bindings.Set("developer_mode", std::string(settings.developerMode ? "開発者モード: オン（押すとオフ）" : "開発者モード: オフ（押すとオン）"));
 }
 
 // MenuPage.Enter.Main / Exit.Main.
 K::SystemResult EnterMenuMain(K::Res<MenuDocument> menu, PageRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("status", menu->status.empty() ? std::string(kMenuInvitation) : menu->status);
-    roots.Insert(kScreenRoot, PageRoot(*menu, "menu"));
-    roots.Insert(kScreenRoot, Ui::UiRootState{});
-    roots.Insert(kScreenRoot, std::move(bindings));
+    PutPageRoot(roots, kScreenRoot, menu->title, "menu", std::move(bindings));
     return {};
 }
 K::SystemResult ExitMenuMain(PageRoots roots) {
-    TakeRoot(roots, kScreenRoot);
+    TakePageRoot(roots, kScreenRoot);
     return {};
 }
 
@@ -145,13 +145,11 @@ K::SystemResult EnterSettings(K::Res<MenuDocument> menu, K::Res<ClientSettings> 
     Ui::UiBindings bindings;
     ShowSettings(edit.Read().edited, bindings);
     bindings.Set("settings_status", std::string("変更したら「適用」を押してください"));
-    roots.Insert(kSettingsRoot, PageRoot(*menu, "settings"));
-    roots.Insert(kSettingsRoot, Ui::UiRootState{});
-    roots.Insert(kSettingsRoot, std::move(bindings));
+    PutPageRoot(roots, kSettingsRoot, menu->settings, "settings", std::move(bindings));
     return {};
 }
 K::SystemResult ExitSettings(PageRoots roots) {
-    TakeRoot(roots, kSettingsRoot);
+    TakePageRoot(roots, kSettingsRoot);
     return {};
 }
 
@@ -168,11 +166,14 @@ K::SystemResult MenuActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<Sc
     return {};
 }
 
-// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync change what is chosen; pvp.apply puts it in force
-// (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode; VSync: the Render World's Presentation, CopyPresentation) and
-// saves it; pvp.settings_back goes back to the menu page.
+// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync / pvp.performance_overlay / pvp.mouse_sensitivity
+// (its slider's value) / pvp.developer_mode change what is chosen; pvp.apply puts it in force (the window: window's ResizeWindow, the
+// physical size at its scale, and SetWindowMode; VSync: the Render World's Presentation, CopyPresentation; the
+// performance overlay: FollowPerformanceOverlay; the sensitivity: ReadControls; the developer mode: the game screen's
+// console, DeveloperConsole.hpp) and saves it; pvp.settings_back goes
+// back to the menu page.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SettingsEdit> edit, K::ResMut<ClientSettings> settings,
-                                K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
+                                K::Res<SettingsFile> file, K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
                                 K::MessageWriter<W::SetWindowMode> mode, K::Res<WindowFit> fit, K::ResMut<MenuPageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         auto bindings = roots.GetMut<Ui::UiBindings>(action->root);
@@ -189,6 +190,12 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             edited.window = edited.window == W::WindowMode::Windowed ? W::WindowMode::BorderlessFullscreen : W::WindowMode::Windowed;
         } else if (id == "pvp.vsync") {
             edited.vsync = !edited.vsync;
+        } else if (id == "pvp.performance_overlay") {
+            edited.performanceOverlay = !edited.performanceOverlay;
+        } else if (id == "pvp.mouse_sensitivity") {
+            edited.mouseSensitivity = std::get<double>(action->payload);  // the document's action carries a number
+        } else if (id == "pvp.developer_mode") {
+            edited.developerMode = !edited.developerMode;
         } else if (id == "pvp.apply") {
             // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in
             // logical pixels at the window's scale factor.
@@ -196,12 +203,10 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             mode.Send(W::SetWindowMode{edited.window});
             *settings = edited;
             std::string status = "適用しました";
-            if (edit.Read().path.empty()) {
-                status += "（保存先がないため、保存していません）";
-            } else if (auto saved = SaveSettings(edit.Read().path, edited); !saved) {
+            if (auto saved = SaveSettingsFile(*file, edited); !saved) {
                 status += "。保存できません: " + Base::Describe(saved.error());
             } else {
-                status += "。保存しました";
+                status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
             }
             bindings->Set("settings_status", status);
         } else {
@@ -218,11 +223,11 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
 // faded), the next screen. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
 };
-void HashValue(K::Hasher&, const SplashState&) {}
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
 K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,
@@ -241,6 +246,7 @@ K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGen
     }
     state.content->game = std::move(loaded->game);
     state.content->presentation = std::move(loaded->presentation);
+    state.content->merchants = std::move(loaded->merchants);
     return {};
 }
 
@@ -266,8 +272,68 @@ K::SystemOptions OnPage(std::string name, std::string schedule) {
 bool SimPlays(const Screen screen) noexcept { return screen == Screen::MultiGame; }
 bool SoloPlays(const Screen screen) noexcept { return screen == Screen::SoloGame; }
 
-std::string SoloSavePath(const std::string& dataDirectory) {
-    return dataDirectory.empty() ? std::string() : dataDirectory + "/solo-save.json";
+std::string SavePath(const std::string& dataDirectory) {
+    return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
+}
+
+namespace {
+
+// What the Match's admission refusing an attempt says of the game (disconnect-keep-seat declaration 4.7's table, by the
+// refusal's code: match::DecodeAdmissionRefusal). The token's refusals are not the game's end: a Gateway that could not
+// ask for a new token gave the old one (stale, or not this user's or this Match's), and a later attempt asks again.
+// Left the match and full are: the seat is gone. A refusal without a code this build knows is judged the game's end
+// too, as every refusal but the token's: the token's are the only ones known to pass, and trying an unknown one again
+// would only keep the player waiting for the same end (the flow's give-up, EndAttempt, after hold_seconds).
+ResumeVerdict JudgeRefusal(const std::optional<match::AdmissionRefusal> refusal) noexcept {
+    if (!refusal) return ResumeVerdict::Ended;
+    switch (*refusal) {
+    case match::AdmissionRefusal::Length:
+    case match::AdmissionRefusal::Version:
+    case match::AdmissionRefusal::Signature:
+    case match::AdmissionRefusal::Match:
+    case match::AdmissionRefusal::User:
+    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;
+    case match::AdmissionRefusal::LeftMatch:
+    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;
+    }
+    return ResumeVerdict::Ended;
+}
+
+} // namespace
+
+ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::string_view detail) noexcept {
+    switch (reason) {
+    case N::DisconnectReason::Refused: return JudgeRefusal(match::DecodeAdmissionRefusal(detail));
+    case N::DisconnectReason::ProtocolMismatch:
+    case N::DisconnectReason::StepLengthMismatch:
+    case N::DisconnectReason::IdRangeOverlap:
+    case N::DisconnectReason::FingerprintMismatch:
+    case N::DisconnectReason::ClosedByRemote: return ResumeVerdict::Ended;
+    case N::DisconnectReason::Closed:
+    case N::DisconnectReason::Timeout:
+    case N::DisconnectReason::ChallengeFailed:
+    case N::DisconnectReason::HandshakeTimeout: return ResumeVerdict::Retry;
+    }
+    return ResumeVerdict::Retry;
+}
+
+ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
+    // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
+    // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
+    // said where it is read next.
+    if (from == Screen::Splash) {
+        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {
+            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->entry, .atStart = true}};
+        }
+    }
+    if (change.screen != Screen::MultiGame || change.entry) return change;
+    // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
+    // stage that takes the carried items.
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    change.entry = EntryCarried{request, {}, false};
+    return change;
 }
 
 bool ScreenChangeWanted(O::Product& product) {
@@ -282,7 +348,8 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     if (request == nullptr || !request->next) return {};
     const bool simBefore = SimPlays(director->Current().screen);
     const bool soloBefore = SoloPlays(director->Current().screen);
-    ScreenChange next = std::move(*request->next);
+    const auto* start = std::as_const(product.Buffer()).Find<ClientStart>();
+    ScreenChange next = EnterGame(std::move(*request->next), director->Current().screen, start != nullptr ? start->dataDirectory : std::string());
     request->next.reset();
     const bool simAfter = SimPlays(next.screen);
     const bool soloAfter = SoloPlays(next.screen);
@@ -298,7 +365,15 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
+Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file, const ClientSettings& settings) {
+    if (file.path.empty()) return false;
+    if (auto saved = SaveSettings(file.path, settings); !saved) return Base::Err(std::move(saved.error()));
+    return true;
+}
+
+std::string PerformanceOverlayLabel(const bool shown) { return shown ? "パフォーマンス表示: オン" : "パフォーマンス表示: オフ"; }
+
+K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -310,31 +385,51 @@ K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after
     return options;
 }
 
-void PlaceScreenCamera(K::World& world) {
+void PlaceScreenCamera(K::World& world, const K::EntityId id) {
     // The camera the document is laid out in (its target is the window: window_camera writes the size).
-    world.Insert(kScreenCamera, C::Camera{});
-    world.Insert(kScreenCamera, C::Camera2d{});
-    world.Insert(kScreenCamera, C::CameraTarget{});
-    world.Insert(kScreenCamera, C::Projection{C::OrthographicProjection::Default2d()});
-    world.Insert(kScreenCamera, C::ComputedCamera{});
-    world.Insert(kScreenCamera, C::CameraView{});
+    world.Insert(id, C::Camera{});
+    world.Insert(id, C::Camera2d{});
+    world.Insert(id, C::CameraTarget{});
+    world.Insert(id, C::Projection{C::OrthographicProjection::Default2d()});
+    world.Insert(id, C::ComputedCamera{});
+    world.Insert(id, C::CameraView{});
     const T::Transform at;
-    world.Insert(kScreenCamera, at);
-    world.Insert(kScreenCamera, T::GlobalTransform{T::ToMatrix(at)});
+    world.Insert(id, at);
+    world.Insert(id, T::GlobalTransform{T::ToMatrix(at)});
 }
 
-void PlaceScreenDocument(K::World& world, const std::string_view documentId, const std::string_view canvas, Ui::UiBindings bindings,
-                        Ui::UiTextFilter filter) {
+A::Handle<Ui::UiAsset> PlaceScreenDocument(K::World& world, const std::string_view documentId, const std::string_view canvas,
+                                           Ui::UiBindings bindings, Ui::UiTextFilter filter) {
     PlaceScreenCamera(world);
     // The document, asked for by its asset id; shown once it and its font are loaded.
+    A::Handle<Ui::UiAsset> document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId(std::string(documentId)));
     Ui::UiRoot root;
-    root.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId(std::string(documentId)));
+    root.document = document;
     root.canvas = std::string(canvas);
     root.camera = kScreenCamera;
     root.filter = std::move(filter);
     world.Insert(kScreenRoot, std::move(root));
     world.Insert(kScreenRoot, Ui::UiRootState{});
     world.Insert(kScreenRoot, std::move(bindings));
+    return document;
+}
+
+void PutPageRoot(PageRoots& roots, const K::EntityId id, A::Handle<Ui::UiAsset> document, std::string canvas, Ui::UiBindings bindings,
+                 const std::int32_t order) {
+    Ui::UiRoot root;
+    root.document = std::move(document);
+    root.canvas = std::move(canvas);
+    root.camera = kScreenCamera;
+    root.order = order;
+    roots.Insert(id, std::move(root));
+    roots.Insert(id, Ui::UiRootState{});
+    roots.Insert(id, std::move(bindings));
+}
+
+void TakePageRoot(PageRoots& roots, const K::EntityId id) {
+    roots.Remove<Ui::UiRoot>(id);
+    roots.Remove<Ui::UiRootState>(id);
+    roots.Remove<Ui::UiBindings>(id);
 }
 
 void BuildScreenCommon(O::WorldSetup& setup) {
@@ -350,6 +445,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     setup.CarryOver<GatewayClient>("object_fps_pvp.GatewayClient");
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
+    r.Resource<SettingsFile>({.name = "object_fps_pvp.SettingsFile"});
     // The start screen's frames under the boot logo (while it generates) are not the screens a --frames run checks.
     std::vector<K::ConditionRef> counted;
     if (screen == Screen::Splash) counted.push_back(O::AfterGenerating());
@@ -362,6 +458,14 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     last.stage = std::string(O::DefaultSchedules::last);
     watch.mounts.push_back(std::move(last));
     r.AddSystem<&WatchDocument>(std::move(watch));
+    // Before the overlay's Update: a switch applied in a frame shows from the next.
+    K::SystemOptions follow;
+    follow.name = "object_fps_pvp.FollowPerformanceOverlay";
+    K::Mount before;
+    before.schedule = std::string(O::DefaultSchedules::frame);
+    before.stage = std::string(O::DefaultSchedules::preUpdate);
+    follow.mounts.push_back(std::move(before));
+    r.AddSystem<&FollowPerformanceOverlay>(std::move(follow));
     // The first World's notes start from the product's budget; a replaced World's come carried (O-7: a prepare
     // function that puts a default does not overwrite a value already there).
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
@@ -372,6 +476,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
         if (w.Resource<FrameNotes>() == nullptr) w.SetResource(FrameNotes{start.frames, false, {}, {}, {}});
         if (w.Resource<ClientSettings>() == nullptr) w.SetResource(start.settings);
         if (w.Resource<WindowFit>() == nullptr) w.SetResource(WindowFit{});
+        w.SetResource(SettingsFile{start.settingsPath});
         PlaceGatewayClient(w, start, gatewayNeeded);
         return {};
     });
@@ -391,7 +496,7 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
     });
 }
 
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change) {
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player) {
     K::Registrar& r = setup.Registrar();
     r.Resource<MenuDocument>({.name = "object_fps_pvp.MenuDocument"});
     r.Resource<SettingsEdit>({.name = "object_fps_pvp.SettingsEdit"});
@@ -408,15 +513,18 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change) {
     r.AddSystem<&SettingsActions>(std::move(settings));
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
-    setup.Prepare([status = change.status, path = start->settingsPath](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        w.SetResource(SettingsEdit{*w.Resource<ClientSettings>(), path});
-        w.SetResource(MenuDocument{w.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.menu")), status});
+    setup.Prepare([status = change.status](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        w.SetResource(SettingsEdit{*w.Resource<ClientSettings>()});
+        auto* requests = w.ResourceMut<WA::AssetRequests>();
+        w.SetResource(MenuDocument{requests->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.title")),
+                                   requests->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.menu")), status});
         PlaceScreenCamera(w);
         // The pages' roots: the entities are there from the start (a page's enter puts the root's components on them).
         w.Insert(kScreenRoot, T::Transform{});
         w.Insert(kSettingsRoot, T::Transform{});
         return {};
     });
+    BuildScreenFigures(setup, player, {kMenuFigure});
 }
 
 } // namespace object_fps_pvp::client

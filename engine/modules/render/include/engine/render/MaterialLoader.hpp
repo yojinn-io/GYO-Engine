@@ -19,7 +19,7 @@
 //      "parameters": {"<name>": [<number>, ...] | <number>, ...},
 //      "textures": [{"image": "<an image asset's id>", "filter": "linear" | "nearest",
 //                    "format": "rgba8_unorm" | "rgba8_unorm_srgb"}, ...],
-//      "blend": "opaque" | "alpha", "depth_test": <bool>, "depth_write": <bool>, "cull": "none" | "back"}
+//      "blend": "opaque" | "alpha" | "add", "depth_test": <bool>, "depth_write": <bool>, "cull": "none" | "back"}
 //
 // "version" and "shader" are required; the rest default as Material3d's do (no parameters, no textures, opaque, depth
 // tested, depth written when opaque, no cull; a texture linear and Rgba8Unorm, as MaterialTexture's). The parameters are named (laid out by the game shader's reflection when

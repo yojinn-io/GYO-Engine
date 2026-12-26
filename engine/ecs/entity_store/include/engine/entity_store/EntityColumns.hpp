@@ -71,12 +71,22 @@ template <HasEntityKey T>
 // Inserts at the lower_bound position, never by appending, even when the key
 // is greater than every key present. Inserting a key already present is a
 // Programmer Error. Returns the inserted element.
+//
+// This overload makes the element in place from args (as std::vector::emplace;
+// an aggregate by its members in order), with no element made first and moved
+// in; id is its key, and an element whose key is not id is a Programmer Error.
+template <HasEntityKey T, class... Args>
+T& InsertEntity(std::vector<T>& column, EntityId id, Args&&... args) {
+    const auto position = Detail::EntityLowerBound(column.begin(), column.end(), id);
+    GYO_ASSERT(position == column.end() || EntityStore::EntityOf(*position) != id);
+    const auto inserted = column.emplace(position, std::forward<Args>(args)...);
+    GYO_ASSERT(EntityStore::EntityOf(*inserted) == id);
+    return *inserted;
+}
 template <HasEntityKey T>
 T& InsertEntity(std::vector<T>& column, T value) {
     const auto id = EntityStore::EntityOf(value);
-    const auto position = Detail::EntityLowerBound(column.begin(), column.end(), id);
-    GYO_ASSERT(position == column.end() || EntityStore::EntityOf(*position) != id);
-    return *column.insert(position, std::move(value));
+    return EntityStore::InsertEntity(column, id, std::move(value));
 }
 
 // Removes the element with this key and keeps the order of the rest (no

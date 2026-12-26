@@ -13,6 +13,7 @@
 // wire ids do not move.
 
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -29,17 +31,26 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
-// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest) and what
-// it puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
-// world/Scene.hpp SceneEntity).
+// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
+// puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
+// world/Scene.hpp SceneEntity), and the timelines it names (asset ids: a Client loads them with the game screen, as the
+// scene's assets; cutscene product-deploy-shot J2).
 struct SceneData final {
     std::uint64_t digest = 0;
     std::function<void(K::World&, K::EntityId)> put;
+    std::vector<std::string> timelines{};
 };
 
-// Reads one object of a scene file of the kind (its data, an object), against the weapon and item tables it may name.
-// nullopt with error naming what was wrong.
-using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const ItemTables& tables,
+// The content's tables a scene's objects may name something of: a kind that names another table is a member here, not
+// another parameter of every kind's reader.
+struct SceneTables final {
+    ItemTables items;
+    std::span<const LootTable> loot;
+};
+
+// Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
+// error naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
                                                           std::string& error)>;
 
 struct SceneKind final {

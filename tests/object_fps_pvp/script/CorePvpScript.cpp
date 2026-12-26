@@ -6,8 +6,8 @@
 //
 //   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]
 //
-// Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's term) and an "input"
-// line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
+// Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's and CharacterKindId's
+// terms) and an "input" line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
 // And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
@@ -42,6 +42,8 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -193,18 +195,20 @@ std::string DigestOf(K::World& world) {
     return Hex(*digest);
 }
 
-// The authority digest without PlayerInput's term: the digest is a sum of one term per decision type (mod 2^64), so
-// the term is taken out by the type's registration (interact-door declaration 9.3 (i)).
+// The authority digest without PlayerInput's and CharacterKindId's terms: the digest is a sum of one term per decision
+// type (mod 2^64), so a term is taken out by the type's registration (interact-door declaration 9.3 (i); the kind of a
+// character is a type the older side of the A/B does not have: pvp-monster-body declaration 10.1 K1).
 std::string RestOf(K::World& world) {
     const auto digest = A::Digest(world);
     if (!digest) return "error:" + digest.error().message;
     const A::AuthorityRegistry* registry = world.Resource<A::AuthorityRegistry>();
-    std::uint64_t input = 0;
+    std::uint64_t left = 0;
     for (const A::DataRecord& record : registry->data) {
-        if (record.key != K::KeyOf<PW::PlayerInput>() || record.options.digestExclude || record.ops->digest == nullptr) continue;
-        input += record.ops->digest(world, record.seq);
+        if (record.key != K::KeyOf<PW::PlayerInput>() && record.key != K::KeyOf<PW::CharacterKindId>()) continue;
+        if (record.options.digestExclude || record.ops->digest == nullptr) continue;
+        left += record.ops->digest(world, record.seq);
     }
-    return Hex(*digest - input);
+    return Hex(*digest - left);
 }
 
 std::string Bits(const float value) {
@@ -339,9 +343,16 @@ void PrintResults(const std::string& label, K::World& world) {
             std::cout << at << user << " shot=" << shot->tick << "," << int(shot->kind) << "," << Named(world, shot->target) << ","
                       << int(shot->part) << "," << shot->damage << "," << Float(shot->distance) << "\n";
         }
-        if (const PW::HitRecord* hit = world.Get<PW::HitRecord>(id)) {
-            std::cout << at << user << " hit=" << hit->tick << "," << hit->hits << "," << Named(world, hit->attacker) << "," << int(hit->part)
+        if (const PW::HitLog* log = world.Get<PW::HitLog>(id)) {
+            // The last hit (none: zeros) and the count, as the line has always read.
+            const PW::Hit last = log->Last() != nullptr ? *log->Last() : PW::Hit{};
+            std::cout << at << user << " hit=" << last.tick << "," << log->Count() << "," << Named(world, last.attacker) << "," << int(last.part)
                       << "\n";
+        }
+        // The default weapon's timing, on the player (unarmed-punch declaration 9.5: the core PvP never fires it).
+        if (const PW::WeaponTiming* own = world.Get<PW::WeaponTiming>(id)) {
+            std::cout << "own " << label << " t=" << TickOf(world) << " u=" << user << " timing=" << own->nextShotTick << ","
+                      << own->reloadEndTick << "\n";
         }
         if (client && user != local->userId) continue;
         const std::optional<Held> held = HeldOf(world, id);
@@ -395,12 +406,8 @@ struct Coverage {
             Note("miss");
             return;
         }
-        switch (shot.part) {
-        case sim::HitPart::Head: Note("head"); break;
-        case sim::HitPart::Body: Note("body"); break;
-        case sim::HitPart::Leg: Note("leg"); break;
-        default: Note("part?"); break;
-        }
+        const sim::BodyPart* part = Shipped()->characters.Player().parts.Find(shot.part);
+        Note(part != nullptr ? part->name : "part?");
     }
 };
 
@@ -419,6 +426,7 @@ struct Lone {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(links.first);
         net.clock = [c = clock] { return *c; };
@@ -439,14 +447,8 @@ struct Lone {
         body.yaw = yaw;
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
-        combat.hp = rules.stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
+        combat.hp = rules.characters.Player().stats.maximumHp;
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: PutCarried
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
         Must(plan.refused.empty(), label + ": the loadout is refused");
@@ -562,7 +564,7 @@ void PlayFall(Coverage& coverage) {
         lone.Steer(id, Input(0, 0, 0));
         lone.Run(64 * 3);
         const PW::PlayerCombat& combat = lone.Combat(id);
-        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->stats.maximumHp) coverage.Note("landing");
+        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->characters.Player().stats.maximumHp) coverage.Note("landing");
     }
 }
 
@@ -615,6 +617,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-match";
             N::NetProductOptions net;
+            object_fps_pvp::world::SetGameNet(net);
             net.role = N::NetRole::Server;
             net.link = std::make_shared<HubLink>(serverEnds);
             net.clock = reader;
@@ -631,6 +634,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-client";
             N::NetProductOptions net;
+            object_fps_pvp::world::SetGameNet(net);
             net.role = N::NetRole::Client;
             net.link = std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second);
             net.clock = reader;
@@ -725,8 +729,8 @@ void PlayNet(Coverage& coverage, const bool report) {
         net.Frames(4, {Input(0, 0, aimYaw, aimPitch), Input(0, 0, 0)});
         net.Frame({Pressed(Input(0, 0, aimYaw, aimPitch), false, true, false), Input(0, 0, 0)});
         net.Frames(10, {Input(0, 0, aimYaw, aimPitch), Input(0, 0, 0)});
-        const PW::HitRecord* seen = net.Client(1).Get<PW::HitRecord>(two);
-        if (seen != nullptr && seen->hits > 0) coverage.Note("net-hit");
+        const PW::HitLog* seen = net.Client(1).Get<PW::HitLog>(two);
+        if (seen != nullptr && seen->Count() > 0) coverage.Note("net-hit");
         died = net.Match().Get<PW::PlayerCombat>(two)->life == sim::LifeState::Dead;
     }
     if (died) coverage.Note("net-kill");

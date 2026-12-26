@@ -252,7 +252,9 @@ private:
     Kernel::Hasher h_;
 };
 
-constexpr std::uint32_t kConsistencyVersion = 1;
+// Raised when the Kernel applies records differently, so two ends of different Kernels tell apart (the user's
+// 2026-11-15 rule for fingerprint versions). 2: the sync point applies each entity's and cell's net result.
+constexpr std::uint32_t kConsistencyVersion = 2;
 
 // An access set by names (never kernel ids: a Client registers more ordinary data, L10), each list sorted.
 // leaveOut: a read left out (the rollback's condition's read of Resimulation, at one end only).
@@ -339,7 +341,8 @@ Kernel::Fingerprint ServerAuthorityStrategy::ConsistencyFingerprint(FingerprintC
             out.U64(conditions.size());
             for (const std::string& condition : conditions) out.Str(condition);
             // The sets it runs in and their run conditions (a set's condition decides whether it runs too).
-            std::vector<std::string> sets = mount.sets;
+            std::vector<std::string> sets;
+            for (const Kernel::SetTarget& set : mount.sets) sets.push_back(set.Name());
             std::sort(sets.begin(), sets.end());
             out.U64(sets.size());
             for (const std::string& set : sets) {
@@ -399,9 +402,14 @@ Kernel::Fingerprint ServerAuthorityStrategy::ConsistencyFingerprint(FingerprintC
             if (observer.name != name) continue;
             out.Str(observer.name);
             out.U64(static_cast<std::uint64_t>(observer.trigger));
-            // What it watches: the event type, or the component of an Add / Remove.
-            out.Str(observer.trigger == Kernel::ObserverTrigger::Event ? registry.Events()[observer.id].name
-                                                                      : registry.Components()[observer.id].name);
+            // What it watches: the event type and the relationship its triggers propagate along (which
+            // entities they reach the observer at), or the component of an Add / Remove.
+            if (observer.trigger == Kernel::ObserverTrigger::Event) {
+                out.Str(registry.Events()[observer.id].name);
+                out.Str(registry.Events()[observer.id].propagateAlong);
+            } else {
+                out.Str(registry.Components()[observer.id].name);
+            }
             AccessByName(out, registry, observer.access);
         }
     }

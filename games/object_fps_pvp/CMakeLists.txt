@@ -5,7 +5,7 @@
 # logic: the game's rules that need no World, window, input, renderer, audio
 # device or network: the arena files and the baked voxel geometry, the
 # movement, stance and combat rules, the planar movement input, the hit
-# feedback and the client view, the overhead labels' look, the sound cues and the Match's admission token
+# feedback and the client view, the overhead labels' look, the sound cues, the Match's admission refusals and its admission token
 # (include/object_fps_pvp/match/AdmissionToken.hpp, the services' token/token.go in C++).
 # character: the player's character for the Match and the Client: the body's skeleton, its clips retargeted from
 # the animation library, the pose of a moment (the game's layering over the model library's sampling), the hit
@@ -13,11 +13,11 @@
 # world: the game in a GYO World, the same at the Match and every Client
 # (include/object_fps_pvp/world/PvpWorld.hpp): the players' components and
 # input, the fixed-step Systems on physics_3d, the server authority, the
-# replication and the rollback the Client predicts with; the Match's saves through the save service
-# (include/object_fps_pvp/world/MatchSaves.hpp, GYO::Http).
+# replication and the rollback the Client predicts with.
 # client: the Client's World around the game's (include/object_fps_pvp/client/ClientWorld.hpp): the controls, the
 # first-person camera, the arena's model and the other players' stand-in bodies (render's 3D pipeline), the HUD
-# (its 2D layer), the sounds, and the World that draws (extracts from it).
+# (its 2D layer), the sounds, the shot a player's departure plays (world_timeline), and the World that draws (extracts
+# from it).
 # The client library also has the screens (include/object_fps_pvp/client/Screens.hpp: one Product, its Worlds replaced
 # when the screen changes, the window open throughout; docs/game-flow-declaration.zh-Hant.md): the menu, the lobby
 # and the room of the Gateway (its HTTP protocol v1: include/object_fps_pvp/client/Gateway.hpp; ui, world_ui,
@@ -34,58 +34,90 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
     src/data/JsonFields.cpp
+    src/match/AdmissionRefusal.cpp
     src/match/AdmissionToken.cpp
     src/match/LoadThreads.cpp
     src/match/PlayerRoster.cpp
-    src/match/PlayerSave.cpp
-    src/match/SaveSync.cpp
     src/present/Controls.cpp
     src/present/DoorPicture.cpp
+    src/present/FocusCard.cpp
+    src/present/InteractHold.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
+    src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
+    src/present/RoundTexts.cpp
     src/present/SoundCues.cpp
+    src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BlockColors.cpp
+    src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
+    src/sim/CharacterList.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
+    src/sim/DepartureRules.cpp
+    src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
+    src/sim/Movement.cpp
+    src/sim/MovementAbility.cpp
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp
+    src/sim/EntryRules.cpp
+    src/sim/HarmRules.cpp
     src/sim/ReachRules.cpp
+    src/sim/SearchRules.cpp
+    src/sim/SeatRules.cpp
+    src/sim/TeammateRules.cpp
+    src/sim/TimeLimitRules.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
-    PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model
+    PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
+    src/character/CharacterDefinition.cpp
     src/character/CharacterRig.cpp)
 target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
         GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
-    PRIVATE_LIBRARIES GYO::IO GYO::Http
+    PRIVATE_LIBRARIES GYO::IO
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/BodyHits.cpp
     src/world/Carried.cpp
+    src/world/CarriedWire.cpp
+    src/world/Config.cpp
+    src/world/Corpses.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
+    src/world/Fixtures.cpp
     src/world/FinalStats.cpp
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemContentJson.cpp
+    src/world/ItemPlans.cpp
+    src/world/ItemTree.cpp
+    src/world/Loot.cpp
+    src/world/LootChests.cpp
+    src/world/MoveItems.cpp
+    src/world/WearItems.cpp
+    src/world/Search.cpp
+    src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
-    src/world/MatchSaves.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/RoundEnd.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -98,32 +130,59 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine
-    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
+    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
     SOURCES
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
+    src/client/DepartureView.cpp
+    src/client/Console.cpp
+    src/client/DeveloperConsole.cpp
+    src/client/CorpseView.cpp
+    src/client/FixtureView.cpp
+    src/client/GameEnd.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
+    src/client/InventoryScreen.cpp
+    src/client/InventoryView.cpp
+    src/client/ItemRequestsSent.cpp
+    src/client/OwnHurt.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/ModelDraw.cpp
+    src/client/CarriedPlacer.cpp
+    src/client/Merchants.cpp
+    src/client/Stash.cpp
     src/client/Overhead.cpp
+    src/client/OverlayLines.cpp
+    src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
+    src/client/RoomChoices.cpp
+    src/client/RoomWords.cpp
+    src/client/RoundPage.cpp
+    src/client/Save.cpp
+    src/client/ScreenFigures.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp
-    src/client/SoloScreen.cpp)
+    src/client/SoloScreen.cpp
+    src/client/WireShapes.cpp
+    src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
+if(MSVC)
+    target_compile_options(${object_fps_pvp_client} PRIVATE /bigobj)
+endif()
 
 gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     LIBRARIES ${object_fps_pvp_client} GYO::OS GYO::Threads GYO::MeshRender
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render
+    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

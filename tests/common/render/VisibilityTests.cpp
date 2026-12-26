@@ -3,6 +3,7 @@
 // check_visibility_cpu_culling and check_visibility_ranges), and Queue3d leaves out the items of the entities in a camera's list. Each CHECK carries a tag in brackets ("[vs-...]"): the mutants expect it (tests/common/render/visibility_mutations.json).
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -59,7 +60,10 @@ K::SystemResult CountChanged(K::Query<K::Read<R::CulledEntities>, K::Changed<R::
     return {};
 }
 
-std::unique_ptr<O::Product> Make(const bool withVisibility = true) {
+K::SystemResult Nothing() { return {}; }
+
+// extra: more of the test's own Systems, beside TestCountChanged.
+std::unique_ptr<O::Product> Make(const bool withVisibility = true, std::function<void(K::Registrar&)> extra = {}) {
     Changes().clear();
     O::RegisteredUnits units;
     units.rows.push_back(Row("render", true));
@@ -74,14 +78,15 @@ std::unique_ptr<O::Product> Make(const bool withVisibility = true) {
     w.name = "Main";
     w.units = {"entity_ids", "transform", "camera", "world_render"};
     if (withVisibility) w.units.push_back("visibility");
-    w.build = [withVisibility](O::WorldSetup& setup) {
+    w.build = [withVisibility, extra = std::move(extra)](O::WorldSetup& setup) {
+        if (extra) extra(setup.Registrar());
         if (!withVisibility) return;
         K::SystemOptions o;
         o.name = "TestCountChanged";
         K::Mount m;
         m.schedule = std::string(O::DefaultSchedules::frame);
         m.stage = std::string(O::DefaultSchedules::postUpdate);
-        m.after.push_back(std::string(V::kCheckSet));
+        m.after.push_back(V::CheckSet{});
         o.mounts.push_back(std::move(m));
         setup.Registrar().AddSystem<&CountChanged>(std::move(o));
     };
@@ -270,13 +275,37 @@ TEST_CASE("visibility: Queue3d leaves out the items of the entities in the camer
     }
     camera.culled = {11};
     const std::vector<R::ExtractedMaterial> materials(1);
-    auto pass = R::Queue3d(camera, items, materials);
+    auto pass = R::Queue3d(camera, items, materials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 2, "[vs-queue] the culled entity's item is left out");
     camera.culled.clear();
-    pass = R::Queue3d(camera, items, materials);
+    pass = R::Queue3d(camera, items, materials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 3, "[vs-queue-no-list] a camera without a list leaves nothing out");
+}
+
+// The set and the System that checks share one name ("CheckVisibility"). An order after the set is after every
+// member of it, not only after the System of that name.
+TEST_CASE("visibility: a System ordered after CheckSet runs after every member of the set") {
+    auto p = Make(true, [](K::Registrar& r) {
+        K::SystemOptions member;
+        member.name = "TestAlsoChecks";
+        K::Mount in;
+        in.schedule = std::string(O::DefaultSchedules::frame);
+        in.stage = std::string(O::DefaultSchedules::postUpdate);
+        in.sets.push_back(V::CheckSet{});
+        member.mounts.push_back(std::move(in));
+        r.AddSystem<&Nothing>(std::move(member));
+    });
+    const auto edges = WorldOf(*p).Types().OrderGraph(O::DefaultSchedules::frame);
+    const auto has = [&](const std::string& first, const std::string& second) {
+        return std::find_if(edges.begin(), edges.end(), [&](const K::OrderEdge& edge) {
+                   return edge.first == first && edge.second == second && edge.source == K::OrderSource::Declared;
+               }) != edges.end();
+    };
+    CHECK_MESSAGE(has("CheckVisibility", "TestCountChanged"), "[vis-after-set-system] after the set's first member");
+    CHECK_MESSAGE(has("TestAlsoChecks", "TestCountChanged"), "[vis-after-set-every-member] after the set's other member too");
+    CHECK(WorldOf(*p).Types().UnresolvedOrders().empty());
 }
 
 TEST_CASE("visibility: WorldBox and InRange") {

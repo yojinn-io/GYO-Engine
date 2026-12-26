@@ -1,0 +1,389 @@
+#include "world/MoveItems.hpp"
+
+#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
+#include "object_fps_pvp/world/ItemStep.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Search.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
+#include "world/GroundDerived.hpp"
+#include "world/Wielding.hpp"
+
+#include "engine/authority/Registrations.hpp"
+#include "engine/base/Assert.hpp"
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/SpatialQuery.hpp"
+#include "engine/rollback/Registrations.hpp"
+#include "engine/world_time/TimeTypes.hpp"
+
+#include <algorithm>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+namespace object_fps_pvp::world {
+
+namespace A = GYO::Engine::Authority;
+namespace Base = GYO::Engine::Base;
+namespace P = GYO::Engine::Physics3d;
+namespace RB = GYO::Engine::Rollback;
+namespace T = GYO::Engine::Transform;
+namespace WT = GYO::Engine::WorldTime;
+
+namespace {
+
+// Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
+// does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
+// there: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
+// that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
+Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const CharacterKindId kind, const PlayerBody& body) {
+    const float radius = KindOf(rules, kind).bodySize.radius;
+    const float distance = rules.tables.groundItems.dropDistance;
+    const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
+    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
+    Math::Vec3 at = body.feet + ahead * distance;
+    bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    if (!blocked) {
+        auto wall = P::CastRay(walls, Math::Ray{raised, ahead}, distance);
+        if (!wall) return Base::Err(std::move(wall).error());
+        blocked = wall->has_value();
+    }
+    if (blocked) at = body.feet;
+    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, radius);
+    if (!floor) return Base::Err(std::move(floor).error());
+    return OnGround{*floor, body.yaw};
+}
+
+// The players as the moves read and write them: whose each is (a request is its user's), where it stands (a drop),
+// whether it lives, when it last picked something up; what it searches and what has been revealed to it
+// (world/Search.hpp). A change of the weapon in hand is SwitchWeapons' (declaration 4.3); a move only renames
+// the slot in hand when the weapon there changes weapon slots (HandFollows).
+using MovePlayers = K::Query<K::Read<Owner>, K::Read<CharacterKindId>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
+using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
+                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
+
+using MoveStacks = K::Query<K::Write<Stack>>;
+// The items one step moves (world/ItemStep.hpp), read through the System's Queries.
+using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Item>, K::Read<OnGround>>, StandingHolders>;
+
+// What the step reads its items from: the ground and the standing holders, the players' trees and the counts (which only Commit
+// writes).
+struct ItemReads final {
+    using ParamFields = K::TypeList<SearchHolders, PickupHeldQuery, PickupInQuery, MoveStacks>;
+    SearchHolders holders;
+    PickupHeldQuery held;
+    PickupInQuery items;
+    MoveStacks stacks;
+};
+// What the step writes besides the counts. Only Commit writes where an item is, whether it is still there and what was
+// taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, a reload
+// stopped, a weapon taken.
+struct ItemCommit final {
+    using ParamFields = K::TypeList<MoveCommands, K::Despawn, K::MessageWriter<TakenOffGround>>;
+    MoveCommands commands;
+    K::Despawn despawn;
+    K::MessageWriter<TakenOffGround> taken;
+};
+struct ItemEffects final {
+    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::Query<K::Write<ActiveItem>>, K::MessageWriter<WeaponTaken>>;
+    K::Spawn<K::Bundle<Item, ItemIn>> spawn;
+    K::Query<K::Write<WeaponTiming>> timings;
+    K::Query<K::Write<ActiveItem>> hands;
+    K::MessageWriter<WeaponTaken> weapons;
+};
+struct ItemWrites final {
+    using ParamFields = K::TypeList<ItemCommit, ItemEffects>;
+    ItemCommit commit;
+    ItemEffects effects;
+};
+// A request's life: the record of those carried out, the requests waiting, the results not yet sent, and when the game
+// has begun.
+struct ItemRequestsAt final {
+    using ParamFields = K::TypeList<K::ResMut<ItemRequestRecord>, K::ResMut<ItemInbox>, K::ResMut<ItemOutbox>, K::Res<MatchInfo>, K::Res<WT::Tick>>;
+    K::ResMut<ItemRequestRecord> record;
+    K::ResMut<ItemInbox> inbox;
+    K::ResMut<ItemOutbox> outbox;
+    K::Res<MatchInfo> info;
+    K::Res<WT::Tick> tick;
+};
+
+// What MoveItems works with for one step: the items, the players' state a move reads and writes, and what a move writes
+// as it is carried out.
+struct MoveStep final {
+    const GameRules& rules;
+    MoveItemStep& itemStep;
+    MovePlayers& players;
+    ItemEffects& effects;
+    std::uint64_t now = 0;
+    // The weapons the actor whose moves are carried out took so far, in order (HandFollows tells of one).
+    std::vector<K::EntityId> taken{};
+};
+
+// Whether an item is in one of the actor's own slots that wield what they hold.
+bool InWeaponSlot(const GameRules& rules, const HeldEntry& entry, const K::EntityId actor) {
+    return entry.in == actor && CanWield(rules, entry.slot) && BaseWeaponRules(rules, entry.item) != nullptr;
+}
+
+struct MoveOutcome final {
+    std::optional<ItemRefusal> refused;
+    std::uint32_t left = 0;
+};
+
+// One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then the
+// step applies its effect. The actor reaches its own tree and the tree of the holder it searches.
+Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const CharacterKindId kind, const PlayerBody& body,
+                                                const Walls& walls, const ItemOp& op) {
+    ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
+    std::optional<SearchedReach> reach;
+    if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
+    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
+    // In no tree reached: held by another, or on the ground: out of reach; never there or gone in this step: gone.
+    if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
+    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
+    const MovePlan& plan = std::get<MovePlan>(decision);
+    // What only the World tells the effect: a new stack's entity; where a dropped item lands.
+    WorldSays says;
+    if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
+        auto spawned = step.effects.spawn.New(split->item, ItemIn{split->holder, split->slot});
+        if (!spawned) return Base::Err(std::move(spawned).error());
+        says.made = *spawned;
+    }
+    if (std::holds_alternative<DetachItem>(plan.effect)) {
+        auto place = DropPlace(walls, step.rules, kind, body);
+        if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
+        says.landing = *place;
+    }
+    std::vector<K::EntityId> moved;
+    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) moved = {place->item};
+    if (const SwapItems* swap = std::get_if<SwapItems>(&plan.effect)) moved = {swap->item, swap->with};
+    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) moved = {detach->item};
+    const auto wieldable = [&](const K::EntityId id) {
+        const HeldEntry* entry = own.Find(id);
+        return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
+    };
+    std::set<K::EntityId> wielded;
+    for (const K::EntityId id : moved) {
+        if (wieldable(id)) wielded.insert(id);
+    }
+    const std::vector<K::EntityId> joined = step.itemStep.Apply(plan.effect, says);
+    for (const K::EntityId id : moved) {
+        // From one of the actor's weapon slots to another: nothing of the weapon changes but its slot.
+        if (wielded.contains(id) && wieldable(id)) continue;
+        // An item moved or dropped stops its reload (a weapon that reloads is the one in hand; declaration 4.3). What the
+        // hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
+        StopReload(step.effects.timings, id);
+        // A weapon put in one of the actor's weapon slots is taken as one picked up is (pvp-inventory-ui-layout declaration
+        // 11.8): what the hand does is SwitchWeapons'.
+        if (wieldable(id)) step.taken.push_back(id);
+    }
+    // What comes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
+    // put there (declaration 4.5).
+    for (const K::EntityId id : joined) {
+        if (searched != nullptr && searched->Find(id) != nullptr) step.players.GetMut<Revealed>(actor)->Add(searched->Root(), id);
+    }
+    // So it knows a container it carried and drops, with all in it (own-drop-known declaration 1): nothing to search for.
+    // Not one dropped out of the holder it searches: what is inside that may not be revealed to it.
+    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect); detach != nullptr && plan.from == Reached::Own) {
+        if (const ItemTree* inside = step.itemStep.SearchedTree(detach->item)) {
+            auto revealed = step.players.GetMut<Revealed>(actor);
+            for (const HeldEntry& entry : inside->Entries()) revealed->Add(detach->item, entry.id);
+            revealed->AddDone(detach->item);
+        }
+    }
+    return MoveOutcome{std::nullopt, plan.left};
+}
+
+// An item on the ground picked up (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree, a
+// container whole with what is inside it as the step has left it. Nothing at what does not lie there (any more).
+void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::EntityId target, const std::uint64_t tick) {
+    const LyingItem* lying = step.itemStep.OnGroundNow(target);
+    if (lying == nullptr) return;
+    const Item item = lying->item;
+    const PickupPlan plan = PlanPickup(tree, target, item, lying->count, lying->inside.HeightOf(target));
+    if (plan.refused) return;
+    for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect);
+    if (!plan.effects.empty()) {
+        if (auto record = step.players.GetMut<PickupRecord>(actor); record && record.Read().tick != tick) record->tick = tick;
+    }
+    if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {
+        // Whoever searched it knows nothing of it any more, the actor too: here and not at the step's end, which would
+        // forget as well what the actor knows of it dropping it again in this step.
+        for (const K::EntityId player : step.players.Entities()) Forget(step.players.GetMut<Revealed>(player).Get(), target);
+        if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
+        // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
+        // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
+        if (BaseWeaponRules(step.rules, item) != nullptr) step.taken.push_back(target);
+    }
+}
+
+// E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
+// is interrupted: Interrupt; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
+// picked up (PickUp); at anything else, nothing.
+void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
+    // A holder as the step has left it: one that stands there, or a container lying on the ground.
+    if (step.itemStep.SearchedTree(used.target) == nullptr) {
+        PickUp(step, tree, used.actor, used.target, used.tick);
+        return;
+    }
+    if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) {
+        Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());
+        searching.Get() = Searching{used.target, 0};
+    }
+}
+
+// The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
+// Then the weapon SwitchWeapons takes out, at most one a player and step however many moves there were: the messages of a
+// World are kept up to a number, and one player's moves must not push out another's.
+void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, const K::EntityId actor) {
+    auto cell = step.effects.hands.GetMut<ActiveItem>(actor);
+    if (!cell) return;
+    ActiveItem active = cell.Read();
+    const K::EntityId inHand = active.slot != 0 ? ItemTree::InSlot(reads.held, reads.items, actor, active.slot) : 0;
+    FollowWeapons(active, [&](const std::uint32_t slot) {
+        const HeldEntry* now = slot != 0 ? tree.Find(ItemTree::InSlot(reads.held, reads.items, actor, slot)) : nullptr;
+        return now != nullptr && InWeaponSlot(step.rules, *now, actor) ? now->slot : slot;
+    });
+    if (!(active == cell.Read())) cell.Get() = active;
+    // Another weapon in the hand's slot, from another weapon slot too, or the same one put in anew: SwitchWeapons takes it out.
+    const HeldEntry* there = active.slot != 0 ? tree.In(actor, active.slot) : nullptr;
+    const bool anew = there != nullptr && std::find(step.taken.begin(), step.taken.end(), there->id) != step.taken.end();
+    if (there != nullptr && (there->id != inHand || anew) && InWeaponSlot(step.rules, *there, actor)) {
+        step.effects.weapons.Send(WeaponTaken{actor, there->id, step.now});
+        return;
+    }
+    // Else the first weapon taken that is in a weapon slot still.
+    const auto kept = std::find_if(step.taken.begin(), step.taken.end(), [&](const K::EntityId id) {
+        const HeldEntry* entry = tree.Find(id);
+        return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
+    });
+    if (kept != step.taken.end()) step.effects.weapons.Send(WeaponTaken{actor, *kept, step.now});
+}
+
+// A request asked again: the result kept for it.
+ItemRequestResult AnswerOf(const ItemAsked& request, const ItemRequestRecord::Kept& kept) {
+    return ItemRequestResult{request.peer, request.request, kept.refused, kept.left};
+}
+
+// The step's changes as commands, each item's once: where it is (ItemIn, or OnGround with what a ground item derives
+// taken off when it leaves the ground) and its count (a new stack's Stack inserted; another's written); an item gone is
+// despawned. Then what the step took off the ground, a TakenOffGround each: the step's start and end do not tell of one
+// dropped again.
+void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks) {
+    for (const ItemChange& change : itemStep.Changes()) {
+        if (!change.now) {
+            commit.despawn.Entity(change.item);
+            continue;
+        }
+        const ItemState& now = *change.now;
+        if (now.at != change.was.at) {
+            if (std::holds_alternative<OnGround>(change.was.at)) {
+                commit.commands.Remove<OnGround>(change.item);
+                TakeGroundDerived(commit.commands, change.item);
+            } else if (std::holds_alternative<OnGround>(now.at)) {
+                commit.commands.Remove<ItemIn>(change.item);
+            }
+            std::visit([&](const auto& at) { commit.commands.Insert(change.item, at); }, now.at);
+        }
+        if (change.made) {
+            commit.commands.Insert(change.item, Stack{*now.count});
+        } else if (now.count != change.was.count) {
+            stacks.GetMut<Stack>(change.item)->count = *now.count;
+        }
+    }
+    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});
+}
+
+// The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
+// (Interacted), what is asked to be picked up (PickUpAsked) and the users' requests (the ItemInbox, all taken; each for the
+// player its user owns) -- in one order: the actors by ascending id, each its E first, then what it picks up, then its
+// requests in the order they were put. Each move reads where the
+// step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
+// the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
+// out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
+// not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
+// ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageReader<PickUpAsked> pickUps, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
+                          ItemWrites writes, ItemRequestsAt requests) {
+    struct Work final {
+        std::vector<const Interacted*> uses;
+        std::vector<const PickUpAsked*> pickUps;
+        std::vector<ItemAsked> requests;
+    };
+    std::map<K::EntityId, Work> work;
+    for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
+    for (const PickUpAsked* asked : pickUps.Read()) work[asked->actor].pickUps.push_back(asked);
+    if (!requests.inbox.Read().Empty()) {
+        std::map<std::uint64_t, K::EntityId> owned;
+        for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
+        for (ItemAsked& request : requests.inbox->TakeAll()) {
+            if (const auto found = owned.find(request.user); found != owned.end()) {
+                work[found->second].requests.push_back(std::move(request));
+                continue;
+            }
+            // A user with no player: its kept result, else NoPlayer, not kept (the same number is carried out once it has one).
+            const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);
+            requests.outbox->Put(kept != nullptr ? AnswerOf(request, *kept) : ItemRequestResult{request.peer, request.request, ItemRefusal::NoPlayer, 0});
+        }
+    }
+    if (work.empty()) return {};
+    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.standing);
+    MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
+    const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
+    // What the players wear is a copy of the save's (sim::CarriedEntry::Worn): WearItems alone changes it.
+    const bool worn = rules->tables.entry.Wears();
+    for (const auto& [actor, todo] : work) {
+        ItemTree& tree = itemStep.PlayerTree(actor);
+        step.taken.clear();
+        if (!worn) {
+            for (const Interacted* used : todo.uses) Interact(step, tree, *used);
+            // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
+            for (const PickUpAsked* asked : todo.pickUps) {
+                if (itemStep.SearchedTree(asked->target) != nullptr) PickUp(step, tree, asked->actor, asked->target, asked->tick);
+            }
+        }
+        for (const ItemAsked& request : todo.requests) {
+            if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
+                requests.outbox->Put(AnswerOf(request, *kept));
+                continue;
+            }
+            MoveOutcome outcome;
+            if (!playing) {
+                outcome.refused = ItemRefusal::NotPlaying;
+            } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
+                outcome.refused = ItemRefusal::NotAlive;
+            } else if (worn) {
+                outcome.refused = ItemRefusal::WornFromSave;
+            } else {
+                auto carried = Carry(step, tree, actor, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor), walls, request.op);
+                if (!carried) return Base::Err(std::move(carried).error());
+                outcome = *carried;
+            }
+            requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
+            requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+        }
+        HandFollows(step, reads, tree, actor);
+    }
+    Commit(itemStep, writes.commit, reads.stacks);
+    return {};
+}
+} // namespace
+
+void RegisterMoveItems(O::WorldSetup& setup) {
+    K::Registrar& r = setup.Registrar();
+    // The authority's moves write decision data that does not roll back (Item, OnGround, ItemIn: only the authority
+    // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
+    // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
+    // run it), so it says so.
+    r.Set({.name = std::string(ItemMoveSet::kName), .schedule = std::string(O::DefaultSchedules::fixed), .after = {JudgeShotsSystem{}}});
+    K::SystemOptions move = FixedSystem(std::string(MoveItemsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+    move.mounts.front().sets.push_back(ItemMoveSet{});
+    RB::RollbackEntry(setup).SkipDuringResimulation(move);
+    r.AddSystem<&MoveItems>(std::move(move));
+}
+} // namespace object_fps_pvp::world

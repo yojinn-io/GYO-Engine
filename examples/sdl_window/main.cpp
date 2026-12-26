@@ -30,9 +30,9 @@ namespace W = GYO::Engine::Window;
 
 // The example's own Resource: frames left before it closes itself (-1: never).
 struct FramesLeft {
+    static constexpr bool kInSummary = false;
     std::int64_t value = -1;
 };
-void HashValue(K::Hasher&, const FramesLeft&) {}
 
 K::SystemResult Play(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::CursorPosition> cursor,
                      K::ResMut<W::WindowRequest> window, K::ResMut<FramesLeft> left) {

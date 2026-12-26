@@ -2468,7 +2468,7 @@
         "net-module-declaration 判定 G-7"
       ],
       "platforms": [
-        "windows"
+        "win32"
       ],
       "file": "engine/core/os/src/sys/windows/DatagramSocket.cpp",
       "find": "        BOOL report = FALSE;",
@@ -2804,6 +2804,237 @@
       "target": "gyo_os_tests",
       "cases": "Machine::HostName is the name the OS reports*",
       "expect": "nodename"
+    },
+    {
+      "id": "os-stored-written-back",
+      "what": "PathAsStored answers every name as written, not as its directory stores it",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "            return std::optional<std::string>(std::move(stored));",
+      "replace": "            return std::optional<std::string>(std::string(written));",
+      "target": "gyo_os_tests",
+      "cases": "OS files spell each existing name*",
+      "expect": "CHECK\\( stored\\.value\\(\\) == base\\.stored \\+ \"/SubDir/MyFile\\.Wav\" \\)"
+    },
+    {
+      "id": "os-stored-follows-link",
+      "what": "macOS reads a link's target's name for the link",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/macos/Platform.cpp",
+      "find": "&answer, sizeof(answer), FSOPT_NOFOLLOW)",
+      "replace": "&answer, sizeof(answer), 0)",
+      "target": "gyo_os_tests",
+      "cases": "OS files spell a link*",
+      "expect": "\"/LinkName\""
+    },
+    {
+      "id": "os-stored-drops-missing-rest",
+      "what": "The rest of a path after a missing name is dropped instead of kept as written",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/common/PathAsStored.hpp",
+      "find": "                out.append(path.substr(at));\n                return out;",
+      "replace": "                return out;",
+      "target": "gyo_os_tests",
+      "cases": "OS files keep the components*",
+      "expect": "missing\\.value\\(\\) == base\\.stored"
+    },
+    {
+      "id": "os-stored-looks-up-dots",
+      "what": "'.' and '..' are looked up as names instead of kept",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/common/PathAsStored.hpp",
+      "find": "if (written.empty() || written == \".\" || written == \"..\") {",
+      "replace": "if (written.empty()) {",
+      "target": "gyo_os_tests",
+      "cases": "OS files keep the components*",
+      "expect": "dotted\\.value\\(\\) == base\\.stored"
+    },
+    {
+      "id": "os-stored-error-as-missing",
+      "what": "A failure other than a missing name (no permission) is taken as missing",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "            if (error == ENOENT || error == ENOTDIR) return std::optional<std::string>{};",
+      "replace": "            if (error != 0) return std::optional<std::string>{};",
+      "target": "gyo_os_tests",
+      "cases": "OS files report a name they cannot read*",
+      "expect": "REQUIRE_FALSE\\( stored \\)"
+    },
+    {
+      "id": "os-run-stderr-apart",
+      "what": "Run leaves standard error out of the pipe",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "        ::posix_spawn_file_actions_adddup2(&setup.actions, writer.Get(), STDERR_FILENO) != 0 ||\n",
+      "replace": "",
+      "target": "gyo_os_tests",
+      "cases": "OS run hands standard output and standard error*",
+      "expect": "CHECK\\( ran\\.output == \"123\" \\)"
+    },
+    {
+      "id": "os-run-wait-before-read",
+      "what": "Run waits for the program before reading its output to the end",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    // Everything is read before waiting: a child that fills the pipe would otherwise never end.\n",
+      "replace": "    (void)Reap(child);\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run reads all of a large output*",
+      "expect": "REQUIRE\\( "
+    },
+    {
+      "id": "os-run-exit-dropped",
+      "what": "Run loses the exit status",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    if (WIFEXITED(status)) ended.code = WEXITSTATUS(status);",
+      "replace": "    if (WIFEXITED(status)) ended.code = 0;",
+      "target": "gyo_os_tests",
+      "cases": "OS run gives the exit status*",
+      "expect": "CHECK\\( ran\\.exit\\.code == status \\)"
+    },
+    {
+      "id": "os-run-missing-not-found",
+      "what": "Run reports a program that is not there as another failure",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    const OSErrorCode code = error == ENOENT || error == ENOTDIR ? OSErrorCode::NotFound",
+      "replace": "    const OSErrorCode code = error == -1 ? OSErrorCode::NotFound",
+      "target": "gyo_os_tests",
+      "cases": "OS run reports a program that does not exist*",
+      "expect": "== OSErrorCode::NotFound"
+    },
+    {
+      "id": "os-run-backslash-before-quote",
+      "what": "the backslashes before a quote in an argument are not doubled, only the quote is escaped",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "file": "engine/core/os/src/sys/windows/Process.cpp",
+      "find": "                if (c == '\"') line.append(backslashes + 1, '\\\\');\n",
+      "replace": "                if (c == '\"') line.append(1, '\\\\');\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run passes every argument*",
+      "expect": "CHECK\\( ran\\.output == expected \\)"
+    },
+    {
+      "id": "os-run-quote-unescaped",
+      "what": "the backslashes ending a quoted argument are not doubled, so they escape its closing quote",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "file": "engine/core/os/src/sys/windows/Process.cpp",
+      "find": "            line.append(backslashes, '\\\\');\n            line += '\"';\n",
+      "replace": "            line += '\"';\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run passes every argument*",
+      "expect": "CHECK\\( ran\\.output == expected \\)"
+    },
+    {
+      "id": "os-list-unsorted",
+      "what": "ListDirectory gives the names in the order the OS read them",
+      "guards": [
+        "asset-builder-bake-declaration 5.1.1"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "    std::sort(names.begin(), names.end());\n    return names;",
+      "replace": "    return names;",
+      "target": "gyo_os_tests",
+      "cases": "OS files list the names in a folder*",
+      "expect": "CHECK\\( names\\.value\\(\\) =="
+    },
+    {
+      "id": "os-list-dots-kept",
+      "what": "ListDirectory lists . and ..",
+      "guards": [
+        "asset-builder-bake-declaration 5.1.1"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "        if (name == \".\" || name == \"..\") continue;\n",
+      "replace": "",
+      "target": "gyo_os_tests",
+      "cases": "OS files list the names in a folder*",
+      "expect": "CHECK\\( "
+    },
+    {
+      "id": "os-run-wait-failure-taken",
+      "what": "a waitpid that cannot give the status is read as an exit with 0",
+      "guards": [
+        "asset-builder-bake-declaration 5.1"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "        if (error != EINTR) return Base::Err(FromErrno(OSErrorCode::IOFailed, error, \"cannot learn how the program ended\"));\n",
+      "replace": "        if (error != EINTR) break;\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run reports an end it cannot learn*",
+      "expect": "REQUIRE_FALSE\\( ended \\)"
     }
   ]
 }

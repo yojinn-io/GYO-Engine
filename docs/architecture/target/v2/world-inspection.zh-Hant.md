@@ -49,12 +49,12 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 | `schedule_stage` | 一個 stage | `schedule`、`index`、`name` |
 | `sync_point` | 一個具名同步點 | `schedule`、`name`、`stage` |
 | `set` | `Sets()` | `schedule`、`name`、`owner` |
-| `set_order` | set 的 before／after | `schedule`、`set`、`relation`（`before`／`after`）、`name` |
+| `set_order` | set 的 before／after | `schedule`、`set`、`relation`（`before`／`after`）、`name`、`target_set`（目標是 set 的標籤） |
 | `set_condition` | set 的跑的條件 | `schedule`、`set`、`identity` |
 | `system` | `Systems()`（含墓碑） | `seq`、`name`、`owner`、`registered_at`、`removed`、存取集合的旗標（`change_filters`、`local`、`exclusive`、`diagnostics`、`despawn`、`spawn`、`untyped_commands`） |
 | `system_effect` | System 宣告的 effect | `system`、`effect` |
 | `mount` | 一個掛點 | `system`、`index`、`schedule`、`stage` |
-| `mount_order` | 掛點的 before／after | `system`、`mount`、`relation`、`name` |
+| `mount_order` | 掛點的 before／after | `system`、`mount`、`relation`、`name`、`target_set`（目標是 set 的標籤） |
 | `mount_set` | 掛點所屬的 set | `system`、`mount`、`set` |
 | `mount_condition` | 掛點的跑的條件 | `system`、`mount`、`identity` |
 | `access` | System、hook、observer 存取集合的一項 | `system`／`hook`／`observer`（其一）、`mode`（`read`、`write`、`membership`、`deferred_write`、`deferred_insert`、`set_read`、`extract_read`、`annotated_write`）、`kind`（`component`、`resource`、`message`、`named_set`）、`name`；`extract_read` 不帶 `name`，帶 `id` 與 `source_world`（抽取來源 World 的名字；id 屬於那個 World 的登記表，用它的快照查） |
@@ -65,6 +65,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 | `plan_step` | Plan 的一步 | `schedule`、`index`、`kind`（`system`／`sync_point`）、`system`（System 的步）或 `name`（同步點的步） |
 | `order_edge` | `OrderGraph(schedule)` 的一條邊 | `schedule`、`first`、`second`、`order_source`（`stage`、`declared`、`sync_point`、`tie_break`） |
 | `tie_break` | `TieBreaks()` | `schedule`、`first`、`second` |
+| `unresolved_order` | `UnresolvedOrders()`：目標不在 schedule 裡的先後或加入 set | `schedule`；`system`（`seq`）或 `set`（宣告它的是 set 時）；`relation`（`before`／`after`／`in`）、`name`、`target_set` |
 | `end` | 一份快照的結尾 | `records`（這份快照的筆數，含頭尾） |
 
 順序：section 照上表（`system_effect`、`mount*`、`access` 跟在全部 `system` 之後，逐個 System 排；`hook` 與 `observer` 各自後面跟它的 `access`）；同一 section 照讀取面給的順序。Module 不排序。
@@ -91,7 +92,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 **WI-5 完整性可判。** 每份快照從 `begin` 到 `end`，`n` 從 0 連續，`end` 的 `records` 等於筆數。守法：`contract: WI-5: …`；突變 `wi-records-undercount`。
 
 <a id="wi-6"></a>
-**WI-6 Data Contract。** 上表的 section、欄位與參照規則；有讀者之後改了就升 `contract`（`contract` 1 的形狀在本批合併前改過幾次——拿掉 `world` 快照與只剩一個值的 `kind`、改欄位名——那時還沒有讀者，所以不升）。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照、set 帶 schedule、extract 讀取帶來源、`world_options` 一筆只有 `dynamic_insert`）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-referred-by-name`。
+**WI-6 Data Contract。** 上表的 section、欄位與參照規則；有讀者之後改了就升 `contract`（`contract` 1 的形狀在本批合併前改過幾次——拿掉 `world` 快照與只剩一個值的 `kind`、改欄位名——那時還沒有讀者，所以不升）。`v8-arch-gyo2-typed-order-targets`（2026-12-05）只追加：`unresolved_order` 一個 section、`mount_order`／`set_order` 的 `target_set` 欄；Module 外沒有讀者（`git grep` 只找到本 Module 與它的測試），不升。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照、set 帶 schedule、extract 讀取帶來源、`world_options` 一筆只有 `dynamic_insert`）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-referred-by-name`。
 
 <a id="wi-7"></a>
 **WI-7 送出的時機。** World 建好時送一份；之後只在 `FrozenRegistry::Version()` 和上一次真的送出的版本不同時再送；沒有送出（沒有 Logger、沒有輸出端收）不算送過。守法：`version: …` 兩案；突變 `wi-version-not-resent`、`wi-sent-when-not-sent`。

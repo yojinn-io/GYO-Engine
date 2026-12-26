@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/base/Error.hpp"
@@ -95,6 +96,10 @@ struct FrameTally final {
     // Passes whose target has no picture here: neither 0 (the window, or Capture's picture) nor a render target of the
     // asks, or a render target SDL refused.
     std::uint64_t unmappedPasses = 0;
+    // Render targets made with fewer samples than asked (RenderTargetDesc::samples): the device takes fewer for the
+    // format (SDL_GPUTextureSupportsSampleCount), so it is drawn with the most it takes below them; a 3D pass whose depth
+    // then has other samples than its colour skips its draws (counted in skippedDraws).
+    std::uint64_t fewerSamples = 0;
     // SDL's text for the last refusal of this frame (a texture, a mesh, a pipeline, a depth texture); empty when none.
     std::string lastRefusal;
 };
@@ -104,9 +109,12 @@ public:
     // Starts SDL's video (with GYO's hints, as sdl_window does), makes the GPU device for the formats the shaders were
     // compiled to, claims the window when one is given (nullptr: a device without a window, which draws only to
     // Capture), makes the passes' shaders, samplers and white texture and picks the depth format of 3D passes and Depth
-    // targets (pipelines are made when first drawn with). debug: SDL's GPU validation (the tests; SDL warns and goes on
-    // where the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
-    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool debug = false);
+    // targets (pipelines are made when first drawn with). validation: SDL's GPU validation (SDL warns and goes on where
+    // the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
+    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool validation);
+    // The debug a Product's device is made with: asked (SDLGPUOptions::validation) when given, else the environment
+    // variable GYO_GPU_VALIDATION (ValidationFrom, Validation.hpp), read through SDL.
+    [[nodiscard]] static bool ValidationWith(std::optional<bool> asked);
     ~GPUDevice();
     GPUDevice(const GPUDevice&) = delete;
     GPUDevice& operator=(const GPUDevice&) = delete;
@@ -149,8 +157,22 @@ public:
     [[nodiscard]] std::size_t LoadedShaderCount() const noexcept;
     // The graphics pipelines the device keeps now (2D, 3D and full-screen; a loaded shader's go with it).
     [[nodiscard]] std::size_t PipelineCount() const noexcept;
+    // Why the device has no fallback for this slot of the view's textures (render's ShaderAbi.hpp, kViewTextures); nullopt
+    // when it has one. Without it a draw whose shader reads that slot is skipped and counted; the others are drawn.
+    [[nodiscard]] std::optional<std::string_view> ViewFallbackRefused(std::uint32_t slot) const noexcept;
+    // The depth of each layer of the view's depth fallback in this slot (the shadows', the point shadows'; its one texel
+    // each, from 0 to 1), read back from the GPU; nullopt and why when it cannot be (no fallback, not a depth one, a depth
+    // format this does not read). For the tests (v8-arch-gyo2-d3d12-pipeline T3: every point shadow face is far).
+    [[nodiscard]] std::optional<std::vector<double>> ReadViewDepthFallback(std::uint32_t slot, std::string& why);
+    // Whether the device was made with SDL's GPU validation (what Create was given).
+    [[nodiscard]] bool Validation() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
+    // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the
+    // driver does not say it.
+    [[nodiscard]] const std::string& DeviceName() const noexcept;
+    // What KeepComposited did to the window when it was claimed (NotApplicable without a window).
+    [[nodiscard]] WindowCompositing Compositing() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time
     // (render-pipeline declaration 15.3), copied; none before the first.
     [[nodiscard]] std::optional<FrameTiming> LastFrameTiming() const;

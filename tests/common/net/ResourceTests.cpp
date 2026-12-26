@@ -71,6 +71,7 @@ struct Clock {
 
 // What the client saw: the enters and exits of Sky that ran, and per frame Sky before and after its apply.
 struct SkyLog {
+    static constexpr bool kInSummary = false;
     std::vector<std::string> transitions;
     struct FrameSeen {
         std::optional<Sky> beforeApply;
@@ -82,7 +83,6 @@ struct SkyLog {
     std::uint64_t scoreChanged = 0;
     std::vector<Score> scoresSeenChanged;
 };
-inline void HashValue(K::Hasher&, const SkyLog&) {}
 
 template <Sky V, bool Enter>
 K::SystemResult NoteSky(K::ResMut<SkyLog> log) {
@@ -360,14 +360,15 @@ TEST_CASE("resource: a value sent again unchanged is not written, so Res<T>::Cha
     CHECK(*match.ClientWorld().Resource<Score>() == *match.ServerWorld().Resource<Score>());
 }
 
-TEST_CASE("resource: two ends that replicate different Resources do not connect (ProtocolMismatch)") {
+TEST_CASE("resource: two ends that replicate different Resources: the client World is refused (ProtocolMismatch)") {
     Setup client;
     client.replicateScore = false;
     Match match({}, Setup{}, client);
-    for (int i = 0; i < 4; ++i) match.Frame();
-    const auto& seen = SeenIn(match.ClientWorld()).disconnected;
-    REQUIRE_MESSAGE(seen.size() == 1, "the protocol hash includes the replicated Resources");
-    CHECK(seen[0].reason == N::DisconnectReason::ProtocolMismatch);
+    for (int i = 0; i < 12; ++i) match.Frame();
+    const auto& seen = SeenIn(match.ClientWorld());
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE_MESSAGE(seen.refused.size() == 1, "the registration hash includes the replicated Resources");
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
 }
 
 namespace {

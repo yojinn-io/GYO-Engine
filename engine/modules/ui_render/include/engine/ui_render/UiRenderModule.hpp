@@ -18,9 +18,9 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -29,6 +29,13 @@
 
 namespace GYO::Engine::UiRender {
 
+// An image command's picture: its texture, TextureId{} while it is not loaded (that image is skipped), and its size in
+// pixels (a sliced image's insets are the picture's pixels).
+struct UiPicture final {
+    Render::TextureId texture{};
+    Math::Vec2 size{};
+};
+
 // One root as this frame's extract saw it.
 struct ExtractedUiRoot final {
     std::uint64_t entity = 0;
@@ -36,27 +43,30 @@ struct ExtractedUiRoot final {
     std::uint64_t camera = 0;
     std::int32_t order = 0;
     Ui::UiDrawList drawList;
-    // The texture of each image command's picture, in the order of the draw list's image commands; TextureId{} for a
-    // picture not loaded yet (that image is skipped).
-    std::vector<Render::TextureId> images;
+    // Each image command's picture, in the order of the draw list's image commands.
+    std::vector<UiPicture> images;
 };
 
 // ui_render's Resource: this frame's roots.
 struct ExtractedUiRoots final {
+    static constexpr bool kInSummary = false;
     std::vector<ExtractedUiRoot> roots;
 };
 
 // ui_render's Resource: the textures of the atlas pages, which UiText they are of (UiText::Id; another one, as after
 // the source World is replaced, lets them go and uploads the new atlas whole) and the revision last uploaded.
 struct UiAtlasTextures final {
+    static constexpr bool kInSummary = false;
     std::uint64_t atlas = 0;
     std::uint64_t revision = 0;
     std::vector<Render::TextureId> pages;
     std::vector<Render::TextureDesc> sizes;
 };
 
-inline void HashValue(Kernel::Hasher&, const ExtractedUiRoots&) {}
-inline void HashValue(Kernel::Hasher&, const UiAtlasTextures&) {}
+// QueueUiPasses, for a System of another unit to order itself against.
+struct QueueUiPassesSystem final {
+    static constexpr std::string_view kName = "QueueUiPasses";
+};
 
 // Where QueueUiPasses runs (WorldDescription::options; none given: the default skeleton).
 struct UiRenderOptions final {

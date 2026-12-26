@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`、`extracts`、`chests`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 
 - 錯誤訊息寫出是第幾個物件、它的 `id`、哪一欄：例 `object 2 (id 7): kind 'doors': width is not positive`。
@@ -43,7 +43,10 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 - **手寫期間的分配約定**（只是寫檔的人之間的約定；格式不規定，reader 也不檢查）：
   - 門（`doors`）從 1 起。
   - 靶子（`targets`，頭頂 UI 卡 #372）從 101 起。
-  - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。
+  - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。`content` 寫一件固定的物品，或 `{ "table": "<戰利品表的 id>" }`（`loot/`，格式見 `include/object_fps_pvp/world/Loot.hpp`）：每次重生重擲，表最多只能給 1 件；擲到空就等下一次重生。
+  - 安全屋的商人（`merchants`）從 301 起、倉庫箱（`stash`）從 401 起、出發口（`deploy`）從 501 起（安全屋第一期宣告 S1-J4）。
+  - 撤離點（`extracts`）從 601 起（撤離與回程宣告）。
+  - 寶箱（`chests`）從 801 起（寶箱與戰利品表宣告；701 起留給怪物）。
   - 之後由工具負責分配。
 
 ## 4. 比對（兩端是否讀同一份）
@@ -61,7 +64,28 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口、撤離點、寶箱：下面第 6.1 節）。
+
+### 6.1 商人、倉庫箱、出發口、撤離點、寶箱的 `data`
+
+[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 3 節 S1-J4；撤離點見[撤離與回程宣告](../../../docs/architecture/target/v2/pvp-extraction-loop-declaration.zh-Hant.md)第 2 節；寶箱見[寶箱與戰利品表宣告](../../../docs/architecture/target/v2/pvp-loot-tables-declaration.zh-Hant.md)第 2.4 節。五種同一個形：一個立在地上的盒子，視線碰得到（`Interactable`、碰撞體）。
+
+| 欄位 | 種類 | 意思 | 讀不進的情形 |
+|---|---|---|---|
+| `at` | 五種 | 盒子底面中心 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
+| `yaw` | 五種 | 繞 +Y 轉的角度（和 `PlayerBody` 的 yaw 同義） | 缺、不是有限數 |
+| `size` | 五種 | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
+| `color` | 五種 | 畫面的顏色 `[r, g, b]`，各 0～1；**不進** `sceneDigest`（只是畫面，和門的顏色一樣） | 缺、有一個不在 0～1 |
+| `reach` | 五種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
+| `cutscene` | 只有 `deploy`，可省略 | 從這個出發口出發時 Client 播的過場：timeline 的 asset id（[過場宣告 product-deploy-shot](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J3、修訂 3 第 8.4 節）。權威端不讀 timeline、不檢查 id；id 錯了（catalog 裡沒有、不是 timeline、讀不了）是那個 Client 不播，照沒有過場處理。省略＝沒有過場 | 不是字串 |
+| `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀：對到 `merchants/merchants.json` 所列商人的 `id`；對不到時交流頁寫原因、交易頁沒有交易（[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.2 節） | 缺、空、超過 64 bytes |
+| `slots` | 只有 `chests` | 幾格，1～24；每一格什麼物品都放得下。放在身上物品是存檔的階段（安全屋）時，按 E 只開畫面、不會開始翻找 | 缺、不在 1～24 |
+| `table` | 只有 `chests` | 裝什麼：戰利品表的 id（`loot/`）。權威端在每個 World 的第一個固定步擲一次，從第 1 格往後放，之後不補 | 缺、沒有這張表、表最多會出的件數比 `slots` 多 |
+
+- 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、`slots`、`table`（表在清單裡的順位；表的內容由 `rulesDigest` 收）、有寫時的 `reach`；出發口的 `cutscene` **不進**（只是畫面，權威端不看它）。
+- 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
+
 
 ## 7. 工具
 

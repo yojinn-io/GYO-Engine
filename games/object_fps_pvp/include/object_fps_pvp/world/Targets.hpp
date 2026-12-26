@@ -11,7 +11,8 @@
 //   FixedUpdate/PostUpdate DamageTargets  the authority, after JudgeShots: each shot of this step that met a target
 //                                         takes a body hit's damage from what it has left (a broken one: none)
 //                          ResetTargets   the authority, after DamageTargets: a target at 0 is broken; after its reset
-//                                         time it is whole again
+//                                         time it is whole again. Broken, it is not Shootable (it still stops a
+//                                         shot, which names nothing); whole, it is
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 

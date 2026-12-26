@@ -54,7 +54,14 @@ ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, cons
     for (const ExpeditionChoice& choice : expeditions) {
         if (choice.id == expedition) return choice;
     }
-    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}};
+    // (none: a game entered on an arena alone; another: this Client does not have it, nor a name for it)
+    return ExpeditionChoice{.id = std::string(expedition)};
+}
+
+std::string RoomNumberText(const std::uint64_t room) {
+    std::string digits = std::to_string(room);
+    if (digits.size() == 6) digits.insert(3, " ");
+    return digits;
 }
 
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {

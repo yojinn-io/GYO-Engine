@@ -61,19 +61,45 @@ void AppendTextures(const Draws& draws, std::vector<TextureId>& out) {
 
 } // namespace
 
-PassWrites WritesOf(const RenderPass& pass) noexcept {
+PassWrites WritesOf(const RenderPass& pass) {
     return std::visit(Overloaded{
-                          [](const Pass2D& p) { return PassWrites{true, p.target, std::nullopt}; },
-                          [](const Pass3D& p) { return PassWrites{true, p.target, p.depth}; },
-                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt}; },
-                          [](const PassDepth& p) { return PassWrites{false, std::nullopt, p.target}; },
+                          [](const Pass2D& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const Pass3D& p) { return PassWrites{true, p.target, p.depth, {}}; },
+                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt, p.moreTargets}; },
+                          [](const PassDepth& p) {
+                              PassWrites writes{false, std::nullopt, p.target, {}};
+                              if (p.normals) writes.others.push_back(*p.normals);
+                              if (p.motion) writes.others.push_back(*p.motion);
+                              if (p.depthCopy) writes.others.push_back(*p.depthCopy);
+                              return writes;
+                          },
+                          [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const PassCompute& p) {
+                              PassWrites writes{false, std::nullopt, std::nullopt, {}};
+                              for (const ComputeOutput& output : p.outputs) {
+                                  if (!writes.Writes(output.target)) writes.others.push_back(output.target);
+                              }
+                              return writes;
+                          },
                       },
                       pass);
 }
 
 std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept {
-    const PassWrites writes = WritesOf(pass);
-    return writes.colour ? writes.colourTarget : writes.depthTarget;
+    return std::visit(Overloaded{
+                          [](const Pass2D& p) { return p.target; },
+                          [](const Pass3D& p) { return p.target; },
+                          [](const PassFullscreen& p) { return p.target; },
+                          [](const PassDepth& p) { return std::optional<TextureId>{p.target}; },
+                          [](const PassResolve& p) { return std::optional<TextureId>{p.target}; },
+                          [](const PassCompute& p) {
+                              // A compute pass draws on no target: its first output stands for it where a pass's
+                              // target is looked up (whether it has a GPU texture); WritesOf has them all.
+                              GYO_ASSERT(!p.outputs.empty() && "a compute pass writes at least one output");
+                              return std::optional<TextureId>{p.outputs.front().target};
+                          },
+                      },
+                      pass);
 }
 
 const char* PassKindName(const RenderPass& pass) noexcept {
@@ -82,6 +108,8 @@ const char* PassKindName(const RenderPass& pass) noexcept {
                           [](const Pass3D&) { return "Pass3D"; },
                           [](const PassFullscreen&) { return "PassFullscreen"; },
                           [](const PassDepth&) { return "PassDepth"; },
+                          [](const PassResolve&) { return "PassResolve"; },
+                          [](const PassCompute&) { return "PassCompute"; },
                       },
                       pass);
 }
@@ -97,10 +125,16 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                                if (texture != TextureId{}) reads.push_back(texture);
                            }
                        }
+                       if (p.lighting.shadows) reads.push_back(*p.lighting.shadows);
+                       if (p.lighting.pointShadows) reads.push_back(*p.lighting.pointShadows);
+                       if (p.lighting.ambientOcclusion) reads.push_back(*p.lighting.ambientOcclusion);
+                       if (p.lighting.prepassDepth) reads.push_back(*p.lighting.prepassDepth);
                    },
                    [&](const PassFullscreen& p) { reads = p.inputs; },
-                   // A depth-only pass's draws have no texture.
+                   // A depth-only pass's draws sample nothing (its materials' vertex stages read no texture).
                    [](const PassDepth&) {},
+                   [&](const PassResolve& p) { reads.push_back(p.source); },
+                   [&](const PassCompute& p) { reads = p.inputs; },
                },
                pass);
     return reads;
@@ -119,6 +153,7 @@ std::optional<UnwrittenRead> FirstUnwrittenRead(const RenderCommands& commands, 
         }
         if (writes.colour && writes.colourTarget) written.push_back(*writes.colourTarget);
         if (writes.depthTarget) written.push_back(*writes.depthTarget);
+        written.insert(written.end(), writes.others.begin(), writes.others.end());
     }
     return std::nullopt;
 }
@@ -148,6 +183,50 @@ std::optional<std::size_t> FirstDepthOfAnotherSize(const RenderCommands& command
         const std::optional<TargetSize> depth = textures.SizeOf(*pass->depth);
         const std::optional<TargetSize> colour = pass->target ? textures.SizeOf(*pass->target) : textures.MainSize();
         if (depth && colour && depth != colour) return i;
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// A live render target's samples; 1 for the main target (nullopt) and for what is not a live target.
+std::uint32_t SamplesOf(const RenderTextures& textures, const std::optional<TextureId>& target) noexcept {
+    if (!target) return 1;
+    const RenderTargetDesc* desc = textures.FindTarget(*target);
+    return desc != nullptr ? desc->samples : 1;
+}
+
+} // namespace
+
+std::optional<std::size_t> FirstMultisampledRead(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        if (std::holds_alternative<PassResolve>(commands.passes[i])) continue;
+        for (const TextureId read : ReadsOf(commands.passes[i])) {
+            if (SamplesOf(textures, read) > 1) return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> FirstMismatchedResolve(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        const auto* pass = std::get_if<PassResolve>(&commands.passes[i]);
+        if (pass == nullptr) continue;
+        const RenderTargetDesc* source = textures.FindTarget(pass->source);
+        const RenderTargetDesc* target = textures.FindTarget(pass->target);
+        if (source == nullptr || target == nullptr || source->samples == 1 || target->samples != 1 || source->format != target->format) return i;
+        const std::optional<TargetSize> from = textures.SizeOf(pass->source);
+        const std::optional<TargetSize> to = textures.SizeOf(pass->target);
+        if (from && to && from != to) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> FirstDepthOfOtherSamples(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        const auto* pass = std::get_if<Pass3D>(&commands.passes[i]);
+        if (pass == nullptr || !pass->depth) continue;
+        if (SamplesOf(textures, pass->depth) != SamplesOf(textures, pass->target)) return i;
     }
     return std::nullopt;
 }
@@ -193,7 +272,10 @@ PixelRect ClipToPixels(const std::optional<Math::Rect>& clip, const Math::Rect v
 
 TextureId RenderTextures::Create(const TextureDesc desc, std::vector<std::uint8_t> pixels) {
     GYO_ASSERT(desc.width > 0 && desc.height > 0 && "a texture of zero size");
-    GYO_ASSERT(pixels.size() == static_cast<std::size_t>(desc.width) * desc.height * 4 && "texture pixels of another size");
+    GYO_ASSERT(desc.levels >= 1 && desc.levels <= TextureMaxLevels(desc.width, desc.height) && "a texture of no levels or more than its size has");
+    GYO_ASSERT((!IsCompressed(desc.format) || (desc.width % 4 == 0 && desc.height % 4 == 0)) && "a compressed texture's level 0 of part blocks");
+    GYO_ASSERT((desc.shape == TextureShape::Plane || desc.width == desc.height) && "a cube that is not square");
+    GYO_ASSERT(pixels.size() == TextureBytes(desc) && "texture pixels of another size");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
     live_.emplace_back(id.value, desc);
@@ -204,6 +286,8 @@ TextureId RenderTextures::Create(const TextureDesc desc, std::vector<std::uint8_
 void RenderTextures::Update(const TextureId id, const TextureRegion region, std::vector<std::uint8_t> pixels) {
     const TextureDesc* desc = Find(id);
     GYO_ASSERT(desc != nullptr && "an update of a texture that is not live or is a target (it has no pixels)");
+    GYO_ASSERT((desc->format == TextureFormat::Rgba8Unorm || desc->format == TextureFormat::Rgba8UnormSrgb) && desc->levels == 1 &&
+               desc->shape == TextureShape::Plane && "an update of a texture not of bytes, of levels or a cube");
     GYO_ASSERT(region.width > 0 && region.height > 0 && "an update of zero size");
     GYO_ASSERT(region.x <= desc->width && region.width <= desc->width - region.x && "an update outside the texture");
     GYO_ASSERT(region.y <= desc->height && region.height <= desc->height - region.y && "an update outside the texture");
@@ -225,6 +309,25 @@ TextureId RenderTextures::CreateTarget(const RenderTargetDesc desc) {
     } else if (const std::optional<TextureId>& followed = std::get<FollowTarget>(desc.size).target) {
         GYO_ASSERT(FindTarget(*followed) != nullptr && "a target following an id that is not a live target");
     }
+    if (desc.shape == TargetShape::Plane) {
+        GYO_ASSERT(desc.layers == 1 && "a plane target of other than one layer");
+    } else {
+        GYO_ASSERT(desc.layers >= 1 && desc.layers <= kMaxTargetLayers && "an array target of no layers or more than kMaxTargetLayers");
+        GYO_ASSERT(desc.format == RenderTargetFormat::Depth && "an array target of a format other than Depth");
+        GYO_ASSERT((desc.shape != TargetShape::CubeArray || desc.layers % TextureFaces(TextureShape::Cube) == 0) && "a cube array target of layers that are not a multiple of 6");
+    }
+    GYO_ASSERT((desc.samples == 1 || desc.samples == 2 || desc.samples == 4 || desc.samples == 8) && "a target of samples other than 1, 2, 4 or 8");
+    GYO_ASSERT((desc.samples == 1 || desc.shape == TargetShape::Plane) && "a multisampled array target");
+    GYO_ASSERT(desc.levels >= 1 && "a target of no levels");
+    GYO_ASSERT((desc.levels == 1 || (desc.shape == TargetShape::Plane && desc.samples == 1 && desc.format != RenderTargetFormat::Depth)) &&
+               "a target of levels that is not a plane of one sample of a colour format");
+    if (const auto* fixed = std::get_if<TargetSize>(&desc.size)) {
+        GYO_ASSERT(desc.levels <= TextureMaxLevels(fixed->width, fixed->height) && "a target of more levels than its size halves to");
+    }
+    GYO_ASSERT((!desc.storage || (desc.shape == TargetShape::Plane && desc.samples == 1 &&
+                                  (desc.format == RenderTargetFormat::Rgba8Unorm || desc.format == RenderTargetFormat::Rgba16Float ||
+                                   desc.format == RenderTargetFormat::R16Float))) &&
+               "a storage target that is not a plane of one sample of Rgba8Unorm, Rgba16Float or R16Float");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
     live_.emplace_back(id.value, desc);
@@ -292,11 +395,8 @@ void RenderTextures::ClearPending() {
 void RenderTextures::EndFrame(const RenderCommands& commands, const RenderFrameReceipt& receipt) {
     for (const RenderPass& pass : commands.passes) {
         const PassWrites writes = WritesOf(pass);
-        for (const std::optional<TextureId>& on : {writes.colour ? writes.colourTarget : std::nullopt, writes.depthTarget}) {
-            if (!on) continue;
-            for (TargetState& t : targets_) {
-                if (t.id == on->value && t.size) t.drawn = true;
-            }
+        for (TargetState& t : targets_) {
+            if (t.size && writes.Writes(TextureId{t.id})) t.drawn = true;
         }
     }
     Apply(receipt);

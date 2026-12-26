@@ -13,6 +13,7 @@
 #include "engine/window/Window.hpp"
 
 #include "EventQueue.hpp"
+#include "FileDialogs.hpp"
 #include "WindowBackend.hpp"
 
 namespace GYO::Plugins::SDLWindow {
@@ -47,8 +48,11 @@ public:
         std::vector<Engine::Window::SetWindowMode> modes;
         std::vector<Engine::Window::ResizeWindow> resizes;
         std::vector<Engine::Window::CopyToClipboard> copies;
+        std::vector<Engine::Window::ShowFileDialog> dialogs;
     };
     [[nodiscard]] DeferredRequests& Deferred() noexcept { return deferred_; }
+    // The file dialogs shown and their answers (window's ShowFileDialog, FileDialogResult).
+    [[nodiscard]] FileDialogs& Dialogs() noexcept { return dialogs_; }
 
     void Pump() {
         if (backend_) backend_->Pump(queue_);
@@ -81,20 +85,21 @@ private:
     EventQueue queue_;
     AppliedRequests applied_;
     DeferredRequests deferred_;
+    FileDialogs dialogs_;
     bool closed_ = false;
     bool shutdownSeen_ = false;
     std::uint64_t refused_ = 0;
     std::string lastRefusal_;
 };
 
-// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Hashes nothing: it points at
+// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Not in the World summary: it points at
 // a service outside the World (as world_asset's AssetRequests). The two flags: the World has not had its first
 // round yet, so its writers first write the present state (SDL-7 exception (2)).
 struct SDLWindowHandle final {
+    static constexpr bool kInSummary = false;
     Service* service = nullptr;
     bool inputSnapshotPending = true;
     bool windowSnapshotPending = true;
 };
-inline void HashValue(Kernel::Hasher&, const SDLWindowHandle&) {}
 
 } // namespace GYO::Plugins::SDLWindow

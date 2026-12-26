@@ -16,7 +16,7 @@
 
 #include "engine/text/FontData.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiText.hpp"
 
 namespace GYO::Test::UiSupport {
@@ -29,8 +29,8 @@ inline std::string ReadFile(const char* path) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-inline GYO::Engine::Text::FontData Font() {
-    const std::string bytes = ReadFile(GYO_UI_TEST_FONT);
+inline GYO::Engine::Text::FontData Font(const char* path = GYO_UI_TEST_FONT) {
+    const std::string bytes = ReadFile(path);
     std::vector<std::byte> data(bytes.size());
     for (std::size_t i = 0; i < bytes.size(); ++i) data[i] = static_cast<std::byte>(bytes[i]);
     auto font = GYO::Engine::Text::FontData::FromBytes(std::move(data));
@@ -51,11 +51,12 @@ inline std::shared_ptr<const Ui::UiDocument> Parse(std::string_view json) {
     return std::make_shared<const Ui::UiDocument>(std::move(parsed).value());
 }
 
-inline Ui::UiRuntime Runtime(std::string_view json, std::string_view canvas) {
-    Ui::UiRuntime runtime;
-    REQUIRE(runtime.Initialize(Parse(json)));
-    REQUIRE(runtime.ActivateCanvas(canvas));
-    return runtime;
+// text with its first from replaced by to; from must be there.
+inline std::string Replace(std::string text, std::string_view from, std::string_view to) {
+    const std::size_t at = text.find(from);
+    REQUIRE_MESSAGE(at != std::string::npos, from);
+    text.replace(at, from.size(), to);
+    return text;
 }
 
 template <class T>

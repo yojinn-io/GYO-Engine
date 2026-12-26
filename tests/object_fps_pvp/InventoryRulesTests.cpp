@@ -1,11 +1,12 @@
-// The weapons, the items and the death rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
-// sim/DeathRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
+// The weapons, the items, the death and the search rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
+// sim/DeathRules.hpp, sim/SearchRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
 // say is refused, naming what was wrong.
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include <bit>
@@ -51,18 +52,12 @@ std::string Text(const MagazineText& m) {
     return Members({{"capacity", m.capacity}, {"reload_seconds", m.reloadSeconds}, {"caliber", m.caliber}});
 }
 
-// The shipped Nailer's third-person table: the pistol clips of the first animation library, its shot's span.
-std::string Clip(const std::string& name) {
-    return R"({"model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|)" + name + R"("})";
-}
-const std::string kNailerThirdPerson =
-    R"({"clips": {"idle": )" + Clip("Pistol_Idle_Loop") + R"(, "aim_up": )" + Clip("Pistol_Aim_Up") + R"(, "aim_neutral": )" +
-    Clip("Pistol_Aim_Neutral") + R"(, "aim_down": )" + Clip("Pistol_Aim_Down") + R"(, "shoot": )" + Clip("Pistol_Shoot") +
-    R"(, "reload": )" + Clip("Pistol_Reload") + R"(}, "shot_seconds": 0.1666667})";
+// The shipped Nailer's third person: held as a pistol, its shot's span.
+const std::string kNailerThirdPerson = R"({"hold": "pistol", "shot_seconds": 0.1666667})";
 
 // A weapon file, each member's text (empty: left out); by default the shipped Nailer's.
 struct WeaponText {
-    std::string version = "1";
+    std::string version = "2";
     std::string shotDamage = "25";
     std::string maximumShotDamage = "50";
     std::string shotRange = "100";
@@ -89,18 +84,24 @@ std::string Text(const WeaponText& w) {
 
 // An item file, each member's text (empty: left out); by default a weapon item.
 struct ItemText {
-    std::string version = "2";
+    std::string version = "4";
     std::string id = R"("nailer_v2")";
+    std::string name = R"({"line": "item.nailer_v2.name", "text": "ネイラー"})";
+    std::string description = "";
     std::string slots = R"(["primary"])";
     std::string weapon = R"("nailer_v2/weapon.json")";
     std::string stack = "";
     std::string ammo = "";
-    std::string ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]})";
+    std::string container = "";
+    std::string ground = R"({"size": [0.5, 0.1, 0.2]})";
+    std::string look = "";
 };
 std::string Text(const ItemText& i) {
-    return Members({{"version", i.version}, {"id", i.id}, {"slots", i.slots}, {"weapon", i.weapon}, {"stack", i.stack}, {"ammo", i.ammo},
-                    {"ground", i.ground}});
+    return Members({{"version", i.version}, {"id", i.id}, {"name", i.name}, {"description", i.description}, {"slots", i.slots}, {"weapon", i.weapon},
+                    {"stack", i.stack}, {"ammo", i.ammo}, {"container", i.container}, {"ground", i.ground}, {"look", i.look}});
 }
+// A { line, text } of the texts given.
+std::string Line(const std::string& line, const std::string& text) { return R"({"line": ")" + line + R"(", "text": ")" + text + R"("})"; }
 
 std::string Quoted(const std::string& text) { return "\"" + text + "\""; }
 
@@ -110,7 +111,8 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     std::string error;
     const auto table = ParseWeaponList(ReadShipped("weapons/weapons.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}), "[pvp-weapon-table-read]");
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/weapon.json", "patchwood_ak/weapon.json", "fists/weapon.json"}),
+                  "[pvp-weapon-table-read]");
     const auto nailer = ParseWeapon(ReadShipped("weapons/nailer_v2/weapon.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK_MESSAGE(nailer->path.empty(), "[pvp-weapon-read] the path is the table's, not the file's");
@@ -119,15 +121,14 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     CHECK_MESSAGE(nailer->rules.shotRange == 100.0F, "[pvp-weapon-read]");
     CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer->rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
                   "[pvp-weapon-cooldown-bits] the cooldown is 1/6 to the bit");
-    // Its third-person table: the six pistol roles, in the file's order, and its own shot span.
+    // Its third person: held as a pistol, no rules of its own, its own shot span.
     REQUIRE_MESSAGE(nailer->thirdPerson.has_value(), "[pvp-weapon-third-person-read]");
-    const auto& roles = nailer->thirdPerson->roles;
-    REQUIRE(roles.size() == 6);
-    CHECK_MESSAGE((roles[0] == RoleClips{"idle", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Idle_Loop"}}}),
-                  "[pvp-weapon-third-person-read]");
-    CHECK(roles[4].role == "shoot");
-    CHECK((roles[5] == RoleClips{"reload", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Reload"}}}));
+    CHECK_MESSAGE(nailer->thirdPerson->hold == "pistol", "[pvp-weapon-third-person-read]");
+    CHECK_MESSAGE(!nailer->thirdPerson->rules.has_value(), "[pvp-weapon-third-person-read]");
     CHECK_MESSAGE(nailer->thirdPerson->shotSeconds == std::optional<double>{0.1666667}, "[pvp-weapon-third-person-shot-seconds]");
+    const auto ak = ParseWeapon(ReadShipped("weapons/patchwood_ak/weapon.json"), error);
+    REQUIRE_MESSAGE(ak.has_value(), error);
+    CHECK_MESSAGE(ak->thirdPerson == (ThirdPersonHold{"rifle", std::nullopt, 0.1666667}), "[pvp-weapon-third-person-read] the AK a rifle");
     CHECK_MESSAGE(nailer->rules.hideSeconds == 0.367, "[pvp-weapon-switch-read] the Hide clip's own length");
     CHECK_MESSAGE(nailer->rules.drawSeconds == 0.833, "[pvp-weapon-switch-read] the Draw clip's own length");
     CHECK_MESSAGE(!nailer->rules.automatic, "[pvp-weapon-switch-read]");
@@ -184,20 +185,14 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
     REQUIRE_MESSAGE(half.has_value(), error);
     CHECK_MESSAGE(half->rules.shotDamage == 25'500U, "[pvp-weapon-milli-points]");
     CHECK(half->rules.maximumShotDamage == 0U);
-    // Without a third-person table: the character's set; an empty one, a role of several clips (any role name: which
-    // roles there are is the character's), no shot span.
+    // Without third_person: it holds nothing; any hold (which holds there are is the character's), rules of its own, no
+    // shot span.
     const auto plain = ParseWeapon(Text(WeaponText{.thirdPerson = ""}), error);
     REQUIRE_MESSAGE(plain.has_value(), "[pvp-weapon-third-person-optional] " << error);
     CHECK_MESSAGE(!plain->thirdPerson.has_value(), "[pvp-weapon-third-person-optional]");
-    const auto several = ParseWeapon(
-        Text(WeaponText{.thirdPerson = R"({"clips": {"shoot": [{"model_asset_id": "m", "clip": "a"}, {"model_asset_id": "n", "clip": "b"}], "walk": )" +
-                                       Clip("Walk_Loop") + "}}"}),
-        error);
-    REQUIRE_MESSAGE(several.has_value(), error);
-    REQUIRE(several->thirdPerson->roles.size() == 2);
-    CHECK_MESSAGE((several->thirdPerson->roles[0] == RoleClips{"shoot", {{"m", "a"}, {"n", "b"}}}), "[pvp-weapon-third-person-array] in order");
-    CHECK(several->thirdPerson->roles[1].role == "walk");
-    CHECK_MESSAGE(!several->thirdPerson->shotSeconds.has_value(), "[pvp-weapon-third-person-shot-seconds] none: the character's");
+    const auto bow = ParseWeapon(Text(WeaponText{.thirdPerson = R"({"hold": "bow", "rules": "test.bow_rules"})"}), error);
+    REQUIRE_MESSAGE(bow.has_value(), error);
+    CHECK_MESSAGE(bow->thirdPerson == (ThirdPersonHold{"bow", "test.bow_rules", std::nullopt}), "[pvp-weapon-third-person-rules]");
     // A magazine of one round.
     const auto one = ParseWeapon(Text(WeaponText{.magazine = Text(MagazineText{.capacity = "1"})}), error);
     REQUIRE_MESSAGE(one.has_value(), error);
@@ -207,7 +202,8 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
 TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming it") {
     const std::string long33 = Quoted(std::string(33, 'c'));
     const std::vector<std::pair<WeaponText, std::string>> refused = {
-        {WeaponText{.version = "2"}, "unsupported version"},
+        {WeaponText{.version = "1"}, "unsupported version"},
+        {WeaponText{.version = "3"}, "unsupported version"},
         {WeaponText{.shotDamage = ""}, "missing member shot_damage"},
         {WeaponText{.maximumShotDamage = ""}, "missing member maximum_shot_damage"},
         {WeaponText{.shotRange = ""}, "missing member shot_range"},
@@ -231,17 +227,15 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.cooldownSeconds = "-0.5"}, "cooldown_seconds is not a finite positive number"},
         {WeaponText{.cooldownSeconds = R"("fast")"}, "cooldown_seconds"},
         {WeaponText{.thirdPerson = "1"}, "third_person"},
-        {WeaponText{.thirdPerson = R"({"shot_seconds": 0.5})"}, "missing member clips"},
-        {WeaponText{.thirdPerson = R"({"clips": []})"}, "third_person clips"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": []}})"}, "role 'shoot' is an empty array"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": "Pistol_Shoot"}})"}, "role 'shoot'"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": [5]}})"}, "role 'shoot'"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"clip": "a"}}})"}, "missing member model_asset_id"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m"}}})"}, "missing member clip"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m", "clip": 3}}})"}, "shoot clip"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": 0})"}, "third_person shot_seconds is not a finite positive number"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": -0.5})"}, "third_person shot_seconds is not a finite positive number"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": "fast"})"}, "third_person shot_seconds"},
+        {WeaponText{.thirdPerson = R"({"shot_seconds": 0.5})"}, "missing member hold"},
+        {WeaponText{.thirdPerson = R"({"hold": 5})"}, "third_person hold"},
+        {WeaponText{.thirdPerson = R"({"hold": ""})"}, "third_person hold is empty"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rules": 3})"}, "third_person rules"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rules": ""})"}, "third_person rules is empty"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": 0})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": -0.5})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": "fast"})"}, "third_person shot_seconds"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rule": "test.rules"})"}, "third_person takes no 'rule'"},
         {WeaponText{.magazine = "12"}, "magazine"},
         {WeaponText{.magazine = Text(MagazineText{.capacity = ""})}, "missing member capacity"},
         {WeaponText{.magazine = Text(MagazineText{.reloadSeconds = ""})}, "missing member reload_seconds"},
@@ -277,12 +271,16 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     std::string error;
     const auto table = ParseItemList(ReadShipped("items/items.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json"}),
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json",
+                                                      "pack_basic/item.json"}),
                   "[pvp-item-table-read]");
     const auto nailer = ParseItem(ReadShipped("items/nailer_v2/item.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK(nailer->id == "nailer_v2");
-    CHECK(nailer->slots == std::vector<std::string>{"primary"});
+    CHECK_MESSAGE(nailer->name == (ItemLine{"item.nailer_v2.name", "ネイラー"}), "[pvp-item-name-read]");
+    CHECK_MESSAGE(!nailer->description.has_value(), "[pvp-item-description-read] none written");
+    CHECK(nailer->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
+    CHECK_MESSAGE(nailer->container.empty(), "[pvp-item-container-read] not a container");
     CHECK_MESSAGE(nailer->weaponPath == std::optional<std::string>{"nailer_v2/weapon.json"}, "[pvp-item-read]");
     CHECK_MESSAGE(!nailer->weapon.has_value(), "[pvp-item-read] the weapon's index is the content's to resolve");
     CHECK(!nailer->stack.has_value());
@@ -290,20 +288,34 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     const auto ammo = ParseItem(ReadShipped("items/nail_ammo/item.json"), error);
     REQUIRE_MESSAGE(ammo.has_value(), error);
     CHECK(ammo->id == "nail_ammo");
-    CHECK(ammo->slots == std::vector<std::string>{"pocket"});
+    CHECK_MESSAGE(ammo->name == (ItemLine{"item.nail_ammo.name", "釘"}), "[pvp-item-name-read]");
+    CHECK(ammo->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
-    // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
+    // The AK (weapon-switch declaration 0.6): a weapon slot, its own rounds.
     const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
     REQUIRE_MESSAGE(ak.has_value(), error);
-    CHECK(ak->slots == std::vector<std::string>{"secondary"});
+    CHECK(ak->name.text == "パッチウッド AK");
+    CHECK(ak->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
     const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
     REQUIRE_MESSAGE(rifle.has_value(), error);
-    CHECK(rifle->slots == std::vector<std::string>{"pocket"});
+    CHECK(rifle->name.text == "ライフル弾");
+    CHECK(rifle->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(rifle->stack == std::optional<std::uint32_t>{60});
     CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
+    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, and a pocket; eighteen slots of the pack kind inside.
+    const auto pack = ParseItem(ReadShipped("items/pack_basic/item.json"), error);
+    REQUIRE_MESSAGE(pack.has_value(), error);
+    CHECK(pack->id == "pack_basic");
+    CHECK(pack->name.text == "バックパック");
+    CHECK_MESSAGE(pack->slots == (std::vector<std::string>{"backpack", "pocket"}), "[pvp-pack-not-nested] no pack's slot");
+    CHECK(!pack->weaponPath.has_value());
+    CHECK(!pack->stack.has_value());
+    std::vector<EquipmentSlot> inside;
+    for (int n = 1; n <= 18; ++n) inside.push_back({"pack_" + std::to_string(n), "pack"});
+    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] eighteen slots in order");
 }
 
 TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, names one twice or none is refused") {
@@ -328,12 +340,28 @@ TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, 
 TEST_CASE("PvP items: each thing an item file may not say is refused, naming it") {
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
-        {ItemText{.version = "1"}, "unsupported version"},
+        // Version 4 only (focus-card declaration 3.1: name came in it, the colour went from ground to look).
+        {ItemText{.version = "2"}, "unsupported version"},
         {ItemText{.version = "3"}, "unsupported version"},
+        {ItemText{.version = "5"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
         {ItemText{.id = "3"}, "id"},
+        // What it reads as: a line and a text, each not empty and not too long; a description the same, its text longer.
+        {ItemText{.name = ""}, "missing member name"},
+        {ItemText{.name = R"("釘")"}, "name"},
+        {ItemText{.name = R"({"text": "釘"})"}, "missing member line"},
+        {ItemText{.name = R"({"line": "item.a.name"})"}, "missing member text"},
+        {ItemText{.name = R"({"line": "item.a.name", "text": "釘", "color": [1, 1, 1]})"}, "color"},
+        {ItemText{.name = Line("", "釘")}, "name.line is 1 to 64 bytes"},
+        {ItemText{.name = Line(std::string(65, 'l'), "釘")}, "name.line is 1 to 64 bytes"},
+        {ItemText{.name = Line("item.a.name", "")}, "name.text is 1 to 128 bytes"},
+        {ItemText{.name = Line("item.a.name", std::string(129, 't'))}, "name.text is 1 to 128 bytes"},
+        {ItemText{.description = R"({"line": "item.a.description"})"}, "missing member text"},
+        {ItemText{.description = Line("item.a.description", "")}, "description.text is 1 to 1024 bytes"},
+        {ItemText{.description = Line("item.a.description", std::string(1025, 't'))}, "description.text is 1 to 1024 bytes"},
+        {ItemText{.description = Line(std::string(65, 'l'), "d")}, "description.line is 1 to 64 bytes"},
         {ItemText{.slots = ""}, "missing member slots"},
         {ItemText{.slots = R"("primary")"}, "slots is not an array"},
         {ItemText{.slots = "[]"}, "slots names no kind"},
@@ -351,13 +379,32 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .stack = "60", .ammo = R"({"caliber": )" + Quoted(std::string(33, 'c')) + "}"}, "ammo.caliber is 1 to 32 bytes"},
         {ItemText{.weapon = "", .ammo = ammo}, "ammo without stack"},
         {ItemText{.stack = "1"}, "weapon with stack"},
-        // How it lies on the ground (inventory-i2 declaration 4.2): required, a positive box, colour channels 0 to 1.
+        // How it lies on the ground (inventory-i2 declaration 4.2): required, a positive box and nothing else (its colour is
+        // the look's).
         {ItemText{.ground = ""}, "missing member ground"},
-        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2]})"}, "missing member color"},
-        {ItemText{.ground = R"({"size": [0.5, 0, 0.2], "color": [0.5, 0.5, 0.5]})"}, "ground.size is not three positive numbers"},
-        {ItemText{.ground = R"({"size": [0.5, 0.1], "color": [0.5, 0.5, 0.5]})"}, "ground.size"},
-        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 1.5, 0.5]})"}, "a ground.color channel is not 0 to 1"},
-        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5], "mass": 1})"}, "mass"},
+        {ItemText{.ground = R"({"size": [0.5, 0, 0.2]})"}, "ground.size is not three positive numbers"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1]})"}, "ground.size"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]})"}, "color"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "mass": 1})"}, "mass"},
+        // The slots inside it (inventory-i4-data declaration 4.1): a list of slots as a character's, not empty, not on a
+        // stack.
+        {ItemText{.weapon = "", .container = R"({"name": "pack_1", "kind": "pack"})"}, "container is not an array"},
+        {ItemText{.weapon = "", .container = "[]"}, "container names no slot"},
+        {ItemText{.weapon = "", .container = R"(["pack_1"])"}, "container: an equipment slot"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
+        {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "slot 'pack_1' has wield"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wear": true}])"}, "slot 'pack_1' has wear"},
+        {ItemText{.weapon = "", .container = R"([{"name": "", "kind": "pack"}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": ""}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.weapon = "", .container = R"([{"name": ")" + std::string(33, 'n') + R"(", "kind": "pack"}])"},
+         "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": ")" + std::string(33, 'k') + R"("}])"},
+         "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack"}, {"name": "pack_1", "kind": "pocket"}])"},
+         "container: two equipment slots are named 'pack_1'"},
+        {ItemText{.weapon = "", .stack = "60", .container = R"([{"name": "pack_1", "kind": "pack"}])"}, "container with stack"},
     };
     for (const auto& pair : refused) {
         const auto& item = pair.first;
@@ -383,28 +430,117 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
     REQUIRE_MESSAGE(plain.has_value(), error);
     CHECK(!plain->weaponPath.has_value());
     CHECK(!plain->stack.has_value());
+    CHECK_MESSAGE(plain->container.empty(), "[pvp-item-container-read] without container, not a container");
+    // The longest line and texts read; a description reads as written.
+    CHECK_MESSAGE(ParseItem(Text(ItemText{.name = Line(std::string(64, 'l'), std::string(128, 't'))}), error).has_value(), "[pvp-item-name-longest] " << error);
+    const auto described = ParseItem(Text(ItemText{.description = Line("item.nailer_v2.description", std::string(1024, 't'))}), error);
+    REQUIRE_MESSAGE(described.has_value(), "[pvp-item-description-read] " << error);
+    CHECK_MESSAGE(described->description == (ItemLine{"item.nailer_v2.description", std::string(1024, 't')}), "[pvp-item-description-read]");
+    // A container: its slots in order, each name and kind of up to 32 bytes; an item may go in a container's slot and
+    // be one (the kinds alone say what nests).
+    const std::string longest(32, 'n');
+    const auto container = ParseItem(Text(ItemText{.slots = R"(["backpack", "pack"])", .weapon = "",
+                                                   .container = R"([{"name": "pack_1", "kind": "pack"}, {"name": ")" + longest + R"(", "kind": ")" + longest + R"("}])"}),
+                                     error);
+    REQUIRE_MESSAGE(container.has_value(), error);
+    CHECK_MESSAGE(container->container == (std::vector<EquipmentSlot>{{"pack_1", "pack"}, {longest, longest}}), "[pvp-item-container-read]");
+    // A member no item file has (a misspelt one) is refused by both readers: each reads its part of the one schema.
+    {
+        std::string misspelt = Text(ItemText{});
+        misspelt.insert(1, R"("lok": {"color": [1, 1, 1]}, )");
+        CHECK_FALSE_MESSAGE(ParseItem(misspelt, error).has_value(), "[pvp-item-unknown-member] " << misspelt);
+        CHECK_MESSAGE(error.find("lok") != std::string::npos, "[pvp-item-unknown-member] " << error);
+        CHECK_FALSE_MESSAGE(ParseItemLook(misspelt, error).has_value(), "[pvp-item-unknown-member] the look's reader");
+        CHECK_MESSAGE(error.find("lok") != std::string::npos, "[pvp-item-unknown-member] " << error);
+    }
+    // The look is not the definition's (focus-card declaration 3.1): the same file with another look or none reads the
+    // same definition.
+    const auto looked = ParseItem(Text(ItemText{.look = R"({"color": [0, 0.25, 1]})"}), error);
+    REQUIRE_MESSAGE(looked.has_value(), error);
+    CHECK_MESSAGE(*looked == *ParseItem(Text(ItemText{}), error), "[pvp-item-look-apart] the definition does not hold the look");
+}
+
+TEST_CASE("PvP items: an item file's look reads its id and colour, mid grey without; what it may not say is refused") {
+    std::string error;
+    // The colour is optional (required-assets review G9): without it (or without look), mid grey; with it, as written.
+    const auto grey = ParseItemLook(Text(ItemText{}), error);
+    REQUIRE_MESSAGE(grey.has_value(), error);
+    CHECK_MESSAGE(grey->id == "nailer_v2", "[pvp-item-look-read] whose look");
+    CHECK_MESSAGE((grey->color.x == 0.5F && grey->color.y == 0.5F && grey->color.z == 0.5F), "[pvp-item-look-color-default]");
+    const auto bare = ParseItemLook(Text(ItemText{.look = "{}"}), error);
+    REQUIRE_MESSAGE(bare.has_value(), error);
+    CHECK_MESSAGE((bare->color.x == 0.5F && bare->color.y == 0.5F && bare->color.z == 0.5F), "[pvp-item-look-color-default] an empty look");
+    const auto coloured = ParseItemLook(Text(ItemText{.look = R"({"color": [0, 0.25, 1]})"}), error);
+    REQUIRE_MESSAGE(coloured.has_value(), error);
+    CHECK_MESSAGE((coloured->color.x == 0.0F && coloured->color.y == 0.25F && coloured->color.z == 1.0F), "[pvp-item-look-color-read]");
+    // The shipped files' colours.
+    const auto ammo = ParseItemLook(ReadShipped("items/nail_ammo/item.json"), error);
+    REQUIRE_MESSAGE(ammo.has_value(), error);
+    CHECK_MESSAGE((ammo->id == "nail_ammo" && ammo->color.x == 0.75F && ammo->color.y == 0.6F && ammo->color.z == 0.2F), "[pvp-item-look-read]");
+    const std::vector<std::pair<ItemText, std::string>> refused = {
+        {ItemText{.version = "3"}, "unsupported version"},
+        {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
+        {ItemText{.look = R"("grey")"}, "look"},
+        {ItemText{.look = R"({"color": [0.5, 1.5, 0.5]})"}, "a look.color channel is not 0 to 1"},
+        {ItemText{.look = R"({"color": [-0.1, 0.5, 0.5]})"}, "a look.color channel is not 0 to 1"},
+        {ItemText{.look = R"({"color": [0.5, 0.5]})"}, "look.color"},
+        {ItemText{.look = R"({"color": [0.5, 0.5, 0.5], "icon": "nail.png"})"}, "icon"},
+    };
+    for (const auto& [item, named] : refused) {
+        const std::string text = Text(item);
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseItemLook(text, error).has_value(), "[pvp-item-look-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-item-look-refused] " << error << " names " << named);
+    }
+}
+
+TEST_CASE("PvP items: a line id with two texts among the items' names and descriptions is found") {
+    const auto item = [](const std::string& id, const ItemLine& name, const std::optional<ItemLine>& description = std::nullopt) {
+        ItemDefinition definition;
+        definition.id = id;
+        definition.name = name;
+        definition.description = description;
+        return definition;
+    };
+    CHECK_MESSAGE(!LineWithTwoTexts({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"})}).has_value(), "[pvp-item-line-once]");
+    CHECK_MESSAGE(!LineWithTwoTexts({item("a", {"shared", "S"}), item("b", {"shared", "S"})}).has_value(), "[pvp-item-line-once] one text in two places");
+    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"shared", "S"}), item("b", {"shared", "T"})}) == std::optional<std::string>{"shared"},
+                  "[pvp-item-line-twice] two names");
+    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"item.a.name", "A"}), item("b", {"item.b.name", "B"}, ItemLine{"item.a.name", "X"})}) ==
+                      std::optional<std::string>{"item.a.name"},
+                  "[pvp-item-line-twice] a name and a description");
+    CHECK_MESSAGE(LineWithTwoTexts({item("a", {"item.a", "A"}, ItemLine{"item.a", "B"})}) == std::optional<std::string>{"item.a"},
+                  "[pvp-item-line-twice] an item's own two");
 }
 
 TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each thing the file may not say is refused") {
     std::string error;
     const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK_MESSAGE(shipped->respawnSeconds == 3.0, "[pvp-death-read]");
-    const auto other = ParseDeathRules(R"({"version": 1, "after_death": {"respawn": {"seconds": 0.25}}})", error);
+    CHECK_MESSAGE(shipped->afterSeconds == 3.0, "[pvp-death-read]");
+    const auto other = ParseDeathRules(R"({"version": 2, "after_death": {"respawn": {"seconds": 0.25}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(other.has_value(), error);
-    CHECK_MESSAGE(other->respawnSeconds == 0.25, "[pvp-death-read]");
-    const auto death = [](const std::string& after, const std::string& version = "1") {
-        return R"({"version": )" + version + R"(, "after_death": )" + after + "}";
+    CHECK_MESSAGE(other->afterSeconds == 0.25, "[pvp-death-read]");
+    CHECK_MESSAGE(other->after == AfterDeath::Respawn, "[pvp-extract-death-read]");
+    const auto end = ParseDeathRules(R"({"version": 2, "after_death": {"end": {"seconds": 2}}, "items": {"on_death": "corpse"}})", error);
+    REQUIRE_MESSAGE(end.has_value(), error);
+    CHECK_MESSAGE(end->after == AfterDeath::End, "[pvp-extract-death-read] the round ends");
+    CHECK_MESSAGE(end->afterSeconds == 2.0, "[pvp-extract-death-read]");
+    const std::string items = R"({"on_death": "keep"})";
+    const auto death = [&items](const std::string& after, const std::string& version = "2") {
+        return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
     };
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {death(R"({"respawn": {"seconds": 3}})", "2"), "unsupported version"},
-        {R"({"version": 1})", "missing member after_death"},
+        {death(R"({"respawn": {"seconds": 3}})", "1"), "unsupported version"},
+        {R"({"version": 2, "items": )" + items + "}", "missing member after_death"},
         {death("3"), "after_death"},
         {death("[]"), "after_death"},
         {death("{}"), "after_death names 0 ways, not one"},
         {death(R"({"respawn": {"seconds": 3}, "settle": {}})"), "after_death names"},
         {death(R"({"settle": {}})"), "after_death names a way the game does not know: 'settle'"},
         {death(R"({"respawn": 3})"), "after_death.respawn"},
+        {death(R"({"respawn": {"seconds": 3}, "end": {"seconds": 3}})"), "after_death names 2 ways, not one"},
+        {death(R"({"end": {"seconds": 0}})"), "after_death.end.seconds is not a finite positive number"},
         {death(R"({"respawn": {}})"), "missing member seconds"},
         {death(R"({"respawn": {"seconds": 0}})"), "after_death.respawn.seconds is not a finite positive number"},
         {death(R"({"respawn": {"seconds": -3}})"), "after_death.respawn.seconds is not a finite positive number"},
@@ -416,6 +552,79 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-death-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-death-refused] " << error << " names " << named);
+    }
+}
+
+// ---- Where a dead player's items go (inventory-i4-death declaration 4.1): items.on_death, required, one of two words
+// (a player that leaves by itself dies by the same rule: there is no on_departure, revision 6).
+TEST_CASE("PvP death rules: items: the shipped values, each word read, and each thing items may not say is refused") {
+    std::string error;
+    // The field and the safehouse keep the items at a death; the training ground leaves a corpse.
+    const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-shipped] death_rules.json on_death");
+    const auto training = ParseDeathRules(ReadShipped("rules/death_training.json"), error);
+    REQUIRE_MESSAGE(training.has_value(), error);
+    CHECK(training->afterSeconds == 3.0);
+    CHECK_MESSAGE(training->onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-shipped] death_training.json on_death");
+    const auto rules = [](const std::string& items, const std::string& more = "") {
+        return R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": )" + items + more + "}";
+    };
+    const auto read = [&](const std::string& onDeath) {
+        std::string why;
+        const auto parsed = ParseDeathRules(rules(R"({"on_death": ")" + onDeath + R"("})"), why);
+        REQUIRE_MESSAGE(parsed.has_value(), why);
+        return *parsed;
+    };
+    CHECK_MESSAGE(read("keep").onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-read]");
+    CHECK_MESSAGE(read("corpse").onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-read]");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}})", "missing member items"},
+        {rules("[]"), "items"},
+        {rules("{}"), "missing member on_death"},
+        {rules(R"({"on_death": "drop"})"), "items.on_death is neither 'keep' nor 'corpse': 'drop'"},
+        {rules(R"({"on_death": true})"), "items.on_death"},
+        {rules(R"({"on_death": "keep", "on_departure": "corpse"})"), "on_departure"},
+        {rules(R"({"on_death": "keep", "on_settle": "remove"})"), "on_settle"},
+        {rules(R"({"on_death": "keep"})", R"(, "corpse_seconds": 60)"), "corpse_seconds"},
+    };
+    for (const auto& pair : refused) {
+        const auto& text = pair.first;
+        const std::string& named = pair.second;
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-i4death-items-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4death-items-refused] " << error << " names " << named);
+    }
+}
+
+TEST_CASE("PvP search rules: the shipped rules reveal an item each half second in slot order; each thing the file may not say is refused") {
+    std::string error;
+    const auto shipped = ParseSearchRules(ReadShipped("rules/search_rules.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->seconds == 0.5, "[pvp-i4s-rules-read]");
+    CHECK(shipped->order == SearchOrder::Slots);
+    const auto other = ParseSearchRules(R"({"version": 1, "seconds": 2, "order": "slots"})", error);
+    REQUIRE_MESSAGE(other.has_value(), error);
+    CHECK_MESSAGE(other->seconds == 2.0, "[pvp-i4s-rules-read]");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "seconds": 0.5, "order": "slots"})", "unsupported version"},
+        {R"({"seconds": 0.5, "order": "slots"})", "version"},
+        {R"({"version": 1, "order": "slots"})", "missing member seconds"},
+        {R"({"version": 1, "seconds": 0.5})", "missing member order"},
+        {R"({"version": 1, "seconds": 0, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": -1, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": "0.5", "order": "slots"})", "seconds"},
+        {R"({"version": 1, "seconds": 0.5, "order": "random"})", "order: 'random' is no order the game knows"},
+        {R"({"version": 1, "seconds": 0.5, "order": 1})", "order"},
+        {R"({"version": 1, "seconds": 0.5, "order": "slots", "each": 1})", "each"},
+        {"[]", "the search rules"},
+    };
+    for (const auto& pair : refused) {
+        const auto& text = pair.first;
+        const std::string& named = pair.second;
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseSearchRules(text, error).has_value(), "[pvp-i4s-rules-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4s-rules-refused] " << error << " names " << named);
     }
 }
 
@@ -467,4 +676,19 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
         CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParseHeldWeapon(text, error).has_value(), "[ws-grip-refused]");
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[ws-grip-refused] " << error << " names " << named);
     }
+}
+
+TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, held unarmed") {
+    std::string error;
+    const auto fists = ParseWeapon(ReadShipped("weapons/fists/weapon.json"), error);
+    REQUIRE_MESSAGE(fists.has_value(), error);
+    CHECK_MESSAGE(!fists->rules.magazine.has_value(), "[pvp-fists-read] no magazine: a punch takes no rounds");
+    CHECK_MESSAGE(fists->rules.shotDamage == 15'000U, "[pvp-fists-read]");
+    CHECK_MESSAGE(fists->rules.maximumShotDamage == 30'000U, "[pvp-fists-read]");
+    CHECK_MESSAGE(fists->rules.shotRange == 1.5F, "[pvp-fists-read] within arm's reach");
+    CHECK_MESSAGE(fists->rules.cooldownSeconds == 0.5, "[pvp-fists-read]");
+    CHECK_MESSAGE(!fists->rules.automatic, "[pvp-fists-read] one punch a press");
+    // Its two punches are the unarmed hold's shot (the character's profile: world/AnimationProfileTests.cpp).
+    CHECK_MESSAGE(fists->thirdPerson == (ThirdPersonHold{"unarmed", std::nullopt, 0.5}), "[pvp-fists-third-person]");
+    CHECK_MESSAGE(!fists->world.has_value(), "[pvp-fists-read] nothing drawn in the third person's hand");
 }

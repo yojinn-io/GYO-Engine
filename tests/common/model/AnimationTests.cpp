@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/model/Animation.hpp"
+#include "engine/model/Mask.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
 
@@ -16,9 +17,9 @@
 
 // The model data rules (model.zh-Hant.md section 2.2), skeletal animation's
 // first layer (section 4: RestPose, SampleClip, Blend, ApplyAdditive,
-// ComputeModelSpace, CrossedEvents; section 4.7: SolveTwoBoneIK) and
-// retargeting (section 4.4: BindByName, Retarget), on node lists and clips
-// written here, so each case shows the values it expects.
+// ComputeModelSpace, CrossedEvents; section 4.7: SolveTwoBoneIK; section 4.8:
+// BuildMask) and retargeting (section 4.4: BindByName, Retarget), on node
+// lists and clips written here, so each case shows the values it expects.
 
 using namespace GYO::Engine;
 using Math::Quaternion;
@@ -528,6 +529,190 @@ TEST_CASE("ApplyAdditive: spans of other sizes are a Programmer Error") {
     GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, motion, two, 1.0F, out));
     std::vector<LocalTransform> wide(2);
     GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, motion, reference, 1.0F, wide));
+}
+
+TEST_CASE("ApplyAdditive per node: weights of 1 and 0 give the single weight's results") {
+    const std::vector<LocalTransform> base{{{1, 1, 1}, AboutY(10), {1, 1, 1}}, {{0, 2, 0}, AboutX(20), {2, 2, 2}}};
+    const std::vector<LocalTransform> reference{{{0, 0, 0}, Quaternion{}, {1, 1, 1}},
+                                                {{0, 1, 0}, AboutZ(5), {1, 1, 1}}};
+    const std::vector<LocalTransform> motion{{{4, 0, 2}, AboutY(60), {3, 1, 2}}, {{1, 1, 3}, AboutZ(50), {1, 2, 1}}};
+    std::vector<LocalTransform> whole(2);
+    std::vector<LocalTransform> none(2);
+    Model::ApplyAdditive(base, motion, reference, 1.0F, whole);
+    Model::ApplyAdditive(base, motion, reference, 0.0F, none);
+    std::vector<LocalTransform> out(2);
+    const std::vector<float> ones{1.0F, 1.0F};
+    Model::ApplyAdditive(base, motion, reference, ones, out);
+    CHECK(SameBits(out[0], whole[0]));
+    CHECK(SameBits(out[1], whole[1]));
+    const std::vector<float> zeros{0.0F, 0.0F};
+    Model::ApplyAdditive(base, motion, reference, zeros, out);
+    CHECK(SameBits(out[0], none[0]));
+    CHECK(SameBits(out[1], none[1]));
+}
+
+TEST_CASE("ApplyAdditive per node: each node takes its own weight") {
+    const std::vector<LocalTransform> base{{{1, 1, 1}, AboutY(10), {1, 1, 1}}, {{1, 1, 1}, AboutY(10), {1, 1, 1}},
+                                           {{1, 1, 1}, AboutY(10), {1, 1, 1}}};
+    const std::vector<LocalTransform> reference(3, LocalTransform{{0, 0, 0}, Quaternion{}, {1, 1, 1}});
+    const std::vector<LocalTransform> motion(3, LocalTransform{{4, 0, 2}, AboutY(60), {3, 1, 2}});
+    const std::vector<float> weights{0.0F, 0.5F, 1.0F};
+    std::vector<LocalTransform> out(3);
+    Model::ApplyAdditive(base, motion, reference, weights, out);
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+        std::vector<LocalTransform> single(3);
+        Model::ApplyAdditive(base, motion, reference, weights[i], single);
+        INFO("node " << i);
+        CHECK(SameBits(out[i], single[i]));
+    }
+    CHECK(Near(out[1].translation, {3, 1, 2}));
+    CHECK(SameRotation(out[1].rotation, AboutY(40)));
+    CHECK(SameRotation(out[2].rotation, AboutY(70)));
+}
+
+TEST_CASE("ApplyAdditive per node may write into any of its inputs") {
+    const std::vector<LocalTransform> base{{{1, 1, 1}, AboutY(10), {1, 1, 1}}, {{0, 2, 0}, AboutX(20), {2, 2, 2}}};
+    const std::vector<LocalTransform> reference(2, LocalTransform{{0, 0, 0}, Quaternion{}, {1, 1, 1}});
+    const std::vector<LocalTransform> motion(2, LocalTransform{{4, 0, 2}, AboutY(60), {3, 1, 2}});
+    const std::vector<float> weights{0.25F, 1.0F};
+    std::vector<LocalTransform> expected(2);
+    Model::ApplyAdditive(base, motion, reference, weights, expected);
+    std::vector<LocalTransform> intoBase = base;
+    Model::ApplyAdditive(intoBase, motion, reference, weights, intoBase);
+    std::vector<LocalTransform> intoMotion = motion;
+    Model::ApplyAdditive(base, intoMotion, reference, weights, intoMotion);
+    std::vector<LocalTransform> intoReference = reference;
+    Model::ApplyAdditive(base, motion, intoReference, weights, intoReference);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(SameBits(intoBase[i], expected[i]));
+        CHECK(SameBits(intoMotion[i], expected[i]));
+        CHECK(SameBits(intoReference[i], expected[i]));
+    }
+}
+
+TEST_CASE("ApplyAdditive per node: spans of other sizes are a Programmer Error") {
+    const std::vector<LocalTransform> base(2);
+    const std::vector<LocalTransform> two(2);
+    const std::vector<LocalTransform> three(3);
+    std::vector<LocalTransform> out(2);
+    const std::vector<float> weights{1.0F, 1.0F};
+    const std::vector<float> one{1.0F};
+    GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, two, two, one, out));
+    GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, three, two, weights, out));
+    GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, two, three, weights, out));
+    std::vector<LocalTransform> wide(3);
+    GYO_CHECK_ASSERTS(Model::ApplyAdditive(base, two, two, weights, wide));
+}
+
+namespace {
+
+// root (0) -> spine (1) -> chest (2) -> arm (3) -> hand (4); spine (1) ->
+// head (5); root (0) -> leg (6). Parents precede children, but a subtree's
+// nodes are not contiguous (head comes after the arm's).
+std::vector<Node> Body() {
+    return {MakeNode("root", Model::kNoParent), MakeNode("spine", 0), MakeNode("chest", 1), MakeNode("arm", 2),
+            MakeNode("hand", 3),                MakeNode("head", 1),  MakeNode("leg", 0)};
+}
+
+std::vector<float> MaskOf(const std::vector<Node>& nodes, const Model::MaskSpec& spec) {
+    auto mask = Model::BuildMask(nodes, spec);
+    REQUIRE(mask.has_value());
+    return *std::move(mask);
+}
+
+} // namespace
+
+TEST_CASE("BuildMask: an empty spec gives 0 for every node") {
+    CHECK(MaskOf(Body(), {}) == std::vector<float>(7, 0.0F));
+    CHECK(MaskOf({}, {}).empty());
+}
+
+TEST_CASE("BuildMask: include takes the node and every descendant") {
+    Model::MaskSpec spec;
+    spec.include = {"spine"};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>{0, 1, 1, 1, 1, 1, 0});
+    spec.include = {"root"};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>(7, 1.0F));
+    spec.include = {"hand", "leg"};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>{0, 0, 0, 0, 1, 0, 1});
+}
+
+TEST_CASE("BuildMask: exclude takes a subtree back out after include") {
+    Model::MaskSpec spec;
+    spec.include = {"spine"};
+    spec.exclude = {"arm"};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>{0, 1, 1, 0, 0, 1, 0});
+    // Exclude comes after include whatever the lists hold: a subtree both
+    // includes and excludes is out.
+    spec.include = {"arm"};
+    spec.exclude = {"spine"};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>(7, 0.0F));
+}
+
+TEST_CASE("BuildMask: weights set one node's own weight last and a later entry wins") {
+    Model::MaskSpec spec;
+    spec.include = {"spine"};
+    spec.exclude = {"arm"};
+    spec.weights = {{"arm", 0.5F}, {"chest", 0.25F}, {"root", 0.75F}, {"chest", 0.0F}};
+    CHECK(MaskOf(Body(), spec) == std::vector<float>{0.75F, 1, 0, 0.5F, 0, 1, 0});
+}
+
+TEST_CASE("BuildMask: a name on no node is UnknownNode in each list") {
+    for (int list = 0; list < 3; ++list) {
+        Model::MaskSpec spec;
+        if (list == 0) spec.include = {"spine", "tail"};
+        if (list == 1) spec.exclude = {"tail"};
+        if (list == 2) spec.weights = {{"tail", 0.5F}};
+        auto mask = Model::BuildMask(Body(), spec);
+        INFO("list " << list);
+        REQUIRE_FALSE(mask.has_value());
+        CHECK(mask.error().code == Model::MaskCode::UnknownNode);
+        CHECK(mask.error().detail == "tail");
+    }
+}
+
+TEST_CASE("BuildMask: a name on more than one node is AmbiguousNode") {
+    std::vector<Node> nodes = Body();
+    nodes.push_back(MakeNode("hand", 6));
+    Model::MaskSpec spec;
+    spec.include = {"hand"};
+    auto mask = Model::BuildMask(nodes, spec);
+    REQUIRE_FALSE(mask.has_value());
+    CHECK(mask.error().code == Model::MaskCode::AmbiguousNode);
+    CHECK(mask.error().detail == "hand");
+    // A name the spec does not use may repeat.
+    spec.include = {"spine"};
+    CHECK(Model::BuildMask(nodes, spec).has_value());
+}
+
+TEST_CASE("BuildMask: a weight not finite or outside 0..1 is BadWeight") {
+    for (const float bad : {-0.001F, 1.001F, std::numeric_limits<float>::infinity(),
+                            std::numeric_limits<float>::quiet_NaN()}) {
+        Model::MaskSpec spec;
+        spec.weights = {{"arm", 0.5F}, {"hand", bad}};
+        auto mask = Model::BuildMask(Body(), spec);
+        INFO("weight " << bad);
+        REQUIRE_FALSE(mask.has_value());
+        CHECK(mask.error().code == Model::MaskCode::BadWeight);
+        CHECK(mask.error().detail == "hand");
+    }
+    Model::MaskSpec ends;
+    ends.weights = {{"arm", 0.0F}, {"hand", 1.0F}};
+    CHECK(MaskOf(Body(), ends) == std::vector<float>{0, 0, 0, 0, 1, 0, 0});
+}
+
+TEST_CASE("BuildMask: the first broken rule is reported: include before exclude before weights") {
+    Model::MaskSpec spec;
+    spec.include = {"tail"};
+    spec.exclude = {"fin"};
+    spec.weights = {{"hand", 2.0F}};
+    auto mask = Model::BuildMask(Body(), spec);
+    REQUIRE_FALSE(mask.has_value());
+    CHECK(mask.error().detail == "tail");
+    spec.include.clear();
+    mask = Model::BuildMask(Body(), spec);
+    REQUIRE_FALSE(mask.has_value());
+    CHECK(mask.error().detail == "fin");
 }
 
 namespace {

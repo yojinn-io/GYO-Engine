@@ -4,16 +4,15 @@
 // docs/architecture/target/v2/sdl-declaration.zh-Hant.md, sections 3.3 and 6.2): the Message types a backend writes,
 // the state the input Module keeps from them (Bevy's ButtonInput and Accumulated* resources) and the text input
 // request ui and ImGui write. No SDL and no backend interface: a backend (plugins/sdl_window), a test or a network
-// injection writes these Messages from a System before the set kInputSet (InputModule.hpp).
+// injection writes these Messages from a System before the set InputSet (InputModule.hpp).
 //
 // Positions are in logical pixels of the window, origin at its top-left corner, y down (Bevy's CursorMoved).
 // Every Message carries the time it happened on the engine time base (Time::TimePoint; SDL-3): a backend converts
 // its own clock at its edge.
 //
-// Hashing: none of these hash their content. They are what the OS sent, different on every machine and every run;
-// no two runs have to agree on them (as camera's CameraTargetSizes, CM-5). The kernel's World::Summary still counts
-// the Messages of each type (-kernel-summary-messages). A System that decides the game reads the author's per-tick
-// input (rollback's Input<T>), never these (IN-5).
+// World summary: none of these is in it (kInSummary = false). They are what the OS sent, different on every machine
+// and every run; no two runs have to agree on them (as camera's CameraTargetSizes, CM-5). A System that decides the
+// game reads the author's per-tick input (rollback's Input<T>), never these (IN-5).
 
 #include <algorithm>
 #include <cstdint>
@@ -21,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/time/MonotonicClock.hpp"
 
@@ -77,12 +75,13 @@ struct KeyModifiers final {
     friend bool operator==(const KeyModifiers&, const KeyModifiers&) = default;
 };
 
-// ---- Messages (written before kInputSet; Bevy's bevy_input and the cursor half of bevy_window).
+// ---- Messages (written before InputSet; Bevy's bevy_input and the cursor half of bevy_window).
 
 // A key went down or up (Bevy's KeyboardInput). repeat: the OS's key repeat while it is held (the state ignores it).
 // character: the character the key gives on the current layout without modifiers (0: none), for shortcuts that
 // follow the layout; text typed goes through TextCommitted, never this.
 struct KeyboardInput final {
+    static constexpr bool kInSummary = false;
     KeyCode keyCode = KeyCode::Unidentified;
     ButtonState state = ButtonState::Pressed;
     bool repeat = false;
@@ -93,17 +92,20 @@ struct KeyboardInput final {
 
 // The keyboard focus went away (Bevy's KeyboardFocusLost, bevy_input keyboard.rs:160): the state releases every key.
 struct KeyboardFocusLost final {
+    static constexpr bool kInSummary = false;
     Time::TimePoint time{};
 };
 
 // The backend dropped this many events before writing them (its queue was full). What was dropped is unknown, so
 // the state releases every key and button, as on a focus loss (IN-3).
 struct InputEventsDropped final {
+    static constexpr bool kInSummary = false;
     std::uint64_t count = 0;
     Time::TimePoint time{};
 };
 
 struct MouseButtonInput final {
+    static constexpr bool kInSummary = false;
     MouseButton button = MouseButton::Left;
     ButtonState state = ButtonState::Pressed;
     // Where the cursor was, in logical pixels of the window.
@@ -116,6 +118,7 @@ struct MouseButtonInput final {
 // (negative, or past its size) and no CursorLeft comes until the button is released. A reader that needs a place
 // inside clamps it (Bevy filters such places out of Window::cursor_position, bevy_window window.rs:631-646).
 struct CursorMoved final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 position{};
     Time::TimePoint time{};
 };
@@ -127,20 +130,24 @@ struct CursorMoved final {
 // needs Locked and a cursor drawn by the game. Otherwise it is the cursor's motion, zero where the
 // cursor is stopped by an edge (SDL takes it from the absolute place, SDL_mouse.c:768).
 struct MouseMotion final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 delta{};
     Time::TimePoint time{};
 };
 
 // The cursor entered or left the window (Bevy's CursorEntered / CursorLeft, bevy_window event.rs:236, :253).
 struct CursorEntered final {
+    static constexpr bool kInSummary = false;
     Time::TimePoint time{};
 };
 struct CursorLeft final {
+    static constexpr bool kInSummary = false;
     Time::TimePoint time{};
 };
 
 // The wheel turned, in lines (Bevy's MouseWheel with MouseScrollUnit::Line): y up is positive, x right is positive.
 struct MouseWheel final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 delta{};
     Time::TimePoint time{};
 };
@@ -150,6 +157,7 @@ struct MouseWheel final {
 // platform's unit at its edge; the unit is winit's for Bevy (a byte range, bevy_text text_edit.rs:21-25; the shape
 // here is a start and a length): every reader then indexes text directly. An empty text ends the composition.
 struct TextComposition final {
+    static constexpr bool kInSummary = false;
     std::string text;
     std::int32_t cursorByte = -1;
     std::int32_t selectionBytes = -1;
@@ -158,6 +166,7 @@ struct TextComposition final {
 
 // Text was typed or the composition was committed (Bevy's Ime::Commit and the text of KeyboardInput), in UTF-8.
 struct TextCommitted final {
+    static constexpr bool kInSummary = false;
     std::string text;
     Time::TimePoint time{};
 };
@@ -170,6 +179,7 @@ struct TextCommitted final {
 template <class T>
 class ButtonInput final {
 public:
+    static constexpr bool kInSummary = false;
     [[nodiscard]] bool Pressed(T button) const { return Contains(pressed_, button); }
     [[nodiscard]] bool JustPressed(T button) const { return Contains(justPressed_, button); }
     [[nodiscard]] bool JustReleased(T button) const { return Contains(justReleased_, button); }
@@ -209,20 +219,24 @@ private:
 // The sums of this frame's MouseMotion and MouseWheel (Bevy's AccumulatedMouseMotion / AccumulatedMouseScroll,
 // bevy_input mouse.rs:264, :285); zero in a frame without any.
 struct AccumulatedMouseMotion final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 delta{};
 };
 struct AccumulatedMouseScroll final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 delta{};
 };
 
 // Where the cursor is: the last CursorMoved since it entered, nullopt while it is outside the window (Bevy's
 // Window::cursor_position).
 struct CursorPosition final {
+    static constexpr bool kInSummary = false;
     std::optional<Math::Vec2> position;
 };
 
 // The composition in progress (the last TextComposition, cleared by a TextCommitted or an empty composition).
 struct TextInput final {
+    static constexpr bool kInSummary = false;
     std::string composition;
     // Bytes of composition, as TextComposition's.
     std::int32_t cursorByte = -1;
@@ -233,6 +247,7 @@ struct TextInput final {
 // Window::ime_enabled / ime_position, bevy_window window.rs:279-285). A plain Resource: when two writers share a
 // World (world_ui and ImGui), the one that runs later in the frame wins; the author orders them (IN-4).
 struct TextInputRequest final {
+    static constexpr bool kInSummary = false;
     bool enabled = false;
     // The text field, in logical pixels of the window; the input method puts its candidate window by it.
     Math::Vec2 areaPosition{};
@@ -245,25 +260,5 @@ struct TextInputRequest final {
                a.areaSize.x == b.areaSize.x && a.areaSize.y == b.areaSize.y && a.cursorOffset == b.cursorOffset;
     }
 };
-
-// ---- Hashing: nothing (see the top of the file).
-inline void HashValue(Kernel::Hasher&, const KeyboardInput&) {}
-inline void HashValue(Kernel::Hasher&, const KeyboardFocusLost&) {}
-inline void HashValue(Kernel::Hasher&, const InputEventsDropped&) {}
-inline void HashValue(Kernel::Hasher&, const MouseButtonInput&) {}
-inline void HashValue(Kernel::Hasher&, const CursorMoved&) {}
-inline void HashValue(Kernel::Hasher&, const MouseMotion&) {}
-inline void HashValue(Kernel::Hasher&, const CursorEntered&) {}
-inline void HashValue(Kernel::Hasher&, const CursorLeft&) {}
-inline void HashValue(Kernel::Hasher&, const MouseWheel&) {}
-inline void HashValue(Kernel::Hasher&, const TextComposition&) {}
-inline void HashValue(Kernel::Hasher&, const TextCommitted&) {}
-template <class T>
-void HashValue(Kernel::Hasher&, const ButtonInput<T>&) {}
-inline void HashValue(Kernel::Hasher&, const AccumulatedMouseMotion&) {}
-inline void HashValue(Kernel::Hasher&, const AccumulatedMouseScroll&) {}
-inline void HashValue(Kernel::Hasher&, const CursorPosition&) {}
-inline void HashValue(Kernel::Hasher&, const TextInput&) {}
-inline void HashValue(Kernel::Hasher&, const TextInputRequest&) {}
 
 } // namespace GYO::Engine::Input

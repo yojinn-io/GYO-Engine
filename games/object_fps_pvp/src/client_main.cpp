@@ -22,15 +22,19 @@
 // left click to fire, R to reload; Tab or Esc gives the mouse back.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "gyo/GameConfig.hpp"
 
 #include "engine/base/Log.hpp"
 #include "engine/input/Input.hpp"
+#include "engine/picking/PickingState.hpp"
+#include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
-#include "engine/ui/UiRuntime.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
 #include "engine/net/NetModule.hpp"
@@ -41,6 +45,7 @@
 #include "engine/os/Files.hpp"
 #include "engine/os/Machine.hpp"
 #include "engine/os/SocketAddress.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/os/Process.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/threads/WorkerPool.hpp"
@@ -57,6 +62,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -78,6 +84,7 @@ namespace WT = GYO::Engine::WorldTime;
 namespace I = GYO::Engine::Input;
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
+namespace PO = GYO::Engine::PerformanceOverlay;
 
 void Log(const GYO::Engine::Base::LogLevel level, const std::string& text) { GYO::Engine::Base::Log(level, GYO_GAME_ID, text); }
 
@@ -92,13 +99,13 @@ std::string SinceStart() {
 // --verbose: the connection and the own player as they change (the game screen's ClientView), the arena the game
 // plays (the Frame World's rules) and when its map is ready.
 struct VerboseWatch final {
+    static constexpr bool kInSummary = false;
     bool connected = false;
     bool playing = false;
     std::string arena;
     bool mapReady = false;
     std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
 };
-void HashValue(K::Hasher&, const VerboseWatch&) {}
 
 K::SystemResult WatchArena(K::Res<PW::GameRules> rules, K::Res<PW::MapLoad> map, K::Res<PC::ClientView> view, K::ResMut<VerboseWatch> seen) {
     if (rules->arena.id != seen.Read().arena) {
@@ -135,6 +142,7 @@ K::SystemResult WatchConnection(K::Res<PC::ClientView> view, K::ResMut<VerboseWa
 constexpr std::int64_t kSlowFrame = 100'000'000;
 
 struct FrameWatch final {
+    static constexpr bool kInSummary = false;
     std::string screen;
     bool game = false;
     // The roots seen with their runtime: the entity, the canvas and the document the runtime was made for.
@@ -145,29 +153,23 @@ struct FrameWatch final {
     };
     std::vector<Seen> laidOut;
 };
-void HashValue(K::Hasher&, const FrameWatch&) {}
 
 using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>, K::Read<GYO::Engine::Ui::UiRootState>>;
-using WatchedBindings = K::Query<K::Read<GYO::Engine::Ui::UiBindings>>;
+using WatchedNodes = K::Query<K::Read<GYO::Engine::Ui::UiNode>>;
 
-// What the cursor is on as world_ui hit tests a press: the topmost interactive element of each root that takes input
-// (world_ui gives a press to every such root), in that root's viewport's physical pixels; "nothing" when none is
-// there, or the cursor is not known. The bindings are this frame's as the screens left them (world_ui laid the press
-// out before them: a list that changed in the frame may differ).
-std::string HitAt(WatchedRoots& roots, WatchedBindings& bindings, const std::optional<GYO::Engine::Math::Vec2>& cursor) {
-    if (!cursor) return "nothing (the cursor is not known)";
+// What the cursor is on: the UI elements picking's hover holds for the mouse (what a press goes to), the one on top
+// first; "nothing" when it hovers none of them.
+std::string HitAt(const GYO::Engine::Picking::PickingState& picking, WatchedRoots& roots, WatchedNodes& nodes) {
+    namespace Ui = GYO::Engine::Ui;
+    namespace P = GYO::Engine::Picking;
     std::string hits;
-    roots.ForEach([&](const K::EntityId id, const GYO::Engine::Ui::UiRoot& root, const GYO::Engine::Ui::UiRootState& state) {
-        if (!state.runtime || !root.acceptsInput) return;
-        const auto* values = bindings.Get<GYO::Engine::Ui::UiBindings>(id);
-        const auto layout = state.runtime->EvaluateLayout(values != nullptr ? values->Table() : GYO::Engine::Ui::UiBindingTable{}, state.viewport);
-        if (!layout) return;
-        const GYO::Engine::Math::Vec2 point{cursor->x * state.scaleFactor - state.viewportPosition.x,
-                                            cursor->y * state.scaleFactor - state.viewportPosition.y};
-        const auto* element = GYO::Engine::Ui::HitTestUiLayout(*layout, point, true);
-        if (element == nullptr) return;
-        hits += (hits.empty() ? "" : ", ") + std::string("'") + element->id + "' of canvas '" + root.canvas + "'";
-    });
+    for (const P::Hover& hover : picking.Hovered(P::kMousePointer)) {
+        const auto* node = nodes.Get<Ui::UiNode>(hover.entity);
+        if (node == nullptr) continue;
+        const auto* root = roots.Get<Ui::UiRoot>(node->root);
+        hits += (hits.empty() ? "" : ", ") + std::string("'") + node->element->id + "' of canvas '" +
+                (root != nullptr ? root->canvas : std::string()) + "'";
+    }
     return hits.empty() ? "nothing" : hits;
 }
 
@@ -180,7 +182,8 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
                            K::MessageReader<I::InputEventsDropped> dropped,
                            K::MessageReader<I::MouseButtonInput> buttons, K::Res<I::ButtonInput<I::MouseButton>> pressed,
                            K::Res<I::CursorPosition> cursor, K::MessageReader<GYO::Engine::Ui::UiAction> actions,
-                           WatchedRoots roots, WatchedBindings bindings, K::ResMut<PC::GatewayClient> gateway, K::ResMut<FrameWatch> watch) {
+                           WatchedRoots roots, WatchedNodes nodes, K::Res<GYO::Engine::Picking::PickingState> picking,
+                           K::ResMut<PC::GatewayClient> gateway, K::ResMut<FrameWatch> watch) {
     const std::string at = " (" + watch.Read().screen + ")";
     if (time->delta > kSlowFrame) Log(GYO::Engine::Base::LogLevel::Info, "slow frame: " + Milliseconds(time->delta) + at);
     for (const W::WindowFocused* event : focus.Read()) {
@@ -199,17 +202,17 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
                            "," + std::to_string(static_cast<int>(button->position.y));
         if (down) {
             line += std::string(", just pressed ") + (pressed->JustPressed(I::MouseButton::Left) ? "yes" : "no") + ", cursor " +
-                    (cursor->position ? "known" : "unknown") + ", hits " + HitAt(roots, bindings, cursor->position);
+                    (cursor->position ? "known" : "unknown") + ", hits " + HitAt(*picking, roots, nodes);
         }
         Log(GYO::Engine::Base::LogLevel::Info, line + at);
     }
     for (const GYO::Engine::Ui::UiAction* action : actions.Read()) Log(GYO::Engine::Base::LogLevel::Info, "ui: " + action->action + at);
-    // A root seen with its runtime last frame and not now (taken away, or its runtime dropped) is forgotten: when it
-    // comes back, its new runtime is told again.
+    // A root seen with its canvas spawned last frame and not now (taken away, or its document dropped) is forgotten:
+    // when it comes back, it is told again.
     std::vector<FrameWatch::Seen> now;
     roots.ForEach([&](const K::EntityId id, const GYO::Engine::Ui::UiRoot& root, const GYO::Engine::Ui::UiRootState& state) {
-        if (!state.runtime) return;
-        const void* document = state.runtime->Document().get();
+        if (state.spawnedDocument == nullptr) return;
+        const void* document = state.spawnedDocument.get();
         const auto seen = std::find_if(watch.Read().laidOut.begin(), watch.Read().laidOut.end(),
                                        [&](const FrameWatch::Seen& s) { return s.root == id && s.canvas == root.canvas; });
         if (seen == watch.Read().laidOut.end()) {
@@ -253,9 +256,9 @@ struct Heartbeat final {
     }
 };
 struct HeartbeatRef final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<Heartbeat> beat;
 };
-void HashValue(K::Hasher&, const HeartbeatRef&) {}
 
 const char* PartName(const Heartbeat::Part part) {
     switch (part) {
@@ -285,7 +288,7 @@ void BeatOnExchangeIn(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& he
 
 // A Beat<At> system named name in the frame schedule's stage (before the systems named in before).
 template <Heartbeat::Part At>
-void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<std::string> before) {
+void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<K::OrderTarget> before) {
     K::SystemOptions beat;
     beat.name = std::move(name);
     K::Mount mount;
@@ -300,7 +303,7 @@ void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, st
 void BeatAroundDrawing(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& heartbeat) {
     K::Registrar& r = setup.Registrar();
     r.Resource<HeartbeatRef>({.name = "HeartbeatRef"});
-    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {"GPUSubmit"});
+    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {GYO::Plugins::SDLGPU::GPUSubmitSystem{}});
     AddBeat<Heartbeat::Part::BetweenFrames>(r, "object_fps_pvp.Heartbeat.BetweenFrames", GYO::Engine::RenderWorld::kCleanupStage, {});
     setup.Prepare([heartbeat](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(HeartbeatRef{heartbeat});
@@ -376,6 +379,7 @@ std::string ScreenName(const PC::Screen screen) {
     case PC::Screen::Lobby: return "lobby";
     case PC::Screen::Room: return "room";
     case PC::Screen::MultiGame: return "multiplayer game";
+    case PC::Screen::ResumeMatch: return "resume match";
     }
     return "?";
 }
@@ -430,6 +434,34 @@ int CheckDrawing(O::Product& product, const std::int64_t frames, const O::Runner
     return 0;
 }
 
+// A duration in milliseconds with two decimals, for the overlay's lines.
+std::string OverlayMilliseconds(const GYO::Engine::Time::Duration duration) {
+    const double ms = std::chrono::duration<double, std::milli>(duration).count();
+    char text[32];
+    std::snprintf(text, sizeof text, "%.2f ms", ms);
+    return text;
+}
+
+// The performance overlay's lines from sdl_gpu's status and the window: the GPU's name and its driver (GpuLines), the
+// window's pixels and the swapchain's present mode, the CPU time the last frame's passes took to record, and when the
+// GPU was seen done with a frame (an upper bound by the device's looks, not the GPU's time:
+// SDLGPUStatus::LastFrameSeenDone).
+std::vector<PO::PerformanceOverlayLine> OverlayLines(const GYO::Plugins::SDLGPU::SDLGPUStatus& gpu, const W::WindowState* window) {
+    std::vector<PO::PerformanceOverlayLine> lines = PC::GpuLines(gpu.DeviceName(), gpu.DriverName());
+    std::string present = GYO::Plugins::SDLGPU::ToString(gpu.ActivePresentMode());
+    if (window != nullptr && window->known) {
+        present = std::to_string(window->physicalSize.x) + "x" + std::to_string(window->physicalSize.y) + " " + present;
+    }
+    lines.push_back({"Window", std::move(present)});
+    if (const auto timing = gpu.LastFrameTiming()) {
+        GYO::Engine::Time::Duration cpu{0};
+        for (const auto& pass : timing->passes) cpu += pass.cpu;
+        lines.push_back({"Record", OverlayMilliseconds(cpu) + " (" + std::to_string(timing->passes.size()) + " passes)"});
+    }
+    if (const auto done = gpu.LastFrameSeenDone()) lines.push_back({"GPU done <=", OverlayMilliseconds(done->within)});
+    return lines;
+}
+
 // The Client's Product from its first screen, until its window closes.
 int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_ptr<PC::ClientContent> content, const std::string& contentRoot,
                WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose) {
@@ -439,8 +471,11 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     O::ProductDescription description;
     description.name = GYO_GAME_ID;
     N::NetProductOptions net;
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Client;
+    net.session = start.config.net;
     description.options.Set(net);
+    description.options.Set(PC::PerformanceOverlayFor(start.settings));
     description.options.Set(std::move(start));
     PC::ClientOptions options{std::move(content), 0, userId, &compute};
     O::WorldDescription frameWorld = PC::ClientFrameWorld(options);
@@ -455,6 +490,13 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
             const auto* drawn = w.Resource<PC::DrawnFrames>();
             if (drawn == nullptr || drawn->shown != now.shown || drawn->skipped != now.skipped || drawn->waiting != now.waiting || !drawn->known) {
                 w.SetResource(now);
+            }
+            // The performance overlay's lines of the GPU and the window, while the player's settings show it.
+            const auto* settings = w.Resource<PC::ClientSettings>();
+            if (settings != nullptr && settings->performanceOverlay) {
+                PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};
+                const auto* shown = w.Resource<PO::PerformanceOverlayLines>();
+                if (shown == nullptr || shown->lines != lines.lines) w.SetResource(std::move(lines));
             }
             return {};
         });
@@ -556,7 +598,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         }
     }
     const auto* gpu = std::as_const(product->Buffer()).Find<GYO::Plugins::SDLGPU::SDLGPUStatus>();
-    if (gpu != nullptr && verbose) Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver");
+    if (gpu != nullptr && verbose) {
+        Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver, window compositing " +
+                                                   GYO::Plugins::SDLGPU::ToString(gpu->Compositing()));
+    }
     if (verbose) Log(GYO::Engine::Base::LogLevel::Info, "the window is open, " + SinceStart());
     std::optional<HeartbeatWatch> watch;
     if (verbose) watch.emplace(heartbeat);
@@ -684,8 +729,24 @@ int main(int argc, char** argv) {
             loaded.error = error;
             return loaded;
         }
+        for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
+        // The slots' lines are the game's slots' (the character's and every container's; inventory-i4-ui 4.4).
+        for (const std::string& left : PC::LeftOutSlotLines(*game, presentation->lines)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
+        if (presentation->inventory.layout) {
+            for (const std::string& left : PC::SlotPlaceProblems(*game, *presentation->inventory.layout)) {
+                Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/inventory.json " + left);
+            }
+        }
+        auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        if (!merchants) {
+            loaded.error = error;
+            return loaded;
+        }
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        loaded.merchants = std::make_shared<const PC::MerchantContent>(std::move(*merchants));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
             Log(GYO::Engine::Base::LogLevel::Info, "the content loaded in " + std::to_string(ms) + " ms, " + SinceStart());
@@ -709,7 +770,15 @@ int main(int argc, char** argv) {
     }
     WA::WorkerPoolExecutor compute(*computePool);
 
+    // The Client's own seconds (client/client.json: the hand-in, the reconnection, the connection's thresholds).
+    std::string configError;
+    auto config = PW::ReadClientConfig(*contentRoot, configError);
+    if (!config) {
+        Log(GYO::Engine::Base::LogLevel::Error, "the client's settings did not load: " + configError);
+        return 1;
+    }
     PC::ClientStart start;
+    start.config = std::move(*config);
     start.frames = frames;
     start.gateway = gateway;
     // This player's files: <the place>/<profile>, the settings in <the place> (the machine's, not the profile's). The

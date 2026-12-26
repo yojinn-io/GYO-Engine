@@ -1,6 +1,6 @@
 # The command line's success and failure paths, run with cmake -P: master's CLI cases for the commands carried
 # (tests/voxel_map_editor/VoxelMapCliTests.cmake), the Goxel import end to end and the synthetic maps.
-# Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES.
+# Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES, GUI (true for the gui variant's executable).
 
 # Relative paths are taken from the current directory (cmake -P sets the source directory to it).
 get_filename_component(FIXTURES "${FIXTURES}" ABSOLUTE)
@@ -28,7 +28,13 @@ macro(expect_missing name path)
 endmacro()
 
 check(0 help --help)
-check(2 no_command)
+if(NOT GUI)
+    # The gui variant opens its window without a command; the cli variant has no window.
+    check(2 no_command)
+    check(2 edit_without_window edit "${FIXTURES}/sample.voxel_grid.json" "${WORK}/edit_map")
+    expect_output(edit_without_window "this build has no window")
+endif()
+check(2 edit_arguments edit "${FIXTURES}/sample.voxel_grid.json")
 check(2 unknown nonsense)
 # Single-file v1 (build, verify) is not carried.
 check(2 build_v1 build "${FIXTURES}/sample.voxel_grid.json" "${WORK}/sample.voxel_mesh.json")
@@ -55,12 +61,8 @@ check(0 verify_map_same verify-map "${FIXTURES}/sample.voxel_grid.json" "${WORK}
 check(0 verify_map_golden verify-map "${FIXTURES}/sample.voxel_grid.json" "${FIXTURES}/sample_map")
 check(0 inspect_map inspect-map "${WORK}/map")
 expect_output(inspect_map "gyo.voxel_map: 3 palette entries, 2 regions, 2 chunks, 69 quads, 13 colliders, 4486 bytes")
-# catalog: the index and every region the index lists, in index order (the game's catalog takes them as they are).
-check(0 catalog catalog "${WORK}/map" game.map maps/sample)
-expect_output(catalog "[{]\"id\": \"game[.]map\", \"type\": \"voxel_map\", \"path\": \"maps/sample/map[.]json\"[}]")
-expect_output(catalog "\"id\": \"game[.]map[.]r_-1_0\", \"type\": \"voxel_region\", \"path\": \"maps/sample/regions/r_-1_0_96e1b233dc9068b6[.]json\"[^]]*\"id\": \"game[.]map[.]r_0_0\"")
-check(2 catalog_arguments catalog "${WORK}/map" game.map)
-check(2 catalog_bad_id catalog "${WORK}/map" game/map maps/sample)
+# A map's catalog entries are AssetBuilder's (its import): catalog is not a command.
+check(2 catalog_gone catalog "${WORK}/map" game.map maps/sample)
 check(0 inspect_grid inspect "${FIXTURES}/sample.voxel_grid.json")
 expect_output(inspect_grid "gyo.voxel_grid: 3 shapes, 3 blocks, 2 chunks, 11 cells")
 # One changed byte in a region file fails verify-map.
@@ -160,3 +162,63 @@ check(2 synthesize_size synthesize km2-ground "${WORK}/ground" --size 100)
 check(2 synthesize_size_text synthesize km2-ground "${WORK}/ground" --size big)
 check(2 synthesize_option synthesize km2-ground "${WORK}/ground" --seed 1)
 expect_missing(synthesize_errors "${WORK}/city")
+
+# bake-nav writes where a body can walk on a built map; verify-nav says what changed since. The map has no floor of its
+# own: the settings add one.
+file(CONFIGURE OUTPUT "${WORK}/nav-boxes.json" CONTENT "{\"boxes\": [{\"min\": [2, 0, 2], \"max\": [4, 2, 4]}]}\n" @ONLY NEWLINE_STYLE LF)
+check(0 nav_import import-boxes "${WORK}/nav-boxes.json" /boxes "${WORK}/nav.voxel_grid.json")
+check(0 nav_map build-map "${WORK}/nav.voxel_grid.json" "${WORK}/nav-map")
+set(nav_settings "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [0, -1, 0], \"max\": [8, 0, 8]}]}\n")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+set(nav_inputs "${WORK}/nav-map" "${WORK}/nav.json" "${WORK}/bodies.json")
+check(2 bake_nav_arguments bake-nav ${nav_inputs})
+check(3 verify_nav_missing verify-nav ${nav_inputs} "${WORK}/nav")
+check(0 bake_nav bake-nav ${nav_inputs} "${WORK}/nav")
+check(0 verify_nav verify-nav ${nav_inputs} "${WORK}/nav")
+# One changed character of the settings.
+string(REPLACE "8, 0, 8" "8, 0, 9" changed "${nav_settings}")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${changed}" @ONLY NEWLINE_STYLE LF)
+check(4 verify_nav_settings verify-nav ${nav_inputs} "${WORK}/nav")
+expect_output(verify_nav_settings "the settings or the body table changed")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+check(0 verify_nav_again verify-nav ${nav_inputs} "${WORK}/nav")
+
+# A tile cut the second way is said by both. The floor is one Recast's usual way fills a cell of.
+set(second_way "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [-6, -1, 0], \"max\": [-3.5, 0, 2.5]}, {\"min\": [-5, 0, 1], \"max\": [-4.5, 0.5, 1.5]}, {\"min\": [-4.375, 2.0625, 1.625], \"max\": [-3.875, 2.5, 2.125]}]}\n")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${second_way}" @ONLY NEWLINE_STYLE LF)
+check(0 bake_nav_second_way bake-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(bake_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer: the usual one")
+check(0 verify_nav_second_way verify-nav ${nav_inputs} "${WORK}/nav-second")
+expect_output(verify_nav_second_way "note: tile .0, 0. was cut the second way .monotone., so paths over it may be longer; bake-nav says why")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+
+# Two bodies: a folder each, and one is enough to be out of date.
+string(REPLACE "\"human\"" "\"human\", \"wide\"" two_bodies "${nav_settings}")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${two_bodies}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}, {\"name\": \"wide\", \"radius\": 0.5, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+check(0 bake_nav_two bake-nav ${nav_inputs} "${WORK}/nav-two")
+expect_output(bake_nav_two "baked [^\n]*nav-two/human: 1 tiles.*baked [^\n]*nav-two/wide: 1 tiles")
+check(0 verify_nav_two verify-nav ${nav_inputs} "${WORK}/nav-two")
+file(READ "${WORK}/nav-two/human/nav.json" human_index)
+file(WRITE "${WORK}/nav-two/wide/nav.json" "${human_index}")
+file(GLOB human_tiles "${WORK}/nav-two/human/tiles/*.json")
+file(COPY ${human_tiles} DESTINATION "${WORK}/nav-two/wide/tiles")
+check(4 verify_nav_one_of_two verify-nav ${nav_inputs} "${WORK}/nav-two")
+expect_output(verify_nav_one_of_two "up to date: [^\n]*nav-two/human.*out of date: [^\n]*nav-two/wide")
+# Where one can stand nowhere, nothing is saved of the other either.
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}, {\"name\": \"wide\", \"radius\": 5, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+check(1 bake_nav_one_nowhere bake-nav ${nav_inputs} "${WORK}/nav-none")
+expect_output(bake_nav_one_nowhere "body 'wide'")
+expect_missing(bake_nav_one_nowhere "${WORK}/nav-none")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)
+file(CONFIGURE OUTPUT "${WORK}/bodies.json" CONTENT "{\"version\": 1, \"bodies\": [{\"name\": \"human\", \"radius\": 0.25, \"height\": 1.8, \"max_step\": 0.5}]}\n" @ONLY NEWLINE_STYLE LF)
+
+# Another map in the same place.
+check(0 nav_other_map build-map "${WORK}/imported.voxel_grid.json" "${WORK}/nav-map")
+check(4 verify_nav_map verify-nav ${nav_inputs} "${WORK}/nav")
+expect_output(verify_nav_map "the map changed")
+file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "{}\n" @ONLY NEWLINE_STYLE LF)
+check(1 bake_nav_settings bake-nav ${nav_inputs} "${WORK}/nothing")
+expect_output(bake_nav_settings "InvalidNavSettings")
+expect_missing(bake_nav_settings "${WORK}/nothing")

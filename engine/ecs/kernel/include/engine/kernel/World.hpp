@@ -54,6 +54,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -153,6 +154,28 @@ struct DroppedMessages {
     std::vector<MessageReaderInfo> readers;
 };
 
+// Kernel event propagation declaration 5.7: one propagation that came back to
+// an entity it had passed (a cycle of the relationship, which DI-KS 31 allows):
+// it stopped there, each entity having had the event once. A diagnostics
+// record of the kernel's own like RejectedRelationship: read with
+// World::Diagnostics<PropagationCycle>() and taken with TakeDiagnostics. Not an
+// error: the trigger returns Ok. A product System may not write this type.
+struct PropagationCycle {
+    // The event type's name.
+    std::string event;
+    // The target given to Trigger.
+    EntityId origin = 0;
+    // The entity the next hop would have gone back to.
+    EntityId revisited = 0;
+    // The System, observer or hook that triggered it; "Host" for WorldExecutor::Trigger.
+    std::string emitter;
+    bool emitterIsHook = false;
+    // The schedule and step of the trigger (empty and 0 for the Host).
+    std::string schedule;
+    std::uint32_t step = 0;
+    std::uint64_t syncEpoch = 0;
+};
+
 class World {
 public:
     // registry must have built its Plans, have no pending round (GYO_ASSERT)
@@ -205,17 +228,19 @@ public:
 
     // A pointer to write through: the Host in Ready (the column is then left
     // out of the next boundary comparison: a write through the World API) or a
-    // System through the World API (checked as a write, W-5). The changed stamp
-    // becomes the current stamp.
+    // System through the World API (checked as a write, W-5). The cell is
+    // written: its changed stamp becomes the current stamp and it takes the
+    // column's next write number (W-11).
     template <class T>
     [[nodiscard]] T* GetMut(EntityId id) {
         static_assert(!kNoInPlaceWrite<T>,
                       "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_GET_MUT: a relationship's source and target are not written in place (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, false);
-        auto* cell = TypedColumn<T>(component).Find(id);
+        auto& column = TypedColumn<T>(component);
+        auto* cell = column.Find(id);
         if (cell == nullptr) return nullptr;
-        cell->changed = WriteStamp();
+        Detail::MarkWritten(column, *cell, WriteStamp());
         return &cell->value;
     }
 
@@ -451,17 +476,13 @@ private:
     // stamp: the sync point's stamp. immediate (S5, WorldExecutor::ImmediateFrom):
     // applies only these records, as one phase of steps 2 to 7; the window, the
     // hook queue and the sync epoch are left alone.
-    // derive: whether the application derives data from the cells it adds (step 5a, Registrar::InitialValue).
-    // Applying records and notifying (OnAdd, OnRemove, observers) is one thing; deriving new data from a new
-    // cell is another, and belongs to a change. A restore puts back what it is given and derives nothing
-    // (DI-KS 12; user 2026-11-22, (a2)); every other application derives.
-    // relationships: how the relationships are kept (DI-KS 30 to 34): a change keeps every
-    // target and expands the Despawn relationships; a restore keeps the targets without
-    // the expansion, and puts back as given each target it names.
+    // application: a change, or a restore (Detail::Application). A restore puts back what it is given: it
+    // derives nothing (step 5a, Registrar::InitialValue; DI-KS 12; user 2026-11-22, (a2)), keeps the
+    // relationship targets without expanding the Despawn relationships, and puts back as given each target it
+    // names (DI-KS 30 to 34). Every other application is a change.
     Engine::Base::Result<void, KernelError> ApplySync(std::uint32_t planPos, std::string_view schedule,
                                                       ChangeStamp stamp, std::vector<Detail::Record>* immediate = nullptr,
-                                                      Detail::Derive derive = Detail::Derive::InitialValues,
-                                                      Detail::Relationships relationships = {});
+                                                      Detail::Application application = {});
     // Spec F-13: counts one dropped spawn and appends its diagnostics record.
     void RecordRejectedSpawn(RejectedSpawn rejected);
     // DI-KS 31: counts one relationship that did not hold and appends its diagnostics record.
@@ -485,8 +506,11 @@ private:
     void RecordKernelDiagnostics(R record);
     // DI-KS 30 with verification on: every relationship's source and target agree (StructureProblem).
     [[nodiscard]] std::optional<std::string> RelationshipProblem() const;
-    // Spec E.5: discards every record not yet applied (hook queue included).
+    // Spec E.5: discards every record not yet applied (hook queue included), and the destroy log.
     void DiscardDeferred() noexcept;
+    // Kernel-follow-target declaration 3.2: whether id was destroyed after the window that starts at start
+    // (Detail::Record::windowStart), by any application since the destroy log was last cleared.
+    [[nodiscard]] bool DestroyedSince(EntityId id, std::uint64_t start) const;
     // Event cursor declaration 3.2: when the outermost Run ends, after the hook
     // rounds (not after a nested run, not after an Err), drops every record that
     // every cursor of its type has read (all of them when no reader has run);
@@ -524,9 +548,30 @@ private:
     // (hookTarget_, or the schedule's hook queue). stamp: the call's stamp, or,
     // when ownStamp, a new stamp for each call (a trigger outside a sync point:
     // each is like one System step). Err from an observer, wrapped once.
+    // hop: an event type's trigger (DeliverEvent): its own target and the flag On<E>::StopPropagation sets;
+    // nullptr for Add<T> and Remove<T>.
+    struct EventHop {
+        std::optional<EntityId> origin;
+        bool stop = false;
+    };
     Engine::Base::Result<void, KernelError> RunObservers(ObserverTrigger trigger, std::uint32_t id, const void* payload,
                                                          std::optional<EntityId> target, std::uint32_t planPos,
-                                                         std::string_view schedule, ChangeStamp stamp, bool ownStamp);
+                                                         std::string_view schedule, ChangeStamp stamp, bool ownStamp,
+                                                         EventHop* hop = nullptr);
+    // One trigger of event type id (kernel event propagation declaration 5.2
+    // to 5.8): the observers at target; then, when it propagates (a target,
+    // options.propagate, and the type declares PropagateAlong), at each entity up the
+    // type's relationship, a hop only after the previous hop's observers all
+    // ran. It ends at an entity without the relationship, after a hop where an
+    // observer called StopPropagation, at an Err (wrapped with the hop's entity
+    // and the target), or before an entity it passed (PropagationCycle, Ok).
+    // planPos, schedule, stamp and ownStamp are RunObservers'; emitter and
+    // emitterIsHook name who triggered it (PropagationCycle).
+    Engine::Base::Result<void, KernelError> DeliverEvent(EventTypeId id, const void* payload,
+                                                         std::optional<EntityId> target, TriggerOptions options,
+                                                         std::uint32_t planPos, std::string_view schedule,
+                                                         ChangeStamp stamp, bool ownStamp, std::string_view emitter,
+                                                         bool emitterIsHook);
 
     const Registry* registry_;
     const FrozenRegistry* frozen_;
@@ -575,6 +620,9 @@ private:
         // The membership epoch the running step started from (W-3): a System
         // call leaves it unchanged; a nested run sets a new one when it returns.
         std::uint64_t structure = 0;
+        // Where the window of this level's System records starts (Detail::Record::windowStart): the destroy
+        // count when the level began or its last sync point ended (kernel-follow-target declaration 3.2).
+        std::uint64_t windowStart = 0;
     };
     std::vector<RunLevel> runStack_;
     // K0 (spec E.5): the first error of a nested level, kept for the outermost
@@ -611,6 +659,15 @@ private:
     std::uint64_t droppedMissingEntity_ = 0;
     std::uint64_t rejectedSpawns_ = 0;
     std::uint64_t rejectedRelationships_ = 0;
+    // Kernel-follow-target declaration 3.2: the destroy log. Every entity an application destroys gets the
+    // next count; destroyedAt_ keeps each id's last one. Cleared (the count kept) when the outermost Run
+    // ends, when the records are discarded and after a restore; the count only grows, so a window start
+    // taken before a clear names no entity destroyed before it.
+    std::uint64_t destroyCount_ = 0;
+    std::map<EntityId, std::uint64_t> destroyedAt_;
+    // The window start of what a hook or an observer records now: the destroy count when the application
+    // (or the trigger) that runs it began.
+    std::uint64_t applicationStart_ = 0;
 
     // Layer 2: one snapshot per column, resource and message buffer; allocated
     // only with verification on (target/system-contract 2b condition 4).

@@ -11,15 +11,6 @@ namespace {
 
 using namespace JsonRules;
 
-Vec3i ChunkOf(const Vec3i& cell) {
-    Vec3i chunk{};
-    for (std::size_t axis = 0; axis < 3; ++axis) {
-        // Floor division, so negative cells land in negative chunks.
-        chunk[axis] = cell[axis] >= 0 ? cell[axis] / kChunkSize : -((-cell[axis] + kChunkSize - 1) / kChunkSize);
-    }
-    return chunk;
-}
-
 Check ParseBox(const Json::Value& value, const std::string& path, Box& box) {
     std::optional<Json::ObjectView> object;
     if (Check broken = ExactObject(value, {"min", "max"}, path, "a box", object)) return broken;
@@ -198,6 +189,15 @@ void WriteBox(std::string& out, const Box& box) {
 }
 
 } // namespace
+
+Vec3i ChunkOf(const Vec3i& cell) noexcept {
+    Vec3i chunk{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        // Floor division, so negative cells land in negative chunks.
+        chunk[axis] = cell[axis] >= 0 ? cell[axis] / kChunkSize : -((-cell[axis] + kChunkSize - 1) / kChunkSize);
+    }
+    return chunk;
+}
 
 Cell GridDocument::At(const Vec3i& cell) const {
     const auto chunk = ChunkOf(cell);

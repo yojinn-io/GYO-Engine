@@ -111,20 +111,30 @@ template <class T> struct TermOf<Changed<T>> { using Type = T; static constexpr 
 template <class T> struct TermOf<Added<T>> { using Type = T; static constexpr TermKind kind = TermKind::Added; };
 
 // Mutable access to one cell (spec A.6 "change stamp"): taking the value for
-// writing (Get, non-const ->, *) sets the cell's changed stamp to the step's
-// stamp (W-11); reading through Read() does not. Empty when the cell is absent.
+// writing (Get, non-const ->, *) is a write (W-11): the cell's changed stamp
+// becomes the step's stamp and the cell takes its column's next write number;
+// reading through Read() is not. LastChanged() reads that stamp (as Bevy's
+// DetectChanges::last_changed): before a Get it tells whether someone else
+// wrote the cell since an earlier call's stamp the caller kept; two writes in
+// one call have the same stamp. LastWrite() reads the write number: equal to a
+// number the caller kept means no write was taken since, in this same call too
+// (a T& taken before the number was kept and written through after it is not
+// seen). Empty when the cell is absent.
 template <class T>
 class Mut {
 public:
     Mut() = default;
-    Mut(Detail::Cell<T>* cell, ChangeStamp stamp) noexcept : cell_(cell), stamp_(stamp) {}
+    Mut(Detail::Column<T>& column, Detail::Cell<T>* cell, ChangeStamp stamp) noexcept
+        : column_(&column), cell_(cell), stamp_(stamp) {}
 
     explicit operator bool() const noexcept { return cell_ != nullptr; }
     [[nodiscard]] EntityId Entity() const { GYO_ASSERT(cell_ != nullptr); return cell_->id; }
     [[nodiscard]] const T& Read() const { GYO_ASSERT(cell_ != nullptr); return cell_->value; }
+    [[nodiscard]] ChangeStamp LastChanged() const { GYO_ASSERT(cell_ != nullptr); return cell_->changed; }
+    [[nodiscard]] std::uint64_t LastWrite() const { GYO_ASSERT(cell_ != nullptr); return cell_->written; }
     [[nodiscard]] T& Get() {
         GYO_ASSERT(cell_ != nullptr);
-        cell_->changed = stamp_;
+        Detail::MarkWritten(*column_, *cell_, stamp_);
         return cell_->value;
     }
     T& operator*() { return Get(); }
@@ -132,6 +142,7 @@ public:
     const T* operator->() const { return &Read(); }
 
 private:
+    Detail::Column<T>* column_ = nullptr;
     Detail::Cell<T>* cell_ = nullptr;
     ChangeStamp stamp_ = 0;
 };
@@ -175,13 +186,20 @@ inline constexpr bool OneOf = (std::is_same_v<T, List> || ...);
 // Add<T>, Fn> and read through On<Add<T>>; not registered with Registrar::Event.
 template <class T> struct Add {};
 template <class T> struct Remove {};
+// The kernel's own event of a relationship whose source type is R (kernel-follow-target declaration 3.5.3;
+// DI-KS 10): an application despawned the target the source's R names, and the kernel took the source as R's
+// OnTargetDespawn says (despawned it, or left it without R). Sent once per source and relationship at the
+// pushed-event step of that application, before the Commands::Trigger events. On<TargetDespawned<R>>::Target
+// is the source, DespawnedTarget the target; both may be gone, or another entity by then.
+template <class R> struct TargetDespawned {};
 
-// What an observer watches: an event type registered with Registrar::Event, or
-// Add / Remove of a component.
+// What an observer watches: an event type registered with Registrar::Event,
+// Add / Remove of a component, or TargetDespawned of a relationship.
 enum class ObserverTrigger : std::uint8_t {
     Event,
     Add,
     Remove,
+    TargetDespawned,
 };
 
 namespace Detail {
@@ -200,6 +218,25 @@ template <class T>
 struct ObservedOf<Remove<T>> {
     static constexpr ObserverTrigger trigger = ObserverTrigger::Remove;
     using Type = T;
+};
+template <class R>
+struct ObservedOf<TargetDespawned<R>> {
+    static constexpr ObserverTrigger trigger = ObserverTrigger::TargetDespawned;
+    using Type = R;
+};
+
+// An event type's propagation (kernel event propagation declaration 5.1): the
+// optional member alias E::PropagateAlong names the relationship's source type
+// its targeted triggers go up along.
+template <class E>
+struct PropagationOf {
+    static constexpr bool kDeclared = false;
+};
+template <class E>
+    requires requires { typename E::PropagateAlong; }
+struct PropagationOf<E> {
+    static constexpr bool kDeclared = true;
+    using Along = typename E::PropagateAlong;
 };
 
 } // namespace Detail
@@ -321,7 +358,8 @@ public:
         constexpr std::size_t index = Detail::TermIndex<T, Terms...>();
         Check("Query");
         if (!Matches(id)) return {};
-        return Mut<T>(static_cast<Detail::Column<T>&>(Detail::ColumnAt(*world_, ids_[index])).Find(id), stamp_);
+        auto& column = static_cast<Detail::Column<T>&>(Detail::ColumnAt(*world_, ids_[index]));
+        return Mut<T>(column, column.Find(id), stamp_);
     }
 
     // Calls fn(EntityId, values...) for every matching entity in ascending order;
@@ -373,7 +411,7 @@ private:
         if constexpr (TermOf<Term>::kind == TermKind::Read) {
             return std::tuple<const T&>(column.Find(id)->value);
         } else if constexpr (TermOf<Term>::kind == TermKind::Write) {
-            return std::tuple<Mut<T>>(Mut<T>(column.Find(id), stamp_));
+            return std::tuple<Mut<T>>(Mut<T>(column, column.Find(id), stamp_));
         } else {
             return std::tuple<>();
         }
@@ -586,12 +624,13 @@ public:
     // the resource step), in record order (time-events declaration 4.2). A
     // hook's or an observer's goes into the hook queue, like its other records.
     template <class E>
-    void Trigger(E event, std::optional<EntityId> target = std::nullopt) {
+    void Trigger(E event, std::optional<EntityId> target = std::nullopt, TriggerOptions options = {}) {
         Check("Commands");
         Detail::SystemContext& call = Detail::RequireCall(*world_);
         Detail::Record record =
             Detail::Record::Of(Detail::RecordKind::Trigger, target.value_or(0), Detail::EventIdOf(*world_, KeyOf<E>()));
         record.hasTarget = target.has_value();
+        record.options = options;
         record.value = std::make_unique<Detail::EventBox<E>>(std::move(event));
         Detail::Push(call, std::move(record));
     }
@@ -753,6 +792,9 @@ class DiagnosticsWriter final : Detail::Handle {
                   "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: DroppedMessages is the kernel's own diagnostics record");
     static_assert(!std::is_same_v<Record, RejectedRelationship>,
                   "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: RejectedRelationship is the kernel's own diagnostics record (DI-KS 31)");
+    static_assert(!std::is_same_v<Record, PropagationCycle>,
+                  "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: PropagationCycle is the kernel's own diagnostics record "
+                  "(kernel event propagation declaration 5.7)");
     GYO_KERNEL_HANDLE(DiagnosticsWriter) : Handle(call) {}
 
 public:
@@ -1012,17 +1054,19 @@ public:
         return Call<const T&>(f, cell->value);
     }
 
-    // Writes entity's T through f(T&), any component. The cell's changed stamp
-    // is set when f is called (whether or not f changes the value).
+    // Writes entity's T through f(T&), any component. The cell is written (its
+    // changed stamp and write number, W-11) when f is called, whether or not f
+    // changes the value.
     template <class T, class F>
         requires Detail::ExclusiveClosure<F, T&>
     [[nodiscard]] VisitResult<std::invoke_result_t<F&, T&>> Modify(EntityId entity, F&& f) {
         static_assert(!kNoInPlaceWrite<T>,
                       "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_MODIFY: a relationship's source and target are not written in place (DI-KS 29)");
         Check("ExclusiveWorld");
-        auto* cell = Column<T>().Find(entity);
+        auto& column = Column<T>();
+        auto* cell = column.Find(entity);
         if (cell == nullptr) return Absent<std::invoke_result_t<F&, T&>>();
-        cell->changed = stamp_;
+        Detail::MarkWritten(column, *cell, stamp_);
         return Call<T&>(f, cell->value);
     }
 
@@ -1180,8 +1224,8 @@ public:
     // the refusals and errors). Afterwards the handle takes the World's sync
     // epoch and a new stamp, like after RunSchedule.
     template <class E>
-    [[nodiscard]] Engine::Base::Result<void, KernelError> Trigger(E event,
-                                                                  std::optional<EntityId> target = std::nullopt) {
+    [[nodiscard]] Engine::Base::Result<void, KernelError> Trigger(E event, std::optional<EntityId> target = std::nullopt,
+                                                                  TriggerOptions options = {}) {
         Check("ExclusiveWorld");
         Detail::SystemContext& call = Detail::RequireCall(*world_);
         struct Renewal {
@@ -1192,7 +1236,8 @@ public:
             }
         } renewal{*this};
         return Detail::TriggerNow(call, Detail::EventIdOf(*world_, KeyOf<E>()),
-                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, closures_ > 0);
+                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options,
+                                  closures_ > 0);
     }
 
     // Runs another schedule of this World, whole, now (K0; spec E.2). Err, the
@@ -1243,6 +1288,17 @@ public:
     // writes with a larger one (the rollback Module records it to keep only the
     // cells changed after, declaration 2.4 G5).
     [[nodiscard]] ChangeStamp Stamp() const noexcept { return stamp_; }
+
+    // Entity's T's write number (spec W-11; Mut::LastWrite); nothing when the
+    // entity has no T. A number kept before and equal now means no write was
+    // taken since (a T& taken before and written through after is not seen).
+    template <class T>
+    [[nodiscard]] std::optional<std::uint64_t> LastWrite(EntityId entity) {
+        Check("ExclusiveWorld");
+        const auto* cell = Column<T>().Find(entity);
+        if (cell == nullptr) return std::nullopt;
+        return cell->written;
+    }
 
     // Primitive 4: resource T's changed stamp; nothing when absent.
     template <class T>
@@ -1470,12 +1526,14 @@ struct ParamTraits<HookCtx> : Detail::HandleTraits<HookCtx, TypeList<>, true> {}
 // Error (GYO_ASSERT).
 template <class E>
 class On final : Detail::Handle {
-    GYO_KERNEL_HANDLE(On) : Handle(call), payload_(call.eventPayload), target_(call.eventTarget) {
+    GYO_KERNEL_HANDLE(On)
+        : Handle(call), payload_(call.eventPayload), target_(call.eventTarget), original_(call.eventOriginalTarget),
+          stop_(call.eventStop) {
         GYO_ASSERT(call.observer && call.eventKey == KeyOf<E>());
     }
 
 public:
-    // The triggered value (Add<T> and Remove<T> carry none: Target names the cell's entity).
+    // The triggered value (Add<T>, Remove<T> and TargetDespawned<R> carry none: Target names the entity).
     [[nodiscard]] const E& Event() const
         requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event)
     {
@@ -1483,12 +1541,38 @@ public:
         return *static_cast<const E*>(payload_);
     }
     // The entity the event is about: the entity of the cell for Add<T> and
-    // Remove<T>; for an event type, the target given to Trigger, if any.
+    // Remove<T>; the source for TargetDespawned<R>; for an event type, the target given to Trigger, if any, or,
+    // while the trigger propagates, the entity of this hop.
     [[nodiscard]] std::optional<EntityId> Target() const noexcept { return target_; }
+    // The target given to Trigger (kernel event propagation declaration 5.2):
+    // Target() of the first hop, the same at every hop.
+    [[nodiscard]] std::optional<EntityId> OriginalTarget() const noexcept
+        requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event)
+    {
+        return original_;
+    }
+    // TargetDespawned<R>: the target the source's R named, which the application despawned.
+    [[nodiscard]] EntityId DespawnedTarget() const
+        requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::TargetDespawned)
+    {
+        GYO_ASSERT(payload_ != nullptr);
+        return *static_cast<const EntityId*>(payload_);
+    }
+    // Sends the trigger no further up (declaration 5.3): the rest of this hop's
+    // observers still run. Only for an event type that declares PropagateAlong.
+    void StopPropagation() noexcept {
+        static_assert(Detail::PropagationOf<E>::kDeclared,
+                      "GYO_KERNEL_REJECT_STOP_PROPAGATION: StopPropagation is for an event type that declares "
+                      "PropagateAlong (kernel event propagation declaration 5.3)");
+        GYO_ASSERT(stop_ != nullptr);
+        *stop_ = true;
+    }
 
 private:
     const void* payload_;
     std::optional<EntityId> target_;
+    std::optional<EntityId> original_;
+    bool* stop_;
 };
 template <class E>
 struct ParamTraits<On<E>> : Detail::HandleTraits<On<E>, TypeList<>, true> {};

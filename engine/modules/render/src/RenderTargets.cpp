@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <utility>
 
 #include "engine/base/Assert.hpp"
 
@@ -97,54 +98,103 @@ void SyncTargetTextures(const RenderTargets* source, RenderTextures& textures, T
     mapped.entries = std::move(next);
 }
 
-std::optional<TextureId> HdrTargets::PictureOf(const std::uint64_t camera) const noexcept {
+std::optional<CameraPictureNeed> PictureNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const bool hdr,
+                                                 const std::uint32_t samples, const bool postProcessed) {
+    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;
+    return CameraPictureNeed{camera, output, hdr, samples};
+}
+
+const CameraPictures::Picture* CameraPictures::Of(const std::uint64_t camera) const noexcept {
     for (const Picture& p : pictures) {
-        if (p.camera == camera) return p.picture;
+        if (p.need.camera == camera) return &p;
     }
-    return std::nullopt;
+    return nullptr;
 }
 
-std::optional<TextureId> HdrTargets::DepthOf(const std::optional<TextureId>& output) const noexcept {
+CameraPictures::Picture* CameraPictures::Of(const std::uint64_t camera) noexcept {
+    return const_cast<Picture*>(std::as_const(*this).Of(camera));
+}
+
+std::optional<TextureId> CameraPictures::DepthOf(const std::optional<TextureId>& output, const std::uint32_t samples) const noexcept {
     for (const Depth& d : depths) {
-        if (d.output == output) return d.depth;
+        if (d.output == output && d.samples == samples) return d.depth;
     }
     return std::nullopt;
 }
 
-void SyncHdrTargets(const std::span<const HdrCamera> cameras, RenderTextures& textures, HdrTargets& targets) {
-    const auto make = [&](const std::optional<TextureId>& output, const RenderTargetFormat format) {
-        RenderTargetDesc desc;
-        desc.size = FollowTarget{output};
-        desc.format = format;
-        desc.filter = TextureFilter::Nearest;
-        return textures.CreateTarget(desc);
+namespace {
+
+// A camera's picture, multisampled picture or depth: its target's size, read between its texels linearly.
+RenderTargetDesc FollowingDescOf(const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) noexcept {
+    RenderTargetDesc desc;
+    desc.size = FollowTarget{output};
+    desc.format = format;
+    desc.filter = TextureFilter::Linear;
+    desc.samples = samples;
+    return desc;
+}
+
+RenderTargetFormat PictureFormatOf(const CameraPictureNeed& need) noexcept {
+    return need.hdr ? RenderTargetFormat::Rgba16Float : RenderTargetFormat::Rgba8Unorm;
+}
+
+} // namespace
+
+RenderTargetDesc PictureDescOf(const CameraPictureNeed& need) noexcept { return FollowingDescOf(need.output, PictureFormatOf(need), 1); }
+
+TextureId TakeSecondPicture(CameraPictures::Picture& picture, RenderTextures& textures) {
+    if (!picture.picture.second) picture.picture.second = textures.CreateTarget(PictureDescOf(picture.need));
+    picture.secondTaken = true;
+    return *picture.picture.second;
+}
+
+void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures,
+                        const std::span<const CameraDepthNeed> depthNeeds) {
+    const auto make = [&](const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) {
+        return textures.CreateTarget(FollowingDescOf(output, format, samples));
     };
-    std::vector<HdrTargets::Picture> pictures;
-    std::vector<HdrTargets::Depth> depths;
-    for (const HdrCamera& camera : cameras) {
-        const auto kept = std::find_if(targets.pictures.begin(), targets.pictures.end(), [&](const HdrTargets::Picture& p) {
-            return p.camera == camera.camera && p.output == camera.output;
-        });
-        if (kept != targets.pictures.end()) {
-            pictures.push_back(*kept);
-            targets.pictures.erase(kept);
-        } else {
-            pictures.push_back(HdrTargets::Picture{camera.camera, camera.output, make(camera.output, RenderTargetFormat::Rgba16Float)});
-        }
-        if (std::any_of(depths.begin(), depths.end(), [&](const HdrTargets::Depth& d) { return d.output == camera.output; })) continue;
-        const auto keptDepth = std::find_if(targets.depths.begin(), targets.depths.end(),
-                                            [&](const HdrTargets::Depth& d) { return d.output == camera.output; });
-        if (keptDepth != targets.depths.end()) {
+    std::vector<CameraPictures::Picture> kept;
+    std::vector<CameraPictures::Depth> depths;
+    const auto keepDepth = [&](const std::optional<TextureId>& output, const std::uint32_t samples) {
+        const auto drawsWith = [&](const CameraPictures::Depth& d) { return d.output == output && d.samples == samples; };
+        if (std::any_of(depths.begin(), depths.end(), drawsWith)) return;
+        const auto keptDepth = std::find_if(pictures.depths.begin(), pictures.depths.end(), drawsWith);
+        if (keptDepth != pictures.depths.end()) {
             depths.push_back(*keptDepth);
-            targets.depths.erase(keptDepth);
+            pictures.depths.erase(keptDepth);
         } else {
-            depths.push_back(HdrTargets::Depth{camera.output, make(camera.output, RenderTargetFormat::Depth)});
+            depths.push_back(CameraPictures::Depth{output, samples, make(output, RenderTargetFormat::Depth, samples)});
         }
+    };
+    for (const CameraPictureNeed& need : needs) {
+        const auto same = std::find_if(pictures.pictures.begin(), pictures.pictures.end(),
+                                       [&](const CameraPictures::Picture& p) { return p.need == need; });
+        if (same != pictures.pictures.end()) {
+            CameraPictures::Picture picture = *same;
+            pictures.pictures.erase(same);
+            if (picture.picture.second && !picture.secondTaken) {
+                textures.Release(*picture.picture.second);
+                picture.picture.second.reset();
+            }
+            picture.secondTaken = false;
+            kept.push_back(picture);
+        } else {
+            const RenderTargetFormat format = PictureFormatOf(need);
+            CameraPictures::Picture made{need, CameraPicture{textures.CreateTarget(PictureDescOf(need)), std::nullopt, std::nullopt}};
+            if (need.samples > 1) made.picture.multisampled = make(need.output, format, need.samples);
+            kept.push_back(made);
+        }
+        keepDepth(need.output, need.samples);
     }
-    for (const HdrTargets::Picture& gone : targets.pictures) textures.Release(gone.picture);
-    for (const HdrTargets::Depth& gone : targets.depths) textures.Release(gone.depth);
-    targets.pictures = std::move(pictures);
-    targets.depths = std::move(depths);
+    for (const CameraDepthNeed& need : depthNeeds) keepDepth(need.output, need.samples);
+    for (const CameraPictures::Picture& gone : pictures.pictures) {
+        if (gone.picture.second) textures.Release(*gone.picture.second);
+        if (gone.picture.multisampled) textures.Release(*gone.picture.multisampled);
+        textures.Release(gone.picture.colour);
+    }
+    for (const CameraPictures::Depth& gone : pictures.depths) textures.Release(gone.depth);
+    pictures.pictures = std::move(kept);
+    pictures.depths = std::move(depths);
 }
 
 } // namespace GYO::Engine::Render

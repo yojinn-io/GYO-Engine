@@ -10,7 +10,6 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/audio/Clip.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/text/FontData.hpp"
 #include "engine/text/TextContext.hpp"
@@ -61,11 +60,14 @@ inline constexpr std::array<std::string_view, 4> kSoundIds{
 
 // The content the game holds for its whole run, once generation has ended.
 struct GameContent final {
+    static constexpr bool kInSummary = false;
     GYO::Engine::Asset::Handle<LevelTable> levels;
     GYO::Engine::Asset::Handle<NodeTable> nodes;
     GYO::Engine::Asset::Handle<GYO::Engine::Text::FontData> uiFont;
-    // In MouseCursorIcon order.
-    std::array<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>, 3> cursors;
+    // In MouseCursorIcon order. Optional: an icon whose picture did not load is a warning, and the system's cursor
+    // shows for it (cursorShown false).
+    std::array<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>, kCursorIds.size()> cursors;
+    std::array<bool, kCursorIds.size()> cursorShown{};
     // In SoundId order; a sound that did not load has an empty clip here.
     std::array<GYO::Engine::Asset::Handle<GYO::Engine::Audio::Clip>, 4> sounds;
     std::array<GYO::Engine::Audio::Clip, 4> clips;
@@ -74,12 +76,14 @@ struct GameContent final {
 
 // The fonts of the game's text, with the UI font in it once loaded.
 struct UiText final {
+    static constexpr bool kInSummary = false;
     GYO::Engine::Text::TextContext context;
     std::optional<GYO::Engine::Text::FontId> font;
 };
 
 // What ReadPlayerInput keeps from frame to frame (the original InputSystem's members).
 struct PointerState final {
+    static constexpr bool kInSummary = false;
     input::PointerWrap wrap;
     bool previousFocused = false;
     bool previousLeftHeld = false;
@@ -99,11 +103,13 @@ struct PointerState final {
 };
 
 struct MenuPagesState final {
+    static constexpr bool kInSummary = false;
     ui::MenuPages pages;
 };
 
 // The cursor the game shows this frame (the original MouseCursorRenderer's input).
 struct CursorAppearance final {
+    static constexpr bool kInSummary = false;
     MouseCursorIcon icon = MouseCursorIcon::Normal;
     // Focused and inside the window: the game's cursor replaces the system one (drawn by DrawFrame).
     bool custom = false;
@@ -113,10 +119,9 @@ struct CursorAppearance final {
 // (BuildWorld) with AfterGenerating() on its Systems.
 void BuildRuntime(GYO::Engine::Orchestration::WorldSetup& setup);
 
-inline void HashValue(GYO::Kernel::Hasher&, const GameContent&) {}
-inline void HashValue(GYO::Kernel::Hasher&, const UiText&) {}
-inline void HashValue(GYO::Kernel::Hasher&, const PointerState&) {}
-inline void HashValue(GYO::Kernel::Hasher&, const MenuPagesState&) {}
-inline void HashValue(GYO::Kernel::Hasher&, const CursorAppearance&) {}
+// PresentMenus as an order target: the game's sounds play after the menus are shown.
+struct PresentMenusSystem final {
+    static constexpr std::string_view kName = "object_connect.PresentMenus";
+};
 
 } // namespace object_connect::runtime

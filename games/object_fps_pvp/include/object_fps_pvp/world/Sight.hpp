@@ -6,9 +6,11 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 
+#include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Physics3dError.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
@@ -19,8 +21,11 @@ namespace object_fps_pvp::world {
 
 // A collider that is reached and seen but stops no body and no shot (an item on the ground): avian's Sensor, which its
 // queries see and its move_and_slide filters out. Put and taken off with the collider it marks.
-struct Sensor final {};
-void HashValue(K::Hasher&, const Sensor&);
+struct Sensor final {
+    // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
+    // entities hold it.
+    friend void HashValue(K::Hasher&, const Sensor&) {}
+};
 
 // The colliders a body and a shot meet: every collider not under a parent (the map's walls, a scene's doors and
 // targets), save a Sensor.
@@ -29,16 +34,22 @@ using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::E
 // Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
 using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
-// The ray from a body's eye along its view.
-[[nodiscard]] Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body);
+// The ray from a body's eye along its view. size: its kind's.
+[[nodiscard]] Math::Ray ViewRay(const sim::BodySize& size, const PlayerBody& body);
 
 // Where the ray meets the arena's floor plane (a solid half-space below it): 0 from inside it, nothing when the arena
 // has none or the ray does not go down to it.
 [[nodiscard]] std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray);
 
-// The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet the shapes on the
-// bones).
-[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body);
+// The floor under a point (an item a player drops, a corpse): the first face down from lift above it -- a wall's (any
+// collider not under a parent, save a Sensor) or the arena's floor plane -- no lower than the arena's kill height; none
+// (it is over the outside): the point itself.
+[[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
+                                                                                                       Math::Vec3 at, float lift);
+
+// The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
+// size: its kind's.
+[[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
 
 // Before the start the players wait: their input is none (they neither move, turn, fire nor interact). By the step, so
 // a Client simulating the steps around the start again gives each the Match's answer.

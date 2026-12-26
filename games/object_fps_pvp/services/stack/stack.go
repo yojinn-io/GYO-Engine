@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"gyo.local/object_fps_pvp/services/gateway"
@@ -16,7 +15,6 @@ import (
 	"gyo.local/object_fps_pvp/services/internal/api"
 	"gyo.local/object_fps_pvp/services/matches"
 	"gyo.local/object_fps_pvp/services/rooms"
-	"gyo.local/object_fps_pvp/services/saves"
 	"gyo.local/object_fps_pvp/services/token"
 )
 
@@ -33,7 +31,7 @@ type Config struct {
 }
 
 type Stack struct {
-	GatewayURL, IdentityURL, RoomsURL, MatchesURL, SavesURL string
+	GatewayURL, IdentityURL, RoomsURL, MatchesURL string
 	// The services, for tests that look inside.
 	Matches *matches.Service
 	servers []*http.Server
@@ -69,11 +67,7 @@ func Start(config Config) (*Stack, error) {
 	if s.IdentityURL, err = serve("127.0.0.1:0", identityService.Handler()); err != nil {
 		return fail(err)
 	}
-	if s.SavesURL, err = serve("127.0.0.1:0", saves.New(saves.Config{Data: config.Data}).Handler()); err != nil {
-		return fail(err)
-	}
-	if s.Matches, err = matches.New(matches.Config{Provider: config.Provider, Saves: strings.TrimPrefix(s.SavesURL, "http://"),
-		Now: config.Now}); err != nil {
+	if s.Matches, err = matches.New(matches.Config{Provider: config.Provider, Now: config.Now}); err != nil {
 		return fail(err)
 	}
 	if s.MatchesURL, err = serve("127.0.0.1:0", s.Matches.Handler()); err != nil {
@@ -87,7 +81,7 @@ func Start(config Config) (*Stack, error) {
 	if s.RoomsURL, err = serve("127.0.0.1:0", roomService.Handler()); err != nil {
 		return fail(err)
 	}
-	front, err := gateway.New(gateway.Config{Identity: s.IdentityURL, Rooms: s.RoomsURL, Saves: s.SavesURL,
+	front, err := gateway.New(gateway.Config{Identity: s.IdentityURL, Rooms: s.RoomsURL,
 		SessionKey: key, Now: config.Now})
 	if err != nil {
 		return fail(err)

@@ -1,11 +1,10 @@
 // Command services runs the Object_FPS_PVP services (gateway declaration D2):
 //
 //	services all      --gateway ADDR --data DIR --match PATH [...]   every service in this process
-//	services gateway  --listen ADDR --identity URL --rooms URL --saves URL
+//	services gateway  --listen ADDR --identity URL --rooms URL
 //	services identity --listen ADDR --data DIR
 //	services rooms    --listen ADDR --matches URL
 //	services matches  --listen ADDR --match PATH [...]
-//	services saves    --listen ADDR --data DIR
 //
 // The session key (shared by identity and gateway) comes from GYO_PVP_SESSION_KEY
 // (hex); "all" draws its own.
@@ -18,7 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,7 +29,6 @@ import (
 	"gyo.local/object_fps_pvp/services/internal/api"
 	"gyo.local/object_fps_pvp/services/matches"
 	"gyo.local/object_fps_pvp/services/rooms"
-	"gyo.local/object_fps_pvp/services/saves"
 	"gyo.local/object_fps_pvp/services/stack"
 )
 
@@ -39,7 +36,7 @@ const sessionKeyVariable = "GYO_PVP_SESSION_KEY"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: services all|gateway|identity|rooms|matches|saves [flags]")
+		fmt.Fprintln(os.Stderr, "usage: services all|gateway|identity|rooms|matches [flags]")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1], os.Args[2:]); err != nil {
@@ -82,7 +79,7 @@ func sessionKey() ([]byte, error) {
 func run(name string, arguments []string) error {
 	set := flag.NewFlagSet(name, flag.ExitOnError)
 	listen := set.String("listen", "127.0.0.1:0", "the address to listen on")
-	data := set.String("data", "", "the data directory (identity.json, saves/)")
+	data := set.String("data", "", "the data directory (identity.json)")
 	capacity := set.Int("capacity", 4, "the players a room and its Match hold")
 	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's expeditions, or any without --content)")
 	teamRules := set.String("team-rules", "", "the team rules rooms may choose, comma-separated (empty: the content's team rules, or any without --content)")
@@ -116,13 +113,12 @@ func run(name string, arguments []string) error {
 	case "gateway":
 		identityURL := set.String("identity", "", "the identity service's URL")
 		roomsURL := set.String("rooms", "", "the room service's URL")
-		savesURL := set.String("saves", "", "the save service's URL")
 		_ = set.Parse(arguments)
 		key, err := sessionKey()
 		if err != nil {
 			return err
 		}
-		front, err := gateway.New(gateway.Config{Identity: *identityURL, Rooms: *roomsURL, Saves: *savesURL, SessionKey: key})
+		front, err := gateway.New(gateway.Config{Identity: *identityURL, Rooms: *roomsURL, SessionKey: key})
 		if err != nil {
 			return err
 		}
@@ -156,27 +152,17 @@ func run(name string, arguments []string) error {
 		}
 		return serve(*listen, service.Handler())
 	case "matches":
-		savesAddress := set.String("saves", "", "the save service's address (host:port) given to each Match")
 		match.register(set)
 		_ = set.Parse(arguments)
 		provider, err := match.provider()
 		if err != nil {
 			return err
 		}
-		if *savesAddress != "" {
-			// The Match takes A.B.C.D:P (no URL): a wrong one would end every Match at its start.
-			if _, _, err := net.SplitHostPort(*savesAddress); err != nil || strings.Contains(*savesAddress, "/") {
-				return fmt.Errorf("--saves takes host:port (no http://): %q", *savesAddress)
-			}
-		}
-		service, err := matches.New(matches.Config{Provider: provider, Saves: *savesAddress})
+		service, err := matches.New(matches.Config{Provider: provider})
 		if err != nil {
 			return err
 		}
 		return serve(*listen, service.Handler())
-	case "saves":
-		_ = set.Parse(arguments)
-		return serve(*listen, saves.New(saves.Config{Data: *data}).Handler())
 	}
 	return fmt.Errorf("unknown service %q", name)
 }

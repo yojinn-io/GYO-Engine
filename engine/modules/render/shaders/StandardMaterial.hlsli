@@ -3,10 +3,15 @@
 // StandardMaterial's fragment stage (render-pipeline declaration 19.3 point 4; the C++ side is
 // include/engine/render/StandardMaterial.hpp and ShaderAbi.hpp's kStandard* and StandardMaterialParameters, Design
 // Invariant RD-4): its textures base (Mesh3D.hlsli's meshTexture, t0), emissive, ORM, normal map at t0 to t3, its
-// parameters at b0, the view's lights after them (t4, t5). Bevy's pbr_fragment.wesl and pbr_functions.wesl's
+// parameters at b0, the view's shadows, point shadows, environment cubes and ambient occlusion after them (t4 to t8:
+// of the view's textures, GYO_VIEW_SHADOWS reads the shadow array, GYO_VIEW_POINT_SHADOWS the point lights' cubes,
+// GYO_VIEW_ENVIRONMENT the environment's diffuse and specular cubes, GYO_VIEW_AMBIENT_OCCLUSION the occlusion;
+// ViewTextures.hlsli), then the view's lights (t9, t10). Bevy's pbr_fragment.wesl and pbr_functions.wesl's
 // apply_pbr_lighting with StandardMaterial's parts.
-#define GYO_LIGHTING_VIEW_REGISTER t4
-#define GYO_LIGHTING_POINTS_REGISTER t5
+#define GYO_VIEW_SHADOWS 1
+#define GYO_VIEW_POINT_SHADOWS 1
+#define GYO_VIEW_ENVIRONMENT 1
+#define GYO_VIEW_AMBIENT_OCCLUSION 1
 #include "Mesh3D.hlsli"
 #include "Color.hlsli"
 #include "Lighting.hlsli"
@@ -36,10 +41,17 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     const bool hasNormal = dot(input.worldNormal, input.worldNormal) > 0.0f;
     float3 N = hasNormal ? normalize(input.worldNormal) : faceNormal;
     // A normal map, when the material has one and the mesh its tangents (pbr_functions.wesl:148-172, 175-213): the TBN
-    // neither normalized nor made orthogonal again, the result normalized.
+    // neither normalized nor made orthogonal again, the result normalized. Its z is always made again from x and y
+    // (Godot's scene_forward_clustered.glsl:1442, "always ignore Z, as it can be RG packed"): a BC5 normal map holds
+    // two channels, and the material is made before its picture is loaded, so it cannot know which kind it gets.
+    // Sampled for every pixel (a material without one has its white texture bound): its level is chosen by derivatives,
+    // which need uniform control flow, and the tangents below may differ between pixels.
+    const float4 normalTexel = normalMapTexture.Sample(normalMapSampler, input.uv);
     if (flags.x > 0.5f && dot(input.worldTangent.xyz, input.worldTangent.xyz) > 0.0f)
     {
-        float3 Nt = normalMapTexture.Sample(normalMapSampler, input.uv).rgb * 2.0f - 1.0f;
+        float3 Nt;
+        Nt.xy = normalTexel.rg * 2.0f - 1.0f;
+        Nt.z = sqrt(saturate(1.0f - dot(Nt.xy, Nt.xy)));
         if (flags.y > 0.5f)
         {
             Nt.y = -Nt.y;
@@ -60,10 +72,19 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     {
         N = -N;
     }
-    const PbrSurface s = PbrSurfaceOf(input.worldPosition, N, V, base.rgb, perceptualRoughness, metallic, surface.z);
+    PbrSurface s = PbrSurfaceOf(input.worldPosition, N, V, base.rgb, perceptualRoughness, metallic, surface.z);
+    // The shadows' offset goes along the mesh's normal (Bevy's world_normal), or the face's for a mesh without one.
+    s.shadowNormal = hasNormal ? normalize(input.worldNormal) : faceNormal;
+    s.receivesShadows = (input.instanceFlags & GYO_INSTANCE_NOT_SHADOW_RECEIVER) == 0u;
+    s.pixel = input.position.xy;
     // pbr_functions.wesl:822,832,850: the emissive light by the alpha, the exposure on it by its weight.
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, input.uv).rgb * base.a * lerp(1.0f, exposure, emissive.w);
-    return float4(PbrLight(s, occlusion) * exposure + emitted, base.a);
+    // pbr_fragment.wesl:519-551: the ORM texture's occlusion, then the view's (a draw that writes no depth reads the
+    // white fallback: it is not in the prepass the occlusion is worked out from, mesh.rs:3591-3594).
+    float3 diffuseOcclusion = float3(occlusion, occlusion, occlusion);
+    float specularOcclusion = 1.0f;
+    PbrViewAmbientOcclusion(s, base.rgb, diffuseOcclusion, specularOcclusion);
+    return float4(PbrLight(s, diffuseOcclusion, specularOcclusion) * exposure + emitted, base.a);
 }
 
 #endif

@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/Overhead.hpp"
 
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/math/geometry/Ray.hpp"
@@ -14,9 +15,6 @@ namespace C = GYO::Engine::Camera;
 namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
-
-void HashValue(GYO::Kernel::Hasher&, const Overhead&) {}
-void HashValue(GYO::Kernel::Hasher&, const OverheadPart&) {}
 
 bool Occluded(const Occluders& occluders, const Math::Vec3 from, const Math::Vec3 to, const GYO::Kernel::EntityId except) {
     if (occluders.walls != nullptr && world::Blocked(*occluders.walls, from, to)) return true;
@@ -63,7 +61,7 @@ GYO::Kernel::EntityId AimedAt(const Math::Ray& ray, const float range, const Occ
     };
     if (occluders.walls != nullptr) meet(P::CastRay(P::Shape{*occluders.walls}, P::Pose{}, ray, nearest), 0);
     for (const OccluderBox& box : occluders.boxes) meet(P::CastRay(P::Shape{box.box}, box.pose, ray, nearest), box.owner);
-    for (const AimShape& body : bodies) meet(P::CastRay(P::Shape{P::Capsule{body.a, body.b, body.radius}}, P::Pose{}, ray, nearest), body.owner);
+    for (const AimShape& body : bodies) meet(world::CastAt(body.shape, ray, nearest), body.owner);
     return aimed;
 }
 
