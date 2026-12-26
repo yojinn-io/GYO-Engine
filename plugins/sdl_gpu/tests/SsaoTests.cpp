@@ -192,12 +192,13 @@ R::Pass2D Clear(const R::Color8 colour) {
 }
 
 // The prepass of the floor and the wall on depth (and normals).
-R::PassDepth Prepass(const R::ExtractedCamera& camera, const R::TextureId depth, const std::optional<R::TextureId> normals, const bool turned = false) {
+R::PassDepth Prepass(const R::ExtractedCamera& camera, const R::TextureId depth, const std::optional<R::TextureId> normals, const bool turned = false,
+                     const float wallShift = 0.0F) {
     R::PassDepth prepass;
     prepass.target = depth;
     prepass.normals = normals;
     prepass.clipFromWorld = camera.view.clipFromWorld;
-    FloorAndWall(prepass, prepass.draws);
+    FloorAndWall(prepass, prepass.draws, wallShift);
     if (turned) Turned(prepass, prepass.draws);
     return prepass;
 }
@@ -246,10 +247,10 @@ R::ExtractedMaterial Standard(const float base) {
 }
 
 // The prepass and SSAO of the camera (its depth, normals and SSAO targets set) after a clear of the main target.
-R::RenderCommands SsaoFrame(const R::ExtractedCamera& camera) {
+R::RenderCommands SsaoFrame(const R::ExtractedCamera& camera, const float wallShift = 0.0F) {
     R::RenderCommands commands;
     commands.passes.push_back(Clear(kBlack));
-    commands.passes.push_back(Prepass(camera, *camera.depth, camera.normals));
+    commands.passes.push_back(Prepass(camera, *camera.depth, camera.normals, false, wallShift));
     for (R::PassCompute& pass : R::SsaoPasses(TestShaderNames(), camera)) commands.passes.push_back(std::move(pass));
     return commands;
 }
@@ -451,18 +452,33 @@ TEST_CASE("sdl_gpu ssao: a camera on part of its target: its occlusion read and 
     CHECK_MESSAGE(untouched, "[ss-viewport-outside] the occlusion outside the viewport is not written");
 }
 
+TEST_CASE("sdl_gpu ssao: the arc cosine of a cosine a rounding past 1 is that of 1, not a NaN") {
+    SsaoCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(Clear(kBlack));
+    commands.passes.push_back(Fullscreen(TestShader("test_ssao_acos"), {}));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE(p.RedAbove(0) == 0, "[ss-acos-past-one] " << p.RedAbove(0) << " of " << kSize.width * kSize.height << " pixels");
+}
+
 TEST_CASE("sdl_gpu ssao: a camera's slanted nearClipPlane in front of all it sees leaves the occlusion as it is") {
     SsaoCase c;
     const R::TextureId depth = c.Target(R::RenderTargetFormat::Depth);
     const R::TextureId normals = c.Target(R::RenderTargetFormat::Rgb10a2Unorm);
     const R::SsaoPictures pictures = c.SsaoTargets();
+    // The two cameras' depths of the wall round apart, and the depth chain keeps them in 16-bit floats, 1/512 apart
+    // here. At z 3, a value of the chain itself, a chain that rounds down would put the whole wall a step nearer for the
+    // least error of one camera's depth. 3.0005 is a quarter of a step past it: as far from where rounding down changes
+    // the value (3) as from where rounding to the nearest does (half a step past 3).
+    constexpr float kWallShift = 0.0005F;
     const auto occlusion = [&](const std::optional<M::Plane>& nearPlane) {
         R::ExtractedCamera camera = Camera(std::nullopt, M::Matrix4{}, nearPlane);
         camera.depth = depth;
         camera.normals = normals;
         camera.ssao = R::ScreenSpaceAmbientOcclusion{};
         camera.ssaoPictures = pictures;
-        R::RenderCommands commands = SsaoFrame(camera);
+        R::RenderCommands commands = SsaoFrame(camera, kWallShift);
         commands.passes.push_back(Fullscreen(CopyShader(), {pictures.occlusion}));
         return c.Frame(commands);
     };

@@ -59,12 +59,14 @@ float SsaoViewDepthOf(float2 uv, float depth)
     return p.w > 0.0f ? min(p.z / p.w, kSsaoFarthest) : kSsaoFarthest;
 }
 
-// Bevy's fast_acos (bevy_render/src/maths.wesl:154-159).
+// Bevy's fast_acos (bevy_render/src/maths.wesl:154-159). An x a rounding past 1 (the dot product of two unit
+// vectors along one line can be that) is taken as 1: the root of less than 0 is a NaN, which each GPU turns into a hidden
+// or an open horizon as it likes (Bevy leaves it so).
 float SsaoFastAcos(float x)
 {
     const float ax = abs(x);
     float res = -0.156583f * ax + kSsaoHalfPi;
-    res *= sqrt(1.0f - ax);
+    res *= sqrt(max(1.0f - ax, 0.0f));
     return x >= 0.0f ? res : kSsaoPi - res;
 }
 

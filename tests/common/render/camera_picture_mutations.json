@@ -533,6 +533,19 @@
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu decals: a camera's slanted nearClipPlane*",
    "expect": "\\[gd\\-near\\-plane\\-nothing\\]"
+  },
+  {
+   "id": "ss-acos-past-one",
+   "what": "the arc cosine of a cosine a rounding past 1 is a NaN",
+   "guards": [
+    "render RD-28"
+   ],
+   "file": "engine/modules/render/shaders/Ssao.hlsli",
+   "find": "sqrt(max(1.0f - ax, 0.0f))",
+   "replace": "sqrt(1.0f - ax)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: the arc cosine*",
+   "expect": "\\[ss\\-acos\\-past\\-one\\]"
   }
  ]
 }
