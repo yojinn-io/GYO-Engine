@@ -76,8 +76,10 @@ public:
     // The file now holds the step of that number. A save ends later than it began: by then there may be other steps,
     // and the one saved may be gone.
     void MarkSaved(const std::uint64_t number) noexcept { saved_ = number; }
-    [[nodiscard]] bool Unsaved() const {
-        return saved_ != Last().number || (transaction_ && !(*transaction_ == Last().state));
+    [[nodiscard]] bool Unsaved() const { return !saved_ || !IsAt(*saved_); }
+    // Whether the current state is the step of that number's.
+    [[nodiscard]] bool IsAt(const std::uint64_t number) const {
+        return number == Last().number && (!transaction_ || *transaction_ == Last().state);
     }
 
 private:
