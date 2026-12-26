@@ -23301,7 +23301,7 @@
    "find": "std::string(entry->inSave ? \"持ち物は全部失います",
    "replace": "std::string(true ? \"持ち物は全部失います",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off while waiting, then in the safehouse*",
+   "cases": "client: extraction: cooperation: cut off while waiting* then in the safehouse*",
    "expect": "pvp-extract-coop-leave-words"
   },
   {
