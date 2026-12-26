@@ -7481,7 +7481,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
+   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: no receipt within*",
@@ -8395,7 +8395,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
+   "find": "if (sim->left || sim->ended || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
    "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave waits*",
@@ -9934,8 +9934,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (origin->takesCarried) {",
-   "replace": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (true) {",
+   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "replace": "            if (true) {\n                const auto abandoned",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage reads*",
    "expect": "pvp-train-leave-writes"
@@ -22913,6 +22913,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: multiplayer*",
    "expect": "pvp-depart-surround-off"
+  },
+  {
+   "id": "ks-attempt-leave-unwritten",
+   "what": "an attempt left before it connects keeps its entry in the save: the next start joins the game again",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "replace": "            if (origin->takesCarried) {\n                const auto abandoned",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an attempt left before*",
+   "expect": "ks-attempt-leave-written"
+  },
+  {
+   "id": "ks-attempt-leave-given-up-twice",
+   "what": "the entry's hold runs out while the leave waits for its answer: the game's deaths are counted again",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (request.Read().next || leave->started || !Attempting(",
+   "replace": "if (request.Read().next || !Attempting(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an attempt left before*",
+   "expect": "ks-attempt-leave-"
+  },
+  {
+   "id": "ks-leave-asked-swept",
+   "what": "the game's end takes the leave's confirmation off the screen",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave's confirmation stays*",
+   "expect": "ks-leave-asked-stays"
+  },
+  {
+   "id": "ks-leave-asked-hand-in-swept",
+   "what": "the hand-in's give-up takes the leave's confirmation off the screen",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
+   "replace": "SecondsOf(origin->handIn.giveUp)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the leave's confirmation stays*",
+   "expect": "ks-leave-asked-stays"
+  },
+  {
+   "id": "ks-leave-ended-waits",
+   "what": "a leave waits for the answer of a connection that ended",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (sim->left || sim->ended || now",
+   "replace": "if (sim->left || now",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave confirmed before the attempt's connection ends*",
+   "expect": "ks-leave-ended-goes"
+  },
+  {
+   "id": "ks-leave-asked-holds-leg",
+   "what": "the leave's confirmation keeps the game off the Match's next leg: the others there wait for the player",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "page->Current() == GamePage::Leaving && !sim->movedTo)",
+   "replace": "page->Current() == GamePage::Leaving)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the Match's leg is followed*",
+   "expect": "ks-leave-asked-leg"
+  },
+  {
+   "id": "ks-leave-begun-follows-leg",
+   "what": "a game being left is built again on the Match's leg",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (request.Read().next || leave->started) return {};\n    if (page",
+   "replace": "    if (request.Read().next) return {};\n    if (page",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave confirmed before the attempt connects*",
+   "expect": "ks-leave-begun-stays"
   }
  ]
 }
