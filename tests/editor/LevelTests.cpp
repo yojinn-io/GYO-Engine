@@ -1,5 +1,6 @@
 // The objects of a map: the scene file kept as it was written, ids, where things fit, the steps back, and the
 // operations the command line and the window share (K-9, K-10, K-14, K-15, K-16).
+#include "editor/foundation/JsonRead.hpp"
 #include "editor/level/Operations.hpp"
 
 #include "TownMap.hpp"
@@ -74,6 +75,7 @@ TEST_CASE("saved without a change the file is the same; a moved thing changes it
     // Back where it was, by its value: not a change of how it was written before.
     REQUIRE(session.level.Move(803, {{2, 1, 5}, 0.0}).has_value());
     CHECK(Need(session.level.Written()).text == moved);
+    CHECK(session.level.WhereKept() == KeptIn::File);
 }
 
 TEST_CASE("a file laid out in another way is not touched until something changes") {
@@ -247,7 +249,7 @@ TEST_CASE("any run of changes goes all the way back, and forward again") {
     // A quarter turn and back is no change, and a place is written to a tenth of a millimetre.
     REQUIRE(level.Move(801, {{2.00004, 1, 3}, kQuarter}).has_value());
     CHECK(Data(level, 801).find(R"("at":[2.0,1,3.0],"yaw":1.5707963,)") != std::string::npos);
-    REQUIRE(level.Move(801, {{2, 1, 3}, 0.0}).has_value());
+    REQUIRE(level.Move(801, {{2, 1, 3}, -1e-9}).has_value()); // 0.0, not -0.0
     CHECK(Need(level.Written()).text == end);
 }
 
@@ -312,6 +314,9 @@ TEST_CASE("a box is turned as the game turns it, about its pivot, and only what 
     CHECK(box->center.x == doctest::Approx(2));
     CHECK(box->center.y == doctest::Approx(1 + 2.1 / 2));
     CHECK(box->center.z == doctest::Approx(3 - 0.5));
+    const auto unturned = GYO::Engine::Json::Parse(Need(editor::detail::WithMember(data, "yaw", std::nullopt)));
+    REQUIRE(unturned.has_value());
+    CHECK_FALSE(BoxOf(KindOf(session.level, "doors"), *unturned->Root().AsObject()).has_value());
 }
 
 TEST_CASE("the ground under the mouse is the first thing seen, from above; a map without one has its floor") {
@@ -365,11 +370,13 @@ TEST_CASE("along the ground things keep to the grid; those that stand against wa
     REQUIRE(data.has_value());
     const Solid along({{{0, 0, 6}, {10, 4, 7}}}, std::nullopt);
     const Placement south = along.Settle(chests, *data->Root().AsObject(), {3, 1, 5.5}, 0.5);
+    CHECK(south.at[0] == 3);
     CHECK(south.at[2] == doctest::Approx(5.7));
     CHECK(south.yaw == doctest::Approx(std::numbers::pi));
     const Placement north = along.Settle(chests, *data->Root().AsObject(), {3, 1, 7.5}, 0.5);
     CHECK(north.at[2] == doctest::Approx(7.3));
     CHECK(north.yaw == doctest::Approx(0));
+    CHECK_FALSE(along.Settle(chests, *data->Root().AsObject(), {12, 1, 5.5}, 0.5).yaw.has_value()); // past its end
     CHECK(level.Walls().Fits({{5.7F, 1.3F, 3.5F}, {0.5F, 0.3F, 0.3F}, static_cast<float>(*before.yaw)}));
 }
 
@@ -396,6 +403,7 @@ TEST_CASE("a value is set, put into a group and taken out; a kind the descriptio
     CHECK(level.Check()[0].path == kPath);
     CHECK_FALSE(level.Set(201, "respawn.later", "5").has_value());
     CHECK_FALSE(level.Set(201, "yaw", "{").has_value());
+    CHECK_FALSE(editor::detail::WithMember("[]", "yaw", "0").has_value());
     CHECK_FALSE(level.Set(990, "at", "5").has_value());
     CHECK_FALSE(level.Move(990, {}).has_value());
     CHECK_FALSE(level.Copy(990, {}).has_value());
@@ -438,6 +446,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
 
     WriteFile(workspace.Folder() + "/given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
     CHECK(run("project.check", {}) == 5); // the game got to another file only
+    CHECK(said.find("the game did not get to scenes/town.json\n") != std::string::npos);
     WriteFile(workspace.Folder() + "/given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"],
         "problems": [{"path": "scenes/town.json", "object": 805, "detail": "too few"}]})");
     CHECK(run("project.check", {}) == 5);
@@ -445,8 +454,10 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
+    CHECK(run("level.remove", {"0"}) == 2);
     CHECK(run("level.fly", {}) == 2);
     CHECK(run("level.list", {}, "bare") == 3); // it has no map file either, and that is not what is said
     CHECK(said.find("names no scene file") != std::string::npos);
     CHECK(run("level.list", {}, "nowhere") == 3);
+    CHECK(CommandsHelp().find("gyo_editor level.remove <game folder> <map> ") != std::string::npos);
 }
