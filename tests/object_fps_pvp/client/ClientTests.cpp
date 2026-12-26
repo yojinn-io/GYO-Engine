@@ -5596,6 +5596,12 @@ TEST_CASE("client: lobby: the rooms are found by their number as it is typed; N 
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     CHECK_MESSAGE(setup->Binding("search") == "481", "[pvp-lobby-create-back] " << setup->Binding("search"));
     CHECK_MESSAGE(RowsShown(*setup) == "481 603, [481 940]", "[pvp-lobby-create-back] " << RowsShown(*setup));
+    // A digit taken back: more rooms are shown, the one picked is still that one, not the first of them.
+    ClickAt(*setup, ElementCentre(*setup, "search"));
+    setup->Press(I::KeyCode::Backspace);
+    setup->Frames(1);
+    CHECK_MESSAGE(RowsShown(*setup) == "481 603, [481 940]", "[pvp-lobby-search-pick] " << RowsShown(*setup));
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
     // Its keys are the lobby's again: Enter on the row joins the room picked; Esc would leave.
     setup->Press(I::KeyCode::Enter);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }), "[pvp-lobby-create-back] " << setup->Binding("status"));
@@ -5626,8 +5632,8 @@ TEST_CASE("client: lobby: a room's map is named in the list and beside it; one t
 TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked; Esc goes back to the menu") {
     TempDirectory directory;
     FakeGateway gateway;
-    auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
-    CHECK_MESSAGE((setup->Binding("rooms_found") == "2" && setup->Binding("rooms_joinable") == "1"), "[pvp-lobby-counts]");
+    auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}, {.id = 300'003}});
+    CHECK_MESSAGE((setup->Binding("rooms_found") == "3" && setup->Binding("rooms_joinable") == "2"), "[pvp-lobby-counts] " << setup->Binding("rooms_joinable"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == (MapName("pvp_corners_v1").empty() ? "—" : MapName("pvp_corners_v1")), "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "rules") == "生存", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "rules"));
     CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "players") == "4 / 4", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "players"));
@@ -5648,7 +5654,7 @@ TEST_CASE("client: lobby: 参加する joins the room picked; what was said of a
     const auto full = [&] {
         ClickAt(*setup, ElementCentre(*setup, "row_0"));
         ClickAt(*setup, ElementCentre(*setup, "join"));
-        REQUIRE(setup->Binding("status") == "部屋が満員です");
+        REQUIRE_MESSAGE(setup->Binding("status") == "部屋が満員です", "[pvp-lobby-join-button] " << setup->Binding("status"));
     };
     full();
     OpenCreate(*setup);
@@ -5671,6 +5677,19 @@ TEST_CASE("client: lobby: 参加する joins the room picked; what was said of a
     CHECK(setup->Screen().room == 300'002);
 }
 
+TEST_CASE("client: lobby: 参加する pressed again while the Gateway is asked asks nothing more") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{300'002}});
+    gateway.Hold("POST", "/v1/rooms/300002/join");
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.Held() == 1; }));
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    gateway.Release();
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }));
+    CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/300002/join") == 1, "[pvp-lobby-join-once]");
+}
+
 TEST_CASE("client: lobby: the page create's ◀ goes back, round; the page shows what is chosen") {
     TempDirectory directory;
     FakeGateway gateway;
@@ -5682,6 +5701,8 @@ TEST_CASE("client: lobby: the page create's ◀ goes back, round; the page shows
     // More than two maps: the one before and the next are not the same.
     REQUIRE(ShippedContent()->expeditions.size() > 2);
     const std::string first = shown();
+    // The first is the safehouse, which has a name: it is the picture's line, not the words for a map without one.
+    CHECK_MESSAGE((PageBinding(setup, "create", "has_map") == "true" && PageBinding(setup, "create", "no_map") == "false"), "[pvp-lobby-create-map-line]");
     click("map_next");
     CHECK_MESSAGE(shown() != first, "[pvp-lobby-create-shown] " << shown());
     click("map_prev");
@@ -7166,6 +7187,7 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("map") == "旅", "[pvp-exp-name] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("aim") == "制限時間なし", "[pvp-room-aim] " << setup.Binding("aim"));
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     CHECK_MESSAGE(setup.Binding("map") == "固定", "[pvp-exp-name] " << setup.Binding("map"));
@@ -13149,6 +13171,22 @@ TEST_CASE("client: rooms: the pause names the arena as the expedition played doe
         REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
         CHECK_MESSAGE(setup.Binding("note") == name, "[pvp-pause-map-played] " << setup.Binding("note"));
     }
+}
+
+TEST_CASE("client: rooms: the pause names an arena that the expedition played does not begin at as the one that does") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto raid = std::ranges::find(content->expeditions, "kiriyu_extraction_250m", &PW::ExpeditionContent::id);
+    REQUIRE(raid != content->expeditions.end());
+    raid->name = "霧生";
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    SoloSafehouse(setup);
+    IntoRaid(setup);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    REQUIRE(setup.Screen().expedition != "kiriyu_extraction_250m");
+    CHECK_MESSAGE(setup.Binding("note") == "霧生", "[pvp-pause-map-begun] " << setup.Binding("note"));
 }
 
 // ---- The rooms, the title, the loading page and the pause (pvp-lobby-screens declaration 2.3, 2.4)

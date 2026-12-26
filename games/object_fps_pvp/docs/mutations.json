@@ -8980,8 +8980,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    ShowMap(state.expeditions[state.map], state.gear, bindings);\n",
-   "replace": "    ExpeditionChoice map = state.expeditions[state.map];\n    map.name = map.id;\n    ShowMap(map, state.gear, bindings);\n",
+   "find": "    bindings.Set(\"map\", PickedMapText(state.expeditions, state.map));\n",
+   "replace": "    bindings.Set(\"map\", state.expeditions[state.map].id);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-name"
@@ -21365,8 +21365,8 @@
    "find": "        if (name.empty()) name = map.name;\n",
    "replace": "        if (name.empty()) name = map.arena;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: a single player who gives the raid up on the pause*",
-   "expect": "pvp\\-pause\\-map"
+   "cases": "client: rooms: the pause names an arena*",
+   "expect": "pvp\\-pause\\-map\\-begun"
   },
   {
    "id": "pvp-leave-words-always-lost",
