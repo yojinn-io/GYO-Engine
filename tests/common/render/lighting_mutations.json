@@ -415,8 +415,8 @@
     "render-pipeline-declaration 19.6 RD-16",
     "render-pipeline-declaration 判定 L3"
    ],
-   "file": "engine/modules/render/src/Material.cpp",
-   "find": "        image.key.format = texture.format;\n",
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "    resolved.key.format = format;\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render_extract: a material's picture sampled decoded*",
