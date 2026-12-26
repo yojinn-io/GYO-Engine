@@ -141,6 +141,12 @@ std::string Problem::Message(const Words& words, const Language language) const 
     return words.Text(std::get<Phrase>(message), language);
 }
 
+bool HasErrorIn(const Problems& problems, const std::string_view path) {
+    return std::ranges::any_of(problems, [&](const Problem& problem) {
+        return problem.severity == Severity::Error && problem.path == path;
+    });
+}
+
 Problems CheckValues(const std::vector<Field>& fields, const Json::ObjectView& data, const ListIds& lists) {
     Problems problems;
     Check(fields, data, lists, "", problems);

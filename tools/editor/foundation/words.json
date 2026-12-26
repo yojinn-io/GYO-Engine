@@ -14,9 +14,18 @@
     {"word": "check.id", "ja": "使えるのは a～z、0～9、_ だけです", "en": "Only a to z, 0 to 9 and _"},
     {"word": "check.choice", "ja": "選べる値ではありません", "en": "Not one of the choices"},
     {"word": "check.reference", "ja": "「{id}」が見つかりません", "en": "There is no \"{id}\""},
+    {"word": "check.game", "ja": "ゲームはこの物を読めません", "en": "The game cannot read this"},
+    {"word": "check.file", "ja": "ゲームの検査が止まりました", "en": "The game's check stopped here"},
     {"word": "project.list", "ja": "「{list}」の一覧を読めません", "en": "The list \"{list}\" cannot be read"},
     {"word": "project.map", "ja": "マップ「{file}」を読めません", "en": "The map \"{file}\" cannot be read"},
     {"word": "project.player", "ja": "人の大きさを読めません", "en": "The size of a player cannot be read"},
-    {"word": "project.language", "ja": "説明ファイルに訳がありません：{where}", "en": "The description has no translation: {where}"}
+    {"word": "project.language", "ja": "説明ファイルに訳がありません：{where}", "en": "The description has no translation: {where}"},
+    {"word": "save.done", "ja": "保存済み", "en": "Saved"},
+    {"word": "save.draft_errors", "ja": "下書きに保存しました。赤い項目を直すと、ゲームに入ります", "en": "Kept as a draft. Fix what is red and it goes into the game"},
+    {"word": "save.draft_not_built", "ja": "下書きに保存しました。ゲームがまだビルドされていません", "en": "Kept as a draft. The game is not built yet"},
+    {"word": "save.draft_no_answer", "ja": "下書きに保存しました。ゲームの検査が終わりませんでした", "en": "Kept as a draft. The game's check did not finish"},
+    {"word": "save.draft_not_reached", "ja": "下書きに保存しました。{path} を直すと、確かめられます", "en": "Kept as a draft. Fix {path} so that this can be checked"},
+    {"word": "save.draft_not_reached_unknown", "ja": "下書きに保存しました。ほかのファイルを直すと、確かめられます", "en": "Kept as a draft. Fix the other file so that this can be checked"},
+    {"word": "save.changed_outside", "ja": "このファイルは外で変わっています", "en": "This file has changed outside the editor"}
   ]
 }

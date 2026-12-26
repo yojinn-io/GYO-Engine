@@ -5,8 +5,10 @@
 add_library(gyo_editor_foundation STATIC
     foundation/src/Description.cpp
     foundation/src/Files.cpp
+    foundation/src/GameProgram.cpp
     foundation/src/JsonRead.cpp
     foundation/src/Project.cpp
+    foundation/src/Saving.cpp
     foundation/src/Values.cpp
     foundation/src/Words.cpp
 )
@@ -14,9 +16,10 @@ target_include_directories(gyo_editor_foundation
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/foundation/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/src")
 target_compile_features(gyo_editor_foundation PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
 target_link_libraries(gyo_editor_foundation
     PUBLIC GYO::Base GYO::Json
-    PRIVATE GYO::Asset GYO::IO GYO::OS
+    PRIVATE GYO::Asset GYO::IO GYO::OS Threads::Threads
 )
 # The text people see, in both languages.
 gyo_embed_text(gyo_editor_foundation FILE foundation/words.json NAMESPACE editor::detail

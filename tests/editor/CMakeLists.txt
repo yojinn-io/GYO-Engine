@@ -1,9 +1,11 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
-# too), a value's checks and a new thing's values, and opening a project. No game is linked.
-add_executable(gyo_editor_tests DescriptionTests.cpp ProjectTests.cpp TestMain.cpp)
+# too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
+# for it), saving and undo. No game is linked.
+add_executable(gyo_editor_tests DescriptionTests.cpp ProjectTests.cpp SavingTests.cpp TestMain.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+    GYO_EDITOR_INSPECT_PROBE="$<TARGET_FILE:gyo_editor_inspect_probe>"
     GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/work")
 # The description the game's program wrote, when there is one: without the game the editor and its other tests stand
 # (AGENTS.md 1.8).
@@ -14,11 +16,16 @@ if(EXISTS "${_gyo_editor_description}")
 else()
     message(STATUS "gyo_editor_tests: no ${_gyo_editor_description}; the case that reads it is left out")
 endif()
-if(MSVC)
-    target_compile_options(gyo_editor_tests PRIVATE /W4 /permissive- /utf-8)
-    target_compile_definitions(gyo_editor_tests PRIVATE NOMINMAX)
-else()
-    target_compile_options(gyo_editor_tests PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+add_executable(gyo_editor_inspect_probe InspectProbe.cpp)
+target_compile_features(gyo_editor_inspect_probe PRIVATE cxx_std_20)
+add_dependencies(gyo_editor_tests gyo_editor_inspect_probe)
+foreach(_target IN ITEMS gyo_editor_tests gyo_editor_inspect_probe)
+    if(MSVC)
+        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(${_target} PRIVATE NOMINMAX)
+    else()
+        target_compile_options(${_target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()
 add_test(NAME gyo_editor_tests COMMAND gyo_editor_tests)
 set_tests_properties(gyo_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
