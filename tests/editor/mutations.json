@@ -758,8 +758,8 @@
     "tools-level-objects-declaration K-11"
    ],
    "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "if (path ? !Asset::IsRelativeContentPath(*path) : problem.object.has_value()) {",
-   "replace": "if (path && path->empty()) {",
+   "find": "path ? Asset::IsRelativeContentPath(*path) : !problem.object;",
+   "replace": "!path || !path->empty();",
    "target": "gyo_editor_tests",
    "cases": "an answer whose problem names*",
    "expect": "scenes/\\.\\./scenes"

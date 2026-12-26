@@ -116,7 +116,6 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     for (const std::string checkout : {"worktree", "clone"}) {
         CAPTURE(checkout);
         const auto inner = root / "inner" / checkout / "games/object_fps_pvp";
-        fs::create_directories(inner);
         CHECK_FALSE(FindBuild(Utf8(inner), "object_fps_pvp").has_value());
     }
 }

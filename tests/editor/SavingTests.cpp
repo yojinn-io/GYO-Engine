@@ -29,10 +29,9 @@ Problem ErrorIn(const std::string& path) {
 }
 
 Result<SaveOutcome> End(PendingSave save) {
-    while (true) {
-        if (auto outcome = save.Poll({})) return std::move(*outcome);
-        std::this_thread::yield();
-    }
+    std::optional<Result<SaveOutcome>> outcome;
+    while (!outcome) outcome = save.Poll({});
+    return std::move(*outcome);
 }
 
 // A game's scene file and the editor's own folder beside it.

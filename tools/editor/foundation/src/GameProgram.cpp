@@ -197,9 +197,8 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
         if (auto read = detail::Optional(*object, "member", "problems", member); !read) return Base::Err(std::move(read).error());
         if (auto read = detail::Optional(*object, "object", "problems", problem.object); !read) return Base::Err(std::move(read).error());
         // An object's problem without its file, or a file spelled another way, would hold no save back.
-        if (path ? !Asset::IsRelativeContentPath(*path) : problem.object.has_value()) {
-            return Base::Err(detail::Invalid("not a content path", "problems.path"));
-        }
+        const bool named = path ? Asset::IsRelativeContentPath(*path) : !problem.object;
+        if (!named) return Base::Err(detail::Invalid("not a content path", "problems.path"));
         problem.path = path.value_or("");
         problem.member = member.value_or("");
         if (const auto message = object->Find("message")) {
