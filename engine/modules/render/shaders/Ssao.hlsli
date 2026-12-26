@@ -23,7 +23,7 @@ cbuffer SsaoParameters : register(b0, space2)
     // x, y: the viewport's size over the depth chain's (the chain is the viewport rounded up to 16 pixels); z, w: 0.
     float4 depthUvScale;
     // x: ScreenSpaceAmbientOcclusion::radius; y: its constantObjectThickness; z: the camera's clipFromView[0][0];
-    // w: the view-space depth of its far plane without a nearClipPlane.
+    // w: 0.
     float4 settings;
     // x: the slices; y: the samples per slice side; z, w: 0.
     uint4 counts;
@@ -49,11 +49,11 @@ float3 SsaoViewPositionAt(float2 uv, float viewZ)
     return start + along * ((viewZ - start.z) / along.z);
 }
 
-// The view-space depth of the depth target's value depth at uv. The clear's 1, nothing drawn there: the far plane without
-// a nearClipPlane, as a slanted one tilts the far plane with it and would put the same emptiness elsewhere at each pixel.
+// The view-space depth of the depth target's value depth at uv. The clear's 1, nothing drawn there: the farthest, whatever
+// the projection, as a slanted near plane tilts the far plane with it and would put that 1 elsewhere at each pixel.
 float SsaoViewDepthOf(float2 uv, float depth)
 {
-    if (depth >= 1.0f) return min(settings.w, kSsaoFarthest);
+    if (depth >= 1.0f) return kSsaoFarthest;
     const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
     const float4 p = mul(float4(ndc, depth, 1.0f), viewFromClip);
     return p.w > 0.0f ? min(p.z / p.w, kSsaoFarthest) : kSsaoFarthest;

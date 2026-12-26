@@ -373,8 +373,8 @@ TEST_CASE("sdl_gpu decals: a camera's slanted nearClipPlane does not move the de
     scene.nearPlane.reset();
     const Picture plainNothing = Draw(c, scene);
     for (const std::uint32_t at : {14U, 15U, 16U, 17U}) {
-        CHECK_MESSAGE((Off(plainNothing.At(at, kMiddle), kBlack) == 0 && Off(slantedNothing.At(at, kMiddle), kBlack) == 0),
-                      "[gd-near-plane-nothing] column " << at << ": no surface, no decal, with the plane as without");
+        CHECK_MESSAGE(Off(plainNothing.At(at, kMiddle), kBlack) == 0, "[gd-near-plane-nothing] column " << at << ": no surface, no decal");
+        CHECK_MESSAGE(Off(slantedNothing.At(at, kMiddle), kBlack) == 0, "[gd-near-plane-nothing] column " << at << ": nor with the plane");
     }
 }
 

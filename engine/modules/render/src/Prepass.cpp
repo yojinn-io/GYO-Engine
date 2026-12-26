@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 #include "engine/base/Assert.hpp"
@@ -157,18 +156,6 @@ std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& 
     return prepass;
 }
 
-namespace {
-
-// The view-space depth of the far plane of the camera's projection without a nearClipPlane: where its depth is 1
-// (m10 z + m14 = m11 z + m15). None (an infinite far plane): the largest float.
-float FarDepthOf(const Math::Matrix4& ordinary) noexcept {
-    const auto& m = ordinary.values;
-    const float depth = (m[15] - m[14]) / (m[10] - m[11]);
-    return depth > 0.0F ? depth : std::numeric_limits<float>::max();
-}
-
-} // namespace
-
 std::vector<PassCompute> SsaoPasses(RenderShaders& shaders, const ExtractedCamera& camera) {
     std::vector<PassCompute> passes;
     if (!camera.ssao || !camera.ssaoPictures || !camera.depth || !camera.normals) return passes;
@@ -192,7 +179,6 @@ std::vector<PassCompute> SsaoPasses(RenderShaders& shaders, const ExtractedCamer
     parameters.settings[0] = ssao.radius;
     parameters.settings[1] = ssao.constantObjectThickness;
     parameters.settings[2] = camera.computed.clipFromView.values[0];
-    parameters.settings[3] = FarDepthOf(camera.computed.ordinaryClipFromView);
     const SsaoSampleCounts counts = SampleCountsOf(ssao);
     parameters.counts[0] = counts.slices;
     parameters.counts[1] = counts.samplesPerSliceSide;
