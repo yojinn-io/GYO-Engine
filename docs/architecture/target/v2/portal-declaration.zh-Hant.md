@@ -4,6 +4,18 @@
 研究卡接手實作，2026-12-26，作者 Opus 5.6／high。上層：主會話（架構師）。研究：[portals-research.zh-Hant.md](research/portals-research.zh-Hant.md)（修訂 2，同一條分支）。
 **狀態：已核准動工**（`v8-arch-gyo2-portal-approved`，2026-12-26，主會話轉達）。使用者原話：「繼續用 ImGui，傳送門也核准動工，放試驗場」（前半是工具的事）。對象是 `2cf7ecc0d` 的四個 PR：範圍與順序、Engine 公開介面、wire、scene 格式、模型與檔位。Q1＝A。 行號的基準是 master `ed1be2762`；其他分支寫明分支名。
 
+**修訂 3**（2026-12-26，第 1 個 PR 實作與兩份審查之後）。
+
+- **使用者已同意**（`v8-arch-gyo2-portal-render-public-interface`，2026-12-26，主會話轉達；原話：「轉給主會話，傳送門那五處介面照建議保留」）：`render` 的公開標頭多五處，第 3 節沒有點名。都是第 3.2 節「還沒畫過就不畫」「不支援要回報」的實作，給畫圖的 Module 用，作者不必碰：
+  - `ExtractedCamera::undrawnTargets`：這台相機這一幀不能讀的圖；`camera_render` 寫。
+  - `SamplesUndrawn`：一個 draw 有沒有讀到這種圖；`render` 與 `imgui_render` 用。
+  - `TextureOf`：`ImageRef` 這一幀的貼圖與大小；`render` 與 `sprite_render` 用。
+  - `ExtractMaterial` 多一個 `targets` 參數；`mesh_render`、`effect_render` 傳入。
+  - `RenderImages::Refuse`：記一張被拒絕的圖。只有 `render` 自己用，但它寫的是這個類別私有的計數表，不公開就得在同一個標頭寫 `friend`，或拿假的圖去呼叫 `Use`，所以留著。
+- 第 3.1 節的已知邊界改了：近平面斜的相機**不畫景深並計數**，不再是畫錯；forward decal 與 SSAO 改成斜的也算對。
+- 第 3.2 節：sprite 點選改成**支援**（照那張圖的大小判定）；這個 Module 沒有回報錯誤的地方，要回報就得再加公開介面。
+- 沿用的範圍變大：這一幀沒有相機清除的圖都沿用上一次的畫面（原本只有「它的相機都不畫」）。
+
 **修訂 2**（核准之後）：寫進核准與 Q1；屍體的限制補進第 0 節。範圍沒有變。
 
 **修訂 1**（主會話的審查意見）：HDR 的圖移到「燈光接門」那張待開卡（第 3.3、12 節）；補上槍彈的視覺（第 5.4 節）；補上死亡、過場、屍體在門口（第 5.6 節）；第 3、4 個 PR 照遊戲層的合併順序排（第 10 節）。

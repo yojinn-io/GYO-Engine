@@ -325,3 +325,21 @@ TEST_CASE("visibility: WorldBox and InRange") {
     CHECK(V::InRange(range, 3.99F));
     CHECK(!V::InRange(range, 4.0F));
 }
+
+TEST_CASE("visibility: a camera with a nearClipPlane culls what lies behind the plane, not what crosses it or stands in front") {
+    auto p = Make();
+    K::World& world = WorldOf(*p);
+    Camera3dAt(world, 1, {0.0F, 0.0F, 0.0F});
+    C::PerspectiveProjection projection;
+    projection.verticalFov = M::Pi / 2.0F;
+    projection.farClip = 100.0F;
+    projection.nearClipPlane = M::MakePlane(M::Vec3{0.0F, 0.0F, 20.0F}, M::Vec3{0.6F, 0.0F, 0.8F});
+    world.Insert(1, C::Projection{projection});
+    Place(world, 2, {0.0F, 0.0F, 10.0F});    // between the camera and the plane
+    Place(world, 3, {0.0F, 0.0F, 20.0F});    // across it
+    Place(world, 4, {0.0F, 0.0F, 90.0F});    // in front of it
+    Place(world, 5, {-20.0F, 0.0F, 30.0F});  // past z 20, behind the tilted plane
+    for (const K::EntityId id : {2U, 3U, 4U, 5U}) world.Insert(id, kUnitBox);
+    Frames(*p);
+    CHECK_MESSAGE((CulledBy(world, 1) == std::vector<std::uint64_t>{2, 5}), "[vs-near-plane] the frustum's near plane is the camera's");
+}
