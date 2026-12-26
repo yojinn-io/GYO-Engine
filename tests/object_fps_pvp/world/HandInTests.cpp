@@ -1352,6 +1352,18 @@ TEST_CASE("world: cooperation: one cut off has its 30 s to come back once the ot
         session.Match().ResourceMut<EndRounds>()->users.push_back(2);
         CHECK_MESSAGE(session.MovedTo(1), "[pvp-extract-away-back] then the raid is over");
     }
+    SUBCASE("it comes back, has handed nothing in yet and is cut off again: 30 s from then") {
+        session.Extract(0, 1);
+        session.Frames(away - 300);
+        session.Connect(2, 2);
+        REQUIRE(session.FramesUntil([&] { return session.Connected(2); }));
+        session.Frames(600);
+        CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-away-unseated] connected: not failed as the first 30 s are over");
+        session.Close(2);
+        session.Frames(away - 120);
+        REQUIRE_MESSAGE((session.progress->leg == 0 && Vacant(session.Match(), 2)), "[pvp-extract-away-again]");
+        CHECK_MESSAGE(session.MovedTo(1, 180), "[pvp-extract-away-again]");
+    }
     SUBCASE("it is away for longer already: not waited for anew") {
         session.Frames(away + 60);
         REQUIRE_MESSAGE(Vacant(session.Match(), 2), "[pvp-extract-away-long] its seat is kept as long as the other plays");

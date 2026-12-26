@@ -1352,6 +1352,9 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
             released[gone->userId] = found->second;
             byPeer.erase(found);
         }
+        // Cut off again before its hand-in: where the team waits, its time to come back runs anew (MoveOnTogether).
+        const auto back = state.vacant.find(gone->userId);
+        if (state.waitsForTeam && state.waiting.contains(gone->peer) && back != state.vacant.end()) back->second.sinceTick = tick->value;
         state.waiting.erase(gone->peer);
         state.pending.erase(gone->peer);
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.

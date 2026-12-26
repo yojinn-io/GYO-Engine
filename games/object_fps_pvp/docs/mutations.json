@@ -21312,7 +21312,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "if (next.Read().due || seated->settled.empty() || settled",
-   "replace": "if (next.Read().due || settled",
+   "replace": "if (next.Read().due || seated->entries.empty() || settled",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: one cut off has its 30 s*",
    "expect": "pvp-extract-wait-nobody"
@@ -21706,6 +21706,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: one cut off has its 30 s*",
    "expect": "pvp-extract-away-long"
+  },
+  {
+   "id": "pvp-extract-away-again",
+   "what": "one cut off again before its hand-in is timed from the first time",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (state.waitsForTeam && state.waiting.contains(gone->peer)",
+   "replace": "if (false && state.waiting.contains(gone->peer)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-away-again"
   }
  ]
 }
