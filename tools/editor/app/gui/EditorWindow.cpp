@@ -23,6 +23,7 @@ namespace color = editor::gui::color;
 
 constexpr float kBarHeight = 52;
 constexpr float kHintsHeight = 40;
+constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
 
@@ -121,16 +122,55 @@ void EditorWindow::Answer(const W::FileDialogResult& result) {
     const auto answer = dialogs_.Take(result);
     if (!answer) return;
     dialogError_ = answer->outcome == W::FileDialogOutcome::Failed ? std::optional(answer->error) : std::nullopt;
-    if (answer->outcome == W::FileDialogOutcome::Chosen) OpenGame(answer->path);
+    if (answer->outcome == W::FileDialogOutcome::Chosen) leaving_ = Leaving{Leaving::To::Game, answer->path};
+}
+
+// ---- unsaved changes
+
+void EditorWindow::Leave(TW::CloseGuard& guard) {
+    // A save that goes on ends first: left, it would stay a draft.
+    if (!leaving_ || (map_ && map_->Saving())) return;
+    if (leaving_->asked ? !guard.TakeReplace() : !guard.ReplaceRequested()) {
+        leaving_->asked = guard.AskingBeforeReplace() || guard.Saving();
+        if (!leaving_->asked) leaving_.reset(); // the answer was to stay
+        return;
+    }
+    const Leaving to = *std::exchange(leaving_, std::nullopt);
+    if (to.to == Leaving::To::Game) OpenGame(to.name);
+    else OpenMap(to.name);
+}
+
+void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
+    guard.SetUnsaved(map_ && map_->Document().WhereKept() == level::KeptIn::Nowhere);
+    guard.SetText({speech("leave.message"), speech("leave.title"), speech("leave.save"), speech("leave.discard"), speech("leave.stay")});
+    guard.OfferSave(true);
+    if (!map_) return;
+    if (guard.TakeSaveRequest()) map_->Save();
+    // A draft is saved too: nothing is lost.
+    if (guard.Saving() && !map_->Saving()) guard.SaveDone(!guard.Unsaved());
+}
+
+void EditorWindow::UseKeys() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!map_ || !(io.KeyCtrl || io.KeySuper) || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+    const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+    if (pressed(ImGuiKey_S)) map_->Save();
+    if (io.WantTextInput) return; // the text's own
+    if (pressed(ImGuiKey_Y) || (io.KeyShift && pressed(ImGuiKey_Z))) map_->Redo();
+    else if (pressed(ImGuiKey_Z)) map_->Undo();
 }
 
 // ---- the window
 
 void EditorWindow::Draw(Frame& frame) {
     if (!std::exchange(looks_, true)) gui::ApplyLook();
+    const gui::Speech speech{level::AllWords(), settings_.language};
+    if (map_) map_->Update();
+    UseKeys();
+    Guard(speech, frame.guard);
+    Leave(frame.guard);
     ReadWanted(frame.picture);
     frame.picture.eye.reset();
-    const gui::Speech speech{level::AllWords(), settings_.language};
     const ImGuiViewport& all = *ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(all.WorkPos);
     ImGui::SetNextWindowSize(all.WorkSize);
@@ -164,9 +204,7 @@ void EditorWindow::DrawStart(const gui::Speech& speech, Frame& frame) {
             const std::string& game = found_->description.title;
             ImGui::TextUnformatted(speech("start.found", {{"game", game}}).c_str());
             if (ImGui::Button(speech("start.open_found", {{"game", game}}).c_str())) {
-                OpenGame(std::string(found_->folder));
-                ImGui::EndChild();
-                return;
+                leaving_ = Leaving{Leaving::To::Game, found_->folder};
             }
         }
         if (project_ && ImGui::Button((speech("start.stop") + "###back").c_str())) refused_.reset();
@@ -181,8 +219,8 @@ void EditorWindow::DrawStart(const gui::Speech& speech, Frame& frame) {
     if (!settings_.recent.empty()) {
         ImGui::Separator();
         gui::Colored(color::kMuted, speech("start.recent"));
-        for (const std::string& folder : std::vector(settings_.recent)) {
-            if (gui::WrappedChoice(folder)) OpenGame(folder);
+        for (const std::string& folder : settings_.recent) {
+            if (gui::WrappedChoice(folder)) leaving_ = Leaving{Leaving::To::Game, folder};
         }
     }
     ImGui::Separator();
@@ -228,26 +266,45 @@ std::string EditorWindow::SettingsTrouble(const gui::Speech& speech) const {
 
 void EditorWindow::DrawState(const gui::Speech& speech) {
     constexpr float kApart = 24;
-    constexpr float kTooltipWidth = 480;
     const auto severe = [](const Problems& problems) {
         return std::ranges::any_of(problems, [](const Problem& problem) { return problem.severity == Severity::Error; });
     };
     const std::size_t count = project_->problems.size() + (map_ ? map_->Wrong().size() : 0);
     const std::string problems = count == 0 ? speech("window.no_problems") : speech("window.problems", {{"count", std::to_string(count)}});
     const level::KeptIn kept = map_ ? map_->Document().WhereKept() : level::KeptIn::File;
-    const std::string where = !map_ ? std::string() : speech(kept == level::KeptIn::File ? "save.done" : kept == level::KeptIn::Draft ? "window.draft" : "window.unsaved");
-    const float width = ImGui::CalcTextSize(problems.c_str()).x + kApart + ImGui::CalcTextSize(where.c_str()).x;
+    const std::string where = !map_ ? std::string() : speech(map_->Saving() ? "window.saving" : kept == level::KeptIn::File ? "save.done" : kept == level::KeptIn::Draft ? "window.draft" : "window.unsaved");
     // At the right, or after what is said at the left when that reaches so far.
     ImGui::SameLine(0, kApart);
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - width - ImGui::GetStyle().WindowPadding.x));
-    gui::Colored(count == 0 ? color::kGreen : severe(project_->problems) || (map_ && severe(map_->Wrong())) ? color::kError : color::kWarning, problems);
-    if (!project_->problems.empty() && ImGui::BeginItemTooltip()) {
-        ImGui::Dummy({kTooltipWidth, 0});
-        DrawProjectProblems(speech);
-        ImGui::EndTooltip();
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
+    ImGui::BeginGroup();
+    const bool isSevere = severe(project_->problems) || (map_ && severe(map_->Wrong()));
+    ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
+    if (ImGui::Button((problems + "###problems").c_str())) showsProblems_ = !showsProblems_;
+    ImGui::PopStyleColor();
+    if (map_) {
+        ImGui::SameLine(0, kApart);
+        gui::Colored(kept == level::KeptIn::File ? color::kMuted : color::kWarning, where);
+        const auto button = [&](const char* word, const bool can) {
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!can);
+            const bool pressed = ImGui::Button((speech(word) + "###" + word).c_str());
+            ImGui::EndDisabled();
+            return pressed;
+        };
+        if (button("window.undo", map_->Document().CanUndo())) map_->Undo();
+        if (button("window.redo", map_->Document().CanRedo())) map_->Redo();
+        // A draft may have become what the game takes, by a change to another file.
+        if (button("window.save", kept != level::KeptIn::File && !map_->Saving())) map_->Save();
     }
-    ImGui::SameLine(0, kApart);
-    gui::Colored(kept == level::KeptIn::File ? color::kMuted : color::kWarning, where);
+    ImGui::EndGroup();
+    stateWidth_ = ImGui::GetItemRectSize().x;
+}
+
+void EditorWindow::DrawProblems(const gui::Speech& speech) {
+    ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
+    DrawProjectProblems(speech);
+    if (map_) map_->DrawProblems(speech);
+    ImGui::EndChild();
 }
 
 void EditorWindow::DrawProjectProblems(const gui::Speech& speech) const {
@@ -259,13 +316,10 @@ void EditorWindow::DrawProjectProblems(const gui::Speech& speech) const {
 
 void EditorWindow::DrawGameMenu(const gui::Speech& speech, Frame& frame) {
     gui::Colored(color::kMuted, speech("start.recent"));
-    for (const std::string& folder : std::vector(settings_.recent)) {
+    for (const std::string& folder : settings_.recent) {
         // The open one is the last opened; the project's own folder may be spelled in another way.
         const bool isOpen = folder == settings_.recent.front();
-        if (ImGui::Selectable(folder.c_str(), isOpen) && !isOpen) {
-            OpenGame(folder);
-            break;
-        }
+        if (ImGui::Selectable(folder.c_str(), isOpen) && !isOpen) leaving_ = Leaving{Leaving::To::Game, folder};
     }
     if (ImGui::Selectable(speech("window.open_other").c_str())) AskFolder(frame);
     ImGui::Separator();
@@ -281,7 +335,7 @@ void EditorWindow::DrawMaps(const gui::Speech& speech) {
     for (const MapEntry& map : project_->maps) {
         // Nothing can be placed in one without a scene file.
         ImGui::BeginDisabled(!map.scene);
-        if (ImGui::Selectable(map.id.c_str(), map.id == open) && (map.id != open || notOpened_)) OpenMap(map.id);
+        if (ImGui::Selectable(map.id.c_str(), map.id == open) && (map.id != open || notOpened_)) leaving_ = Leaving{Leaving::To::Map, map.id};
         ImGui::EndDisabled();
     }
     ImGui::EndCombo();
@@ -299,7 +353,8 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 }
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
-    const float height = ImGui::GetContentRegionAvail().y - kHintsHeight;
+    const float height = ImGui::GetContentRegionAvail().y - kHintsHeight -
+                         (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH;
     if (ImGui::BeginTable("places", 3, kFlags, {0, height})) {
         ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthFixed, kListWidth);
@@ -329,6 +384,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         ImGui::EndChild();
         ImGui::EndTable();
     }
+    if (showsProblems_) DrawProblems(speech);
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
     ImGui::Dummy({0, 0});
     if (map_) map_->DrawHints(speech);
@@ -339,10 +395,10 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
 namespace {
 
 K::SystemResult DrawWindow(K::ResMut<EditorState> state, K::ResMut<level::gui::Picture> picture, K::MessageReader<W::FileDialogResult> answers,
-                           K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags) {
+                           K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags, K::ResMut<TW::CloseGuard> guard) {
     EditorWindow& window = *state.Get().window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
-    EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get()};
+    EditorWindow::Frame frame{dialogs, tags.Get(), picture.Get(), guard.Get()};
     window.Draw(frame);
     return {};
 }

@@ -5,7 +5,6 @@
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
-#include "editor/foundation/gui/Fields.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -19,7 +18,11 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <chrono>
+#include <functional>
+#include <map>
 #include <numbers>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -48,8 +51,26 @@ using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
 std::string said;            // in the last frame, by the window's widgets
-// A widget to press as the keyboard would: the part of the window it is in, and its name after those it is under.
-std::vector<std::string> toPress;
+// A widget by the part of the window it is in, and its name after those it is under.
+using Widget = std::vector<std::string>;
+Widget toPress; // as the keyboard would
+ImGuiContext* context = nullptr; // the window's; it is the current one while its frame is made
+
+const ImGuiWindow& PartOf(const Widget& widget) {
+    const auto& windows = context->Windows;
+    const auto part = std::find_if(windows.begin(), windows.end(), [&](const ImGuiWindow* window) {
+        const std::string_view name = window->Name;
+        return window->WasActive && (name == widget.front() || name.find("/" + widget.front() + "_") != std::string_view::npos);
+    });
+    REQUIRE(part != windows.end());
+    return **part;
+}
+
+ImGuiID IdOf(const Widget& widget) {
+    ImGuiID id = PartOf(widget).ID;
+    for (std::size_t i = 1; i < widget.size(); ++i) id = ImHashStr(widget[i].c_str(), 0, id);
+    return id;
+}
 
 K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWriter<I::MouseButtonInput> button,
                            K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key,
@@ -65,16 +86,8 @@ K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWri
 }
 
 K::SystemResult BeforeWindow() {
-    if (const auto press = std::exchange(toPress, {}); !press.empty()) {
-        const auto& windows = ImGui::GetCurrentContext()->Windows;
-        const auto part = std::find_if(windows.begin(), windows.end(), [&](const ImGuiWindow* window) {
-            return window->WasActive && std::string_view(window->Name).find("/" + press.front() + "_") != std::string_view::npos;
-        });
-        REQUIRE(part != windows.end());
-        ImGuiID id = (*part)->ID;
-        for (std::size_t i = 1; i < press.size(); ++i) id = ImHashStr(press[i].c_str(), 0, id);
-        ImGui::ActivateItemByID(id);
-    }
+    context = ImGui::GetCurrentContext();
+    if (const auto press = std::exchange(toPress, {}); !press.empty()) ImGui::ActivateItemByID(IdOf(press));
     ImGui::LogToBuffer(0);
     return {};
 }
@@ -85,11 +98,15 @@ K::SystemResult AfterWindow() {
     return {};
 }
 
+std::vector<R::Instance3D> pieces;
+
 K::SystemResult Record(K::Res<R::RenderCommands> commands) {
     piecesDrawn = 0;
+    pieces.clear();
     for (const R::RenderPass& any : commands->passes) {
         if (const auto* pass = std::get_if<R::Pass3D>(&any); pass != nullptr && pass->target) {
             for (const R::Draw3D& draw : pass->draws) piecesDrawn += draw.instanceCount;
+            pieces.insert(pieces.end(), pass->instances.begin(), pass->instances.end());
         }
     }
     return {};
@@ -144,6 +161,15 @@ public:
     }
     // Until what was asked is drawn.
     void Settle() { Frames(5); }
+    // The game answers in its own time.
+    void Until(const std::function<bool()>& come) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (!come()) {
+            REQUIRE(std::chrono::steady_clock::now() < end);
+            Frames(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
 
     K::World& World() { return product_->World("Document").GetWorld(); }
     app::EditorWindow& Window() { return *World().ResourceMut<app::EditorState>()->window; }
@@ -157,6 +183,26 @@ public:
         const ImVec2 middle = Map().MiddleOfView();
         at_ = {middle.x + right, middle.y + down};
         Send(I::CursorMoved{at_});
+    }
+    // Where the picture shows a point.
+    void MoveTo(const Math::Vec3 point) {
+        const auto& eye = World().ResourceMut<level::gui::Picture>()->eye;
+        REQUIRE(eye.has_value());
+        const auto camera = C::Compute(C::Camera{}, C::Projection{Gui::Projection()}, &eye->size);
+        const auto pixel = C::WorldToViewport(camera, GYO::Engine::Transform::GlobalTransform{ToMatrix(eye->at)}, point);
+        REQUIRE(pixel.has_value());
+        MoveTo(pixel->x - static_cast<float>(eye->size.physicalSize.x) / 2, pixel->y - static_cast<float>(eye->size.physicalSize.y) / 2);
+    }
+    void MoveOver(const Widget& widget) {
+        const ImRect place = PartOf(widget).Rect();
+        for (const float across : {0.25F, 0.75F, 0.5F, 0.9F}) {
+            for (float down = place.Min.y + 4; down < place.Max.y; down += 8) {
+                at_ = {place.Min.x + place.GetWidth() * across, down};
+                Send(I::CursorMoved{at_});
+                if (context->HoveredId == IdOf(widget)) return;
+            }
+        }
+        FAIL("there is no " << widget.back());
     }
     void Press(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Pressed, at_}); }
     void Release(const MouseButton button) { Send(I::MouseButtonInput{button, ButtonState::Released, at_}); }
@@ -172,20 +218,43 @@ public:
         MoveTo(right, down);
         Release(button);
     }
+    void MoveBy(const float right) {
+        at_.x += right;
+        Send(I::CursorMoved{at_});
+    }
     void Wheel(const float lines) { Send(I::MouseWheel{{0, lines}}); }
     void Key(const KeyCode key, const ButtonState state) {
         I::KeyboardInput input;
         input.keyCode = key;
         input.state = state;
-        if (key == KeyCode::ShiftLeft && state == ButtonState::Pressed) input.modifiers.Add(I::KeyModifier::Shift);
-        if (key == KeyCode::AltLeft && state == ButtonState::Pressed) input.modifiers.Add(I::KeyModifier::Alt);
+        const auto modifier = [&](const KeyCode one, const I::KeyModifier is) {
+            if (key == one) held_[is] = state == ButtonState::Pressed;
+            if (held_[is]) input.modifiers.Add(is);
+        };
+        modifier(KeyCode::ShiftLeft, I::KeyModifier::Shift);
+        modifier(KeyCode::AltLeft, I::KeyModifier::Alt);
+        modifier(KeyCode::ControlLeft, I::KeyModifier::Control);
         Send(input);
     }
     void Tap(const KeyCode key) {
         Key(key, ButtonState::Pressed);
         Key(key, ButtonState::Released);
     }
-    void Activate(std::vector<std::string> widget) {
+    void Command(const KeyCode key) {
+        Key(KeyCode::ControlLeft, ButtonState::Pressed);
+        Tap(key);
+        Key(KeyCode::ControlLeft, ButtonState::Released);
+    }
+    // Over a number, and types another.
+    void Enter(const Widget& widget, const std::string& text) {
+        MoveOver(widget);
+        Press(MouseButton::Left);
+        Release(MouseButton::Left);
+        Press(MouseButton::Left);
+        Release(MouseButton::Left);
+        Type(text);
+    }
+    void Activate(Widget widget) {
         toPress = std::move(widget);
         Frames(3);
     }
@@ -199,7 +268,47 @@ private:
 
     std::unique_ptr<O::Product> product_;
     Math::Vec2 at_{};
+    std::map<I::KeyModifier, bool> held_;
 };
+
+// From the south and above, so that both sides of the wall are seen.
+void LookDown(User& user) {
+    LastView above;
+    above.map = "town";
+    above.eye = {5, 14, -3};
+    above.pitch = 1.0;
+    user.Map().LookFrom(above);
+    user.Settle();
+}
+
+Placement PlaceOf(User& user, const std::uint64_t id) {
+    const auto& level = user.Map().Document();
+    const auto object = level.Objects().Find(id);
+    REQUIRE(object != nullptr);
+    return *level::PlaceOf(*level.Game().description.FindKind(object->Kind()), object->Data());
+}
+
+std::string Data(User& user, const std::uint64_t id) {
+    const auto object = user.Map().Document().Objects().Find(id);
+    REQUIRE(object != nullptr);
+    return object->Text();
+}
+
+// Whether any part of the window has this color.
+bool Has(const ImU32 color) {
+    return std::ranges::any_of(context->Windows, [&](const ImGuiWindow* window) {
+        return window->WasActive && std::ranges::any_of(window->DrawList->VtxBuffer, [&](const ImDrawVert& one) { return one.col == color; });
+    });
+}
+
+// The game's program answers every question with these problems.
+void BuildGame(const fs::path& root, const std::string& problems = "[]") {
+    WriteFile(root / "build/target/_build/core/content/object_fps_pvp/bake.json",
+              std::string(R"({"version": 1, "programs": {"inspect": ")") + GYO_EDITOR_INSPECT_PROBE + "\"}}");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    WriteFile(workspace.Folder() + "/given_answer.json",
+              R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json"], "problems": )" + problems + "}");
+}
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
 
@@ -590,13 +699,13 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         user.Settle();
         CHECK(Says("宝箱 801"));
         CHECK(Says("問題なし"));
-        CHECK(Says("左クリック"));
+        CHECK(Says("右ボタン"));
         const auto objects = user.Map().Document().Objects().objects;
         user.Window().Speak(Language::English);
         user.Settle();
         CHECK(Says("Chest 801"));
         CHECK(Says("No problems"));
-        CHECK(Says("Left click"));
+        CHECK(Says("Right button"));
         CHECK_FALSE(Says("宝箱"));
         CHECK(user.Map().Document().Objects().objects == objects);
         CHECK_FALSE(user.Map().Document().CanUndo());
@@ -644,31 +753,375 @@ TEST_CASE("the next time the last game opens, its map seen from where it was") {
     CHECK(user.Map().View().yaw == doctest::Approx(left.yaw));
 }
 
-TEST_CASE("a value is shown in people's words and units, and one the description does not fit as it is written") {
-    const auto text = [](const std::string& data, Field field, const Language language = Language::English) {
-        field.name = "v";
-        const auto document = GYO::Engine::Json::Parse(data);
-        REQUIRE(document.has_value());
-        return Gui::TextOfValue({Words::Foundation(), language}, field, document->Root().AsObject()->Find("v"));
+TEST_CASE("a thing dragged from the tray is put where it is let go, on the grid and with its back to a wall, and not in one") {
+    const auto root = MakeTown("window-tray");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const auto take = [&](const std::string& kind) {
+        user.MoveOver({"list", "###new " + kind});
+        user.Press(MouseButton::Left);
     };
-    Field angle;
-    angle.type = FieldType::Angle;
-    CHECK(text(R"({"v": 1.5707963})", angle) == "90°");
-    CHECK(text(R"({"v": "east"})", angle) == "\"east\"");
-    Field length;
-    length.type = FieldType::Number;
-    length.unit = "m";
-    CHECK(text(R"({"v": 2.5})", length) == "2.5\u00a0m");
-    CHECK(text(R"({"v": "far"})", length) == "\"far\"");
-    CHECK(text("{}", angle) == "None");
-    Field position;
-    position.type = FieldType::Position;
-    position.unit = "m";
-    CHECK(text(R"({"v": [180, 11.50, 148.65]})", position) == "X\u00a0180  height\u00a011.5  Z\u00a0148.65\u00a0m");
-    CHECK(text(R"({"v": [180, 11.50, 148.65]})", position, Language::Japanese) == "X\u00a0180  高さ\u00a011.5  Z\u00a0148.65\u00a0m");
-    Field choice;
-    choice.type = FieldType::Choice;
-    choice.choices = {{"always", {"いつも", "Always"}}};
-    CHECK(text(R"({"v": "always"})", choice, Language::Japanese) == "いつも");
-    CHECK(text(R"({"v": "never"})", choice) == "never");
+    const auto count = [&] { return user.Map().Document().Objects().objects.size(); };
+    take("chests");
+    user.MoveTo(Math::Vec3{3.2F, 1, 8.1F});
+    CHECK(piecesDrawn == kAll + 2);
+    CHECK(Says("ここに置く"));
+    CHECK_FALSE(user.Map().Document().CanUndo()); // not before it is let go
+    user.Release(MouseButton::Left);
+    CHECK(user.Map().Chosen() == 805);
+    CHECK(PlaceOf(user, 805).at == Three{3, 1, 8});
+    user.Command(KeyCode::Z);
+    CHECK(count() == 4);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    take("chests");
+    user.MoveTo(Math::Vec3{5.8F, 1, 8.1F});
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 805).at == Three{5.7, 1, 8});
+    CHECK(*PlaceOf(user, 805).yaw == doctest::Approx(-std::numbers::pi / 2));
+
+    take("extracts");
+    user.MoveTo(Math::Vec3{5.8F, 1, 11});
+    CHECK(Says("{ 半分が壁の中です }"));
+    user.Release(MouseButton::Left);
+    CHECK(Says("壁か地面の中には置けません"));
+    CHECK(count() == 5);
+    // Nor when it is let go outside of the view, or after Escape.
+    take("extracts");
+    user.MoveTo(Math::Vec3{3, 1, 11});
+    CHECK(piecesDrawn == kAll + 4);
+    user.MoveTo(3000, 0);
+    user.Release(MouseButton::Left);
+    take("extracts");
+    user.MoveTo(Math::Vec3{3, 1, 11});
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    // Of this kind there is nothing to begin one with.
+    take("pickups");
+    user.MoveTo(Math::Vec3{3, 1, 11});
+    user.Release(MouseButton::Left);
+    CHECK(count() == 5);
+}
+
+TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of it; without the grid when asked") {
+    const auto root = MakeTown("window-drag");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    const std::string before = Data(user, 804);
+    const Math::Vec3 top{3, 3.4F, 9};
+    const auto drag = [&](const Math::Vec3 to, const bool freely = false) {
+        user.MoveTo(top);
+        user.Press(MouseButton::Left);
+        if (freely) user.Key(KeyCode::ControlLeft, ButtonState::Pressed);
+        user.MoveTo(top + (to - top) * 0.5F);
+        CHECK(Data(user, 804) == before);
+        user.MoveTo(to);
+        user.Release(MouseButton::Left);
+        user.Key(KeyCode::ControlLeft, ButtonState::Released);
+    };
+    // The point of it that was taken hold of keeps to the mouse.
+    drag({4.1F, 3.4F, 11.9F});
+    CHECK(user.Map().Chosen() == 804);
+    CHECK(PlaceOf(user, 804).at == Three{4, 1, 12});
+    CHECK(PlaceOf(user, 804).yaw == 0.0);
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 804) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    user.Command(KeyCode::Y);
+    CHECK(PlaceOf(user, 804).at == Three{4, 1, 12});
+    user.Command(KeyCode::Z);
+
+    drag({4.1F, 3.4F, 11.9F}, true);
+    CHECK(PlaceOf(user, 804).at[0] == doctest::Approx(4.1).epsilon(0.01));
+    user.Command(KeyCode::Z);
+
+    drag({5.8F, 3.4F, 12});
+    CHECK(Data(user, 804) == before); // in the wall
+    CHECK(Says("壁か地面の中には置けません"));
+    // Over the side of the wall there is no ground: it is put where it is still shown.
+    drag({6, 3.4F, 12});
+    CHECK(PlaceOf(user, 804).at == Three{4.5, 1, 10.5});
+    user.Command(KeyCode::Z);
+
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    drag({4.1F, 3.4F, 11.9F});
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK(Data(user, 804) == before);
+    CHECK(user.Map().Chosen() == 805);
+    CHECK(PlaceOf(user, 805).at == Three{4, 1, 12});
+}
+
+TEST_CASE("Delete takes the chosen thing out, and not while a text is typed") {
+    const auto root = MakeTown("window-delete");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto isThere = [&] { return user.Map().Document().Objects().Find(804) != nullptr; };
+    user.Map().Choose(804);
+    user.Activate({"list", "##filter"});
+    user.Tap(KeyCode::Backspace);
+    CHECK(isThere());
+    user.Tap(KeyCode::Enter);
+    user.Tap(KeyCode::Delete);
+    CHECK_FALSE(isThere());
+    CHECK_FALSE(user.Map().Chosen().has_value());
+    user.Command(KeyCode::Z);
+    CHECK(isThere());
+}
+
+TEST_CASE("the keys of a text that is typed are the text's") {
+    const auto root = MakeTown("window-text-keys");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose(804);
+    user.Tap(KeyCode::Delete);
+    user.Map().Choose(801);
+    user.Settle();
+    user.Enter({"properties", "801", "slots", "##value"}, "9");
+    user.Command(KeyCode::Z);
+    user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+    user.Tap(KeyCode::Enter);
+    while (user.Map().Document().CanUndo()) user.Command(KeyCode::Z);
+    CHECK(user.Map().Document().Objects().Find(804) != nullptr);
+}
+
+TEST_CASE("a value that is typed or dragged is one step, any is taken, and the file's comes back") {
+    const auto root = MakeTown("window-edit");
+    BuildGame(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose(801);
+    user.Settle();
+    const std::string before = Data(user, 801);
+    const auto has = [&](const std::string& text) { return Data(user, 801).find(text) != std::string::npos; };
+    user.Enter({"properties", "801", "slots", "##value"}, "99");
+    CHECK(has("\"slots\":99"));
+    CHECK(Says("24 以下にしてください"));
+    // Saved while it is typed: the draft has it.
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(Says("下書きに保存しました。赤い項目を直すと、ゲームに入ります"));
+    CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
+    CHECK(ReadFile(user.Map().Document().DraftPath()).find("99") != std::string::npos);
+    user.Tap(KeyCode::Enter);
+    user.Activate({"properties", "801", "slots", "###field.back"});
+    CHECK(Data(user, 801) == before);
+    user.Command(KeyCode::Z);
+    CHECK(has("\"slots\":99"));
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+
+    user.MoveOver({"properties", "801", "at", "##0"});
+    user.Press(MouseButton::Left);
+    for (int i = 0; i < 4; ++i) user.MoveBy(5);
+    user.Release(MouseButton::Left);
+    CHECK(PlaceOf(user, 801).at[0] > 2.5);
+    CHECK(has("\"yaw\":0.0")); // as it is written
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 801) == before);
+
+    user.Enter({"properties", "801", "yaw", "##value"}, "90");
+    user.Tap(KeyCode::Enter);
+    CHECK(has("\"yaw\":1.5707963,"));
+    user.Activate({"properties", "801", "reach", "###field.fill"});
+    CHECK(has("\"reach\":1"));
+    user.Activate({"properties", "801", "reach", "###field.take_out"});
+    CHECK_FALSE(has("reach"));
+    user.Activate({"properties", "801", "table", "##value"});
+    user.Activate({"##Combo_00", "###rare"});
+    CHECK(has("\"table\":\"rare\""));
+}
+
+TEST_CASE("every type of field can be given a value the description allows") {
+    const auto root = MakeTown("window-types");
+    std::string scene = kScene;
+    const std::string last = "{\"id\": 804,";
+    scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": "wide", "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    )");
+    scene.insert(scene.find(last), R"({"id": 101, "set": "targets", "data": {"at": [12.0, 1.0, 3.0], "yaw": 0.0, "size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged", "color": [0.8, 0.2, 0.2]}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const std::uint64_t id) {
+        user.Map().Choose(id);
+        user.Settle();
+    };
+    const auto has = [&](const std::uint64_t id, const std::string& text) { return Data(user, id).find(text) != std::string::npos; };
+    choose(1);
+    CHECK(Says("\"wide\"")); // no width, and shown as it is
+    user.Activate({"properties", "1", "width", "###field.fill"});
+    CHECK(has(1, "\"width\":1,"));
+    user.Activate({"properties", "1", "open", "###value"});
+    CHECK(has(1, "\"open\":true"));
+    choose(101);
+    CHECK(Says("撃たれたとき"));
+    CHECK(Says("3\u00a0s"));
+    user.Activate({"properties", "101", "overhead", "##value"});
+    user.Activate({"##Combo_00", "###always"});
+    CHECK(has(101, "\"overhead\":\"always\""));
+    user.Activate({"properties", "101", "name", "###field.fill"});
+    user.Activate({"properties", "101", "name", "##value"});
+    user.Type("a \"b\" 的");
+    user.Tap(KeyCode::Enter);
+    CHECK(has(101, R"("name":"a \"b\" 的")"));
+    user.Enter({"properties", "101", "size", "##1"}, "2.35");
+    user.Tap(KeyCode::Enter);
+    CHECK(has(101, "\"size\":[0.6,2.35,0.3]"));
+    CHECK(user.Map().Document().Check().empty());
+}
+
+TEST_CASE("the game is asked once nothing changed for a while, and a click on what it says goes there") {
+    const auto root = MakeTown("window-game");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "message": {"ja": "この表は使えません", "en": "This table cannot be used"}, "detail": "why"},
+        {"path": "scenes/town.json", "object": 803, "member": "slots", "detail": "too many"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Map().Wrong().empty());
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    user.Settle();
+    CHECK(Says("問題 2"));
+    CHECK_FALSE(Says("この表は使えません"));
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("宝箱 803  ドロップ表  この表は使えません"));
+    user.Activate({"problems", "###0"});
+    CHECK(user.Map().Chosen() == 803);
+    CHECK(OffMiddle(user.Map().View(), {2, 1.3F, 5}) < 1e-3F);
+    // What the editor finds itself is not said again as the game's.
+    user.Enter({"properties", "803", "slots", "##value"}, "77");
+    user.Tap(KeyCode::Enter);
+    CHECK(user.Map().Wrong().size() == 2);
+    BuildGame(root);
+    user.Until([&] { return user.Map().Wrong().size() == 1; });
+    user.Enter({"properties", "803", "slots", "##value"}, "7");
+    user.Tap(KeyCode::Enter);
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
+    CHECK(Says("保存済み"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 7") != std::string::npos);
+}
+
+TEST_CASE("what the author should only know is not red") {
+    for (const bool isError : {true, false}) {
+        const auto root = MakeTown(isError ? "window-red" : "window-yellow");
+        std::string scene = kScene;
+        // More slots than there may be; or one in the air.
+        const std::string was = isError ? "\"slots\": 6" : "[2.0, 1.0, 5.0]";
+        scene.replace(scene.find(was), was.size(), isError ? "\"slots\": 66" : "[2.0, 3.0, 5.0]");
+        WriteFile(ContentFolder(root) / kPath, scene);
+        BuildGame(root);
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose(803);
+        user.Activate({"bar", "###problems"});
+        user.Settle();
+        CHECK(Says("問題 1"));
+        CHECK(Has(editor::gui::color::kError) == isError);
+        CHECK(Has(editor::gui::color::kWarning) != isError);
+    }
+}
+
+TEST_CASE("a map without a ground of its own is drawn with its floor, at its height") {
+    const auto root = MakeTown("window-floor");
+    WriteFile(ContentFolder(root) / "maps/town.json",
+              R"({"id": "town", "map": "sample.map.town", "scene": "scenes/town.json", "width": 16, "depth": 16, "floor": 2.5})");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(piecesDrawn == kAll + 1);
+    CHECK(std::ranges::any_of(pieces, [](const R::Instance3D& piece) {
+        const Math::Vec3 low = Math::TransformPoint(piece.world, {-0.5F, 0.5F, -0.5F});
+        const Math::Vec3 high = Math::TransformPoint(piece.world, {0.5F, 0.5F, 0.5F});
+        return std::abs(low.y - 2.5F) < 1e-4F && std::abs(high.x - low.x - 16) < 1e-3F && std::abs(high.z - low.z - 16) < 1e-3F;
+    }));
+}
+
+TEST_CASE("without a build a save is a draft and says why; the draft is there the next time") {
+    const auto root = MakeTown("window-draft");
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose(804);
+        user.Tap(KeyCode::Delete);
+        user.Command(KeyCode::S);
+        user.Until([&] { return !user.Map().Saving(); });
+        user.Settle();
+        CHECK(Says("下書きに保存しました。ゲームがまだビルドされていません"));
+    }
+    User user(root);
+    user.Settle();
+    CHECK(user.Map().Document().Objects().Find(804) == nullptr);
+    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
+}
+
+TEST_CASE("before changes are lost one is asked: to stay, to give them up, or to save first") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTown("window-leave");
+    WriteFile(ContentFolder(root) / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
+    WriteFile(ContentFolder(root) / "scenes/bare.json", "{\"version\": 1, \"objects\": []}\n");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto isOpen = [&](const std::string& map) { return user.Window().Map() != nullptr && user.Map().Document().Map().id == map; };
+    const auto toOther = [&] {
+        user.Activate({"list", "##map"});
+        user.Activate({"##Combo_00", "bare"});
+        user.Settle();
+    };
+    const auto answer = [&](const CloseAnswer how) {
+        REQUIRE(user.World().ResourceMut<CloseGuard>()->AskingBeforeReplace());
+        user.World().ResourceMut<CloseGuard>()->Answer(how);
+        user.Settle();
+    };
+    const auto remove = [&](const std::uint64_t id) {
+        user.Map().Choose(id);
+        user.Tap(KeyCode::Delete);
+    };
+    remove(804);
+    toOther();
+    CHECK(user.World().ResourceMut<CloseGuard>()->Text().save == "保存する");
+    answer(CloseAnswer::KeepEditing);
+    CHECK(isOpen("town"));
+    toOther();
+    answer(CloseAnswer::Save);
+    user.Until([&] { return isOpen("bare"); });
+    user.Window().OpenMap("town");
+    user.Settle();
+    CHECK(user.Map().Document().WhereKept() == level::KeptIn::Draft);
+    remove(803);
+    toOther();
+    answer(CloseAnswer::Discard);
+    CHECK(isOpen("bare"));
+    user.Window().OpenMap("town");
+    user.Settle();
+    CHECK(user.Map().Document().Objects().Find(803) != nullptr);
+}
+
+TEST_CASE("a save that finds another's draft asks whose to keep") {
+    for (const bool mine : {true, false}) {
+        const auto root = MakeTown(mine ? "window-mine" : "window-theirs");
+        BuildGame(root);
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        user.Map().Choose(804);
+        user.Tap(KeyCode::Delete);
+        std::string theirs = kScene;
+        theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
+        const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
+        REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
+        user.Command(KeyCode::S);
+        CHECK(Says("別の下書きが外で保存されています"));
+        CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
+        user.Activate({"notice", mine ? "###mine" : "###theirs"});
+        user.Until([&] { return !user.Map().Saving(); });
+        user.Settle();
+        CHECK((user.Map().Document().Objects().Find(804) == nullptr) == mine);
+        CHECK(user.Map().Document().WhereKept() == (mine ? level::KeptIn::File : level::KeptIn::Draft));
+        CHECK((Need(workspace.Read(KeptKind::SetAside, kPath))->text == theirs) == mine);
+    }
 }

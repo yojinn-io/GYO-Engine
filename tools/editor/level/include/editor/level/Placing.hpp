@@ -58,6 +58,8 @@ public:
     // the wall's then, and none otherwise.
     [[nodiscard]] Placement Settle(const Kind& kind, const GYO::Engine::Json::ObjectView& data, const Three& point,
                                    double step) const;
+    // From the side of a box that stands against a wall to the nearest wall beside it; none when there is none.
+    [[nodiscard]] std::optional<float> ToCorner(const ObjectBox& box) const;
 
 private:
     struct Met final {

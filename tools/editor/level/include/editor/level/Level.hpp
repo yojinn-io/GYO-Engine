@@ -52,6 +52,15 @@ public:
     // The number of the last step, a drag left out: an answer about another one is out of date.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
 
+    // A thing as it would be, which changes nothing: a new one, a copy, or one put somewhere else. An error is not about
+    // walls; Fits is.
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> NewOne(std::string_view kind, const Placement& place) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> CopyOf(std::uint64_t id) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> PutAt(const SceneObject& object, const Placement& place) const;
+    [[nodiscard]] bool Fits(const SceneObject& object) const;
+    // The things as the file had them when it was opened or last saved.
+    [[nodiscard]] const Scene& AsSaved() const noexcept { return file_.Objects(); }
+
     // CannotPlace when it would be in a wall or in the ground, for these three. The id of the new one.
     [[nodiscard]] Result<std::uint64_t> Add(std::string_view kind, const Placement& place);
     [[nodiscard]] Result<std::uint64_t> Copy(std::uint64_t id, const Placement& place);
@@ -69,12 +78,20 @@ public:
 
     // The last step as it would be written, an open drag left out.
     [[nodiscard]] Result<Candidate> Written() const;
-    // Begins to save the last step, leaving an open drag out. Busy while the save before it goes on. What the game's
-    // file already says is saved without asking the game, and its draft goes.
+    // Begins to save the last step, leaving an open drag out. Busy while the save before it goes on. ChangedOutside when
+    // the draft there is another's, as the command line leaves one: it stays as it is. What the game's file already says
+    // is saved without asking the game, and its draft goes.
     [[nodiscard]] Result<void> Save(PendingSave::Ask ask, PendingSave::Clock::time_point now);
     [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
     // How it ended, once.
     [[nodiscard]] std::optional<Result<SaveOutcome>> PollSave(PendingSave::Clock::time_point now);
+
+    // After a save that found another's version, a draft or the file. The one not chosen is set aside, at AsidePath.
+    // The next save goes over theirs.
+    [[nodiscard]] Result<void> KeepMine();
+    // The map as they have it, with no steps back.
+    [[nodiscard]] Result<Level> TakeTheirs() const;
+    [[nodiscard]] std::string AsidePath() const { return workspace_.PathOf(KeptKind::SetAside, *map_.scene); }
 
 private:
     struct Taken final {
@@ -88,9 +105,12 @@ private:
 
     [[nodiscard]] Problems Check(const Scene& scene) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
-    // The object with its place written, when it fits there.
+    // PutAt, when it fits there.
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;
-    [[nodiscard]] Result<std::uint64_t> Append(std::string_view kind, std::string_view data, const Placement& place);
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data) const;
+    [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
+    // Another's draft where this map's would go.
+    [[nodiscard]] std::optional<Kept> TheirDraft() const;
     void Replace(std::uint64_t id, std::shared_ptr<const SceneObject> object);
 
     std::shared_ptr<const Project> project_;

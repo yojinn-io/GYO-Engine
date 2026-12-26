@@ -33,6 +33,8 @@ struct Session final {
     Level level;
     PendingSave::Ask ask;
     std::optional<Background<CheckAnswer>> check{};
+    // A check whose program did not end in its time, for the caller that would ask again by itself.
+    std::optional<Background<CheckAnswer>> late{};
     // What the game last answered to a check, an error when it did not; about the step of that number.
     std::optional<Result<CheckAnswer>> answer{};
     std::uint64_t checked = 0;
@@ -43,7 +45,8 @@ struct Session final {
     [[nodiscard]] bool Waiting() const noexcept { return check || level.Saving(); }
 };
 
-// Opens a map of a game; its game is asked through the newest build, looked for at every question.
+// The game is asked through its newest build, looked for at every question.
+[[nodiscard]] PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace);
 [[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder);
 
 using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;

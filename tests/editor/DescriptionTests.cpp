@@ -154,6 +154,35 @@ TEST_CASE("a new thing has the values the description starts it with, and they p
     CHECK(std::get<Phrase>(WhyNoNew(*description.FindKind("chests"), {})->message) == Phrase{"place.list", {{"list", "loot_tables"}}});
 }
 
+TEST_CASE("an empty field is filled with a value of its own type and range, or not at all") {
+    const auto field = [](const FieldType type) {
+        Field one;
+        one.name = "one";
+        one.type = type;
+        return one;
+    };
+    Field number = field(FieldType::Number);
+    CHECK(StartValue(number, {}) == "0");
+    number.nonzero = true;
+    CHECK(StartValue(number, {}) == "1");
+    number.min = 3;
+    CHECK(StartValue(number, {}) == "3");
+    number.initial = "7.5";
+    CHECK(StartValue(number, {}) == "7.5");
+    Field table = field(FieldType::Reference);
+    table.list = "loot_tables";
+    CHECK_FALSE(StartValue(table, {}).has_value());
+    CHECK(StartValue(table, {{"loot_tables", {"crate", "rare"}}}) == "\"crate\"");
+    CHECK_FALSE(StartValue(field(FieldType::Raw), {}).has_value());
+    // In a group, what need not be there is left out.
+    Field group = field(FieldType::Group);
+    Field empty = field(FieldType::Text);
+    empty.name = "two";
+    empty.optional = true;
+    group.fields = {field(FieldType::Boolean), empty};
+    CHECK(StartValue(group, {}) == R"({"one":false})");
+}
+
 TEST_CASE("a description written wrongly is refused where it is wrong") {
     const std::string good = ReadFile(kContract / "description.json");
     // The example with the first of a text written in another way.

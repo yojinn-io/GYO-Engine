@@ -1,24 +1,24 @@
 #pragma once
 
 #include "editor/foundation/Settings.hpp"
-#include "editor/foundation/gui/FlyView.hpp"
 #include "editor/foundation/gui/Look.hpp"
-#include "editor/level/Level.hpp"
-#include "editor/level/MapShape.hpp"
+#include "editor/level/Operations.hpp"
+#include "editor/level/gui/Hand.hpp"
+#include "editor/level/gui/MapView.hpp"
 #include "editor/level/gui/Picture.hpp"
 
-#include "engine/camera/Camera.hpp"
-#include "engine/math/geometry/Ray.hpp"
+#include "engine/json/Writer.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-// The maps' workspace: one map, the things in it, and the one that is chosen. The editor's window gives each part its
-// place.
+// The maps' workspace: one map, the things in it, the one that is chosen and the one the mouse holds. Every change goes
+// through the workspace's operations. The editor's window gives each part its place.
 namespace editor::level::gui {
 
 class LevelWindow final {
@@ -30,98 +30,122 @@ public:
     // Fills in where it is looked at from; false, and nothing is, before it was.
     [[nodiscard]] bool WriteView(LastView& last) const;
 
+    // Once a frame, before what is drawn: what the game answered, and what follows from the last changes.
+    void Update();
+    // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
     void DrawProperties(const editor::gui::Speech& speech);
+    void DrawProblems(const editor::gui::Speech& speech);
     // What the mouse and the keys do now, on the line that has begun.
     void DrawHints(const editor::gui::Speech& speech) const;
 
-    [[nodiscard]] const Level& Document() const noexcept { return level_; }
+    void Undo();
+    void Redo();
+    void Save();
+    // Until the game has answered.
+    [[nodiscard]] bool Saving() const noexcept { return session_.level.Saving(); }
+
+    [[nodiscard]] const Level& Document() const noexcept { return session_.level; }
+    // The editor's and the game's.
     [[nodiscard]] const Problems& Wrong() const noexcept { return problems_; }
 
     [[nodiscard]] std::optional<std::uint64_t> Chosen() const noexcept { return chosen_; }
     void Choose(std::optional<std::uint64_t> id);
     // Brings the chosen thing to the middle of the view.
     void AimAtChosen();
-    // What is from this height up is not shown; kNoCut: all of it is.
-    void CutAt(float height);
+    void CutAt(const float height) { view_.CutAt(height); }
     // Where the view is on the screen, once it was drawn.
-    [[nodiscard]] ImVec2 MiddleOfView() const noexcept;
-    [[nodiscard]] const editor::gui::FlyView& View() const noexcept { return view_; }
+    [[nodiscard]] ImVec2 MiddleOfView() const noexcept { return view_.Middle(); }
+    [[nodiscard]] const editor::gui::FlyView& View() const noexcept { return view_.Eye(); }
 
 private:
-    // The view as it is drawn this frame.
-    struct Seen final {
-        GYO::Engine::Camera::ComputedCamera camera;
-        GYO::Engine::Transform::GlobalTransform eye;
-        ImVec2 corner;
-        ImVec2 scale; // pixels of the picture in one of the window
-
-        [[nodiscard]] std::optional<ImVec2> OnScreen(GYO::Engine::Math::Vec3 point) const;
-        [[nodiscard]] std::optional<GYO::Engine::Math::Ray> RayAt(ImVec2 mouse) const;
-    };
-    enum class Hold : std::uint8_t { None, Look, Orbit, Pan };
     struct Picked final {
         ImVec2 at;
         std::vector<std::uint64_t> things;
     };
+    // The left button went down in the view.
+    struct Pressed final {
+        ImVec2 at;
+        GYO::Engine::Math::Ray ray;
+        std::vector<std::uint64_t> things;
+        bool copies = false;
+    };
+    // Said over the view until the next change.
+    struct Notice final {
+        Phrase words;
+        std::string detail;
+        bool isGood = false;
+    };
 
-    LevelWindow(Level level, MapShape shape);
+    // A kind that can be placed, in the description's order.
+    struct TrayItem final {
+        std::optional<Problem> why; // it cannot
+        GYO::Engine::Render::Color8 color;
+    };
 
-    // Follows the document and the cut.
+    LevelWindow(Session session, MapView view);
+
+    // Follows the document, the cut and the hand.
     void Refresh();
-    void ShowPieces(Picture& picture);
+    void AskGame();
+    void Heard();
     void ShowThings(Picture& picture);
-    void ShowPerson(Picture& picture);
 
-    void Navigate(bool hovered);
-    void PickAt(ImVec2 mouse, const Seen& seen);
-    void DrawThings(const editor::gui::Speech& speech, const Seen& seen) const;
-    void DrawFrame(const Seen& seen, const ObjectBox& box, ImU32 color) const;
-    void DrawTools(const editor::gui::Speech& speech);
+    // Calls an operation; what it cannot do is said. The id of what it made or changed.
+    std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
+    void Remove();
+    void UseKeys();
+    void UseMouse(const MapView::Seen& seen);
+    void TakeHold();
+    void LetGo();
+    void PickAt(const Pressed& pressed);
+    // A value that is dragged or typed is one step: it ends when no field goes on being used.
+    void EndEdit();
+    void ChooseVersion(bool mine);
 
+    void DrawTray(const editor::gui::Speech& speech);
+    void DrawThings(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawFrame(const MapView::Seen& seen, const ObjectBox& box, ImU32 color) const;
+    void DrawHeld(const editor::gui::Speech& speech, const MapView::Seen& seen) const;
+    void DrawNotice(const editor::gui::Speech& speech, const MapView::Seen& seen);
+
+    [[nodiscard]] const editor::Kind* KindOf(const SceneObject& object) const;
     [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
     // In either language, or by its number.
     [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
     [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
     [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
-    [[nodiscard]] GYO::Engine::Math::Ray Ahead() const;
-    // How far what is in the middle of the view is.
-    [[nodiscard]] float Distance() const;
-    // On the ground in the middle of the view; none where it has none.
-    void StandPerson();
-    [[nodiscard]] bool PersonShown() const;
+    // The things as the view shows them, the held one where it is held.
+    [[nodiscard]] std::vector<std::shared_ptr<const SceneObject>> InView() const;
 
-    Level level_;
-    MapShape shape_;
-    std::shared_ptr<const GYO::Engine::Image::ImageData> palette_;
-    // The lowest and the highest the map has.
-    float low_ = 0;
-    float high_ = 0;
+    Session session_;
+    MapView view_;
+    std::vector<TrayItem> tray_;
+    bool trayPressed_ = false;
 
     // The things as they were last looked at.
     bool checked_ = false;
     std::vector<std::shared_ptr<const SceneObject>> followed_;
+    Problems own_;
     Problems problems_;
-    float cut_ = kNoCut;
-    // What the picture has: where each chunk is cut, and at which cut the rest is.
-    std::vector<std::optional<std::int32_t>> chunkCuts_;
-    std::optional<float> shownCut_;
+    // What the game was last heard to say about the map, and why it said nothing.
+    Problems games_;
+    std::optional<Phrase> unheard_;
+    float still_ = 0; // seconds since the last change
     bool thingsChanged_ = true;
-    bool personChanged_ = true;
+    float shownCut_ = kNoCut;
 
     std::optional<std::uint64_t> chosen_;
     bool reveal_ = false; // in the list
     std::string filter_;
     std::optional<Picked> picked_;
+    std::optional<Pressed> pressed_;
+    std::optional<Hand> hand_;
+    bool editing_ = false;
 
-    editor::gui::FlyView view_;
-    ImVec2 viewCorner_{};
-    ImVec2 viewSize_{1, 1};
-    bool lookAtAll_ = true;
-    Hold hold_ = Hold::None;
-    GYO::Engine::Math::Vec3 around_{};
-    std::optional<GYO::Engine::Math::Vec3> person_;
+    std::optional<Notice> notice_;
+    bool twoVersions_ = false; // a save found another's
 };
 
 } // namespace editor::level::gui

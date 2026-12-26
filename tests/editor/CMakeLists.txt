@@ -30,7 +30,9 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     gyo_tool_product_units(gyo_editor_window_tests MODULES mesh_render)
     target_compile_definitions(gyo_editor_window_tests PRIVATE
         GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+        GYO_EDITOR_INSPECT_PROBE="$<TARGET_FILE:gyo_editor_inspect_probe>"
         GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/window-work")
+    add_dependencies(gyo_editor_window_tests gyo_editor_inspect_probe)
     add_test(NAME gyo_editor_window_tests COMMAND gyo_editor_window_tests)
     set_tests_properties(gyo_editor_window_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
     list(APPEND _gyo_editor_test_targets gyo_editor_window_tests)

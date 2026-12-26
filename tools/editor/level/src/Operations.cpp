@@ -183,10 +183,19 @@ void Session::Poll(const Clock::time_point now) {
     if (check) {
         if (auto said = check->Poll(now)) {
             answer = std::move(said);
+            if (check->Running()) late = std::move(check);
             check.reset();
         }
     }
     if (auto outcome = level.PollSave(now)) saved = std::move(outcome);
+}
+
+PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
+    return [project = std::move(project), folder = workspace.WorkFolder()](const Candidate& candidate) -> Result<CheckAnswer> {
+        const auto build = FindBuild(project->folder, project->description.product);
+        if (!build) return Base::Err(build.error());
+        return CheckGame(*build, project->content, candidate, folder);
+    };
 }
 
 Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder) {
@@ -194,11 +203,7 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string_vie
     if (!opened) return Base::Err(std::move(opened).error());
     const auto project = std::make_shared<const Project>(std::move(*opened));
     Workspace workspace(userFolder, project->description.product, project->folder);
-    auto ask = [project, folder = workspace.WorkFolder()](const Candidate& candidate) -> Result<CheckAnswer> {
-        const auto build = FindBuild(project->folder, project->description.product);
-        if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidate, folder);
-    };
+    auto ask = AskGame(project, workspace);
     auto level = Level::Open(project, std::move(workspace), map);
     if (!level) return Base::Err(std::move(level).error());
     return Session{std::move(*level), std::move(ask)};

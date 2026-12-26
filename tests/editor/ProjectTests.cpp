@@ -77,6 +77,17 @@ TEST_CASE("from a folder inside a game the game is found, the nearest one above"
     CHECK_FALSE(ProjectAbove(game + "/inner/editor").has_value());
 }
 
+TEST_CASE("above a drive there is nothing, not the folder one is in") {
+    // Only where paths begin with a drive.
+    const auto root = MakeProject("project-drive");
+    if (!root.has_root_name()) return;
+    const auto before = std::filesystem::current_path();
+    std::filesystem::current_path(root / "games/object_fps_pvp");
+    const auto found = ProjectAbove(root.root_name().string() + "/no-such-folder");
+    std::filesystem::current_path(before);
+    CHECK_FALSE(found.has_value());
+}
+
 TEST_CASE("what cannot be read is said, and the rest of the game opens") {
     const auto root = MakeProject("project-broken");
     const auto content = ContentFolder(root);

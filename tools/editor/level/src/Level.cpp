@@ -133,7 +133,7 @@ Result<Object> Level::Find(const std::uint64_t id) const {
     return object;
 }
 
-Result<Object> Level::Placed(const SceneObject& object, const Placement& place) const {
+Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) const {
     const Kind* kind = project_->description.FindKind(object.Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", object.Kind()));
     std::string text = object.Text();
@@ -159,16 +159,24 @@ Result<Object> Level::Placed(const SceneObject& object, const Placement& place) 
             if (auto written = write(kind->yaw, TextOfAngle(yaw)); !written) return Base::Err(std::move(written).error());
         }
     }
-    auto placed = SceneObject::Read(std::move(text), std::to_string(object.Id()));
-    if (!placed) return placed;
-    const auto box = BoxOf(*kind, (*placed)->Data());
-    if (box && !solid_.Fits(*box)) {
-        return Base::Err(Error::Make(ErrorCode::CannotPlace, "it would be in a wall or in the ground", TextOfPlace(at)));
+    return SceneObject::Read(std::move(text), std::to_string(object.Id()));
+}
+
+bool Level::Fits(const SceneObject& object) const {
+    const Kind* kind = project_->description.FindKind(object.Kind());
+    const auto box = kind != nullptr ? BoxOf(*kind, object.Data()) : std::nullopt;
+    return !box || solid_.Fits(*box);
+}
+
+Result<Object> Level::Placed(const SceneObject& object, const Placement& place) const {
+    auto placed = PutAt(object, place);
+    if (placed && !Fits(**placed)) {
+        return Base::Err(Error::Make(ErrorCode::CannotPlace, "it would be in a wall or in the ground", TextOfPlace(place.at)));
     }
     return placed;
 }
 
-Result<std::uint64_t> Level::Append(const std::string_view kind, const std::string_view data, const Placement& place) {
+Result<Object> Level::Made(const std::string_view kind, const std::string_view data) const {
     // What a save has taken may be in the game's file before it says so.
     Scene all = Objects();
     if (saving_) std::ranges::copy(saving_->step.state.objects, std::back_inserter(all.objects));
@@ -189,14 +197,30 @@ Result<std::uint64_t> Level::Append(const std::string_view kind, const std::stri
     if (auto finished = writer.Finish(); !finished) {
         return Base::Err(detail::Invalid("the object cannot be written", Base::CauseDetail(finished.error(), kind)));
     }
-    const auto made = SceneObject::Read(std::move(text), std::to_string(*id));
+    return SceneObject::Read(std::move(text), std::to_string(*id));
+}
+
+Result<Object> Level::NewOne(const std::string_view kind, const Placement& place) const {
+    const Kind* known = project_->description.FindKind(kind);
+    if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
+    const auto data = NewValues(*known, place, project_->lists);
+    return data ? Made(kind, *data) : Base::Err(data.error());
+}
+
+Result<Object> Level::CopyOf(const std::uint64_t id) const {
+    const auto object = Find(id);
+    // The members around the data are the original's own: what refers to it does not refer to the copy.
+    return object ? Made((*object)->Kind(), detail::TextOf(*(*object)->Root().AsObject()->Find("data"))) : object;
+}
+
+Result<std::uint64_t> Level::Append(const Result<Object>& made, const Placement& place) {
     if (!made) return Base::Err(made.error());
     auto placed = Placed(**made, place);
     if (!placed) return Base::Err(std::move(placed).error());
     Scene next = Objects();
     next.objects.push_back(std::move(*placed));
     history_.Commit(std::move(next));
-    return *id;
+    return (*made)->Id();
 }
 
 void Level::Replace(const std::uint64_t id, Object object) {
@@ -206,18 +230,11 @@ void Level::Replace(const std::uint64_t id, Object object) {
 }
 
 Result<std::uint64_t> Level::Add(const std::string_view kind, const Placement& place) {
-    const Kind* known = project_->description.FindKind(kind);
-    if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
-    const auto data = NewValues(*known, place, project_->lists);
-    if (!data) return Base::Err(data.error());
-    return Append(kind, *data, place);
+    return Append(NewOne(kind, place), place);
 }
 
 Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place) {
-    const auto object = Find(id);
-    if (!object) return Base::Err(object.error());
-    // The members around the data are the original's own: what refers to it does not refer to the copy.
-    return Append((*object)->Kind(), detail::TextOf(*(*object)->Root().AsObject()->Find("data")), place);
+    return Append(CopyOf(id), place);
 }
 
 Result<void> Level::Move(const std::uint64_t id, const Placement& place) {
@@ -309,6 +326,9 @@ Result<void> Level::Save(PendingSave::Ask ask, const PendingSave::Clock::time_po
         saving_ = Taken{std::nullopt, step, std::move(*text)};
         return {};
     }
+    if (const auto theirs = TheirDraft(); theirs && theirs->text != *text) {
+        return Base::Err(Error::Make(ErrorCode::ChangedOutside, "another draft of the map has been kept meanwhile", DraftPath()));
+    }
     auto save = PendingSave::Begin(workspace_, {*map_.scene, project_->PathOf(*map_.scene), {*text, base_}}, Check(step.state), std::move(ask), now);
     if (!save) return Base::Err(std::move(save).error());
     draft_ = Drafted{step.number, VersionOf(*text)};
@@ -329,6 +349,45 @@ std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::tim
     }
     saving_.reset();
     return outcome;
+}
+
+std::optional<Kept> Level::TheirDraft() const {
+    // One that cannot be read is no version of the map.
+    const auto draft = workspace_.Read(KeptKind::Draft, *map_.scene);
+    if (!draft || !*draft) return std::nullopt;
+    const FileVersion version = VersionOf((*draft)->text);
+    // The file's own is what a save left that could not take its draft away.
+    if (version == base_ || (draft_ && version == draft_->version)) return std::nullopt;
+    return **draft;
+}
+
+Result<void> Level::KeepMine() {
+    if (const auto theirs = TheirDraft()) {
+        if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, *theirs); !kept) return kept;
+        draft_ = Drafted{0, VersionOf(theirs->text)}; // of no step here
+        return {};
+    }
+    const auto theirs = ReadTextIfPresent(project_->PathOf(*map_.scene));
+    if (!theirs) return Base::Err(theirs.error());
+    const FileVersion version = *theirs ? VersionOf(**theirs) : FileVersion{};
+    if (version == base_) return {};
+    if (*theirs) {
+        if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, {**theirs, version}); !kept) return kept;
+        // The ids they gave are used, also when what has them goes.
+        if (const auto file = SceneFile::Read(**theirs)) file_.UseMarksOf(*file);
+    }
+    base_ = version;
+    return {};
+}
+
+Result<Level> Level::TakeTheirs() const {
+    const auto mine = Written();
+    if (!mine) return Base::Err(mine.error());
+    if (auto kept = workspace_.Keep(KeptKind::SetAside, *map_.scene, {mine->text, base_}); !kept) return Base::Err(std::move(kept).error());
+    if (!TheirDraft()) {
+        if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
+    }
+    return Open(project_, workspace_, map_.id, solid_);
 }
 
 } // namespace editor::level

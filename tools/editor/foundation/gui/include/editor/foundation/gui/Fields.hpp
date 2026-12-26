@@ -2,6 +2,7 @@
 
 #include "editor/foundation/Description.hpp"
 #include "editor/foundation/Problems.hpp"
+#include "editor/foundation/Values.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
 #include "engine/json/Document.hpp"
@@ -10,16 +11,31 @@
 #include <string>
 #include <vector>
 
-// The values of a thing's fields, as the game's description says to show them.
+// The values of a thing's fields, to change as the game's description says: an angle in degrees, a choice by its name.
 namespace editor::gui {
 
-// A value as an author reads it: an angle in degrees, a choice by its name, with its unit. One that is not of the
-// field's type is shown as it is written.
-[[nodiscard]] std::string TextOfValue(const Speech& speech, const Field& field, const std::optional<GYO::Engine::Json::Value>& value);
+struct FieldsShown final {
+    const std::vector<Field>& fields;
+    GYO::Engine::Json::ObjectView data;
+    // The same thing's data in the file; none for one the file does not have.
+    std::optional<GYO::Engine::Json::ObjectView> saved;
+    const Problems& problems;
+    const ListIds& lists;
+};
 
-// A row for each field, with what is wrong with it under it. A member the description does not have comes after them, as
-// written.
-void DrawFields(const Speech& speech, const std::vector<Field>& fields, const GYO::Engine::Json::ObjectView& data,
-                const Problems& problems);
+struct FieldEdits final {
+    struct Edit final {
+        std::string member; // '.' goes into a group
+        std::string value;  // JSON; null takes it out
+    };
+    std::vector<Edit> made;
+    // A value is being dragged or typed: what comes until that ends is one change.
+    bool goesOn = false;
+};
+
+// A row for each field, with what is wrong with it under it. Any value the author gives is taken: what the description
+// does not allow is a problem that is said. One it cannot be edited as, and a member the description does not have, are
+// shown as written.
+[[nodiscard]] FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown);
 
 } // namespace editor::gui
