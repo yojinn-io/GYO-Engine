@@ -175,6 +175,19 @@ TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, its ro
     CHECK_MESSAGE(tilted->skybox->viewFromClip.values == sky.viewFromClip.values, "[env-sky-near-plane] the same directions with a nearClipPlane");
 }
 
+TEST_CASE("pipeline3d: a queued draw whose material samples a target this camera has no picture of is left out") {
+    R::ExtractedCamera camera = Camera3d();
+    R::Queued3dDraw draw;
+    draw.mesh = R::MeshId{1};
+    draw.indexCount = 3;
+    draw.instances = {R::Instance3D{}};
+    draw.material.textures = {R::TextureId{4}, R::TextureId{8}};
+    const std::vector<R::Queued3dDraw> draws{draw};
+    REQUIRE(R::Queue3d(camera, {}, {}, draws)->draws.size() == 1);
+    camera.undrawnTargets = {R::TextureId{8}};
+    CHECK_MESSAGE(R::Queue3d(camera, {}, {}, draws)->draws.empty(), "[ct-queued-undrawn] an effect's draw, by any of its textures");
+}
+
 TEST_CASE("pipeline3d: the sky after the opaque depth-tested draws, before the blended and the not depth-tested") {
     R::ExtractedCamera camera = Camera3d();
     camera.skybox = R::CameraSkybox{R::TextureId{7}, 1000.0F, M::Quaternion{}};

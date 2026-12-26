@@ -2930,6 +2930,7 @@ struct Monitor final {
 
     explicit Monitor(const std::int32_t order) {
         K::World& game = World();
+        game.ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{64, 32}, 1.0F});
         target = game.ResourceMut<R::RenderTargets>()->Create(R::SourceTargetDesc{R::TargetSize{64, 32}});
         Camera3dAt(game, 1);
         Camera3dAt(game, 2);
@@ -2986,6 +2987,18 @@ TEST_CASE("render_extract: a mesh shows a camera's picture once an earlier camer
     CHECK_MESSAGE(after.Shown() == 0, "[ct-no-clear] an earlier camera that does not clear may leave its target without a picture");
 }
 
+TEST_CASE("render_extract: a second camera on a target does not draw the target's own picture on it") {
+    const Monitor c(-2);
+    K::World& game = c.World();
+    Camera3dAt(game, 5, -1);
+    game.Insert(5, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    game.Insert(5, c.target);
+    Frames(*c.product);
+    REQUIRE(ExtractedOf(*c.product, 5) != nullptr);
+    CHECK_MESSAGE(c.Shown(c.Texture()) == 0, "[ct-own-target] an earlier camera drew it, but this one draws on it");
+    CHECK_MESSAGE(c.Shown() == 1, "[ct-shown] the main camera after both shows it");
+}
+
 TEST_CASE("render_extract: a camera's picture is shown while its target is retained; not before the first one, nor once the target is let go") {
     const Monitor c(-1);
     C::Camera off;
@@ -3021,9 +3034,15 @@ TEST_CASE("render_extract: a sprite shows a camera's picture at its target's siz
     REQUIRE_MESSAGE(c.Shown() == 1, "[ct-sprite] drawn with the target's texture");
     const auto* items = c.Drawn().Resource<R::Extracted2dItems>();
     REQUIRE(items->items.size() == 1);
-    CHECK_MESSAGE((items->items[0].vertices[1].position.x - items->items[0].vertices[0].position.x == 64.0F &&
-                   items->items[0].vertices[0].position.y - items->items[0].vertices[3].position.y == 32.0F),
-                  "[ct-sprite-size] 64 x 32");
+    float width = 0.0F;
+    float height = 0.0F;
+    for (const auto& a : items->items[0].vertices) {
+        for (const auto& b : items->items[0].vertices) {
+            width = std::fmax(width, a.position.x - b.position.x);
+            height = std::fmax(height, a.position.y - b.position.y);
+        }
+    }
+    CHECK_MESSAGE((width == 64.0F && height == 32.0F), "[ct-sprite-size] 64 x 32");
     C::Camera off;
     off.order = 1;
     game.Insert(2, off);
