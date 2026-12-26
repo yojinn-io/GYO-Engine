@@ -138,7 +138,7 @@ std::optional<R::Pass2D> PassOver(const R::ExtractedCamera& camera, const Img::I
     for (const Img::ImguiDraw& draw : frame.draws) {
         if (!(draw.clip.width > 0.0F) || !(draw.clip.height > 0.0F)) continue;
         const std::optional<R::TextureId> texture = Resolve(draw.texture, mapped, targets);
-        if (!texture) continue;
+        if (!texture || R::SamplesUndrawn(camera, {&*texture, 1})) continue;
         R::Draw2D out;
         out.texture = *texture;
         out.blend = R::BlendMode::Alpha;

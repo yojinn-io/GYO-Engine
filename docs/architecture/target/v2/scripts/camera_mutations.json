@@ -155,8 +155,8 @@
     "transform-camera-declaration 4.2"
    ],
    "file": "engine/modules/camera/src/Camera.cpp",
-   "find": "    auto nearPoint = NdcToView(camera, ndc, 0.0F);\n    if (!nearPoint) return Base::Err(std::move(nearPoint).error());\n    auto farPoint = NdcToView(camera, ndc, 1.0F);",
-   "replace": "    auto nearPoint = NdcToView(camera, ndc, 1.0F);\n    if (!nearPoint) return Base::Err(std::move(nearPoint).error());\n    auto farPoint = NdcToView(camera, ndc, 0.0F);",
+   "find": "    auto nearPoint = NearPoint(camera, ndc);\n    if (!nearPoint) return Base::Err(std::move(nearPoint).error());\n    // The ordinary far plane: a nearClipPlane tilts its own far plane, which many lines of sight meet behind the eye.\n    auto farPoint = NdcToView(camera.ordinaryClipFromView, ndc, 1.0F);",
+   "replace": "    auto nearPoint = NdcToView(camera.ordinaryClipFromView, ndc, 1.0F);\n    if (!nearPoint) return Base::Err(std::move(nearPoint).error());\n    // The ordinary far plane: a nearClipPlane tilts its own far plane, which many lines of sight meet behind the eye.\n    auto farPoint = NdcToView(camera.ordinaryClipFromView, ndc, 0.0F);",
    "target": "gyo_camera_tests",
    "cases": "camera: WorldToViewport and ViewportToWorld*",
    "expect": "\\[cm\\-ray\\-near\\]"
@@ -434,8 +434,8 @@
     "transform-camera-declaration 4.2"
    ],
    "file": "engine/modules/camera/src/Camera.cpp",
-   "find": "    if (!camera.valid) return Base::Err(Fail(Code::NoViewportSize));\n    auto nearPoint = NdcToView(camera, ToNdc(",
-   "replace": "    auto nearPoint = NdcToView(camera, ToNdc(",
+   "find": "    if (!camera.valid) return Base::Err(Fail(Code::NoViewportSize));\n    auto nearPoint = NearPoint(camera, ToNdc(",
+   "replace": "    auto nearPoint = NearPoint(camera, ToNdc(",
    "target": "gyo_camera_tests",
    "cases": "camera: the conversions report*",
    "expect": "\\[cm\\-errors\\] ViewportToWorld2d"

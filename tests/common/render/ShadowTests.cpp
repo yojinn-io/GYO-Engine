@@ -289,6 +289,24 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
                   "[sh-cascade-minimum-zero-camera] the first holds the camera's own point");
 }
 
+TEST_CASE("pipeline3d: a camera's nearClipPlane does not change its cascades") {
+    const C::TargetSize size{{100, 100}, 1.0F};
+    const M::Vec3 position{3.0F, 2.0F, -4.0F};
+    const R::ExtractedCamera plain = Camera3d(position);
+    R::ExtractedCamera cut = plain;
+    C::PerspectiveProjection projection;
+    projection.nearClipPlane = M::MakePlane(M::Vec3{0.0F, 0.0F, 6.0F}, M::Vec3{0.6F, 0.0F, 0.8F});
+    cut.computed = C::Compute(C::Camera{}, C::Projection{projection}, &size);
+    cut.view = C::ViewOf(cut.computed, T::GlobalTransform{M::MakeTranslation(position)});
+    REQUIRE((cut.view.valid && cut.view.clipFromWorld.values != plain.view.clipFromWorld.values));
+    const std::vector<R::ShadowCascade> expected = CascadesOf(plain, Sun());
+    const std::vector<R::ShadowCascade> found = CascadesOf(cut, Sun());
+    REQUIRE((!expected.empty() && found.size() == expected.size()));
+    bool same = true;
+    for (std::size_t i = 0; i < found.size(); ++i) same = same && found[i].view.clipFromWorld.values == expected[i].view.clipFromWorld.values;
+    CHECK_MESSAGE(same, "[sh-cascade-near-plane] each cascade as without the plane");
+}
+
 TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face") {
     const R::ExtractedLight sun = Sun();
     // Off the origin by a part of a texel, so the frustum's own centre is not on a whole texel.
@@ -371,7 +389,7 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     CHECK_MESSAGE(plan.cascadesDropped == 0, "[sh-plan-none-dropped] every cascade cut");
     // A projection with no inverse: no cascade is cut; the ones its lights ask for are counted.
     R::ExtractedCamera singular = camera;
-    singular.computed.clipFromView.values.fill(0.0F);
+    singular.computed.ordinaryClipFromView.values.fill(0.0F);
     const R::CameraShadows none = R::PlanShadows(singular, lights);
     CHECK_MESSAGE((none.lights.empty() && none.cascadesDropped == 8), "[sh-plan-dropped] the two shadowed lights' four cascades each counted");
 
