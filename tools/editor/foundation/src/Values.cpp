@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
+#include <numbers>
 #include <string_view>
 #include <utility>
 
@@ -21,14 +23,20 @@ std::string NumberText(const double value) {
     return {text, end.ptr};
 }
 
+// A bound as the author sees the field: an angle in degrees.
+std::string BoundText(const Field& field, const double bound) {
+    if (field.type != FieldType::Angle) return NumberText(bound);
+    return NumberText(std::round(bound * 180 / std::numbers::pi * 100) / 100) + "°";
+}
+
 std::optional<Phrase> NumberProblem(const Field& field, const Json::Value& value) {
     const auto number = value.AsDouble();
     if (!number) return Phrase{"check.type", {}};
     // The game reads whole numbers as written: 150.0 is not one.
     if (field.type == FieldType::Integer && !value.IsIntegerLiteral()) return Phrase{"check.whole", {}};
-    if (field.min && *number < *field.min) return Phrase{"check.min", {{"min", NumberText(*field.min)}}};
-    if (field.max && *number > *field.max) return Phrase{"check.max", {{"max", NumberText(*field.max)}}};
-    if (field.above && *number <= *field.above) return Phrase{"check.above", {{"above", NumberText(*field.above)}}};
+    if (field.min && *number < *field.min) return Phrase{"check.min", {{"min", BoundText(field, *field.min)}}};
+    if (field.max && *number > *field.max) return Phrase{"check.max", {{"max", BoundText(field, *field.max)}}};
+    if (field.above && *number <= *field.above) return Phrase{"check.above", {{"above", BoundText(field, *field.above)}}};
     if (field.nonzero && *number == 0) return Phrase{"check.nonzero", {}};
     return std::nullopt;
 }
@@ -86,49 +94,58 @@ std::optional<Phrase> ValueProblem(const Field& field, const Json::Value& value,
 }
 
 void Check(const std::vector<Field>& fields, const Json::ObjectView& data, const ListIds& lists, const std::string& where,
+           Problems& problems);
+
+void CheckOne(const Field& field, const Json::Value& value, const ListIds& lists, std::string member, Problems& problems) {
+    if (auto wrong = ValueProblem(field, value, lists)) {
+        problems.push_back({.member = std::move(member), .message = std::move(*wrong)});
+    } else if (field.type == FieldType::Group) {
+        Check(field.fields, *value.AsObject(), lists, member, problems);
+    }
+}
+
+void Check(const std::vector<Field>& fields, const Json::ObjectView& data, const ListIds& lists, const std::string& where,
            Problems& problems) {
     for (const Field& field : fields) {
-        const std::string member = detail::Join(where, field.name);
-        const auto value = data.Find(field.name);
-        std::optional<Phrase> wrong;
-        if (value) {
-            wrong = ValueProblem(field, *value, lists);
+        std::string member = detail::Join(where, field.name);
+        if (const auto value = data.Find(field.name)) {
+            CheckOne(field, *value, lists, std::move(member), problems);
         } else if (!field.optional) {
-            wrong = Phrase{"check.missing", {}};
-        }
-        if (wrong) {
-            problems.push_back({.member = member, .message = std::move(*wrong)});
-        } else if (value && field.type == FieldType::Group) {
-            Check(field.fields, *value->AsObject(), lists, member, problems);
+            problems.push_back({.member = std::move(member), .message = Phrase{"check.missing", {}}});
         }
     }
 }
 
-// Writes the members a new one has; the name of the field that has nothing to start with, if any.
-std::optional<std::string> WriteNew(Json::Writer& writer, const std::vector<Field>& fields, const std::string_view at,
-                                    const Three& position, const ListIds& lists, const std::string& where) {
+// Writes the members a new one has, or says which has nothing to start with.
+std::optional<Problem> WriteNew(Json::Writer& writer, const Kind& kind, const std::vector<Field>& fields,
+                                const Placement& place, const ListIds& lists, const std::string& where) {
     for (const Field& field : fields) {
         const std::string member = detail::Join(where, field.name);
-        const bool placed = where.empty() && field.name == at;
-        if (field.optional && !placed) continue;
+        const bool at = where.empty() && field.name == kind.at;
+        const bool yaw = where.empty() && field.name == kind.yaw && place.yaw;
+        if (field.optional && !at && !yaw) continue;
         writer.Key(field.name);
-        if (placed) {
+        if (at) {
             writer.BeginArray();
-            for (const double number : position) writer.Double(number);
+            for (const double number : place.at) writer.Double(number);
             writer.EndArray();
+        } else if (yaw) {
+            writer.Double(*place.yaw);
         } else if (field.initial) {
             // Checked when the description was read.
             Json::WriteValue(writer, Json::Parse(*field.initial)->Root());
         } else if (field.type == FieldType::Reference) {
             const auto list = lists.find(field.list);
-            if (list == lists.end() || list->second.empty()) return member;
+            if (list == lists.end() || list->second.empty()) {
+                return Problem{.member = member, .message = Phrase{"place.list", {{"list", field.list}}}};
+            }
             writer.String(list->second.front());
         } else if (field.type == FieldType::Group) {
             writer.BeginObject();
-            if (auto missing = WriteNew(writer, field.fields, at, position, lists, member)) return missing;
+            if (auto missing = WriteNew(writer, kind, field.fields, place, lists, member)) return missing;
             writer.EndObject();
         } else {
-            return member;
+            return Problem{.member = member, .message = Phrase{"place.copy", {}}};
         }
     }
     return std::nullopt;
@@ -136,24 +153,32 @@ std::optional<std::string> WriteNew(Json::Writer& writer, const std::vector<Fiel
 
 } // namespace
 
-std::string Problem::Message(const Words& words, const Language language) const {
-    if (const auto* sentence = std::get_if<LocalText>(&message)) return sentence->In(language);
-    return words.Text(std::get<Phrase>(message), language);
-}
-
 Problems CheckValues(const std::vector<Field>& fields, const Json::ObjectView& data, const ListIds& lists) {
     Problems problems;
     Check(fields, data, lists, "", problems);
     return problems;
 }
 
-Result<std::string> NewValues(const Kind& kind, const Three& at, const ListIds& lists) {
+Problems CheckValue(const Field& field, const Json::Value& value, const ListIds& lists) {
+    Problems problems;
+    CheckOne(field, value, lists, field.name, problems);
+    return problems;
+}
+
+std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists) {
     std::string text;
     Json::Writer writer(text);
     writer.BeginObject();
-    if (auto missing = WriteNew(writer, kind.fields, kind.at, at, lists, "")) {
+    return WriteNew(writer, kind, kind.fields, {}, lists, "");
+}
+
+Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginObject();
+    if (const auto missing = WriteNew(writer, kind, kind.fields, where, lists, "")) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "a new one needs a value that is not in the description",
-                                     detail::Join(kind.kind, *missing)));
+                                     detail::Join(kind.kind, missing->member)));
     }
     writer.EndObject();
     if (auto finished = writer.Finish(); !finished) {

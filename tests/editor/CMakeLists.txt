@@ -4,15 +4,15 @@ add_executable(gyo_editor_tests DescriptionTests.cpp ProjectTests.cpp TestMain.c
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+    GYO_EDITOR_WORDS="${GYO_REPOSITORY_ROOT}/tools/editor/foundation/words.json"
     GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/work")
 # The description the game's program wrote, when there is one: without the game the editor and its other tests stand
 # (AGENTS.md 1.8).
-set(_gyo_editor_description "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gyo_editor_description}")
-if(EXISTS "${_gyo_editor_description}")
+file(GLOB _gyo_editor_description CONFIGURE_DEPENDS "${GYO_REPOSITORY_ROOT}/games/object_fps_pvp/editor/description.json")
+if(_gyo_editor_description)
     target_compile_definitions(gyo_editor_tests PRIVATE GYO_EDITOR_GAME_DESCRIPTION="${_gyo_editor_description}")
 else()
-    message(STATUS "gyo_editor_tests: no ${_gyo_editor_description}; the case that reads it is left out")
+    message(STATUS "gyo_editor_tests: the game has no editor/description.json; the case that reads it is left out")
 endif()
 if(MSVC)
     target_compile_options(gyo_editor_tests PRIVATE /W4 /permissive- /utf-8)

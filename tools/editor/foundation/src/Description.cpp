@@ -26,6 +26,9 @@ constexpr std::pair<std::string_view, FieldType> kTypes[] = {
     {"color", FieldType::Color},       {"reference", FieldType::Reference}, {"group", FieldType::Group},
 };
 
+// The largest id a scene's object can have (the scene format, section 2).
+constexpr std::uint64_t kMaxObjectId = 99'999;
+
 // Reading one description; the first thing wrong ends it.
 class Reader final {
 public:
@@ -34,8 +37,12 @@ public:
                                         std::pair{"content", &result_.content}, std::pair{"maps", &result_.maps}}) {
             if (auto read = Text(root, key, "", *into); !read) return Base::Err(std::move(read).error());
         }
-        if (!IsBelowOrBeside(result_.content)) {
+        if (!NamesTheSameEverywhere(result_.content)) {
             return Base::Err(Invalid("content is not relative to the project folder", "content"));
+        }
+        // It names the game's build and the editor's own folder for it.
+        if (!GYO::Engine::Asset::IsRelativeContentPath(result_.product) || result_.product.find('/') != std::string::npos) {
+            return Base::Err(Invalid("not a name a folder can have", "product"));
         }
         if (auto read = ContentPath(result_.maps, "maps"); !read) return Base::Err(std::move(read).error());
         if (auto read = Player(root); !read) return Base::Err(std::move(read).error());
@@ -63,8 +70,8 @@ private:
     }
 
     // content may leave the project's folder ("../../assets/x"), but starts from it on every platform.
-    static bool IsBelowOrBeside(const std::string& path) {
-        return !path.starts_with('/') && path.find_first_of("\\:") == std::string::npos;
+    static bool NamesTheSameEverywhere(const std::string& reference) {
+        return !reference.starts_with('/') && reference.find_first_of("\\:") == std::string::npos;
     }
 
     // A text for people: none in either language is not read; in one, it is noted.
@@ -102,8 +109,9 @@ private:
             auto label = Label(*object, "label", where, true);
             if (!label) return Base::Err(std::move(label).error());
             list.label = std::move(*label);
-            if (const auto type = detail::StringOf(*object, "catalog_type")) {
-                list.catalogType = *type;
+            if (object->Find("catalog_type")) {
+                if (object->Find("index")) return Base::Err(Invalid("has both index and catalog_type", where));
+                if (auto read = Text(*object, "catalog_type", where, list.catalogType); !read) return read;
             } else {
                 if (auto read = Text(*object, "index", where, list.index); !read) return read;
                 if (auto read = Text(*object, "member", where, list.member); !read) return read;
@@ -126,8 +134,9 @@ private:
         kind.label = std::move(*label);
         const auto first = detail::RequireUint(*object, "first_id", where);
         if (!first) return Base::Err(first.error());
+        if (*first < 1 || *first > kMaxObjectId) return Base::Err(Invalid("not an id an object can have", Join(where, "first_id")));
         kind.firstId = *first;
-        kind.againstWall = detail::TrueOf(*object, "against_wall");
+        if (auto read = detail::Optional(*object, "against_wall", where, kind.againstWall); !read) return read;
         auto fields = Fields(*object, where);
         if (!fields) return Base::Err(std::move(fields).error());
         kind.fields = std::move(*fields);
@@ -155,12 +164,13 @@ private:
         const auto pivot = box->Find("pivot");
         const auto color = box->Find("color");
         const auto at = pivot ? detail::ThreeNumbers(*pivot) : std::nullopt;
-        if (!size || !color || !at) return Base::Err(Invalid("a box needs size, pivot and color", where));
+        if (!size || !color || !at || !Between0And1(*at)) return Base::Err(Invalid("a box needs size, pivot and color", where));
         kind.box.pivot = *at;
         if (const auto name = size->AsString()) {
             kind.box.size = std::string(*name);
             if (auto read = Names(kind, std::string(*name), FieldType::Size, Join(where, "size")); !read) return read;
         } else if (const auto fixed = detail::ThreeNumbers(*size)) {
+            if (std::ranges::min(*fixed) <= 0) return Base::Err(Invalid("not a size", Join(where, "size")));
             kind.box.size = *fixed;
         } else {
             const auto names = size->AsArray();
@@ -181,10 +191,12 @@ private:
             return Names(kind, std::string(*name), FieldType::Color, Join(where, "color"));
         }
         const auto fixed = detail::ThreeNumbers(*color);
-        if (!fixed) return Base::Err(Invalid("not a color", Join(where, "color")));
+        if (!fixed || !Between0And1(*fixed)) return Base::Err(Invalid("not a color", Join(where, "color")));
         kind.box.color = *fixed;
         return {};
     }
+
+    static bool Between0And1(const Three& three) { return std::ranges::min(three) >= 0 && std::ranges::max(three) <= 1; }
 
     Result<std::vector<Field>> Fields(const Json::ObjectView& object, const std::string& where) {
         const auto array = detail::RequireArray(object, "fields", where);
@@ -218,18 +230,16 @@ private:
         auto help = Label(*object, "help", where, false);
         if (!help) return Base::Err(std::move(help).error());
         field.help = std::move(*help);
-        field.unit = detail::StringOf(*object, "unit").value_or("");
-        field.optional = detail::TrueOf(*object, "optional");
-        field.min = detail::NumberOf(*object, "min");
-        field.max = detail::NumberOf(*object, "max");
-        field.above = detail::NumberOf(*object, "above");
-        field.nonzero = detail::TrueOf(*object, "nonzero");
-        for (const auto& [key, into] : {std::pair{"min_bytes", &field.minBytes}, std::pair{"max_bytes", &field.maxBytes}}) {
-            if (!object->Find(key)) continue;
-            const auto bytes = detail::RequireUint(*object, key, where);
-            if (!bytes) return Base::Err(bytes.error());
-            *into = *bytes;
-        }
+        std::optional<std::string> unit;
+        const auto rules = [&](const auto&... rule) {
+            Result<void> read;
+            (void)((read = detail::Optional(*object, rule.first, where, *rule.second)) && ...);
+            return read;
+        }(std::pair{"unit", &unit}, std::pair{"optional", &field.optional}, std::pair{"min", &field.min},
+          std::pair{"max", &field.max}, std::pair{"above", &field.above}, std::pair{"nonzero", &field.nonzero},
+          std::pair{"min_bytes", &field.minBytes}, std::pair{"max_bytes", &field.maxBytes});
+        if (!rules) return Base::Err(rules.error());
+        field.unit = unit.value_or("");
         if (field.type == FieldType::Group) {
             auto fields = Fields(*object, where);
             if (!fields) return Base::Err(std::move(fields).error());
@@ -245,8 +255,11 @@ private:
             if (auto read = Choices(*object, where, field); !read) return Base::Err(read.error());
         }
         if (const auto initial = object->Find("initial")) {
+            // Which ids a list has is not known here.
+            if (!CheckValue(field, *initial, {}).empty()) {
+                return Base::Err(Invalid("the initial value is not one the field takes", where));
+            }
             field.initial = detail::TextOf(*initial);
-            if (auto fits = InitialFits(field, where); !fits) return Base::Err(std::move(fits).error());
         }
         return field;
     }
@@ -265,15 +278,6 @@ private:
             field.choices.push_back(std::move(choice));
         }
         return {};
-    }
-
-    // The initial value passes the field's own check; which ids a list has is not known here.
-    static Result<void> InitialFits(const Field& field, const std::string& where) {
-        std::string text = "{\"" + field.name + "\": " + *field.initial + "}";
-        const auto document = Json::Parse(text);
-        if (!document) return Base::Err(Invalid("a field's name is not plain text", where));
-        if (CheckValues({field}, *document->Root().AsObject(), {}).empty()) return {};
-        return Base::Err(Invalid("the initial value is not one the field takes", where));
     }
 
     Description result_;

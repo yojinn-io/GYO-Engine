@@ -23,8 +23,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "return !path.starts_with('/') &&",
-   "replace": "return !path.empty() &&",
+   "find": "return !reference.starts_with('/') &&",
+   "replace": "return !reference.empty() &&",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_content_absolute"
@@ -88,8 +88,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "if (CheckValues({field}, *document->Root().AsObject(), {}).empty()) return {};",
-   "replace": "if (CheckValues({field}, *document->Root().AsObject(), {}).size() < 2) return {};",
+   "find": "if (!CheckValue(field, *initial, {}).empty()) {",
+   "replace": "if (CheckValue(field, *initial, {}).size() > 1) {",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_initial_out_of_range"
@@ -199,7 +199,7 @@
    "replace": "} else if (!field.optional && field.name.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
-   "expect": "\"slots\", \"\""
+   "expect": "\"slots\", \\{\\}"
   },
   {
    "id": "editor-value-group",
@@ -208,11 +208,11 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "} else if (value && field.type == FieldType::Group) {",
-   "replace": "} else if (value && field.type == FieldType::Group && field.fields.empty()) {",
+   "find": "} else if (field.type == FieldType::Group) {\n        Check(",
+   "replace": "} else if (field.type == FieldType::Group && field.fields.empty()) {\n        Check(",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
-   "expect": "respawn\\.seconds: Must be more than 0"
+   "expect": "respawn\\.seconds check\\.above 0"
   },
   {
    "id": "editor-value-reference",
@@ -235,8 +235,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "if (field.optional && !placed) continue;",
-   "replace": "if (field.optional && placed) continue;",
+   "find": "if (field.optional && !at && !yaw) continue;",
+   "replace": "if (field.optional && at) continue;",
    "target": "gyo_editor_tests",
    "cases": "a new thing has the values*",
    "expect": "CannotPlace: a new one needs a value"

@@ -17,6 +17,23 @@ Error Missing(const std::string_view kind, const std::string_view key, const std
     return Invalid("a member is missing or is not " + std::string(kind), Join(where, key));
 }
 
+template <class Read, class Into>
+Result<void> ReadOptional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                          const std::string_view kind, const Read as, Into& into) {
+    const auto value = object.Find(key);
+    if (!value) return {};
+    const auto read = ((*value).*as)();
+    if (!read) return Base::Err(Missing(kind, key, where));
+    into = *read;
+    return {};
+}
+
+std::string StringOr(const Json::ObjectView& object, const std::string_view key) {
+    const auto value = object.Find(key);
+    const auto text = value ? value->AsString() : Json::JsonResult<std::string_view>(std::string_view());
+    return std::string(text ? *text : std::string_view());
+}
+
 } // namespace
 
 Error Invalid(std::string message, std::string where) {
@@ -34,7 +51,7 @@ Result<Json::Document> ReadFormat(const std::string_view text, const std::string
     if (!document) return Base::Err(Invalid("not JSON", Base::CauseDetail(document.error(), what)));
     const auto root = document->Root().AsObject();
     if (!root) return Base::Err(Invalid("not a JSON object", std::string(what)));
-    if (StringOf(*root, "schema") != schema) return Base::Err(Invalid("not " + std::string(schema), std::string(what)));
+    if (StringOr(*root, "schema") != schema) return Base::Err(Invalid("not " + std::string(schema), std::string(what)));
     const auto version = root->Find("version");
     if (!version || !version->AsInt64() || *version->AsInt64() != kVersion) {
         return Base::Err(Invalid("a version this editor does not read", std::string(what)));
@@ -43,9 +60,9 @@ Result<Json::Document> ReadFormat(const std::string_view text, const std::string
 }
 
 Result<std::string> RequireString(const Json::ObjectView& object, const std::string_view key, const std::string_view where) {
-    auto text = StringOf(object, key);
-    if (!text || text->empty()) return Base::Err(Missing("a text", key, where));
-    return std::move(*text);
+    std::string text = StringOr(object, key);
+    if (text.empty()) return Base::Err(Missing("a text", key, where));
+    return text;
 }
 
 Result<Json::ArrayView> RequireArray(const Json::ObjectView& object, const std::string_view key, const std::string_view where) {
@@ -66,27 +83,23 @@ Result<std::uint64_t> RequireUint(const Json::ObjectView& object, const std::str
     return *value->AsUint64();
 }
 
-std::optional<std::string> StringOf(const Json::ObjectView& object, const std::string_view key) {
-    const auto value = object.Find(key);
-    if (!value) return std::nullopt;
-    const auto text = value->AsString();
-    if (!text) return std::nullopt;
-    return std::string(*text);
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where, bool& into) {
+    return ReadOptional(object, key, where, "true or false", &Json::Value::AsBool, into);
 }
 
-std::optional<double> NumberOf(const Json::ObjectView& object, const std::string_view key) {
-    const auto value = object.Find(key);
-    if (!value) return std::nullopt;
-    const auto number = value->AsDouble();
-    if (!number) return std::nullopt;
-    return *number;
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                      std::optional<double>& into) {
+    return ReadOptional(object, key, where, "a number", &Json::Value::AsDouble, into);
 }
 
-bool TrueOf(const Json::ObjectView& object, const std::string_view key) {
-    const auto value = object.Find(key);
-    if (!value) return false;
-    const auto flag = value->AsBool();
-    return flag && *flag;
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                      std::optional<std::uint64_t>& into) {
+    return ReadOptional(object, key, where, "a whole number", &Json::Value::AsUint64, into);
+}
+
+Result<void> Optional(const Json::ObjectView& object, const std::string_view key, const std::string_view where,
+                      std::optional<std::string>& into) {
+    return ReadOptional(object, key, where, "a text", &Json::Value::AsString, into);
 }
 
 std::optional<std::array<double, 3>> ThreeNumbers(const Json::Value& value) {
@@ -105,7 +118,7 @@ std::optional<std::array<double, 3>> ThreeNumbers(const Json::Value& value) {
 LocalText LocalTextOf(const Json::Value& value) {
     const auto object = value.AsObject();
     if (!object) return {};
-    return {StringOf(*object, "ja").value_or(""), StringOf(*object, "en").value_or("")};
+    return {StringOr(*object, "ja"), StringOr(*object, "en")};
 }
 
 std::string TextOf(const Json::Value& value) {

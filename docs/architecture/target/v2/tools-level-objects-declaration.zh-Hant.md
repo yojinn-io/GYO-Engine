@@ -173,7 +173,7 @@ const FieldTable<ChestFields>& ChestTable() {
   "player": {"file": "characters/player/character.json", "height": "body.height", "radius": "body.radius"},
   "lists": {
     "loot_tables": {"label": {"ja": "ドロップ表", "en": "Loot tables"},
-                    "index": "loot/loot.json", "member": "tables", "id": "id"},
+                    "index": "loot/loot.json", "member": "tables"},
     "timelines": {"label": {"ja": "カットシーン", "en": "Cutscenes"}, "catalog_type": "timeline"}
   },
   "placeable": [
