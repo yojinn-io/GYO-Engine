@@ -85,6 +85,8 @@ void Plate::Draw() const {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     list.AddRectFilled(low, high, color::kLabel, 5);
     list.AddText({low.x + kAroundPlate.x, low.y + kAroundPlate.y}, IM_COL32_WHITE, text.c_str());
+    // Into ImGui's log, as its own widgets' text goes.
+    ImGui::LogText("{ %s }", text.c_str());
 }
 
 void KeyHint(const std::string_view key, const std::string_view does) {

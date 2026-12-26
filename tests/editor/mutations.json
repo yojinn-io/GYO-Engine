@@ -2403,6 +2403,58 @@
    "target": "gyo_editor_window_tests",
    "cases": "the answer to the folder*",
    "expect": "開けません"
+  },
+  {
+   "id": "editor-label-through-wall",
+   "what": "the name of a thing behind a wall is shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (wall && *wall < 1) return;",
+   "replace": "if (wall && *wall < 0) return;",
+   "target": "gyo_editor_window_tests",
+   "cases": "a name is over*",
+   "expect": "宝箱 801"
+  },
+  {
+   "id": "editor-label-far",
+   "what": "the names of far things are shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (distance > kLabelReach) return;",
+   "replace": "if (distance > kLabelReach * 9) return;",
+   "target": "gyo_editor_window_tests",
+   "cases": "a name is over*",
+   "expect": "\\{ 宝箱\""
+  },
+  {
+   "id": "editor-label-chosen",
+   "what": "the chosen thing's name gives way to a nearer one's",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "isChosen ? 0 : Math::Length(way)",
+   "replace": "Math::Length(way)",
+   "target": "gyo_editor_window_tests",
+   "cases": "a name is over*",
+   "expect": "宝箱 803"
+  },
+  {
+   "id": "editor-label-over",
+   "what": "names are drawn over each other",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "return other.Covers(plate); })) continue;",
+   "replace": "return other.Covers(plate) && plate.text.empty(); })) continue;",
+   "target": "gyo_editor_window_tests",
+   "cases": "a name is over*",
+   "expect": "宝箱 803"
   }
  ]
 }

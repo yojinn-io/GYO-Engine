@@ -504,6 +504,36 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
     CHECK(ReadFile(root / "user/settings.json") == newer);
 }
 
+TEST_CASE("a name is over what is near and not behind a wall, the nearer one's where two meet, and the chosen one's always") {
+    const auto root = MakeTown("window-labels");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto lookFrom = [&](const std::array<double, 3> eye, const double yaw) {
+        LastView from;
+        from.map = "town";
+        from.eye = eye;
+        from.yaw = yaw;
+        user.Map().LookFrom(from);
+        user.Settle();
+    };
+    lookFrom({2, 1.3, -2}, 0);
+    CHECK(Says("{ 宝箱 801 }"));
+    CHECK_FALSE(Says("{ 宝箱 803 }"));
+    user.Map().Choose(803);
+    user.Settle();
+    CHECK(Says("{ 宝箱 803 }"));
+    CHECK_FALSE(Says("{ 宝箱 801 }"));
+    // The wall is between.
+    lookFrom({10, 2, 3}, -std::numbers::pi / 2);
+    CHECK(Says("{ 宝箱 803 }"));
+    CHECK_FALSE(Says("{ 宝箱 801 }"));
+    lookFrom({2, 1.3, -70}, 0);
+    CHECK(Says("{ 宝箱 803 }"));
+    user.Map().Choose(std::nullopt);
+    user.Settle();
+    CHECK_FALSE(Says("{ 宝箱"));
+}
+
 TEST_CASE("the roof is cut for the picture and for the mouse at one height, on the map's cells") {
     const auto root = MakeTown("window-cut");
     User user(root, ProjectFolder(root));
