@@ -301,7 +301,9 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         if (map_) map_->DrawList(speech);
         ImGui::EndChild();
         ImGui::TableNextColumn();
-        ImGui::BeginChild("view", {0, height}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        // The picture goes to the edges, text does not.
+        const ImGuiChildFlags edges = map_ && !wanted_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
+        ImGui::BeginChild("view", {0, height}, edges, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         if (wanted_) {
             ImGui::TextUnformatted(speech("level.loading").c_str());
             wanted_->said = true;
