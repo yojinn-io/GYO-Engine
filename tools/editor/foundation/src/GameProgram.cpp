@@ -106,13 +106,6 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
     }
     GameBuild build;
     build.directory = buildDirectory;
-    const auto command = detail::RequireArray(*root, "command", path);
-    if (!command) return Base::Err(command.error());
-    for (const Json::Value part : *command) {
-        const auto word = part.AsString();
-        if (!word) return Base::Err(detail::Invalid("the command is not texts", path));
-        build.command.emplace_back(*word);
-    }
     if (const auto programs = detail::RequireObject(*root, "programs", path)) {
         for (const Json::Member program : *programs) {
             const auto file = program.value.AsString();

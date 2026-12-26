@@ -168,7 +168,7 @@ TEST_CASE("a value is checked by its field: there, its type, its range, its list
 
 TEST_CASE("the editor's own text has both languages, and one without is refused by name") {
     const Words& words = Words::Foundation();
-    CHECK(words.Text("save.done", Language::Japanese) == "保存済み");
+    CHECK(words.Text("check.missing", Language::Japanese) == "まだ入っていません");
     CHECK(words.Text(Phrase{"check.max", {{"max", "24"}}}, Language::Japanese) == "24 以下にしてください");
     CHECK(words.Text("no.such.word", Language::English) == "no.such.word");
     // A value that looks like a place is not filled again.
@@ -182,6 +182,6 @@ TEST_CASE("the editor's own text has both languages, and one without is refused 
     CHECK(noEnglish.error().detail == "a.b");
     CHECK(noEnglish.error().message == "a word has no en");
     CHECK_FALSE(file(R"({"word": "a", "ja": "あ", "en": "a"}, {"word": "a", "ja": "い", "en": "i"})").has_value());
-    CHECK_FALSE(words.With(Need(file(R"({"word": "save.done", "ja": "あ", "en": "a"})"))).has_value());
+    CHECK_FALSE(words.With(Need(file(R"({"word": "check.missing", "ja": "あ", "en": "a"})"))).has_value());
     CHECK(Need(words.With(Need(file(R"({"word": "level.a", "ja": "あ", "en": "a"})")))).Has("level.a"));
 }

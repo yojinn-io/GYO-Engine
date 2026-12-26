@@ -19,8 +19,6 @@ namespace editor {
 // A build directory's content/<product>/bake.json.
 struct GameBuild final {
     std::string directory;
-    // Brings the built content up to date.
-    std::vector<std::string> command;
     // The product's executables by role.
     std::map<std::string, std::string, std::less<>> programs;
 };

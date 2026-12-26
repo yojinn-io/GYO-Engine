@@ -474,7 +474,7 @@
    "replace": "writer.String(\"gyo.check_answer\");",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
-   "expect": "left == right"
+   "expect": "asked\\.json"
   },
   {
    "id": "editor-check-limit",

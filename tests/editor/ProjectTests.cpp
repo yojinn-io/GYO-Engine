@@ -4,7 +4,6 @@
 
 #include "TestSupport.hpp"
 
-#include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
 #include <atomic>
@@ -26,10 +25,6 @@ void WriteBake(const fs::path& build, const std::string& inspect) {
     writer.BeginObject();
     writer.Key("version");
     writer.Int(1);
-    writer.Key("command");
-    writer.BeginArray();
-    writer.String("cmake");
-    writer.EndArray();
     if (!inspect.empty()) {
         writer.Key("programs");
         writer.BeginObject();
@@ -102,7 +97,6 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     }
     const GameBuild build = Need(FindBuild(folder, "object_fps_pvp"));
     CHECK(build.directory == Utf8(builds / "b"));
-    CHECK(build.command == std::vector<std::string>{"cmake"});
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
@@ -118,18 +112,8 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(answer.problems[1].Message(Words::Foundation(), Language::English) == "The game cannot read this");
     CHECK(fs::is_empty(folder / "work"));
 
-    // The same members and values as the contract's example of a question.
-    const auto asked = Need(Json::Parse(ReadFile(folder / "asked.json")));
-    const auto example = Need(Json::Parse(ReadFile(kContract / "check_request.json")));
-    std::string left;
-    std::string right;
-    Json::Writer leftWriter(left);
-    Json::Writer rightWriter(right);
-    Json::WriteValue(leftWriter, asked.Root());
-    Json::WriteValue(rightWriter, example.Root());
-    REQUIRE(leftWriter.Finish().has_value());
-    REQUIRE(rightWriter.Finish().has_value());
-    CHECK(left == right);
+    // The contract's example of a question, to the byte.
+    CHECK(ReadFile(folder / "asked.json") == ReadFile(kContract / "check_request.json"));
 }
 
 TEST_CASE("a program that gives no answer is a failure with what it said") {
