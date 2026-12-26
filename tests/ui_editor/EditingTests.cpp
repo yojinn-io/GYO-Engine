@@ -8,6 +8,8 @@
 #include "ui_editor/Editor.hpp"
 #include "ui_editor/ElementKinds.hpp"
 
+#include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -201,6 +203,31 @@ TEST_CASE("The expand scale mode raises an older document's version and is saved
     REQUIRE(again.Open(Utf8(document)));
     CHECK_MESSAGE(again.Document().designCanvas.scaleMode == Ui::UiScaleMode::Expand, "[ui-editor-expand] not saved");
     CHECK(again.Document().version == 7);
+}
+
+TEST_CASE("A frame written into an element raises an older document's version and is saved") {
+    const auto folder = WorkDirectory("frame");
+    const auto document = folder / "v6.ui_source.json";
+    WriteText(document, SourceNaming("ui.ttf", "logo.png", "icon.png"));
+    Editor editor;
+    REQUIRE(editor.Open(Utf8(document)));
+    REQUIRE(editor.Document().version == 6);
+    auto panel = editor.AddElement("main", std::nullopt, "panel");
+    REQUIRE(panel);
+    std::string text = *editor.ElementText("main", *panel);
+    text.insert(text.rfind('}'), R"(, "radius": 12, "border": {"width": [0, 0, 0, 2], "color": {"color": "white"}})");
+    REQUIRE(editor.SetElement("main", *panel, text));
+    CHECK_MESSAGE(editor.Document().version == 9, "[ui-editor-frame] " << editor.Document().version);
+    REQUIRE(editor.Save());
+    Editor again;
+    REQUIRE(again.Open(Utf8(document)));
+    CHECK(again.Document().version == 9);
+    const auto& children = again.Document().canvases.front().children;
+    const auto saved = std::find_if(children.begin(), children.end(), [&](const Ui::UiElement& child) { return child.id == *panel; });
+    REQUIRE(saved != children.end());
+    REQUIRE_MESSAGE(saved->border, "[ui-editor-frame] not saved");
+    CHECK(saved->border->width == std::array<float, 4>{0.0F, 0.0F, 0.0F, 2.0F});
+    CHECK(saved->radius == std::array<float, 4>{12.0F, 12.0F, 12.0F, 12.0F});
 }
 
 TEST_CASE("A removed element takes everything below it, and their ids leave the focus order") {
