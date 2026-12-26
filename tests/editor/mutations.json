@@ -1049,8 +1049,8 @@
    "find": "if (!now || now->at != at) {",
    "replace": "{",
    "target": "gyo_editor_tests",
-   "cases": "saved without a change*",
-   "expect": "== moved|LinesNotIn"
+   "cases": "any run of changes*",
+   "expect": "2\\.0,1,3\\.0"
   },
   {
    "id": "editor-level-angle",
@@ -1228,8 +1228,8 @@
     "tools-level-objects-declaration 第 8.1 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (known == nullptr) return Base::Err(UnknownOne(\"the kind has no such field\"",
-   "replace": "if (field.empty()) return Base::Err(UnknownOne(\"the kind has no such field\"",
+   "find": "    if (known == nullptr) return Base::Err(UnknownOne(\"the kind has no such field\", std::string(field)));\n    if (known->type",
+   "replace": "    if (known != nullptr && known->type",
    "target": "gyo_editor_tests",
    "cases": "a value is set\\, put into*",
    "expect": "respawn\\.later"
@@ -1267,7 +1267,7 @@
     "tools-level-objects-declaration 第 8.6 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (*there == base_ && VersionOf(*text) == base_) {",
+   "find": "if (there && *there == base_ && VersionOf(*text) == base_) {",
    "replace": "if (saving_) {",
    "target": "gyo_editor_tests",
    "cases": "a draft taken back*",
@@ -1288,13 +1288,13 @@
   },
   {
    "id": "editor-level-draft-stale",
-   "what": "a draft that says nothing new is taken up",
+   "what": "a draft already in the game's file is taken up",
    "guards": [
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "version != base && version != (*draft)->base;",
-   "replace": "draft->has_value();",
+   "find": "version == base || version == (*draft)->base",
+   "replace": "version == (*draft)->base",
    "target": "gyo_editor_tests",
    "cases": "a draft taken back*",
    "expect": "KeptIn::File"
@@ -1307,7 +1307,7 @@
    ],
    "file": "tools/editor/level/src/Level.cpp",
    "find": "if (saving_) std::ranges::copy",
-   "replace": "if (!saving_) std::ranges::copy",
+   "replace": "if (saving_ && saving_->text.empty()) std::ranges::copy",
    "target": "gyo_editor_tests",
    "cases": "an id on its way*",
    "expect": "806"
@@ -1359,7 +1359,7 @@
    ],
    "file": "tools/editor/foundation/src/JsonRead.cpp",
    "find": "if (!found && value) change(std::nullopt);",
-   "replace": "if (!found) change(std::nullopt);",
+   "replace": "if (!found && value) change(std::nullopt);\n    else if (!found) { writer.Key(first); writer.BeginObject(); writer.EndObject(); }",
    "target": "gyo_editor_tests",
    "cases": "a value is set\\, put into*",
    "expect": "respawn"
@@ -1428,6 +1428,58 @@
    "target": "gyo_editor_tests",
    "cases": "the command line does*",
    "expect": "project\\.check"
+  },
+  {
+   "id": "editor-level-draft-same",
+   "what": "a draft without a change of its own is taken up",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "version == base || version == (*draft)->base",
+   "replace": "version == base",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-level-draft-stays",
+   "what": "a draft that is passed over stays, to come back when the file changes",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "static_cast<void>(workspace.Drop(KeptKind::Draft, *entry->scene));",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-level-draft-of-another",
+   "what": "a save without a change drops a draft made elsewhere",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (draft_ && draft && *draft && VersionOf((*draft)->text) == draft_->version) {",
+   "replace": "if (draft && *draft) {",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "workspace\\.Read"
+  },
+  {
+   "id": "editor-level-saved-outside",
+   "what": "taken back to what the file said, it is saved though the file has changed",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (there && *there == base_ && VersionOf",
+   "replace": "if (there && VersionOf",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken up again*",
+   "expect": "ChangedOutside"
   }
  ]
 }

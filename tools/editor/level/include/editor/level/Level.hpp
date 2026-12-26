@@ -81,7 +81,7 @@ private:
     };
 
     Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
-          FileVersion base, bool isDraft);
+          FileVersion base, FileVersion draft);
 
     [[nodiscard]] Problems Check(const Scene& scene) const;
     [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
@@ -97,8 +97,12 @@ private:
     SceneFile file_;
     FileVersion base_;
     History<Scene> history_;
-    // The step the draft on the disk is of.
-    std::optional<std::uint64_t> draft_;
+    // The step the draft on the disk is of, and that draft.
+    struct Drafted final {
+        std::uint64_t step;
+        FileVersion version;
+    };
+    std::optional<Drafted> draft_;
     std::optional<Taken> saving_;
 };
 

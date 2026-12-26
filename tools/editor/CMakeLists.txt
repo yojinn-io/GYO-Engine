@@ -32,7 +32,9 @@ add_library(gyo_editor_level STATIC
     level/src/Placing.cpp
     level/src/Scene.cpp
 )
-target_include_directories(gyo_editor_level PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include")
+target_include_directories(gyo_editor_level
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/src")
 target_link_libraries(gyo_editor_level
     PUBLIC gyo_editor_foundation GYO::Json GYO::Math GYO::Shell
     PRIVATE GYO::Asset GYO::VoxelMap

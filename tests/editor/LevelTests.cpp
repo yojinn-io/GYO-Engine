@@ -21,7 +21,7 @@ namespace Math = GYO::Engine::Math;
 
 namespace {
 
-constexpr float kQuarter = std::numbers::pi_v<float> / 2;
+constexpr double kQuarter = std::numbers::pi / 2;
 const std::string kPath = "scenes/town.json";
 
 // As the editor lays a file out, with what it does not know: a member of the file, a kind, a field, a member of an
@@ -51,7 +51,8 @@ fs::path MakeTown(const std::string& name) {
     const auto root = MakeProject(name);
     const auto content = ContentFolder(root);
     const std::string region = R"({"schema": "gyo.voxel_region", "version": 1, "at": [0, 0], "chunks": [{"at": [0, 0, 0],
-        "quads": [[0, 16, 0, 2, 256, 256, 0]], "colliders": [[0, 0, 0, 256, 16, 256], [96, 16, 0, 112, 64, 256]]}]})";
+        "quads": [[0, 16, 0, 2, 256, 256, 0]],
+        "colliders": [{"min": [0, 0, 0], "max": [256, 16, 256]}, {"min": [96, 16, 0], "max": [112, 64, 256]}]}]})";
     const std::string face = "[1, 2, 3, 255]";
     std::string faces = face;
     for (int more = 0; more < 5; ++more) faces += ", " + face;
@@ -223,13 +224,20 @@ TEST_CASE("a draft taken back is gone once saved, and one that says nothing new 
 
     // A save that wrote the file and did not get to drop its draft; and a draft that never said anything of its own.
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", session.level.Game().folder);
-    for (const FileVersion base : {FileVersion{1}, VersionOf("another")}) {
-        REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {kScene, base}).has_value());
-        CHECK(Open(root).level.WhereKept() == KeptIn::File);
-    }
     const std::string old = R"({"version": 1, "objects": []})";
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {kScene, VersionOf(old)}).has_value());
+    Session clean = Open(root);
+    CHECK(clean.level.WhereKept() == KeptIn::File);
+    WriteFile(ContentFolder(root) / kPath, old);
+    CHECK(Open(root).level.WhereKept() == KeptIn::File); // it is not a draft again once the file is taken back
+    WriteFile(ContentFolder(root) / kPath, kScene);
     REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {old, VersionOf(old)}).has_value());
     CHECK(Open(root).level.WhereKept() == KeptIn::File);
+
+    // One made elsewhere since is not this one's to drop.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {old, VersionOf(kScene)}).has_value());
+    CHECK(Save(clean) == SaveState::Saved);
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath)).has_value());
 }
 
 TEST_CASE("a draft taken up again does not go over what others changed in the file since") {
@@ -244,6 +252,17 @@ TEST_CASE("a draft taken up again does not go over what others changed in the fi
     REQUIRE(again.level.Set(801, "slots", "6").has_value());
     CHECK(Save(again) == SaveState::ChangedOutside);
     CHECK(FileText(root) == theirs);
+    // Nor does one that was open meanwhile say it is in the file.
+    REQUIRE(session.level.Undo());
+    CHECK(Save(session) == SaveState::ChangedOutside);
+
+    // A file that is not there to be read: what was typed is in the draft.
+    REQUIRE(session.level.Set(801, "slots", "7").has_value());
+    fs::remove(ContentFolder(root) / kPath);
+    fs::create_directory(ContentFolder(root) / kPath);
+    REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
+    CHECK(ReadFile(session.level.DraftPath()).find("slots") != std::string::npos);
+    CHECK(session.level.WhereKept() == KeptIn::Draft);
 }
 
 TEST_CASE("any run of changes goes all the way back, and forward again") {
@@ -299,7 +318,7 @@ TEST_CASE("half in a wall or in the ground a thing is not placed; flush with a w
     CHECK(refused({{2, 0.9, 9}, 0.0}));        // in the ground
     CHECK(refused({{1e305, 1, 9}, 0.0}));      // no number a file can have
     CHECK(refused({{2, 1, 9}, 1e302}));
-    CHECK(level.Objects().Find(801)->Text().find("[2.0, 1, 3.0]") != std::string::npos);
+    CHECK(level.Objects().Find(801)->Text().find("[2.0,1,3.0]") != std::string::npos);
     CHECK(Need(level.Add("chests", {{5.7, 1, 9}, -kQuarter})) == 805);
     CHECK(Data(level, 805).find(R"("at":[5.7,1.0,9.0],"yaw":-1.5707963,)") != std::string::npos);
     CHECK(level.Check().empty());
@@ -321,13 +340,14 @@ TEST_CASE("half in a wall or in the ground a thing is not placed; flush with a w
     CHECK(said({2, 1.5, 12}) == "level.in_air");
     CHECK(said({-0.1, 1, 12}) == "level.off_map");
     CHECK(said({2, 1, 16.1}) == "level.off_map");
+    CHECK(said({16.1, 1, 12}) == "level.off_map");
 }
 
 TEST_CASE("a box is turned as the game turns it, about its pivot, and only what it touches is in its way") {
     // A long thin box beside a corner, slanting past it: along the axes of the map the two overlap.
     const Solid corner({{{0, 0, 0}, {1, 1, 1}}}, std::nullopt);
-    CHECK(corner.Fits({{1.3F, 0.5F, 1.3F}, {1, 0.5F, 0.1F}, kQuarter / 2}));
-    CHECK_FALSE(corner.Fits({{1.3F, 0.5F, 1.3F}, {1, 0.5F, 0.1F}, -kQuarter / 2}));
+    CHECK(corner.Fits({{1.3F, 0.5F, 1.3F}, {1, 0.5F, 0.1F}, static_cast<float>(kQuarter / 2)}));
+    CHECK_FALSE(corner.Fits({{1.3F, 0.5F, 1.3F}, {1, 0.5F, 0.1F}, static_cast<float>(-kQuarter / 2)}));
     CHECK_FALSE(Solid({}, 0.0F).Fits({{0, 0.4F, 0}, {0.5F, 0.5F, 0.5F}, 0}));
 
     const auto root = MakeTown("level-box");
@@ -459,7 +479,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
 
     CHECK(run("level.set", {"805", "slots", "99"}) == 5);
     CHECK(said.find("error scenes/town.json 805 slots: Must be 24 or less\n") != std::string::npos);
-    CHECK(FileText(root).find("99") == std::string::npos);
+    CHECK(FileText(root).find("\"slots\": 99") == std::string::npos);
     CHECK(run("project.check", {}) == 5);
     CHECK(said.find("this is the draft") == 0);
     CHECK(run("level.set", {"805", "slots", "6"}) == 0); // from the draft

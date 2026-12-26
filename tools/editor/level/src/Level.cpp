@@ -77,10 +77,11 @@ const Words& AllWords() {
 }
 
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
-             const FileVersion base, const bool isDraft)
+             const FileVersion base, const FileVersion draft)
     : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), solid_(std::move(solid)),
-      file_(std::move(file)), base_(base), history_(file_.Objects(), !isDraft),
-      draft_(isDraft ? std::optional(history_.Last().number) : std::nullopt) {}
+      file_(std::move(file)), base_(base), history_(file_.Objects(), !draft) {
+    if (draft) draft_ = Drafted{history_.Last().number, draft};
+}
 
 Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string_view map) {
     const auto entry = std::ranges::find(project->maps, map, &MapEntry::id);
@@ -95,17 +96,21 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
     const auto draft = workspace.Read(KeptKind::Draft, *entry->scene);
     if (!draft) return Base::Err(draft.error());
     FileVersion base = VersionOf(*text);
-    // One without a change of its own, or already in the game's file: its save did not get to its end.
-    const FileVersion version = *draft ? VersionOf((*draft)->text) : base;
-    const bool isDraft = version != base && version != (*draft)->base;
-    if (isDraft) {
+    FileVersion version = *draft ? VersionOf((*draft)->text) : FileVersion{};
+    if (version && (version == base || version == (*draft)->base)) {
+        // Already in the game's file, or without a change of its own: its save did not get to its end. Left there, it
+        // would be another's once the file changes; if it cannot go, the map opens all the same.
+        static_cast<void>(workspace.Drop(KeptKind::Draft, *entry->scene));
+        version.reset();
+    }
+    if (version) {
         auto kept = SceneFile::Read((*draft)->text);
         if (!kept) return Base::Err(std::move(kept).error());
         kept->UseMarksOf(*file);
         file = std::move(kept);
         base = (*draft)->base;
     }
-    return Level(std::move(project), std::move(workspace), *entry, std::move(*solid), std::move(*file), base, isDraft);
+    return Level(std::move(project), std::move(workspace), *entry, std::move(*solid), std::move(*file), base, version);
 }
 
 Result<Object> Level::Find(const std::uint64_t id) const {
@@ -263,7 +268,7 @@ Problems Level::Check(const Scene& scene) const {
 }
 
 KeptIn Level::WhereKept() const {
-    if (draft_) return history_.IsAt(*draft_) ? KeptIn::Draft : KeptIn::Nowhere;
+    if (draft_) return history_.IsAt(draft_->step) ? KeptIn::Draft : KeptIn::Nowhere;
     return history_.Unsaved() ? KeptIn::Nowhere : KeptIn::File;
 }
 
@@ -278,17 +283,22 @@ Result<void> Level::Save(PendingSave::Ask ask, const PendingSave::Clock::time_po
     const History<Scene>::Step& step = history_.Last();
     auto text = file_.Write(step.state);
     if (!text) return Base::Err(std::move(text).error());
+    // A file that cannot be read is the save's to say, with the draft kept.
     const auto there = VersionOfFile(project_->PathOf(*map_.scene));
-    if (!there) return Base::Err(there.error());
-    if (*there == base_ && VersionOf(*text) == base_) {
-        if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
+    if (there && *there == base_ && VersionOf(*text) == base_) {
+        // Only the draft from here goes: there may be one by the command line since.
+        const auto draft = workspace_.Read(KeptKind::Draft, *map_.scene);
+        if (draft_ && draft && *draft && VersionOf((*draft)->text) == draft_->version) {
+            if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
+        }
+        draft_.reset();
         saving_ = Taken{std::nullopt, step, std::move(*text)};
         return {};
     }
     auto save = PendingSave::Begin(workspace_, {*map_.scene, project_->PathOf(*map_.scene), {*text, base_}}, Check(step.state), std::move(ask), now);
     if (!save) return Base::Err(std::move(save).error());
+    draft_ = Drafted{step.number, VersionOf(*text)};
     saving_ = Taken{std::move(*save), step, std::move(*text)};
-    draft_ = step.number;
     return {};
 }
 
