@@ -852,7 +852,7 @@ TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of
     CHECK(Data(user, 804) == before); // in the wall
     CHECK(Says("壁か地面の中には置けません"));
     // Over the side of the wall there is no ground: it is put where it is still shown.
-    drag({3, 0, 3});
+    drag({3.1F, 0, 3});
     CHECK(PlaceOf(user, 804).at == Three{4.5, 1, 10.5});
     user.Command(KeyCode::Z);
 
