@@ -120,7 +120,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
+    client/OverheadTests.cpp client/PlayRequestTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
@@ -128,6 +128,7 @@ target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_c
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
     world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
+    PVP_EDITOR_CONTRACT="${GYO_REPOSITORY_ROOT}/tests/editor/contract"
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
