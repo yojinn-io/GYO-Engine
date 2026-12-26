@@ -269,7 +269,7 @@ gyo_object_fps_pvp-inspect check <問的檔> <答的檔>
 "programs": {"main": "<絕對路徑>", "match": "<絕對路徑>", "inspect": "<絕對路徑>"}
 ```
 
-- 工具從專案資料夾往上找到有 `build/target/_build/` 的那一層，在底下每個 `*/content/<product>/bake.json` 裡挑 `inspect` 檔案時間最新的。不能用 `main` 挑：每一種建置的 Client 都輸出到同一個位置（`build/cmake/GyoRuntimeDeployment.cmake:47`）。也可以自己選建置資料夾，記在這台電腦。
+- 工具從專案資料夾往上找到有 `build/target/_build/` 的那一層（到 repo 的根為止，也就是有 `.git` 的那一層），在底下每個 `*/content/<product>/bake.json` 裡挑 `inspect` 檔案時間最新的。不能用 `main` 挑：每一種建置的 Client 都輸出到同一個位置（`build/cmake/GyoRuntimeDeployment.cmake:47`）。也可以自己選建置資料夾，記在這台電腦。
 - 這個排版只寫在 `foundation` 的一個函式裡。
 - `bake.json` 維持 version 1：現有的讀者（`tools/asset_builder/src/Bake.cpp` 的 `ReadBakeFile`）只取它要的成員。多設定的產生器用 `file(GENERATE … CONDITION)` 只寫 `command` 用的那個設定。
 
@@ -667,6 +667,7 @@ tools/editor/
 | 把寫死 `pvp_arena`、`safehouse_team` 數值的測試，改成讀測試自己的場景 | 第一次要用工具改這兩張圖，或設計第 2 步開工（樣板會動到每一份場景），先到的那個 |
 | 把 `gyo_editor` 放進下載檔 | 使用者要在沒有這個 repo 建置的電腦上用它 |
 | 屬性欄打算式 | 設計第 2 步的宣告 |
+| Engine 的 `OS::Process` 能中途停止程式。現在遊戲的檢查程式卡死時，工具只能不再等它，停不掉 | `v8-arch-gyo2-tools-level-objects` 合併後 |
 
 **碰到的既有列**（`rebuild-batch-plan.zh-Hant.md`〈後續小事〉、`feature-lines.zh-Hant.md` 第 7 節）
 
@@ -772,3 +773,4 @@ tools/editor/
 | 2026-12-26 | 合計上限 17,650 改成 20,000 行；各 PR 的估計與上限照第 10 節的表；之後行數由主會話管 | T1 實際約是原估的 1.5 倍（少估了測試與突變清單），功能沒有增加。使用者同意，原話「可以，照這樣分工，上限改成 20,000 行」 |
 | 2026-12-26 | G2 拆成 G2a（其餘種類改用欄位表）與 G2b（`check`）；T5 等 G2b | 主會話決定，隨同一次重估 |
 | 2026-12-26 | 約定頁寫清楚原本就該拒收的：認得的成員型別寫錯；`first_id`、固定 `size`、`pivot`、固定 `color` 的範圍；`product` 是一個資料夾名；清單的來源二選一。清單的 `id` 從範例拿掉 | T1a 的設計審查。意思沒變；遊戲線逐條核對過，G1 產生的說明檔不用改 |
+| 2026-12-26 | 找遊戲的建置時，到 repo 的根就停（第 3.4 節） | T1b 的設計審查：工作樹多半放在主 checkout 底下。還沒建置的工作樹會一路找到主 checkout 的建置，用另一個版本的遊戲檢查，通過就存進去 |
