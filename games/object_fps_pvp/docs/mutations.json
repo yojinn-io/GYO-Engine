@@ -21705,7 +21705,7 @@
    "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: cooperation: one cut off has its 30 s*",
-   "expect": "pvp-extract-away-long"
+   "expect": "pvp-extract-wait-away\\] it is not waited for any longer"
   },
   {
    "id": "pvp-extract-away-again",
