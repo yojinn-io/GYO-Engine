@@ -13665,6 +13665,7 @@ void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t 
     CHECK_MESSAGE(Headline(setup) == headline, "[pvp-result-headline] " << Headline(setup));
     CHECK_MESSAGE(BoxItems(setup) == lost, "[pvp-result-lost-solo] only what the save does not carry: " << BoxItems(setup).size());
     CHECK_MESSAGE(setup.Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-extract-box] " << setup.Binding("round_record"));
+    CHECK_MESSAGE(setup.Binding("round_record_tone") == "bad", "[pvp-result-record-tone] written, but nothing came home: " << setup.Binding("round_record_tone"));
     CHECK_MESSAGE(SaysKept(setup), "[pvp-result-kept]");
     // Not on the page: what the round was called and its deaths come home with it.
     const auto& round = setup.Screen().round;
@@ -13724,6 +13725,7 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
                       "[pvp-extract-box-items] what the save was written with");
         CHECK_MESSAGE(setup.Binding("round_items_count") == "4 個", "[pvp-result-count] a stack is one: " << setup.Binding("round_items_count"));
         CHECK_MESSAGE(setup.Binding("round_record") == "記録しました", "[pvp-extract-box] " << setup.Binding("round_record"));
+        CHECK_MESSAGE(setup.Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup.Binding("round_record_tone"));
         CHECK_MESSAGE(!SaysKept(setup), "[pvp-result-kept] nothing was lost");
         CheckFigure(setup, true);
         CHECK_MESSAGE(!Paged(setup), "[pvp-extract-box-pages] one page: no pager");
@@ -14223,7 +14225,10 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     for (int page = 0; page < 5; ++page) {
-        for (std::string& line : BoxItems(setup)) seen.push_back(std::move(line));
+        std::vector<std::string> lines = BoxItems(setup);
+        // A first page that held everything, the others nothing, would show every item once too.
+        CHECK_MESSAGE(lines.size() == (page < 4 ? 6U : 3U), "[pvp-extract-box-pages] page " << page + 1 << " holds " << lines.size());
+        for (std::string& line : lines) seen.push_back(std::move(line));
         setup.Press(I::KeyCode::Enter);
         setup.Frames(2);
     }
@@ -14310,6 +14315,7 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     CHECK_MESSAGE(setup->Screen().round->title == "撤離しました", "[pvp-extract-survival-box] " << setup->Screen().round->title);
     CHECK_MESSAGE(setup->Screen().round->deaths == 0, "[pvp-extract-survival-box] " << setup->Screen().round->deaths);
     CHECK_MESSAGE(setup->Binding("round_record") == "記録しました", "[pvp-extract-survival-box] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(setup->Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup->Binding("round_record_tone"));
     CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-survival-box] what the save was written with");
     PlayHome(*setup);
     CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
@@ -14567,6 +14573,7 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     CHECK_MESSAGE(setup->Screen().round->deaths == 1, "[pvp-extract-survival-failed] " << setup->Screen().round->deaths);
     CHECK_MESSAGE(setup->Screen().round->record == "記録しました", "[pvp-extract-survival-failed] " << setup->Screen().round->record);
     CHECK_MESSAGE(setup->Binding("round_cause") == cause, "[pvp-result-cause-multi] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(setup->Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-result-record-multi] " << setup->Binding("round_record"));
     CHECK_MESSAGE(Headline(*setup) == headline, "[pvp-result-headline] " << Headline(*setup));
     if (played) CHECK_MESSAGE(setup->Binding("round_time") == *played, "[pvp-result-time] " << setup->Binding("round_time") << ", not " << *played);
     if (lost) CHECK_MESSAGE(BoxItems(*setup) == *lost, "[pvp-result-lost-multi] all it had as it died is gone");
