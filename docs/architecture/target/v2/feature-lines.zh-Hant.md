@@ -233,8 +233,9 @@
    ├─ N1 尋路｜工具烘 navmesh（Recast，只在工具）＋navigation Module；和 M1 並行；**2026-12-23 開卡**（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，**動工前核准** `-1223-navigation-approved`，三批；第 1、2 批已合併〔#604、#618、#620、#623〕，第 3 批〔門〕延後，`v8-arch-gyo2-navigation-3-deferred`） →〈機制層總覽〉
    ├─ M2｜資料化階層狀態機＋效用選擇、感知、直線移動與近戰｜**2026-12-26 動工前核准**（`v8-product-pvp-monster-brain-approved`，`local_045bd72a`），三個 PR，等怪物本體第 2、3 個 PR
    ├─ M3｜接尋路（門當成牆，`-navigation-3-deferred`）、睡著／錯開、相關性；Linux 量 N 隻
-   ├─ M4 掉落｜屍體容器、掉落表、局種子擲骰（等 I4-death／I4-search、I7）
-   └─ M5｜拿武器的怪物、進 PV3 歷史、Boss
+   ├─ M4 掉落｜屍體容器、掉落表、局種子擲骰；**2026-12-26 開卡**（`local_3ad5fcf6`，`v8-product-pvp-monster-loot`，寫宣告中），程式等怪物本體第 2、3 個 PR 與 #628
+   ├─ M5｜拿武器的怪物、進 PV3 歷史
+   └─ Boss｜**2026-12-26 開研究卡**（`local_b6051849`，`v8-research-boss`），動工未核准
 ```
 
 依據：

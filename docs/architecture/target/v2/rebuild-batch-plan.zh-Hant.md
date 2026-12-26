@@ -131,7 +131,7 @@ Engine 機制
 - **音效補齊**（`v8-research-asset-inventory-q1-q5`，2026-12-03）：P1 的拔收槍、空扣、玩家死亡、撿起先由卡片程序合成佔位（照 `door_sounds.py`、固定 seed），使用者之後換檔；P2 的商人交流、交易、UI 按鈕、倉庫跟安全屋那一期做。空扣要先有「彈匣空時扣扳機」的遊戲行為。音量分組在遊戲層、背景音樂先 WAV 整段 loop，都不改 Engine。代號開卡時定，還沒開卡。
 - **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
 - **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。**2026-12-08 改**：不另開，由動畫 Profile 線（#460 研究）的 M4 吸收，具名持握＝Profile 狀態維度 equipment 的值（`-animation-profile-q1-q5` Q4）。
-- 新功能、未開卡：Boss。任務白板與解謎 2026-12-26 研究完成、五題已定（`v8-product-pvp-quest-puzzle-q1-q5`），分批見 `feature-lines.zh-Hant.md`〈遊戲流程線〉；寶箱已做（#606、#615）。
+- Boss 2026-12-26 開研究卡（`v8-research-boss`）。任務白板與解謎 2026-12-26 研究完成、五題已定（`v8-product-pvp-quest-puzzle-q1-q5`），分批見 `feature-lines.zh-Hant.md`〈遊戲流程線〉；寶箱已做（#606、#615）。
 - 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉）。
 
 ## 後續小事（卡片交來、還沒排）
