@@ -1847,7 +1847,7 @@
   },
   {
    "id": "editor-window-old-picture",
-   "what": "the things of the map before stay in the picture of the next",
+   "what": "the ground of the map before stays in the picture of the next",
    "guards": [
     "tools-level-objects-declaration 第 7.2 節"
    ],
@@ -1856,7 +1856,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a game's first map*",
-   "expect": "piecesDrawn == kAll - 6"
+   "expect": "piecesDrawn == 3"
   },
   {
    "id": "editor-picture-hidden-stay",

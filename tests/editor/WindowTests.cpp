@@ -174,11 +174,17 @@ constexpr std::size_t kAll = 9;
 
 TEST_CASE("a game's first map is shown with all that is in it, after a frame that says it is read") {
     const auto root = MakeTown("window-open");
-    // The same ground with nothing on it.
-    WriteFile(ContentFolder(root) / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "field.json"]})");
-    WriteFile(ContentFolder(root) / "maps/field.json",
-              R"({"id": "field", "map": "sample.map.town", "scene": "scenes/field.json", "width": 16, "depth": 16})");
-    WriteFile(ContentFolder(root) / "scenes/field.json", "{\"version\": 1, \"objects\": []}\n");
+    // A map of a floor alone, with nothing on it.
+    const auto content = ContentFolder(root);
+    const std::string town = ReadFile(content / "maps/town/map.json");
+    WriteFile(content / "maps/field/map.json", town.substr(0, town.find("\"regions\"")) + "\"regions\": []}");
+    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [
+        {"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
+        {"id": "sample.map.field", "type": "voxel_map", "path": "maps/field/map.json"}]})");
+    WriteFile(content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "field.json"]})");
+    WriteFile(content / "maps/field.json",
+              R"({"id": "field", "map": "sample.map.field", "scene": "scenes/field.json", "width": 16, "depth": 16, "floor": 1})");
+    WriteFile(content / "scenes/field.json", "{\"version\": 1, \"objects\": []}\n");
     User user(root, ProjectFolder(root));
     user.Frames(1);
     CHECK(user.Window().Map() == nullptr);
@@ -195,7 +201,8 @@ TEST_CASE("a game's first map is shown with all that is in it, after a frame tha
     CHECK(piecesDrawn == kAll);
     user.Window().OpenMap("field");
     user.Settle();
-    CHECK(piecesDrawn == kAll - 6);
+    // The floor and the person.
+    CHECK(piecesDrawn == 3);
 }
 
 TEST_CASE("a folder that is no game offers the one above it, and what was open stays open") {
