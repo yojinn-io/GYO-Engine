@@ -1,4 +1,5 @@
 // Opening a game by its folder, finding its build and asking its program (InspectProbe.cpp stands for it).
+#include "editor/foundation/Background.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
 
@@ -43,7 +44,8 @@ GameBuild ProbeBuild() {
     return build;
 }
 
-const CheckRequest kRequest{"/repo/assets/object_fps_pvp", {{"scenes/kiriyu_extraction_250m.json", "/work/candidate.json"}}};
+const std::string kContent = "/repo/assets/object_fps_pvp";
+const Candidate kCandidate{"scenes/kiriyu_extraction_250m.json", "{\"objects\": []}\n"};
 
 } // namespace
 
@@ -92,10 +94,13 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     const auto root = MakeProject("project-build");
     const auto builds = root / "build/target/_build";
     const std::string folder = ProjectFolder(root);
-    CHECK(FindBuild(folder, "object_fps_pvp").error().code == ErrorCode::NotBuilt);
     WriteBake(builds / "unbuilt", Utf8(root / "gone"));
     WriteBake(builds / "older-format", "");
-    CHECK(FindBuild(folder, "object_fps_pvp").error().code == ErrorCode::NotBuilt);
+    WriteFile(builds / "broken/content/object_fps_pvp/bake.json", "{");
+    const auto none = FindBuild(folder, "object_fps_pvp");
+    REQUIRE_FALSE(none.has_value());
+    CHECK(none.error().code == ErrorCode::NotBuilt);
+    CHECK(none.error().detail.find("broken") != std::string::npos);
     const auto now = fs::file_time_type::clock::now();
     for (const auto& [name, age] : {std::pair{"a", 3}, std::pair{"b", 1}, std::pair{"c", 2}}) {
         WriteFile(root / name, "program");
@@ -104,12 +109,16 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     }
     const GameBuild build = Need(FindBuild(folder, "object_fps_pvp"));
     CHECK(build.directory == Utf8(builds / "b"));
+    // A checkout inside this one, not built: the other's program would answer for another version of the game.
+    WriteFile(root / "inner/.git", "gitdir: elsewhere\n");
+    fs::create_directories(root / "inner/games/object_fps_pvp");
+    CHECK_FALSE(FindBuild(Utf8(root / "inner/games/object_fps_pvp"), "object_fps_pvp").has_value());
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
     const auto folder = WorkFolder("check-ask");
     WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
-    const CheckAnswer answer = Need(CheckGame(ProbeBuild(), kRequest, Utf8(folder / "work")));
+    const CheckAnswer answer = Need(CheckGame(ProbeBuild(), kContent, kCandidate, Utf8(folder / "work")));
     CHECK(answer.Checked("scenes/kiriyu_extraction_250m.json"));
     REQUIRE(answer.problems.size() == 2);
     CHECK(answer.problems[0].object == 802);
@@ -119,8 +128,10 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(answer.problems[1].Message(Words::Foundation(), Language::English) == "The game cannot read this");
     CHECK(fs::is_empty(folder / "work"));
 
+    CHECK(ReadFile(folder / "asked_about.json") == kCandidate.text);
+
     // The contract's example of a question, to the byte.
-    CHECK(ReadFile(folder / "asked.json") == ReadFile(kContract / "check_request.json"));
+    CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));
 }
 
 TEST_CASE("an answer whose problem names its file wrongly is not taken for one with nothing to hold a save back") {
@@ -130,44 +141,48 @@ TEST_CASE("an answer whose problem names its file wrongly is not taken for one w
     };
     CHECK(reads("\"scenes/town.json\""));
     CHECK_FALSE(reads("5"));
+    CHECK_FALSE(reads("\"scenes/../scenes/town.json\""));
+    CHECK_FALSE(reads("\"scenes/town.json\", \"message\": 5"));
 }
 
 TEST_CASE("a program that gives no answer is a failure with what it said") {
     const auto folder = WorkFolder("check-fails");
     const std::string work = Utf8(folder / "work");
-    const auto silent = CheckGame(ProbeBuild(), kRequest, work);
+    const auto silent = CheckGame(ProbeBuild(), kContent, kCandidate, work);
     REQUIRE_FALSE(silent.has_value());
     CHECK(silent.error().code == ErrorCode::ProgramFailed);
     WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_clean.json"));
     WriteFile(folder / "given_status", "1");
-    const auto failed = CheckGame(ProbeBuild(), kRequest, work);
+    const auto failed = CheckGame(ProbeBuild(), kContent, kCandidate, work);
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().code == ErrorCode::ProgramFailed);
     CHECK(failed.error().detail.find("said by the probe") != std::string::npos);
-    CHECK(CheckGame(GameBuild{}, kRequest, work).error().code == ErrorCode::NotBuilt);
+    CHECK(CheckGame(GameBuild{}, kContent, kCandidate, work).error().code == ErrorCode::NotBuilt);
     GameBuild gone;
     gone.programs["inspect"] = Utf8(folder / "gone");
-    CHECK(CheckGame(gone, kRequest, work).error().code == ErrorCode::NotBuilt);
+    CHECK(CheckGame(gone, kContent, kCandidate, work).error().code == ErrorCode::NotBuilt);
 }
 
 TEST_CASE("a check in the background is answered once, and past its limit no more") {
-    using Clock = BackgroundCheck::Clock;
-    const Clock::time_point start{};
+    using Check = Background<CheckAnswer>;
+    const Check::Clock::time_point start{};
     const auto open = std::make_shared<std::atomic<bool>>(false);
     const auto ask = [open]() -> Result<CheckAnswer> {
         while (!*open) std::this_thread::yield();
         return CheckAnswer{{"a"}, {}};
     };
-    BackgroundCheck late(ask, start);
-    CHECK_FALSE(late.Poll(start + BackgroundCheck::kLimit - std::chrono::milliseconds(1)).has_value());
-    const auto timedOut = late.Poll(start + BackgroundCheck::kLimit);
+    Check late(ask, kCheckLimit, start);
+    CHECK_FALSE(late.Poll(start + kCheckLimit - std::chrono::milliseconds(1)).has_value());
+    const auto timedOut = late.Poll(start + kCheckLimit);
     REQUIRE(timedOut.has_value());
     CHECK(timedOut->error().code == ErrorCode::TimedOut);
+    CHECK(late.Running());
     *open = true;
-    BackgroundCheck check(ask, start);
+    while (late.Running()) std::this_thread::yield();
+    CHECK_FALSE(late.Poll(start + kCheckLimit).has_value());
+    Check check(ask, kCheckLimit, start);
     std::optional<Result<CheckAnswer>> answer;
     while (!answer) answer = check.Poll(start);
     CHECK((*answer)->Checked("a"));
     CHECK_FALSE(check.Poll(start).has_value());
-    CHECK_FALSE(late.Poll(start + BackgroundCheck::kLimit).has_value());
 }

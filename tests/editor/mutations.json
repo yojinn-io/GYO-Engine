@@ -510,15 +510,15 @@
     "tools-level-objects-declaration K-13"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "if (*now != base) return",
-   "replace": "if (*now != base && !*now) return",
+   "find": "if (*there != base && *there != VersionOf(text)) {",
+   "replace": "if (*there != base && !*there) {",
    "target": "gyo_editor_tests",
    "cases": "a file changed outside is not written over*",
    "expect": "outcome\\.state == SaveState::ChangedOutside"
   },
   {
    "id": "editor-save-draft-first",
-   "what": "the draft is not written before the file",
+   "what": "the draft is not written when the save begins",
    "guards": [
     "tools-level-objects-declaration K-11",
     "tools-level-objects-declaration K-12"
@@ -527,7 +527,7 @@
    "find": "workspace.Keep(KeptKind::Draft, request.contentPath",
    "replace": "workspace.Keep(KeptKind::SetAside, request.contentPath",
    "target": "gyo_editor_tests",
-   "cases": "when the file cannot be written*",
+   "cases": "a save is a draft before*",
    "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
   },
   {
@@ -537,8 +537,8 @@
     "tools-level-objects-declaration 第 8.2 節"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "workspace.Drop(KeptKind::Draft, request.contentPath)",
-   "replace": "workspace.Drop(KeptKind::SetAside, request.contentPath)",
+   "find": "workspace_.Drop(KeptKind::Draft, request_.contentPath)",
+   "replace": "workspace_.Drop(KeptKind::SetAside, request_.contentPath)",
    "target": "gyo_editor_tests",
    "cases": "what the game checked and found right*",
    "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
@@ -563,7 +563,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/foundation/src/Saving.cpp",
-   "find": "Hex(Base::Fnv1a64(projectFolder))",
+   "find": "Hex(Base::Fnv1a64(OneSpelling(projectFolder)))",
    "replace": "Hex(Base::Fnv1a64(product))",
    "target": "gyo_editor_tests",
    "cases": "two checkouts*",
@@ -571,15 +571,15 @@
   },
   {
    "id": "editor-history-saved",
-   "what": "a state in another branch of steps is taken for the saved one",
+   "what": "the end of a save marks the step that is there then, not the one it took",
    "guards": [
     "tools-level-objects-declaration 第 8.6 節"
    ],
    "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
-   "find": "if (saved_ && *saved_ > current_) saved_.reset();",
-   "replace": "if (saved_ && *saved_ > states_.size()) saved_.reset();",
+   "find": "{ saved_ = number; }",
+   "replace": "{ saved_ = number == 0 ? number : Last().number; }",
    "target": "gyo_editor_tests",
-   "cases": "a drag is one step*",
+   "cases": "a save that ends after other steps*",
    "expect": "history\\.Unsaved\\(\\)"
   },
   {
@@ -589,8 +589,8 @@
     "tools-level-objects-declaration K-15"
    ],
    "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
-   "find": "states_.resize(current_ + 1, states_[current_]);\n        if (saved_ && *saved_ > current_) saved_.reset();\n        states_.push_back(std::move(state));",
-   "replace": "if (saved_ && *saved_ > current_) saved_.reset();\n        states_.insert(states_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, std::move(state));",
+   "find": "steps_.erase(steps_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, steps_.end());\n        steps_.push_back({next_++, std::move(state)});",
+   "replace": "steps_.insert(steps_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, {next_++, std::move(state)});",
    "target": "gyo_editor_tests",
    "cases": "a drag is one step*",
    "expect": "history\\.Redo\\(\\)"
@@ -602,7 +602,7 @@
     "tools-level-objects-declaration K-15"
    ],
    "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
-   "find": "if (state == states_[current_]) return;",
+   "find": "if (state == Last().state) return;",
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "any run of steps*",
@@ -645,7 +645,7 @@
    "replace": "writer.String(\"gyo.check_answer\");",
    "target": "gyo_editor_tests",
    "cases": "the game is asked in the contract*",
-   "expect": "asked\\.json"
+   "expect": "check_request\\.json"
   },
   {
    "id": "editor-check-limit",
@@ -653,9 +653,9 @@
    "guards": [
     "tools-level-objects-declaration 第 4 節"
    ],
-   "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "now - started_ >= kLimit",
-   "replace": "now - started_ >= kLimit * 2",
+   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
+   "find": "until_(now + limit)",
+   "replace": "until_(now + limit * 2)",
    "target": "gyo_editor_tests",
    "cases": "a check in the background*",
    "expect": "timedOut\\.has_value\\(\\)"
@@ -666,12 +666,129 @@
    "guards": [
     "tools-level-objects-declaration 第 4 節"
    ],
-   "file": "tools/editor/foundation/src/GameProgram.cpp",
-   "find": "if (answer) shared_.reset();",
-   "replace": "if (answer && *answer) shared_.reset();",
+   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
+   "find": "told_ = answer.has_value();",
+   "replace": "told_ = answer.has_value() && answer->has_value();",
    "target": "gyo_editor_tests",
    "cases": "a check in the background*",
    "expect": "late\\.Poll"
+  },
+  {
+   "id": "editor-save-already",
+   "what": "a file that already has the text is taken for one changed outside",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "*there != base && *there != VersionOf(text)",
+   "replace": "*there != base",
+   "target": "gyo_editor_tests",
+   "cases": "a draft left behind*",
+   "expect": "SaveState::Saved"
+  },
+  {
+   "id": "editor-save-replaces",
+   "what": "a file is written into instead of replaced",
+   "guards": [
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/Files.cpp",
+   "find": "    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "replace": "    if (auto there = Io::Helpers::OpenWriteTruncate(files, uri.value())) {\n        if (Io::Helpers::WriteAllToStream(**there, Base::ConstSpan<std::byte>(bytes, text.size()))) return {};\n    }\n    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "target": "gyo_editor_tests",
+   "cases": "what the game checked and found right*",
+   "expect": "before\\.json"
+  },
+  {
+   "id": "editor-kept-no-file",
+   "what": "a draft of a file that was not there reads as one of an empty file",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "none ? FileVersion{}",
+   "replace": "none ? VersionOf({})",
+   "target": "gyo_editor_tests",
+   "cases": "a file that was not there is made*",
+   "expect": "Draft\\(\\)->base\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-workspace-spelling",
+   "what": "another way to write the project's folder leads to other drafts",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "return stored ? *stored : folder;",
+   "replace": "return stored ? folder : *stored;",
+   "target": "gyo_editor_tests",
+   "cases": "two checkouts*",
+   "expect": "fixture\\.workspace\\.Folder\\(\\)"
+  },
+  {
+   "id": "editor-history-drag",
+   "what": "every change of a drag is a step",
+   "guards": [
+    "tools-level-objects-declaration K-15"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "            transaction_ = std::move(state);\n            return;",
+   "replace": "            transaction_ = state;",
+   "target": "gyo_editor_tests",
+   "cases": "a drag is one step*",
+   "expect": "history\\."
+  },
+  {
+   "id": "editor-build-outer",
+   "what": "a checkout inside another is answered by the other's program",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (Os::Files::Stat(folder + \"/.git\")) return std::nullopt;",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "the build asked*",
+   "expect": "root / \"inner"
+  },
+  {
+   "id": "editor-check-problem-path",
+   "what": "a problem that names its file another way is read",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (path && !Asset::IsRelativeContentPath(*path))",
+   "replace": "if (path && path->empty())",
+   "target": "gyo_editor_tests",
+   "cases": "an answer whose problem names*",
+   "expect": "scenes/\\.\\./scenes"
+  },
+  {
+   "id": "editor-check-problem-type",
+   "what": "a problem whose path is no text is read as one of no file",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (auto read = detail::Optional(*object, \"path\", \"problems\", path); !read) return Base::Err(std::move(read).error());",
+   "replace": "static_cast<void>(detail::Optional(*object, \"path\", \"problems\", path));",
+   "target": "gyo_editor_tests",
+   "cases": "an answer whose problem names*",
+   "expect": "reads\\(\"5\"\\)"
+  },
+  {
+   "id": "editor-check-silent",
+   "what": "a program that ends well without an answer is not a failure",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (!*text) return Base::Err(Error::Make(ErrorCode::ProgramFailed, \"the game's program left no answer\", printed));",
+   "replace": "if (!*text) return std::string(R\"({\"schema\": \"gyo.check_answer\", \"version\": 1, \"checked\": [], \"problems\": []})\");",
+   "target": "gyo_editor_tests",
+   "cases": "a program that gives no answer*",
+   "expect": "silent\\.has_value\\(\\)"
   }
  ]
 }

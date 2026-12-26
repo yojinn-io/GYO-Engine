@@ -1,11 +1,13 @@
 #pragma once
 
+#include "editor/foundation/Background.hpp"
 #include "editor/foundation/Error.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Problems.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +42,7 @@ public:
     // Where the kept version of a content file is.
     [[nodiscard]] std::string PathOf(KeptKind kind, const std::string& contentPath) const;
 
+    // In the place of what was kept before, also of what Read could not read.
     [[nodiscard]] Result<void> Keep(KeptKind kind, const std::string& contentPath, const Kept& kept) const;
     // None when there is none.
     [[nodiscard]] Result<std::optional<Kept>> Read(KeptKind kind, const std::string& contentPath) const;
@@ -60,6 +63,8 @@ struct SaveOutcome final {
     Phrase why;
     // The version the document is now made from: the new file's when saved.
     FileVersion base;
+    // What the game said, about any file.
+    Problems problems;
 };
 
 // A document on its way to its file.
@@ -69,10 +74,32 @@ struct SaveRequest final {
     Kept document;
 };
 
-// Ends a save whose text the game was asked about: own are the editor's problems with the document, answer the game's.
-// The draft is written before anything else and dropped only when the game's file has been replaced, so a failure on
-// the way loses nothing. An error is one of writing; the game's file is then as it was.
-[[nodiscard]] Result<SaveOutcome> FinishSave(const Workspace& workspace, const SaveRequest& request, const Problems& own,
-                                             const Result<CheckAnswer>& answer);
+// A save from its beginning to its end. It holds the text: what the game is asked about is what is written, whatever
+// becomes of the document meanwhile.
+class PendingSave final {
+public:
+    using Clock = std::chrono::steady_clock;
+    // CheckGame with the build and the project; on a thread of its own.
+    using Ask = std::function<Result<CheckAnswer>(const Candidate&)>;
+
+    // The text is a draft before the game is asked. own: the editor's problems with the document.
+    [[nodiscard]] static Result<PendingSave> Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
+                                                   Clock::time_point now);
+
+    // None while the game is asked; how it ended, once. The draft goes only when the game's file has been replaced, so a
+    // failure on the way loses nothing. An error is one of writing; the game's file is then as it was.
+    [[nodiscard]] std::optional<Result<SaveOutcome>> Poll(Clock::time_point now);
+    // As Background::Running.
+    [[nodiscard]] bool Running() const { return check_.Running(); }
+
+private:
+    PendingSave(Workspace workspace, SaveRequest request, Problems own, Background<CheckAnswer> check)
+        : workspace_(std::move(workspace)), request_(std::move(request)), own_(std::move(own)), check_(std::move(check)) {}
+
+    Workspace workspace_;
+    SaveRequest request_;
+    Problems own_;
+    Background<CheckAnswer> check_;
+};
 
 } // namespace editor

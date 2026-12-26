@@ -12,14 +12,13 @@
 
 #include <algorithm>
 #include <atomic>
-#include <mutex>
-#include <system_error>
-#include <thread>
+#include <chrono>
 #include <utility>
 
 namespace editor {
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace Os = GYO::Engine::OS;
@@ -37,17 +36,19 @@ std::optional<std::string> BuildsAbove(std::string folder) {
         std::string builds = folder + "/build/target/_build";
         const auto status = Os::Files::Stat(builds);
         if (status && status->kind == Os::Files::FileKind::Directory) return builds;
+        // A repository's root: a folder, or a file in a linked worktree.
+        if (Os::Files::Stat(folder + "/.git")) return std::nullopt;
         const std::size_t slash = folder.find_last_of('/');
         if (slash == std::string::npos) return std::nullopt;
         folder.resize(slash);
     }
 }
 
-// Files of one question: checks may overlap, when an earlier one ran past its limit.
-std::string WorkFile(const std::string& workFolder, const std::string_view name) {
+// What the names of one question's files start with: checks may overlap, when an earlier one ran past its limit.
+std::string NextQuestion() {
     static std::atomic<std::uint64_t> next{0};
     const auto time = std::chrono::system_clock::now().time_since_epoch().count();
-    return workFolder + "/" + std::to_string(time) + "-" + std::to_string(next++) + "-" + std::string(name);
+    return std::to_string(time) + "-" + std::to_string(next++) + "-";
 }
 
 // Removes the files of a question when it is over. What stays is only litter in the editor's own folder.
@@ -70,9 +71,6 @@ Result<std::string> Ask(const GameBuild& build, std::vector<std::string> argumen
     if (program == build.programs.end()) {
         return Base::Err(Error::Make(ErrorCode::NotBuilt, "the build has no program that answers", build.directory));
     }
-    // The program writes the answer beside others of the editor's, whose folder it does not make.
-    if (auto made = WriteTextReplacing(answer, ""); !made) return Base::Err(std::move(made).error());
-    if (auto cleared = RemoveIfPresent(answer); !cleared) return Base::Err(std::move(cleared).error());
     arguments.insert(arguments.begin(), program->second);
     std::string printed;
     const auto ended = Os::Process::Run(arguments, [&](const std::string_view piece) { printed += piece; });
@@ -106,7 +104,9 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
     }
     GameBuild build;
     build.directory = buildDirectory;
-    if (const auto programs = detail::RequireObject(*root, "programs", path)) {
+    if (root->Find("programs")) {
+        const auto programs = detail::RequireObject(*root, "programs", path);
+        if (!programs) return Base::Err(programs.error());
         for (const Json::Member program : *programs) {
             const auto file = program.value.AsString();
             if (!file) return Base::Err(detail::Invalid("a program is not a path", path));
@@ -119,12 +119,14 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
 Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string& product) {
     std::optional<GameBuild> newest;
     std::chrono::nanoseconds newestTime{};
+    std::string unread;
     const auto builds = BuildsAbove(projectFolder);
     const auto names = builds ? Os::Files::ListDirectory(*builds) : std::vector<std::string>{};
     if (names) {
         for (const std::string& name : *names) {
             // A build that is not configured, not built or not readable is not the one to ask.
             auto build = ReadBuild(*builds + "/" + name, product);
+            if (!build && build.error().code != ErrorCode::NotBuilt) unread += "\n" + Base::Describe(build.error());
             if (!build || !build->programs.contains(kInspect)) continue;
             const auto status = Os::Files::Stat(build->programs.find(kInspect)->second);
             if (!status || (newest && status->modifiedSinceUnixEpoch <= newestTime)) continue;
@@ -133,7 +135,7 @@ Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string&
         }
     }
     if (newest) return std::move(*newest);
-    return Base::Err(Error::Make(ErrorCode::NotBuilt, "no build of the game has a program that answers", projectFolder));
+    return Base::Err(Error::Make(ErrorCode::NotBuilt, "no build of the game has a program that answers", projectFolder + unread));
 }
 
 bool CheckAnswer::Checked(const std::string_view path) const {
@@ -194,62 +196,36 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
         if (auto read = detail::Optional(*object, "path", "problems", path); !read) return Base::Err(std::move(read).error());
         if (auto read = detail::Optional(*object, "member", "problems", member); !read) return Base::Err(std::move(read).error());
         if (auto read = detail::Optional(*object, "object", "problems", problem.object); !read) return Base::Err(std::move(read).error());
+        // One spelled another way would not be found to be about the file it is about.
+        if (path && !Asset::IsRelativeContentPath(*path)) return Base::Err(detail::Invalid("not a content path", "problems.path"));
         problem.path = path.value_or("");
         problem.member = member.value_or("");
-        const auto message = object->Find("message");
-        LocalText sentence = message ? detail::LocalTextOf(*message) : LocalText{};
-        if (sentence.Empty()) {
-            problem.message = Phrase{problem.object ? "check.game" : "check.file", {}};
-        } else {
+        if (const auto message = object->Find("message")) {
+            LocalText sentence = detail::LocalTextOf(*message);
+            if (sentence.Empty()) return Base::Err(detail::Invalid("not a sentence", "problems.message"));
             problem.message = std::move(sentence);
+        } else {
+            problem.message = Phrase{problem.object ? "check.game" : "check.file", {}};
         }
         answer.problems.push_back(std::move(problem));
     }
     return answer;
 }
 
-Result<CheckAnswer> CheckGame(const GameBuild& build, const CheckRequest& request, const std::string& workFolder) {
-    const std::string question = WorkFile(workFolder, "check.json");
-    const std::string answer = WorkFile(workFolder, "answer.json");
-    const Litter litter({question, answer});
-    if (auto written = WriteTextReplacing(question, WriteCheckRequest(request)); !written) {
+Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
+                              const std::string& workFolder) {
+    const std::string files = workFolder + "/" + NextQuestion();
+    const std::string text = files + "candidate.json";
+    const std::string question = files + "check.json";
+    const std::string answer = files + "answer.json";
+    const Litter litter({text, question, answer});
+    if (auto written = WriteTextReplacing(text, candidate.text); !written) return Base::Err(std::move(written).error());
+    if (auto written = WriteTextReplacing(question, WriteCheckRequest({content, {{candidate.path, text}}})); !written) {
         return Base::Err(std::move(written).error());
     }
-    const auto text = Ask(build, {"check", question, answer}, answer);
-    if (!text) return Base::Err(text.error());
-    return ParseCheckAnswer(*text);
-}
-
-struct BackgroundCheck::Shared final {
-    std::mutex mutex;
-    std::optional<Result<CheckAnswer>> answer;
-};
-
-BackgroundCheck::BackgroundCheck(std::function<Result<CheckAnswer>()> check, const Clock::time_point now)
-    : shared_(std::make_shared<Shared>()), started_(now) {
-    const auto put = [](Shared& shared, Result<CheckAnswer> answer) {
-        const std::scoped_lock lock(shared.mutex);
-        shared.answer.emplace(std::move(answer));
-    };
-    try {
-        std::thread([to = shared_, ask = std::move(check), put] { put(*to, ask()); }).detach();
-    } catch (const std::system_error& error) {
-        put(*shared_, Base::Err(Error::Make(ErrorCode::ProgramFailed, "no thread to ask the game on", error.what())));
-    }
-}
-
-std::optional<Result<CheckAnswer>> BackgroundCheck::Poll(const Clock::time_point now) {
-    if (!shared_) return std::nullopt;
-    std::optional<Result<CheckAnswer>> answer;
-    {
-        const std::scoped_lock lock(shared_->mutex);
-        answer.swap(shared_->answer);
-    }
-    if (!answer && now - started_ >= kLimit) {
-        answer.emplace(Base::Err(Error::Make(ErrorCode::TimedOut, "the game's check did not end in time")));
-    }
-    if (answer) shared_.reset();
-    return answer;
+    const auto said = Ask(build, {"check", question, answer}, answer);
+    if (!said) return Base::Err(said.error());
+    return ParseCheckAnswer(*said);
 }
 
 } // namespace editor
