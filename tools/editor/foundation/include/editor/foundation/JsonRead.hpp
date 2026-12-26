@@ -11,7 +11,8 @@
 #include <string>
 #include <string_view>
 
-// Reading the members of a JSON object. A Require* fails with InvalidFormat, naming the member under where.
+// For the editor's libraries: reading the members of a JSON object, and changing one of them. A Require* fails with
+// InvalidFormat, naming the member under where.
 namespace editor::detail {
 
 namespace Json = GYO::Engine::Json;
@@ -40,6 +41,10 @@ namespace Json = GYO::Engine::Json;
 [[nodiscard]] std::optional<std::array<double, 3>> ThreeNumbers(const Json::Value& value);
 // {"ja": …, "en": …}; a language that is missing or empty is empty in the answer.
 [[nodiscard]] LocalText LocalTextOf(const Json::Value& value);
+
+// The object's text with the member at a path ('.' walks into an object, made when it is not there) replaced, added at
+// the end, or taken out when there is no value. Everything else is as it was, in its order, its numbers as written.
+[[nodiscard]] Result<std::string> WithMember(std::string_view object, std::string_view path, std::optional<std::string_view> value);
 
 // The value as compact JSON text.
 [[nodiscard]] std::string TextOf(const Json::Value& value);

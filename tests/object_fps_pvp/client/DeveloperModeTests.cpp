@@ -149,6 +149,8 @@ TEST_CASE("client: developer mode: the home is hidden wherever it stands in a te
     CHECK_MESSAGE(PC::HideHomes("C:\\\\Users\\\\kuro\\\\x", windows) == "~\\\\x", "[pvp-dev-hide-separators] as JSON writes them");
     CHECK_MESSAGE(PC::HideHomes("/disk/kuro/x", {"/Users/kuro", "/disk/kuro"}) == "~/x", "[pvp-dev-hide-links]");
     // Anybody's: a file elsewhere than in the home, the path the program was built at.
+    const std::string_view whole = "/Users/kuro";
+    CHECK_MESSAGE(PC::HideHomes(whole.substr(0, whole.size() - 1), kHomes) == "/Users/~", "[pvp-dev-hide-boundary] a text ends where it says");
     CHECK_MESSAGE(PC::HideHomes("(/Users/kuroko/x)", kHomes) == "(/Users/~/x)", "[pvp-dev-hide-boundary] [pvp-dev-hide-names]");
     CHECK_MESSAGE(PC::HideHomes("D:\\Users\\Shiro Neko\\x: no", kHomes) == "D:\\Users\\~\\x: no", "[pvp-dev-hide-names]");
     CHECK_MESSAGE(PC::HideHomes("/run/media/kuro/USB; \"/home/shiro\"", kHomes) == "/run/media/~/USB; \"/home/~\"", "[pvp-dev-hide-names]");

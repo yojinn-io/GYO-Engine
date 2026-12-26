@@ -2,7 +2,7 @@
 
 #include "editor/foundation/Values.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/ContentPath.hpp"
 
@@ -25,9 +25,6 @@ constexpr std::pair<std::string_view, FieldType> kTypes[] = {
     {"choice", FieldType::Choice},     {"position", FieldType::Position},   {"size", FieldType::Size},
     {"color", FieldType::Color},       {"reference", FieldType::Reference}, {"group", FieldType::Group},
 };
-
-// The largest id a scene's object can have (the scene format, section 2).
-constexpr std::uint64_t kMaxObjectId = 99'999;
 
 // Reading one description; the first thing wrong ends it.
 class Reader final {

@@ -381,6 +381,7 @@ struct ClientView final {
     };
     std::optional<Departure> departure;
     std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
+    std::optional<world::RoundReport> report;       // a Local World's: what the round came to, or would if it failed now
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
     std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
     std::uint32_t searchesAnswered = 0;             // ... and StepInput::searchesAsked

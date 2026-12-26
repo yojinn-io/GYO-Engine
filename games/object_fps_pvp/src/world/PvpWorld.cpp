@@ -8,11 +8,13 @@
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
+#include "world/ItemStates.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -1469,21 +1471,6 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
     return {};
 }
 
-// An item's state for CarriedOf, each kind through its own Query (a Query of both matches only items with both).
-struct ItemStates final {
-    const K::Query<K::Read<Magazine>>& magazines;
-    const K::Query<K::Read<Stack>>& stacks;
-    template <class T>
-    [[nodiscard]] const T* Get(const K::EntityId id) const {
-        static_assert(std::is_same_v<T, Magazine> || std::is_same_v<T, Stack>, "an item's state is its Magazine or its Stack");
-        if constexpr (std::is_same_v<T, Magazine>) {
-            return magazines.Get<Magazine>(id);
-        } else {
-            return stacks.Get<Stack>(id);
-        }
-    }
-};
-
 // Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot revision 3,
 // sections 8.4 and 8.5): the sync point after a departure. A player that has set off (DepartureRecord) goes once it is
 // ready to go -- its Client holds kHoldReadyToGo: what comes next has loaded and its cutscene is over; the Match never
@@ -1647,10 +1634,11 @@ K::SystemResult LeaveAsDead(K::ResMut<SeatedPlayers> seated, K::Query<K::Read<Ow
 // user comes back with: what it took out is not lost to when the line dropped. A player whose round failed
 // leaves as dead (LeaveAsDead, later in this frame): what it holds stays as the death rules say. A user without a player
 // here: nothing.
-K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<Owner>> players, HeldQuery held, ItemQuery items,
+K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<Owner>, K::Read<PlayerCombat>, K::Read<RoundTally>> players,
+                             HeldQuery held, ItemQuery items,
                              K::Query<K::Read<Magazine>> magazines, K::Query<K::Read<Stack>> stacks, K::Res<GameRules> rules,
-                             K::Query<K::Read<RoundOver>> over, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
-                             K::MessageWriter<CarriedOut> settlements, K::Despawn despawn,
+                             K::Query<K::Read<RoundOver>> over, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
+                             K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::MessageWriter<CarriedOut> settlements, K::Despawn despawn,
                              K::CommandsFor<K::Inserts<>, K::Removes<N::PeerControls>> controls) {
     const ItemStates states{magazines, stacks};
     for (const EndRound* end : ends.Read()) {
@@ -1673,7 +1661,10 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
         }
         const auto [peer, player] = *found;
         CarriedOut out{peer, 0, {}, {}, end->result};
-        if (!failed) out.items = CarriedOf(*rules, held, items, states, player);
+        std::vector<CarriedItem> carried = CarriedOf(*rules, held, items, states, player);
+        if (!failed) out.items = carried;
+        out.report = ReportRound(end->result, over.Get<RoundOver>(player), *players.Get<PlayerCombat>(player), *players.Get<RoundTally>(player),
+                                 std::move(carried), *info, tick->value, static_cast<std::uint64_t>(fixed->accumulator.Step()));
         const auto entry = state.entries.find(end->userId);
         if (entry != state.entries.end()) {
             out.request = entry->second.request;
@@ -2546,6 +2537,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     if (networked) r.Resource<ThisLeg>({.name = "ThisLeg"});
     // How a round ends, after all of the above: every authority number before it stays.
     RegisterRoundEnd(setup);
+    RegisterRoundReport(setup);
     if (end == WorldEnd::Match) r.AddSystem<&TellWorldLeg>(FrameSystem("TellWorldLeg", update, N::OnServer()));
     if (end == WorldEnd::Client) {
         r.Resource<KnownLegs>({.name = "KnownLegs"});

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the editor (tools/editor). The foundation's reading of a game's description, the checks of values and a new thing's values, the text in two languages, opening a project; tools-level-objects-declaration section 9. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/editor/mutations.json.",
+ "description": "Mutants of the editor (tools/editor). The foundation's reading of a game's description, the checks of values and a new thing's values, the text in two languages, opening a project, asking the game's program, saving and undo, and the objects of a map; tools-level-objects-declaration section 9. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/editor/mutations.json.",
  "mutants": [
   {
    "id": "editor-format-version",
@@ -437,6 +437,1400 @@
    "target": "gyo_editor_tests",
    "cases": "what cannot be read is said*",
    "expect": "none\\.error\\(\\)\\.code == ErrorCode::NotAProject"
+  },
+  {
+   "id": "editor-save-own-error",
+   "what": "the editor's own errors do not hold a save back",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (HasErrorIn(own, path)) return",
+   "replace": "if (HasErrorIn(own, path) && !answer) return",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?own-error"
+  },
+  {
+   "id": "editor-save-game-error",
+   "what": "the game's errors do not hold a save back",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (HasErrorIn(answer->problems, path)) return",
+   "replace": "if (HasErrorIn(answer->problems, path) && path.empty()) return",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?game-error"
+  },
+  {
+   "id": "editor-save-unanswered",
+   "what": "without the game's answer the file is written",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "return Phrase{answer.error().code == ErrorCode::NotBuilt ? \"save.draft_not_built\" : \"save.draft_no_answer\", {}};",
+   "replace": "return std::nullopt;",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?not-built"
+  },
+  {
+   "id": "editor-save-not-reached",
+   "what": "a file the game did not reach is written",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (answer->Checked(path)) return std::nullopt;",
+   "replace": "if (!path.empty()) return std::nullopt;",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "outcome\\.state == SaveState::Draft[\\s\\S]*?not-reached"
+  },
+  {
+   "id": "editor-save-warning",
+   "what": "a warning holds a save back",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/Problems.cpp",
+   "find": "return problem.severity == Severity::Error && problem.path == path;",
+   "replace": "return problem.path == path;",
+   "target": "gyo_editor_tests",
+   "cases": "what the game checked and found right*",
+   "expect": "outcome\\.state == SaveState::Saved"
+  },
+  {
+   "id": "editor-save-outside",
+   "what": "a file changed outside is written over",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (*there != base && *there != VersionOf(text)) {",
+   "replace": "if (*there != base && !*there) {",
+   "target": "gyo_editor_tests",
+   "cases": "a file changed outside is not written over*",
+   "expect": "outcome\\.state == SaveState::ChangedOutside"
+  },
+  {
+   "id": "editor-save-draft-first",
+   "what": "the draft is not written when the save begins",
+   "guards": [
+    "tools-level-objects-declaration K-11",
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "workspace.Keep(KeptKind::Draft, request.contentPath",
+   "replace": "workspace.Keep(KeptKind::SetAside, request.contentPath",
+   "target": "gyo_editor_tests",
+   "cases": "a save is a draft before*",
+   "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-save-draft-dropped",
+   "what": "the draft stays after the file is saved",
+   "guards": [
+    "tools-level-objects-declaration 第 8.2 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "workspace_.Drop(KeptKind::Draft, request_.contentPath)",
+   "replace": "workspace_.Drop(KeptKind::SetAside, request_.contentPath)",
+   "target": "gyo_editor_tests",
+   "cases": "what the game checked and found right*",
+   "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-kept-base",
+   "what": "a kept document's base is taken from its own text",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "FileVersion{*base->AsUint64()}",
+   "replace": "VersionOf(*kept)",
+   "target": "gyo_editor_tests",
+   "cases": "with an error\\, or without the game*",
+   "expect": "draft->base == VersionOf\\(kOld\\)"
+  },
+  {
+   "id": "editor-workspace-apart",
+   "what": "two checkouts of a game share their drafts",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "Hex(Base::Fnv1a64(OneSpelling(projectFolder)))",
+   "replace": "Hex(Base::Fnv1a64(product))",
+   "target": "gyo_editor_tests",
+   "cases": "two checkouts*",
+   "expect": "one\\.Folder\\(\\) != other\\.Folder\\(\\)"
+  },
+  {
+   "id": "editor-history-saved",
+   "what": "the end of a save marks the step that is there then, not the one it took",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "{ saved_ = number; }",
+   "replace": "{ saved_ = number == 0 ? number : Last().number; }",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends after other steps*",
+   "expect": "history\\.Unsaved\\(\\)"
+  },
+  {
+   "id": "editor-history-redo",
+   "what": "a new step keeps the redo steps",
+   "guards": [
+    "tools-level-objects-declaration K-15"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "steps_.erase(steps_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, steps_.end());\n        steps_.push_back({next_++, std::move(state)});",
+   "replace": "steps_.insert(steps_.begin() + static_cast<std::ptrdiff_t>(current_) + 1, {next_++, std::move(state)});",
+   "target": "gyo_editor_tests",
+   "cases": "a drag is one step*",
+   "expect": "history\\.Redo\\(\\)"
+  },
+  {
+   "id": "editor-history-same",
+   "what": "the same state again is a step",
+   "guards": [
+    "tools-level-objects-declaration K-15"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "if (state == Last().state) return;",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "any run of steps*",
+   "expect": "history\\.Current\\(\\) == made\\[at\\]"
+  },
+  {
+   "id": "editor-build-newest",
+   "what": "the oldest build is asked",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "status->modifiedSinceUnixEpoch <= newestTime",
+   "replace": "status->modifiedSinceUnixEpoch >= newestTime",
+   "target": "gyo_editor_tests",
+   "cases": "the build asked*",
+   "expect": "build\\.directory == "
+  },
+  {
+   "id": "editor-check-exit",
+   "what": "a program that failed is believed",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (ended->code != 0) {",
+   "replace": "if (!ended->code) {",
+   "target": "gyo_editor_tests",
+   "cases": "a program that gives no answer*",
+   "expect": "failed\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-check-schema",
+   "what": "the question has another format's name",
+   "guards": [
+    "tools-level-objects-declaration 第 6 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "writer.String(\"gyo.check_request\");",
+   "replace": "writer.String(\"gyo.check_answer\");",
+   "target": "gyo_editor_tests",
+   "cases": "the game is asked in the contract*",
+   "expect": "check_request\\.json"
+  },
+  {
+   "id": "editor-check-limit",
+   "what": "the limit on a check is not kept",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
+   "find": "until_(now + limit)",
+   "replace": "until_(now + limit * 2)",
+   "target": "gyo_editor_tests",
+   "cases": "a check in the background*",
+   "expect": "timedOut\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-check-late",
+   "what": "after its limit a check is answered again",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/Background.hpp",
+   "find": "told_ = answer.has_value();",
+   "replace": "told_ = answer.has_value() && answer->has_value();",
+   "target": "gyo_editor_tests",
+   "cases": "a check in the background*",
+   "expect": "late\\.Poll"
+  },
+  {
+   "id": "editor-save-already",
+   "what": "a file that already has the text is taken for one changed outside",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "*there != base && *there != VersionOf(text)",
+   "replace": "*there != base",
+   "target": "gyo_editor_tests",
+   "cases": "a draft left behind*",
+   "expect": "SaveState::Saved"
+  },
+  {
+   "id": "editor-save-replaces",
+   "what": "a file is written into instead of replaced",
+   "guards": [
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/Files.cpp",
+   "find": "    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "replace": "    if (auto there = Io::Helpers::OpenWriteTruncate(files, uri.value())) {\n        if (Io::Helpers::WriteAllToStream(**there, Base::ConstSpan<std::byte>(bytes, text.size()))) return {};\n    }\n    auto written = Io::Helpers::WriteFileAtomically(files, uri.value(), Base::ConstSpan<std::byte>(bytes, text.size()),\n                                                    {.createParentDirectories = true});",
+   "target": "gyo_editor_tests",
+   "cases": "what the game checked and found right*",
+   "expect": "before\\.json"
+  },
+  {
+   "id": "editor-kept-no-file",
+   "what": "a draft of a file that was not there reads as one of an empty file",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "none ? FileVersion{}",
+   "replace": "none ? VersionOf({})",
+   "target": "gyo_editor_tests",
+   "cases": "a file that was not there is made*",
+   "expect": "Draft\\(\\)->base\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-workspace-spelling",
+   "what": "another way to write the project's folder leads to other drafts",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "return stored ? *stored : folder;",
+   "replace": "return stored ? folder : *stored;",
+   "target": "gyo_editor_tests",
+   "cases": "two checkouts*",
+   "expect": "fixture\\.workspace\\.Folder\\(\\)"
+  },
+  {
+   "id": "editor-history-drag",
+   "what": "every change of a drag is a step",
+   "guards": [
+    "tools-level-objects-declaration K-15"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "            transaction_ = std::move(state);\n            return;",
+   "replace": "            transaction_ = state;",
+   "target": "gyo_editor_tests",
+   "cases": "a drag is one step*",
+   "expect": "history\\."
+  },
+  {
+   "id": "editor-build-outer",
+   "what": "a checkout inside another is answered by the other's program",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (Os::Files::Stat(folder + \"/.git\")) return std::nullopt;",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "the build asked*",
+   "expect": "FindBuild\\(Utf8\\(inner\\)"
+  },
+  {
+   "id": "editor-check-problem-path",
+   "what": "a problem that does not name its file, or names it another way, is read",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "path ? Asset::IsRelativeContentPath(*path) : !problem.object;",
+   "replace": "!path || !path->empty();",
+   "target": "gyo_editor_tests",
+   "cases": "an answer whose problem names*",
+   "expect": "scenes/\\.\\./scenes"
+  },
+  {
+   "id": "editor-check-silent",
+   "what": "a program that ends well without an answer is not a failure",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "if (!*text) return Base::Err(Error::Make(ErrorCode::ProgramFailed, \"the game's program left no answer\", printed));",
+   "replace": "if (!*text) return std::string(R\"({\"schema\": \"gyo.check_answer\", \"version\": 1, \"checked\": [], \"problems\": []})\");",
+   "target": "gyo_editor_tests",
+   "cases": "a program that gives no answer*",
+   "expect": "silent\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-save-later-draft",
+   "what": "a save takes a later one's draft away",
+   "guards": [
+    "tools-level-objects-declaration 第 8.2 節"
+   ],
+   "file": "tools/editor/foundation/src/Saving.cpp",
+   "find": "if (draft && *draft && (*draft)->text == text) static_cast",
+   "replace": "static_cast",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends well leaves*",
+   "expect": "fixture\\.Draft\\(\\)\\.has_value\\(\\)"
+  },
+  {
+   "id": "editor-save-asked-text",
+   "what": "the game is asked about another text than the one written",
+   "guards": [
+    "tools-level-objects-declaration K-11",
+    "tools-level-objects-declaration K-12"
+   ],
+   "file": "tools/editor/foundation/src/GameProgram.cpp",
+   "find": "WriteTextReplacing(text, candidate.text)",
+   "replace": "WriteTextReplacing(text, candidate.path)",
+   "target": "gyo_editor_tests",
+   "cases": "the game is asked in the contract*",
+   "expect": "asked_about\\.json"
+  },
+  {
+   "id": "editor-history-number",
+   "what": "a step gets the number of the one it replaced",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/History.hpp",
+   "find": "steps_.end());\n        steps_.push_back({next_++, std::move(state)});",
+   "replace": "steps_.end());\n        steps_.push_back({current_ + 2, std::move(state)});",
+   "target": "gyo_editor_tests",
+   "cases": "a save that ends after other steps*",
+   "expect": "history\\.Unsaved\\(\\)"
+  },
+  {
+   "id": "editor-level-member-order",
+   "what": "a changed member goes to the end of its object",
+   "guards": [
+    "tools-level-objects-declaration K-9",
+    "tools-level-objects-declaration K-10"
+   ],
+   "file": "tools/editor/foundation/src/JsonRead.cpp",
+   "find": "                found = true;\n                change(member.value);",
+   "replace": "                static_cast<void>(change);",
+   "target": "gyo_editor_tests",
+   "cases": "saved without a change*",
+   "expect": "LinesNotIn\\(moved"
+  },
+  {
+   "id": "editor-level-last-ids-place",
+   "what": "last_ids is written after the objects",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (!last.empty() && !root.Find(kLastIds)) writeLast();\n            writer.Key(member.key);",
+   "replace": "writer.Key(member.key);",
+   "target": "gyo_editor_tests",
+   "cases": "a file laid out*",
+   "expect": "last_ids"
+  },
+  {
+   "id": "editor-level-same-text",
+   "what": "a file nobody changed is laid out again",
+   "guards": [
+    "tools-level-objects-declaration K-10"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (scene == objects_) return text_;",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a file laid out*",
+   "expect": "FileText\\(root\\) == other"
+  },
+  {
+   "id": "editor-level-lines",
+   "what": "an object takes several lines",
+   "guards": [
+    "tools-level-objects-declaration K-10"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": ".lines = 2}",
+   "replace": ".lines = 3}",
+   "target": "gyo_editor_tests",
+   "cases": "saved without a change*",
+   "expect": "LinesNotIn\\(moved"
+  },
+  {
+   "id": "editor-level-outer-members",
+   "what": "members of the file the editor does not know are dropped",
+   "guards": [
+    "tools-level-objects-declaration K-9"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "        } else {\n            writer.Key(member.key);\n            Json::WriteValue(writer, member.value);\n        }\n    }\n",
+   "replace": "        } else if (member.key == \"version\" || member.key == \"id\") {\n            writer.Key(member.key);\n            Json::WriteValue(writer, member.value);\n        }\n    }\n",
+   "target": "gyo_editor_tests",
+   "cases": "saved without a change*",
+   "expect": "LinesNotIn\\(kScene"
+  },
+  {
+   "id": "editor-level-id-twice",
+   "what": "two objects of one id are read",
+   "guards": [
+    "tools-level-objects-declaration 第 8.5 節"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (!ids.insert((*object)->Id()).second)",
+   "replace": "if (ids.insert((*object)->Id()); false)",
+   "target": "gyo_editor_tests",
+   "cases": "a scene the game would not*",
+   "expect": "SceneFile::Read"
+  },
+  {
+   "id": "editor-level-id-range",
+   "what": "an id out of range is read",
+   "guards": [
+    "tools-level-objects-declaration 第 8.5 節"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (*id < 1 || *id > kMaxObjectId)",
+   "replace": "if (*id < 1)",
+   "target": "gyo_editor_tests",
+   "cases": "a scene the game would not*",
+   "expect": "100000"
+  },
+  {
+   "id": "editor-level-id-other-kind",
+   "what": "the id of another kind that is gone is given again",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "|| std::ranges::any_of(used, [&](const auto& mark) { return mark.second == id; })",
+   "replace": "|| false",
+   "target": "gyo_editor_tests",
+   "cases": "an id once in*",
+   "expect": "== 805"
+  },
+  {
+   "id": "editor-level-id-remembered",
+   "what": "last_ids of the file is not read",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "Raise(file.used_, std::string(member.key), *id);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "there is an end to the ids",
+   "expect": "99999"
+  },
+  {
+   "id": "editor-level-id-written",
+   "what": "the largest id removed is not written down",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (id > MarkOf(there, kind)) last[kind] = id;",
+   "replace": "static_cast<void>(id);",
+   "target": "gyo_editor_tests",
+   "cases": "an id once in*",
+   "expect": "last_ids|chests"
+  },
+  {
+   "id": "editor-level-id-always",
+   "what": "every kind is written into last_ids",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "if (id > MarkOf(there, kind)) last[kind] = id;",
+   "replace": "if (id >= MarkOf(there, kind)) last[kind] = id;",
+   "target": "gyo_editor_tests",
+   "cases": "an id once in*",
+   "expect": "last_ids"
+  },
+  {
+   "id": "editor-level-id-saved",
+   "what": "an id saved and then undone is given again",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "for (const auto& [kind, id] : MarksOf(scene)) Raise(used_, kind, id);\n    objects_",
+   "replace": "objects_",
+   "target": "gyo_editor_tests",
+   "cases": "an id once in*",
+   "expect": "== 806"
+  },
+  {
+   "id": "editor-level-id-end",
+   "what": "an id past the last one is given",
+   "guards": [
+    "tools-level-objects-declaration 第 8.5 節"
+   ],
+   "file": "tools/editor/level/src/Scene.cpp",
+   "find": "return id <= kMaxObjectId ? std::optional(id) : std::nullopt;",
+   "replace": "return std::optional(id);",
+   "target": "gyo_editor_tests",
+   "cases": "there is an end to the ids",
+   "expect": "none\\."
+  },
+  {
+   "id": "editor-level-draft-ids",
+   "what": "the ids of a draft count as used",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "kept->UseMarksOf(*file);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a draft is taken up*",
+   "expect": "last_ids|== 805"
+  },
+  {
+   "id": "editor-level-draft-base",
+   "what": "a draft taken up again is made from the game's file as it is now",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "base = (*draft)->base;",
+   "replace": "base = VersionOf(*text);",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken up again*",
+   "expect": "ChangedOutside"
+  },
+  {
+   "id": "editor-level-own-errors",
+   "what": "a save does not say what the editor found itself",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "Check(step.state), std::move(ask), now)",
+   "replace": "{}, std::move(ask), now)",
+   "target": "gyo_editor_tests",
+   "cases": "a draft is taken up*",
+   "expect": "SaveState::Draft"
+  },
+  {
+   "id": "editor-level-save-drag",
+   "what": "a save takes what is being dragged",
+   "guards": [
+    "tools-level-objects-declaration K-15"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "file_.Write(step.state);",
+   "replace": "file_.Write(Objects());",
+   "target": "gyo_editor_tests",
+   "cases": "any run of changes goes*",
+   "expect": "FileText\\(root\\) == end"
+  },
+  {
+   "id": "editor-level-unmoved",
+   "what": "a place that did not change is written again",
+   "guards": [
+    "tools-level-objects-declaration K-10"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (!now || now->at != at) {",
+   "replace": "{",
+   "target": "gyo_editor_tests",
+   "cases": "any run of changes*",
+   "expect": "2\\.0,1,3\\.0"
+  },
+  {
+   "id": "editor-level-angle",
+   "what": "angles are written to four places",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "Rounded(*place.yaw, kAnglePlaces)",
+   "replace": "Rounded(*place.yaw, kPlaces)",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "1\\.5707963"
+  },
+  {
+   "id": "editor-level-fits",
+   "what": "a thing is placed where it is in a wall",
+   "guards": [
+    "tools-level-objects-declaration K-16"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (box && !solid_.Fits(*box)) {\n        return",
+   "replace": "if (box && !solid_.Fits(*box) && object.Id() == 0) {\n        return",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "refused"
+  },
+  {
+   "id": "editor-level-wall-warning",
+   "what": "a thing in a wall holds the save back",
+   "guards": [
+    "tools-level-objects-declaration 第 8.2 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": ".severity = Severity::Warning",
+   "replace": ".severity = Severity::Error",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "Severity::Warning"
+  },
+  {
+   "id": "editor-level-touch",
+   "what": "touching a wall is being in it",
+   "guards": [
+    "tools-level-objects-declaration K-16"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "< -kTouch; });",
+   "replace": "<= kTouch; });",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "level\\.Add"
+  },
+  {
+   "id": "editor-level-own-axes",
+   "what": "a turned box is judged by the axes of the map only",
+   "guards": [
+    "tools-level-objects-declaration K-16"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "const std::array axes{Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}, right, forward};",
+   "replace": "const std::array axes{Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}};",
+   "target": "gyo_editor_tests",
+   "cases": "a box is turned*",
+   "expect": "corner\\.Fits"
+  },
+  {
+   "id": "editor-level-floor",
+   "what": "a thing goes into the floor of a map without ground",
+   "guards": [
+    "tools-level-objects-declaration K-16"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "if (floor_ && box.center.y - box.half.y < *floor_ - kTouch) return false;",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a box is turned*",
+   "expect": "Solid\\(\\{\\}, 0\\.0F\\)"
+  },
+  {
+   "id": "editor-level-pivot",
+   "what": "a box turns the other way about its pivot",
+   "guards": [
+    "tools-level-objects-declaration 第 3.3 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "at[2] - x * sine + z * cosine",
+   "replace": "at[2] + x * sine + z * cosine",
+   "target": "gyo_editor_tests",
+   "cases": "a box is turned*",
+   "expect": "center\\.z"
+  },
+  {
+   "id": "editor-level-through-walls",
+   "what": "the ground behind a wall is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": " || (first && *t >= first->t)) continue;",
+   "replace": " || (first && *t >= first->t) || ray.origin.y < box.maximum.y) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "the ground under*",
+   "expect": "GroundAt"
+  },
+  {
+   "id": "editor-level-wall-reach",
+   "what": "a wall farther off turns a thing",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "double nearest = behind + kWallReach;",
+   "replace": "double nearest = behind + kWallReach * 2;",
+   "target": "gyo_editor_tests",
+   "cases": "along the ground*",
+   "expect": "5\\.3"
+  },
+  {
+   "id": "editor-level-wall-height",
+   "what": "a wall below the thing turns it",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "if (box.minimum.y >= middle || box.maximum.y <= middle) continue;",
+   "replace": "if (box.minimum.y >= middle) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "along the ground*",
+   "expect": "5\\.5, 4"
+  },
+  {
+   "id": "editor-level-wall-kinds",
+   "what": "every kind stands against walls",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "if (!kind.againstWall || !size)",
+   "replace": "if (!size)",
+   "target": "gyo_editor_tests",
+   "cases": "along the ground*",
+   "expect": "extracts"
+  },
+  {
+   "id": "editor-level-wall-face",
+   "what": "a thing faces the wall",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "Side{0, 1, -kQuarter}",
+   "replace": "Side{0, 1, kQuarter}",
+   "target": "gyo_editor_tests",
+   "cases": "along the ground*",
+   "expect": "before\\.yaw"
+  },
+  {
+   "id": "editor-level-take-out",
+   "what": "null is written as a value",
+   "guards": [
+    "tools-level-objects-declaration 第 7.2 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "isNull ? std::nullopt : std::optional(value)",
+   "replace": "std::optional(value)",
+   "target": "gyo_editor_tests",
+   "cases": "a value is set\\, put into*",
+   "expect": "respawn|Check\\(\\)"
+  },
+  {
+   "id": "editor-level-unknown-field",
+   "what": "a field the description does not have is set",
+   "guards": [
+    "tools-level-objects-declaration 第 8.1 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "    if (known == nullptr) return Base::Err(UnknownOne(\"the kind has no such field\", std::string(field)));\n    if (known->type",
+   "replace": "    if (known != nullptr && known->type",
+   "target": "gyo_editor_tests",
+   "cases": "a value is set\\, put into*",
+   "expect": "respawn\\.later"
+  },
+  {
+   "id": "editor-level-command-saves",
+   "what": "a change on the command line is not saved",
+   "guards": [
+    "tools-level-objects-declaration 第 7.2 節"
+   ],
+   "file": "tools/editor/level/src/Operations.cpp",
+   "find": "if (info->effect == Effect::ChangesState) {",
+   "replace": "if (info->effect == Effect::WritesOutside) {",
+   "target": "gyo_editor_tests",
+   "cases": "the command line does*",
+   "expect": "said =="
+  },
+  {
+   "id": "editor-level-command-check",
+   "what": "a check that did not get to the map is a success",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/level/src/Operations.cpp",
+   "find": "return answer.Checked(path) && !HasErrorIn(own, path)",
+   "replace": "return !HasErrorIn(own, path)",
+   "target": "gyo_editor_tests",
+   "cases": "the command line does*",
+   "expect": "project\\.check"
+  },
+  {
+   "id": "editor-level-draft-left",
+   "what": "a draft undone to what the game's file says stays behind",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (there && *there == base_ && VersionOf(*text) == base_) {",
+   "replace": "if (saving_) {",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "SaveState::Saved"
+  },
+  {
+   "id": "editor-level-draft-forgotten",
+   "what": "with another draft on the disk the last step of the file counts as saved",
+   "guards": [
+    "tools-level-objects-declaration 第 8.6 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (draft_) return history_.IsAt",
+   "replace": "if (draft_ && saving_) return history_.IsAt",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::Nowhere"
+  },
+  {
+   "id": "editor-level-draft-stale",
+   "what": "a draft already in the game's file is taken up",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "version == base || version == (*draft)->base",
+   "replace": "version == (*draft)->base",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-level-id-on-its-way",
+   "what": "an id a save is writing is given to another thing",
+   "guards": [
+    "tools-level-objects-declaration K-14"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (saving_) std::ranges::copy",
+   "replace": "if (saving_ && saving_->text.empty()) std::ranges::copy",
+   "target": "gyo_editor_tests",
+   "cases": "an id on its way*",
+   "expect": "806"
+  },
+  {
+   "id": "editor-level-reach",
+   "what": "a place no file can have ends the program",
+   "guards": [
+    "tools-level-objects-declaration 第 8.1 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (!std::ranges::all_of(at, IsInReach) || ",
+   "replace": "if (at.empty() || ",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "Finish|refused"
+  },
+  {
+   "id": "editor-level-places",
+   "what": "a place is written with every digit",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "constexpr double kPlaces = 1e4;",
+   "replace": "constexpr double kPlaces = 1e7;",
+   "target": "gyo_editor_tests",
+   "cases": "any run of changes*",
+   "expect": "1\\.5707963"
+  },
+  {
+   "id": "editor-level-raw",
+   "what": "a field the editor only shows is replaced",
+   "guards": [
+    "tools-level-objects-declaration 第 8.1 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (known->type == FieldType::Raw) return",
+   "replace": "if (known->name.empty()) return",
+   "target": "gyo_editor_tests",
+   "cases": "a value is set\\, put into*",
+   "expect": "content"
+  },
+  {
+   "id": "editor-level-take-out-nothing",
+   "what": "taking out what is not there makes an empty group",
+   "guards": [
+    "tools-level-objects-declaration 第 8.1 節"
+   ],
+   "file": "tools/editor/foundation/src/JsonRead.cpp",
+   "find": "if (!found && value) change(std::nullopt);",
+   "replace": "if (!found && value) change(std::nullopt);\n    else if (!found) { writer.Key(first); writer.BeginObject(); writer.EndObject(); }",
+   "target": "gyo_editor_tests",
+   "cases": "a value is set\\, put into*",
+   "expect": "respawn"
+  },
+  {
+   "id": "editor-level-in-air",
+   "what": "a thing over nothing is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "else if (!solid_.Holds(*box)) warn",
+   "replace": "else if (!solid_.Fits(*box)) warn",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "level\\.in_air"
+  },
+  {
+   "id": "editor-level-off-map",
+   "what": "a thing off the map is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "else if (isOff) warn",
+   "replace": "else if (isOff && saving_) warn",
+   "target": "gyo_editor_tests",
+   "cases": "half in a wall*",
+   "expect": "level\\.off_map"
+  },
+  {
+   "id": "editor-level-floor-read",
+   "what": "a map's own floor is not read",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt",
+   "replace": "std::nullopt",
+   "target": "gyo_editor_tests",
+   "cases": "the ground under the mouse*",
+   "expect": "own\\.has_value|own->y"
+  },
+  {
+   "id": "editor-level-wall-other-axis",
+   "what": "against a wall along x a thing faces the wall",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "Side{2, 1, std::numbers::pi}, Side{2, -1, 0}",
+   "replace": "Side{2, 1, 0}, Side{2, -1, std::numbers::pi}",
+   "target": "gyo_editor_tests",
+   "cases": "along the ground things*",
+   "expect": "south\\.yaw"
+  },
+  {
+   "id": "editor-level-command-game-errors",
+   "what": "what the game found wrong does not count",
+   "guards": [
+    "tools-level-objects-declaration K-11"
+   ],
+   "file": "tools/editor/level/src/Operations.cpp",
+   "find": " && !HasErrorIn(answer.problems, path) ? 0 : 5",
+   "replace": " ? 0 : 5",
+   "target": "gyo_editor_tests",
+   "cases": "the command line does*",
+   "expect": "project\\.check"
+  },
+  {
+   "id": "editor-level-draft-same",
+   "what": "a draft without a change of its own is taken up",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "version == base || version == (*draft)->base",
+   "replace": "version == base",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-level-draft-stays",
+   "what": "a draft that is passed over stays, to come back when the file changes",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "static_cast<void>(workspace.Drop(KeptKind::Draft, *entry->scene));",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "KeptIn::File"
+  },
+  {
+   "id": "editor-level-draft-of-another",
+   "what": "a save without a change drops a draft made elsewhere",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (draft_ && draft && *draft && VersionOf((*draft)->text) == draft_->version) {",
+   "replace": "if (draft && *draft) {",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken back*",
+   "expect": "workspace\\.Read"
+  },
+  {
+   "id": "editor-level-saved-outside",
+   "what": "taken back to what the file said, it is saved though the file has changed",
+   "guards": [
+    "tools-level-objects-declaration K-13"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (there && *there == base_ && VersionOf",
+   "replace": "if (there && VersionOf",
+   "target": "gyo_editor_tests",
+   "cases": "a draft taken up again*",
+   "expect": "ChangedOutside"
+  },
+  {
+   "id": "editor-view-fly-level",
+   "what": "flying forward keeps its height, not the way it looks",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "view.eye = view.eye + Math::Rotate(RotationOf(view), by);",
+   "replace": "view.eye = view.eye + Math::Rotate(RotationOf({view.eye, view.yaw, 0}), by);",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "lower\\.eye"
+  },
+  {
+   "id": "editor-view-pitch",
+   "what": "the head turns past straight down",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::clamp(view.pitch + pitch, -kMaxPitch, kMaxPitch)",
+   "replace": "view.pitch + pitch",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "kMaxPitch"
+  },
+  {
+   "id": "editor-view-orbit",
+   "what": "turning about a thing loses it from where it was on the screen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "view.eye = around + Math::Rotate(RotationOf(view), seen);",
+   "replace": "view.eye = around + seen;",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "before"
+  },
+  {
+   "id": "editor-view-aim",
+   "what": "a large thing is not seen whole",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::max(radius / std::sin(narrowest), kNearestAim)",
+   "replace": "kNearestAim",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "verticalFov"
+  },
+  {
+   "id": "editor-cut-wall-whole",
+   "what": "a wall through the cut is drawn whole",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (!isTop && quad.face != VoxelMap::VoxelFace::NegativeY) quad.height = std::min(quad.height, cut - quad.y);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "height == 32"
+  },
+  {
+   "id": "editor-cut-roof",
+   "what": "what is above the cut is drawn",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (isTop ? quad.y > cut : quad.y >= cut) continue;",
+   "replace": "if (!isTop && quad.y >= cut) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At|open\\.size"
+  },
+  {
+   "id": "editor-cut-origin",
+   "what": "the cut is measured from the map's first cell",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "static_cast<double>(VoxelMap::kUnitsPerCell) * index.origin.y",
+   "replace": "0.0",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At|open\\.size|height == 32"
+  },
+  {
+   "id": "editor-cut-every-chunk",
+   "what": "a chunk the cut does not go through is done again",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "std::clamp(units, lowest - 1.0, static_cast<double>(highest))",
+   "replace": "std::clamp(units, -1.0, 256.0)",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "cut\\("
+  },
+  {
+   "id": "editor-cut-ground",
+   "what": "the top of a wall that was cut is ground",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "std::abs(Math::PointAt(ray, *t).y - box.maximum.y) <= kTouch}",
+   "replace": "std::abs(Math::PointAt(ray, *t).y - shown.maximum.y) <= kTouch}",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "down\\(4\\.5F, 3\\)"
+  },
+  {
+   "id": "editor-cut-in-the-way",
+   "what": "a wall above the cut is in the way",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "shown.maximum.y = std::min(box.maximum.y, cut);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "WallAt|down"
+  },
+  {
+   "id": "editor-pick-order",
+   "what": "of two things the one behind is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "std::ranges::sort(met);",
+   "replace": "std::ranges::sort(met, std::greater{});",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "2, 1"
+  },
+  {
+   "id": "editor-pick-wall",
+   "what": "a thing behind a wall is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "(!wall || *t <= *wall)",
+   "replace": "(!wall || *t > 0)",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids\\{1\\}"
+  },
+  {
+   "id": "editor-pick-turned",
+   "what": "a turned thing is met where it would be unturned",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "Math::Dot(v, right), v.y, Math::Dot(v, forward)",
+   "replace": "v.x, v.y, v.z",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids"
+  },
+  {
+   "id": "editor-pick-hidden",
+   "what": "a thing above the cut is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "if (!box || !Shown(*box, cut)) continue;",
+   "replace": "if (!box) continue;",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "empty\\(\\)"
+  },
+  {
+   "id": "editor-pick-inside",
+   "what": "a zone around the eye is always taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "if (t && *t > 0 &&",
+   "replace": "if (t &&",
+   "target": "gyo_editor_tests",
+   "cases": "under the mouse*",
+   "expect": "Ids\\{1\\}"
+  },
+  {
+   "id": "editor-settings-twice",
+   "what": "a game opened again is listed twice",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "std::erase(recent, folder);",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "count"
+  },
+  {
+   "id": "editor-settings-language",
+   "what": "the language is not remembered",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (*language == \"en\")",
+   "replace": "if (language->empty())",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "English"
+  },
+  {
+   "id": "editor-view-broken",
+   "what": "a view.json that is not one is taken for a view",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (!document) return std::nullopt;",
+   "replace": "if (!document) return LastView{};",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "ReadLastView"
+  },
+  {
+   "id": "editor-view-aim-narrow",
+   "what": "in a narrow view the sides of a thing are not seen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::min(upright, std::atan(std::tan(upright) * aspect))",
+   "replace": "upright",
+   "target": "gyo_editor_tests",
+   "cases": "the camera flies*",
+   "expect": "std::atan"
+  },
+  {
+   "id": "editor-cut-underside-shortened",
+   "what": "the underside of a roof is shortened like a wall",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "if (!isTop && quad.face != VoxelMap::VoxelFace::NegativeY) quad.height",
+   "replace": "if (!isTop) quad.height",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "under\\[2\\]"
+  },
+  {
+   "id": "editor-cut-underside-at",
+   "what": "a roof closes the room at the height of its underside",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "isTop ? quad.y > cut : quad.y >= cut",
+   "replace": "quad.y > cut",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "house\\.At\\(10\\.5F\\)"
+  },
+  {
+   "id": "editor-cut-ceiling-alone",
+   "what": "a chunk with nothing but an underside is never shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/MapShape.cpp",
+   "find": "(quad.face == VoxelMap::VoxelFace::NegativeY ? 1 : quad.height)",
+   "replace": "(quad.face == VoxelMap::VoxelFace::NegativeY ? 0 : quad.height)",
+   "target": "gyo_editor_tests",
+   "cases": "a map cut at a height*",
+   "expect": "ceiling"
+  },
+  {
+   "id": "editor-pick-on-the-floor",
+   "what": "what stands on the floor at the cut is not shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Picking.cpp",
+   "find": "<= cut + kOnFloor",
+   "replace": "< cut",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "Shown"
+  },
+  {
+   "id": "editor-see-out-of-a-wall",
+   "what": "from inside a wall nothing is met but it",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "*t <= 0 || ",
+   "replace": "",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "4\\.5F, 2, 5"
+  },
+  {
+   "id": "editor-floor-hides",
+   "what": "what is under a map's own floor is met",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/src/Placing.cpp",
+   "find": "if (floor_ && *floor_ <= cut && ray.direction.y < 0",
+   "replace": "if (floor_ && *floor_ > cut && ray.direction.y < 0",
+   "target": "gyo_editor_tests",
+   "cases": "above the cut no wall*",
+   "expect": "bare\\.SolidAt"
+  },
+  {
+   "id": "editor-settings-spelling",
+   "what": "a folder spelled in another way is listed twice",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "std::string folder = OneSpelling(projectFolder);",
+   "replace": "std::string folder = projectFolder;",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "one\\.recent\\.size"
+  },
+  {
+   "id": "editor-view-build",
+   "what": "the build chosen is not remembered",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/foundation/src/Settings.cpp",
+   "find": "if (view.build) {",
+   "replace": "if (view.build && view.map.empty()) {",
+   "target": "gyo_editor_tests",
+   "cases": "the language*",
+   "expect": "/builds/one"
   }
  ]
 }

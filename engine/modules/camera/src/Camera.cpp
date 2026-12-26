@@ -71,6 +71,29 @@ Math::Matrix4 ProjectionMatrix(const Projection& projection, const float logical
                                   orthographic.nearClip, orthographic.farClip);
 }
 
+// ordinary (MakePerspective's, of this farClip) with plane in place of its near plane (Lengyel, "Oblique View Frustum
+// Depth Projection and Clipping", as Bevy's adjust_perspective_matrix_for_clip_plane, projection.rs:437-500, derived
+// again for GYO's clip space: depth 0 near to 1 far, a finite far plane, +Z forward). Clip z is 0 on the near plane, so
+// its row becomes a multiple of the plane: scale * (normal, -distance). The far plane is where clip z is w (w the view
+// z): the scale is the largest at which it still cuts nothing in front of the plane, the one that puts it through the
+// corner of the ordinary far plane furthest along the normal. nullopt: that corner lies behind the plane too, and with
+// it all of the view.
+std::optional<Math::Matrix4> WithNearPlane(const Math::Matrix4& ordinary, const float farClip, const Math::Plane& plane) {
+    if (!std::isfinite(plane.distance) || !std::isfinite(Math::Dot(plane.normal, plane.normal))) return std::nullopt;
+    if (plane.distance <= 0.0F) return ordinary;  // the eye is not behind it
+    const Math::Vec3 corner{std::copysign(farClip / ordinary.values[0], plane.normal.x),
+                            std::copysign(farClip / ordinary.values[5], plane.normal.y), farClip};
+    const float ahead = Math::SignedDistance(plane, corner);
+    if (!(ahead > 0.0F) || !std::isfinite(ahead)) return std::nullopt;
+    const float scale = farClip / ahead;
+    Math::Matrix4 out = ordinary;
+    out.values[2] = scale * plane.normal.x;
+    out.values[6] = scale * plane.normal.y;
+    out.values[10] = scale * plane.normal.z;
+    out.values[14] = -scale * plane.distance;
+    return out;
+}
+
 struct LogicalRect {
     Math::Vec2 minimum;
     Math::Vec2 size;
@@ -97,14 +120,24 @@ Math::Vec3 Project(const Math::Matrix4& matrix, const Math::Vec3 point) {
 
 bool Finite(const Math::Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-// The view-space point of an NDC position: near plane at depth 0, far plane at 1 (math.md; Bevy's reversed depth
-// takes the near plane at 1).
-Base::Result<Math::Vec3, ViewportConversionFailure> NdcToView(const ComputedCamera& camera, const Math::Vec2 ndc,
+// The view-space point of an NDC position in clipFromView: near plane at depth 0, far plane at 1 (math.md; Bevy's
+// reversed depth takes the near plane at 1).
+Base::Result<Math::Vec3, ViewportConversionFailure> NdcToView(const Math::Matrix4& clipFromView, const Math::Vec2 ndc,
                                                              const float depth) {
-    const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.clipFromView);
+    const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(clipFromView);
     if (!viewFromClip) return Base::Err(Fail(Code::InvalidData));
     const Math::Vec3 point = Project(*viewFromClip, {ndc.x, ndc.y, depth});
     if (!Finite(point)) return Base::Err(Fail(Code::InvalidData));
+    return point;
+}
+
+// Where the line of sight through an NDC position meets the camera's near plane, in view space. A nearClipPlane may
+// meet it behind the eye, or beyond the far plane: nothing is seen through that position then (PastNearPlane).
+Base::Result<Math::Vec3, ViewportConversionFailure> NearPoint(const ComputedCamera& camera, const Math::Vec2 ndc) {
+    auto point = NdcToView(camera.clipFromView, ndc, 0.0F);
+    if (!point) return point;
+    const Math::Vec4 clip = Math::Multiply(camera.ordinaryClipFromView, Math::MakePoint4(*point));
+    if (!(clip.w > 0.0F) || clip.z >= clip.w) return Base::Err(Fail(Code::PastNearPlane));
     return point;
 }
 
@@ -180,7 +213,13 @@ ComputedCamera Compute(const Camera& camera, const Projection& projection, const
     if (viewport.size.x <= 0 || viewport.size.y <= 0 || !(size->scaleFactor > 0.0F)) return out;
     const float logicalWidth = static_cast<float>(viewport.size.x) / size->scaleFactor;
     const float logicalHeight = static_cast<float>(viewport.size.y) / size->scaleFactor;
-    out.clipFromView = ProjectionMatrix(projection, logicalWidth, logicalHeight);
+    out.ordinaryClipFromView = ProjectionMatrix(projection, logicalWidth, logicalHeight);
+    out.clipFromView = out.ordinaryClipFromView;
+    if (const auto* perspective = std::get_if<PerspectiveProjection>(&projection); perspective != nullptr && perspective->nearClipPlane) {
+        const std::optional<Math::Matrix4> cut = WithNearPlane(out.ordinaryClipFromView, perspective->farClip, *perspective->nearClipPlane);
+        if (!cut) return out;
+        out.clipFromView = *cut;
+    }
     out.valid = true;
     return out;
 }
@@ -191,10 +230,13 @@ Base::Result<Math::Vec2, ViewportConversionFailure> WorldToViewport(const Comput
     if (!camera.valid) return Base::Err(Fail(Code::NoViewportSize));
     const std::optional<Math::Matrix4> viewFromWorld = Math::Inverse(view.matrix);
     if (!viewFromWorld) return Base::Err(Fail(Code::InvalidData));
-    const Math::Vec3 ndc = Project(camera.clipFromView, Math::TransformPoint(*viewFromWorld, world));
+    const Math::Vec4 clip = Math::Multiply(camera.clipFromView, Math::MakePoint4(Math::TransformPoint(*viewFromWorld, world)));
+    const Math::Vec3 ndc{clip.x / clip.w, clip.y / clip.w, clip.z / clip.w};
     if (std::isnan(ndc.x) || std::isnan(ndc.y) || std::isnan(ndc.z)) {
         return Base::Err(Fail(Code::InvalidData));
     }
+    // Behind the eye: its depth is above 1 in the ordinary projection, but anything with a nearClipPlane.
+    if (clip.w < 0.0F) return Base::Err(Fail(Code::PastFarPlane));
     if (ndc.z < 0.0F) return Base::Err(Fail(Code::PastNearPlane));
     if (ndc.z > 1.0F) return Base::Err(Fail(Code::PastFarPlane));
     const LogicalRect rect = LogicalViewport(camera);
@@ -207,9 +249,10 @@ Base::Result<Math::Ray, ViewportConversionFailure> ViewportToWorld(const Compute
                                                                   const Math::Vec2 position) {
     if (!camera.valid) return Base::Err(Fail(Code::NoViewportSize));
     const Math::Vec2 ndc = ToNdc(LogicalViewport(camera), position);
-    auto nearPoint = NdcToView(camera, ndc, 0.0F);
+    auto nearPoint = NearPoint(camera, ndc);
     if (!nearPoint) return Base::Err(std::move(nearPoint).error());
-    auto farPoint = NdcToView(camera, ndc, 1.0F);
+    // The ordinary far plane: a nearClipPlane tilts its own far plane, which many lines of sight meet behind the eye.
+    auto farPoint = NdcToView(camera.ordinaryClipFromView, ndc, 1.0F);
     if (!farPoint) return Base::Err(std::move(farPoint).error());
     const Math::Vec3 origin = Math::TransformPoint(view.matrix, *nearPoint);
     const Math::Vec3 direction = Math::TransformVector(view.matrix, *farPoint - *nearPoint);
@@ -223,7 +266,7 @@ Base::Result<Math::Vec2, ViewportConversionFailure> ViewportToWorld2d(const Comp
                                                                      const Transform::GlobalTransform& view,
                                                                      const Math::Vec2 position) {
     if (!camera.valid) return Base::Err(Fail(Code::NoViewportSize));
-    auto nearPoint = NdcToView(camera, ToNdc(LogicalViewport(camera), position), 0.0F);
+    auto nearPoint = NearPoint(camera, ToNdc(LogicalViewport(camera), position));
     if (!nearPoint) return Base::Err(std::move(nearPoint).error());
     const Math::Vec3 world = Math::TransformPoint(view.matrix, *nearPoint);
     if (!Finite(world)) return Base::Err(Fail(Code::InvalidData));
