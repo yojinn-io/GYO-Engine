@@ -821,19 +821,19 @@ TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of
     user.Settle();
     LookDown(user);
     const std::string before = Data(user, 804);
-    const Math::Vec3 top{3, 3.4F, 9};
-    const auto drag = [&](const Math::Vec3 to, const bool freely = false) {
-        user.MoveTo(top);
+    const Math::Vec3 held{2.55F, 2.2F, 8.4F}; // where no handle is
+    const auto drag = [&](const Math::Vec3 by, const bool freely = false) {
+        user.MoveTo(held);
         user.Press(MouseButton::Left);
         if (freely) user.Key(KeyCode::ControlLeft, ButtonState::Pressed);
-        user.MoveTo(top + (to - top) * 0.5F);
+        user.MoveTo(held + by * 0.5F);
         CHECK(Data(user, 804) == before);
-        user.MoveTo(to);
+        user.MoveTo(held + by);
         user.Release(MouseButton::Left);
         user.Key(KeyCode::ControlLeft, ButtonState::Released);
     };
     // The point of it that was taken hold of keeps to the mouse.
-    drag({4.1F, 3.4F, 11.9F});
+    drag({1.1F, 0, 2.9F});
     CHECK(user.Map().Chosen() == Ids{804});
     CHECK(PlaceOf(user, 804).at == Three{4, 1, 12});
     CHECK(PlaceOf(user, 804).yaw == 0.0);
@@ -844,20 +844,20 @@ TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of
     CHECK(PlaceOf(user, 804).at == Three{4, 1, 12});
     user.Command(KeyCode::Z);
 
-    drag({4.1F, 3.4F, 11.9F}, true);
+    drag({1.1F, 0, 2.9F}, true);
     CHECK(PlaceOf(user, 804).at[0] == doctest::Approx(4.1).epsilon(0.01));
     user.Command(KeyCode::Z);
 
-    drag({5.8F, 3.4F, 12});
+    drag({2.8F, 0, 3});
     CHECK(Data(user, 804) == before); // in the wall
     CHECK(Says("壁か地面の中には置けません"));
     // Over the side of the wall there is no ground: it is put where it is still shown.
-    drag({6, 3.4F, 12});
+    drag({3.45F, 0, 3});
     CHECK(PlaceOf(user, 804).at == Three{4.5, 1, 10.5});
     user.Command(KeyCode::Z);
 
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
-    drag({4.1F, 3.4F, 11.9F});
+    drag({1.1F, 0, 2.9F});
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
     CHECK(Data(user, 804) == before);
     CHECK(user.Map().Chosen() == Ids{805});
@@ -874,14 +874,16 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
     LookDown(user);
     const std::string before = Data(user, 801);
     // From a point of the handle, in parts of an arrow's length, by metres.
-    const auto drag = [&](const Math::Vec3 part, const Math::Vec3 by, const std::uint64_t id = 801) {
-        const Math::Vec3 at = level::ToVec3(PlaceOf(user, id).at);
+    const auto drag = [&](const Math::Vec3 part, const Math::Vec3 by, const bool freely = false) {
+        const Math::Vec3 at = level::ToVec3(PlaceOf(user, 801).at);
         const Math::Vec3 from = at + part * (0.13F * Math::Length(at - user.Map().View().eye));
         user.MoveTo(from);
         user.Press(MouseButton::Left);
+        if (freely) user.Key(KeyCode::ControlLeft, ButtonState::Pressed);
         user.MoveTo(from + by * 0.5F);
         user.MoveTo(from + by);
         user.Release(MouseButton::Left);
+        user.Key(KeyCode::ControlLeft, ButtonState::Released);
     };
     constexpr Math::Vec3 kX{0.8F, 0, 0};
     user.Map().Choose({801});
@@ -895,9 +897,7 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
     for (int i = 0; i < 3; ++i) user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
     CHECK_FALSE(user.Map().Document().CanUndo());
-    user.Key(KeyCode::ControlLeft, ButtonState::Pressed);
-    drag(kX, {1.1F, 0, 0});
-    user.Key(KeyCode::ControlLeft, ButtonState::Released);
+    drag(kX, {1.1F, 0, 0}, true);
     CHECK(PlaceOf(user, 801).at[0] == doctest::Approx(3.15).epsilon(0.01));
     user.Command(KeyCode::Z);
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
@@ -931,8 +931,7 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
     CHECK(*PlaceOf(user, 801).yaw == doctest::Approx(std::numbers::pi / 2).epsilon(1e-6));
     CHECK(PlaceOf(user, 801).at == Three{2.05, 1, 3});
     turn(4.5F, 3);
-    std::string back = Data(user, 801);
-    CHECK(back.replace(back.find("\"yaw\":0"), 7, "\"yaw\":0.0") == before);
+    CHECK(Data(user, 801) == before);
 }
 
 TEST_CASE("several are chosen with Shift, in the list or by a frame, and are moved, copied and taken out as one") {
@@ -998,7 +997,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(Need(user.Map().Document().Written()).text == before);
     CHECK_FALSE(user.Map().Document().CanUndo());
     user.Map().Choose({801, 804});
-    drag(on801, {3.1F, 0, 0}); // 804 comes into the wall
+    drag({1.6F, 1.6F, 2.8F}, {3.1F, 0, 0}); // 804 comes into the wall
     CHECK(Need(user.Map().Document().Written()).text == before);
     CHECK(Says("壁か地面の中には置けません"));
     user.Map().Choose({801, 803});
@@ -1562,6 +1561,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     }
     leave();
     User user(root, ProjectFolder(root));
+    user.Window().OpenMap("town");
     user.Settle();
     user.Activate({"notice", "###save.leave_left"});
     CHECK(Says("使わなかったほうは"));

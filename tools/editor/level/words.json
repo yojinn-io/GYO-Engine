@@ -36,7 +36,6 @@
     {"word": "hint.nearer", "ja": "近づく", "en": "nearer"},
     {"word": "hint.middle", "ja": "中ボタン（Alt＋左）", "en": "Middle (Alt+left)"},
     {"word": "hint.around", "ja": "まわりを回る", "en": "orbit"},
-    {"word": "hint.around_chosen", "ja": "選んだ物のまわりを回る", "en": "orbit it"},
     {"word": "hint.aim", "ja": "寄る", "en": "go to it"},
     {"word": "hint.drag", "ja": "引く", "en": "Drag"},
     {"word": "hint.move", "ja": "動かす", "en": "move it"},

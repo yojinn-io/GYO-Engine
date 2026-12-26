@@ -201,7 +201,7 @@ private:
         const bool moved = ImGui::DragScalar(id, ImGuiDataType_Double, &shown, speed, field.min ? &least : nullptr, field.max ? &most : nullptr, format.c_str());
         Followed();
         if (!moved || !std::isfinite(shown)) return std::nullopt;
-        const bool isDragged = ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+        const bool isDragged = ImGui::IsMouseDown(ImGuiMouseButton_Left);
         if (mixed_ && isDragged) return std::nullopt; // there is no number to begin at
         // Dragged, to a tenth of a millimetre; typed, as it is.
         if (isDragged) shown = std::round(shown * 1e4) / 1e4 + 0.0;

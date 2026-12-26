@@ -408,7 +408,7 @@ void LevelWindow::UseMouse(const MapView::Seen& seen) {
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
     if (hand_) LetGo();
     else if (pressed_ && pressed_->draws) ChooseIn(seen, pressed_->at, io.MousePos, pressed_->isShift);
-    else if (pressed_ && !pressed_->handle) PickAt(*pressed_);
+    else if (pressed_) PickAt(*pressed_);
     pressed_.reset();
 }
 
@@ -487,13 +487,16 @@ void LevelWindow::LetGo() {
 
 void LevelWindow::PickAt(const Pressed& pressed) {
     const auto& things = pressed.things;
+    const bool isAgain = picked_ && std::hypot(pressed.at.x - picked_->at.x, pressed.at.y - picked_->at.y) < kSamePoint && picked_->things == things;
+    // The handles are over what was chosen, and it is what was meant unless the click is at the same point again.
+    if (pressed.handle && (pressed.isShift || !isAgain)) return;
     if (pressed.isShift) {
         if (!things.empty()) ChooseMore(things.front());
         return;
     }
     std::size_t next = 0;
     // At the same point again: the one behind it.
-    if (picked_ && std::hypot(pressed.at.x - picked_->at.x, pressed.at.y - picked_->at.y) < kSamePoint && picked_->things == things && chosen_.size() == 1) {
+    if (isAgain && chosen_.size() == 1) {
         const auto now = std::ranges::find(things, chosen_.front());
         if (now != things.end()) next = static_cast<std::size_t>(now - things.begin() + 1) % things.size();
     }
@@ -872,7 +875,7 @@ void LevelWindow::DrawHints(const Gui::Speech& speech) const {
     if (!chosen_.empty()) Gui::KeyHint("Delete", speech("hint.remove"));
     Gui::KeyHint(speech("hint.right"), speech("hint.look"));
     Gui::KeyHint(speech("hint.wheel"), speech("hint.nearer"));
-    Gui::KeyHint(speech("hint.middle"), speech(ChosenBox() ? "hint.around_chosen" : "hint.around"));
+    Gui::KeyHint(speech("hint.middle"), speech("hint.around"));
     if (ChosenBox()) Gui::KeyHint("F", speech("hint.aim"));
 }
 
