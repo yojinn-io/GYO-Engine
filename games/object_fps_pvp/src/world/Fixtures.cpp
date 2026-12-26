@@ -162,8 +162,8 @@ const FieldTable<MerchantFields>& MerchantTable() {
     return table;
 }
 
-std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(MerchantTable(), data, tables, "a merchant", error, [](const MerchantFields& read) {
+std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(MerchantTable(), data, tables, "a merchant", problem, [](const MerchantFields& read) {
         return FixtureObject("gyo.object_fps_pvp.merchant/1", read.fixture, MerchantStand{ShapeOf(read.fixture), read.merchant});
     });
 }
@@ -173,8 +173,8 @@ const FieldTable<FixtureFields>& StashTable() {
     return table;
 }
 
-std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(StashTable(), data, tables, "a stash chest", error,
+std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(StashTable(), data, tables, "a stash chest", problem,
                       [](const FixtureFields& read) { return FixtureObject("gyo.object_fps_pvp.stash/1", read, StashChest{ShapeOf(read)}); });
 }
 
@@ -183,8 +183,8 @@ const FieldTable<FixtureFields>& ExtractTable() {
     return table;
 }
 
-std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(ExtractTable(), data, tables, "an extraction point", error,
+std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(ExtractTable(), data, tables, "an extraction point", problem,
                       [](const FixtureFields& read) { return FixtureObject("gyo.object_fps_pvp.extract/1", read, ExtractPoint{ShapeOf(read)}); });
 }
 
@@ -202,6 +202,15 @@ std::uint32_t ReadLootTable(const std::string& id, const std::string& at, const 
     return *table;
 }
 
+std::optional<std::string> MoreThanItsSlots(const ChestFields& read, const SceneTables& tables) {
+    const LootTable& loot = tables.loot[read.table];
+    const std::uint32_t most = loot.maxItems;
+    if (most > read.slots) {
+        return "table '" + loot.id + "' can give " + std::to_string(most) + " items, the chest has " + std::to_string(read.slots) + " slots";
+    }
+    return std::nullopt;
+}
+
 const FieldTable<ChestFields>& ChestTable() {
     static const FieldTable<ChestFields> table =
         FieldTable<ChestFields>()
@@ -209,17 +218,13 @@ const FieldTable<ChestFields>& ChestTable() {
             .Integer("slots", &ChestFields::slots, {"枠", "Slots"}, 12, {.min = 1, .max = kMaxChestSlots},
                      "slots is not 1 to " + std::to_string(kMaxChestSlots))
             .Reference("table", &ChestFields::table, {"ドロップ表", "Loot table"}, LootTableList(), &ReadLootTable,
-                       Words{"箱の中身を決める表", "What the chest holds"});
+                       Words{"箱の中身を決める表", "What the chest holds"})
+            .Rule("slots", {"枠が足りません。ドロップ表から出る数が入りません", "Too few slots for what the loot table can give"}, &MoreThanItsSlots);
     return table;
 }
 
-std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(ChestTable(), data, tables, "a loot chest", error, [&](const ChestFields& read) {
-        const LootTable& loot = tables.loot[read.table];
-        if (const std::uint32_t most = loot.maxItems; most > read.slots) {
-            throw std::runtime_error("table '" + loot.id + "' can give " + std::to_string(most) + " items, the chest has " + std::to_string(read.slots) +
-                                     " slots");
-        }
+std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(ChestTable(), data, tables, "a loot chest", problem, [](const ChestFields& read) {
         return FixtureObject("gyo.object_fps_pvp.chest/1", read.fixture, LootChest{ShapeOf(read.fixture), read.slots, read.table});
     });
 }
@@ -241,8 +246,8 @@ const FieldTable<DeployFields>& DeployTable() {
 }
 
 // A gate counts nobody until the authority's first step.
-std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(DeployTable(), data, tables, "a deploy gate", error, [](const DeployFields& read) {
+std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(DeployTable(), data, tables, "a deploy gate", problem, [](const DeployFields& read) {
         std::optional<DeployCutscene> cutscene;
         if (read.cutscene) cutscene = DeployCutscene{*read.cutscene};
         SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/1", read.fixture, DeployGate{ShapeOf(read.fixture)});

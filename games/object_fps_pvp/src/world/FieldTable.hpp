@@ -17,8 +17,8 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
+#include "object_fps_pvp/world/Words.hpp"
 #include "world/ContentLists.hpp"
-#include "world/Words.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/json/Document.hpp"
@@ -99,6 +99,21 @@ struct ChoiceSpec final {
     Enum means;
     Words label;
 };
+
+// A member of an object's data that the game does not take: what FieldTable::Read throws.
+class FieldRefused final : public std::runtime_error {
+public:
+    FieldRefused(std::string member, const std::string& detail, std::optional<Words> message = {})
+        : std::runtime_error(detail), member_(std::move(member)), message_(std::move(message)) {}
+    [[nodiscard]] const std::string& Member() const noexcept { return member_; }
+    [[nodiscard]] const std::optional<Words>& Message() const noexcept { return message_; }
+
+private:
+    std::string member_;
+    std::optional<Words> message_;
+};
+// data::OnlyMembers, refusing the member by its name behind under.
+void OnlyFields(const Json::ObjectView& data, const std::vector<std::string_view>& names, std::string_view what, const std::string& under);
 
 // The readers of single fields (FieldTable.cpp): each throws std::runtime_error naming the field as `at`.
 [[nodiscard]] float ReadFloatField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
@@ -215,6 +230,7 @@ public:
     // struct has them together.
     template <typename Shared>
     FieldTable& Part(Shared Fields::*member, const FieldTable<Shared>& shared) {
+        GYO_ASSERT(shared.rules_.empty() && "a rule is of the kind's own table");
         for (const auto& entry : shared.entries_) {
             AddEntry(entry.note, [member, read = entry.read](const Json::Value& value, const std::string& at, const SceneTables& tables, Fields& into) {
                 read(value, at, tables, into.*member);
@@ -237,18 +253,37 @@ public:
         return Add({.name = std::move(name), .type = FieldType::Raw, .label = std::move(label)}, member, std::move(reader));
     }
 
+    // What the fields must be together: says (the fields, tables) gives what is wrong, for a log; nullopt: nothing. member
+    // is the field to change, message what the author is told.
+    FieldTable& Rule(std::string member, Words message, std::function<std::optional<std::string>(const Fields&, const SceneTables&)> says) {
+        GYO_ASSERT(std::any_of(entries_.begin(), entries_.end(), [&](const Entry& entry) { return entry.note.name == member; }) &&
+                   "a rule is of a field of the table");
+        rules_.push_back({std::move(member), std::move(message), std::move(says)});
+        return *this;
+    }
+
     // Reads an object's data: what names it in the error of a member it does not take ("a door"). The first thing wrong
-    // is thrown as std::runtime_error: a member the table does not have, then the fields in the table's order. under: what
-    // goes before the fields' names in their errors (a group's).
+    // is thrown as FieldRefused: a member the table does not have, then the fields in the table's order, then the rules.
+    // under: what goes before the fields' names in their errors (a group's).
     [[nodiscard]] Fields Read(const Json::ObjectView& data, const SceneTables& tables, const std::string_view what,
                               const std::string& under = {}) const {
         std::vector<std::string_view> names;
         for (const Entry& entry : entries_) names.push_back(entry.note.name);
-        data::OnlyMembers(data, names, what);
+        OnlyFields(data, names, what, under);
         Fields read{};
         for (const Entry& entry : entries_) {
             if (entry.note.optional && !data::HasMember(data, entry.note.name)) continue;
-            entry.read(data::Member(data, entry.note.name), under + entry.note.name, tables, read);
+            const std::string at = under + entry.note.name;
+            try {
+                entry.read(data::Member(data, entry.note.name), at, tables, read);
+            } catch (const FieldRefused&) {
+                throw;
+            } catch (const std::runtime_error& failure) {
+                throw FieldRefused(at, failure.what());
+            }
+        }
+        for (const FieldsRule& rule : rules_) {
+            if (const auto wrong = rule.says(read, tables)) throw FieldRefused(under + rule.member, *wrong, rule.message);
         }
         return read;
     }
@@ -268,6 +303,11 @@ private:
     struct Entry final {
         FieldNote note;
         ReadInto read;
+    };
+    struct FieldsRule final {
+        std::string member;
+        Words message;
+        std::function<std::optional<std::string>(const Fields&, const SceneTables&)> says;
     };
 
     template <typename Member>
@@ -305,17 +345,18 @@ private:
     }
 
     std::vector<Entry> entries_;
+    std::vector<FieldsRule> rules_;
 };
 
 // A kind's reader (SceneReader) by its table: make has the fields read, and makes of them what the scene has of the
-// object. nullopt with error: the first thing wrong, which make may throw too (std::runtime_error).
+// object. nullopt with problem: the first thing wrong.
 template <typename Fields, typename Make>
 [[nodiscard]] std::optional<SceneData> ReadObject(const FieldTable<Fields>& table, const Json::ObjectView& data, const SceneTables& tables,
-                                                  const std::string_view what, std::string& error, Make&& make) {
+                                                  const std::string_view what, SceneProblem& problem, Make&& make) {
     try {
         return make(table.Read(data, tables, what));
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
+    } catch (const FieldRefused& refused) {
+        problem = {.object = {}, .member = refused.Member(), .message = refused.Message(), .detail = refused.what()};
         return std::nullopt;
     }
 }

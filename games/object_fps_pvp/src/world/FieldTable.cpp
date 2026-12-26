@@ -14,6 +14,18 @@ template <typename Value>
 
 } // namespace
 
+void OnlyFields(const Json::ObjectView& data, const std::vector<std::string_view>& names, const std::string_view what, const std::string& under) {
+    try {
+        data::OnlyMembers(data, names, what);
+    } catch (const std::runtime_error& failure) {
+        std::string unknown;
+        for (const auto member : data) {
+            if (unknown.empty() && std::find(names.begin(), names.end(), member.key) == names.end()) unknown = member.key;
+        }
+        throw FieldRefused(under + unknown, failure.what());
+    }
+}
+
 float ReadFloatField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at) {
     if (refusal.empty()) return range.above ? data::Positive(value, at) : data::Finite(value, at);
     const float number = data::Finite(value, at);

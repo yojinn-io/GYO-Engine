@@ -157,8 +157,8 @@ SceneData TargetObject(const TargetFields& read) {
                      }};
 }
 
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(TargetTable(), data, tables, "a target", error, &TargetObject);
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(TargetTable(), data, tables, "a target", problem, &TargetObject);
 }
 
 } // namespace

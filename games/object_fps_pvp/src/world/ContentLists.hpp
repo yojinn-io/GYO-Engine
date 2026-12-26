@@ -4,7 +4,7 @@
 // 3.3): where the level editor reads them. A field that names something says which list (FieldTable::Reference), so the
 // description has the lists its fields use and no other.
 
-#include "world/Words.hpp"
+#include "object_fps_pvp/world/Words.hpp"
 
 #include <string>
 #include <variant>

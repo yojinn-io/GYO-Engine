@@ -193,8 +193,8 @@ SceneData PointObject(const PointFields& read) {
                      }};
 }
 
-std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(PointTable(), data, tables, "a pickup point", error, &PointObject);
+std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(PointTable(), data, tables, "a pickup point", problem, &PointObject);
 }
 } // namespace
 

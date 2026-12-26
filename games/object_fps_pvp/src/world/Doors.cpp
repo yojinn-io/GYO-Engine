@@ -166,8 +166,8 @@ SceneData DoorObject(const DoorFields& read) {
                      }};
 }
 
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    return ReadObject(DoorTable(), data, tables, "a door", error, &DoorObject);
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, SceneProblem& problem) {
+    return ReadObject(DoorTable(), data, tables, "a door", problem, &DoorObject);
 }
 
 } // namespace

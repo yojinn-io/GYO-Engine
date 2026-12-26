@@ -14,6 +14,7 @@
 
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/Words.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -48,10 +49,23 @@ struct SceneTables final {
     std::span<const LootTable> loot;
 };
 
+// What keeps a scene file, or one of its objects, from being read.
+struct SceneProblem final {
+    // The object's id. None: the file itself, or an object without an id a scene may give.
+    std::optional<std::uint32_t> object;
+    // The member of the object's data, one inside another behind its name ("respawn.seconds"). It may be one the kind does
+    // not take; empty: no one member.
+    std::string member;
+    // For who makes the level, when the kind has words for it.
+    std::optional<Words> message;
+    // What was wrong, for a log.
+    std::string detail;
+};
+
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with
-// error naming what was wrong.
+// problem saying what was wrong (the object it is of is the scene's to say).
 using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
-                                                          std::string& error)>;
+                                                          SceneProblem& problem)>;
 
 struct SceneKind final {
     // Its name (ASCII, as the game's names): an object's "set" in a scene file.

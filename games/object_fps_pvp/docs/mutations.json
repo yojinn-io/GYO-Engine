@@ -5129,8 +5129,8 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "            if (!ids.insert(id).second) throw std::runtime_error(\"id is another object's\");",
-   "replace": "            ids.insert(id);",
+   "find": "    if (!ids.insert(id).second) throw std::runtime_error(\"id is another object's\");",
+   "replace": "    ids.insert(id);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene file that says*",
    "expect": "id is another object's', read"
@@ -5142,8 +5142,8 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "            if (id == 0 || id > kMaxSceneObjectId) throw",
-   "replace": "            if (id == 0) throw",
+   "find": "    if (id == 0 || id > kMaxSceneObjectId) throw",
+   "replace": "    if (id == 0) throw",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene file that says*",
    "expect": "expected 'id is not 1 to 99999'"
@@ -22263,6 +22263,84 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: scene fields: each fixture reads*",
    "expect": "pvp\\-field\\-digest"
+  },
+  {
+   "id": "pvp-check-first-only",
+   "what": "only the first object that does not read is said",
+   "guards": [
+    "tools-level-objects-declaration K-5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "                read.problems.push_back(std::move(problem));\n",
+   "replace": "                read.problems.push_back(std::move(problem));\n                break;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: every object*",
+   "expect": "pvp\\-check\\-every\\-object"
+  },
+  {
+   "id": "pvp-check-member-lost",
+   "what": "which member of an object is wrong is not said",
+   "guards": [
+    "tools-level-objects-declaration K-5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "        problem.member = why.member;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: every object*",
+   "expect": "pvp\\-check\\-member"
+  },
+  {
+   "id": "pvp-check-message-lost",
+   "what": "what a kind says to the author is not said",
+   "guards": [
+    "tools-level-objects-declaration K-5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "        problem.message = why.message;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: every object*",
+   "expect": "pvp\\-check\\-message"
+  },
+  {
+   "id": "pvp-check-disk-read",
+   "what": "the scene on the disk is checked in place of the one given",
+   "guards": [
+    "tools-level-objects-declaration K-6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "other != replaced.end() ? std::optional(other->second) : ReadContentText(fs, path, error)",
+   "replace": "ReadContentText(fs, path, error)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: the text given*",
+   "expect": "pvp\\-check\\-replaced"
+  },
+  {
+   "id": "pvp-check-any-file",
+   "what": "a file that is no map's scene is taken, and not read",
+   "guards": [
+    "tools-level-objects-declaration K-6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (!read.notScenes.empty()) return read;\n",
+   "replace": "        read.notScenes.clear();\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: the text given*",
+   "expect": "pvp\\-check\\-not\\-scene"
+  },
+  {
+   "id": "pvp-check-other-version",
+   "what": "a request of another version is read",
+   "guards": [
+    "tools-level-objects-declaration K-6"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentCheck.cpp",
+   "find": "kCheckVersion = 1;",
+   "replace": "kCheckVersion = 2;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: check: the contract*",
+   "expect": "pvp\\-check\\-request"
   }
  ]
 }
