@@ -5,3 +5,4 @@ model_viewer,GYO Model Viewer (animation events and their sounds; its own docume
 asset_builder,GYO AssetBuilder (import files and build game data from authors' documents),1,true,true,true,true,true,true
 item_editor,GYO Item Editor (the item database: the text and look and numbers of each item),1,true,true,true,true,true,true
 ui_editor,GYO UI Editor (the screens of a game: canvases and their elements; its own document),1,true,true,true,true,true,true
+editor,GYO Editor (what is placed in a game's maps; the workspaces of one editor),1,true,true,false,true,true,true
