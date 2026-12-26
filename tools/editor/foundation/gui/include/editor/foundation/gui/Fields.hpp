@@ -32,17 +32,20 @@ struct FieldsShown final {
 struct FieldEdits final {
     struct Edit final {
         std::string member; // '.' goes into a group
-        std::vector<std::string> values; // each thing's, as JSON; null takes it out
+        // Each thing's, as JSON; null takes it out. None for one that keeps what it has.
+        std::vector<std::optional<std::string>> values;
     };
     std::vector<Edit> made;
     // A value is being dragged or typed: what comes until that ends is one change.
     bool goesOn = false;
+    // What that change was so far is taken back.
+    bool isGivenUp = false;
 };
 
 // A row for each field, with what is wrong with it under it. Any value the author gives is taken: what the description
 // does not allow is a problem that is said. One it cannot be edited as, and a member the description does not have, are
 // shown as written. Where several things do not have the same value that is said in its place, and what is given then is
-// every one's.
+// every one's; one that has nothing there, or what cannot be read, is given nothing it was not asked for.
 [[nodiscard]] FieldEdits DrawFields(const Speech& speech, const FieldsShown& shown);
 // A member the editor does not know, which it keeps.
 void DrawUnknown(const Speech& speech, std::string_view name, const std::string& value);

@@ -11,7 +11,6 @@
 #include "engine/os/Process.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <utility>
 
@@ -42,13 +41,6 @@ std::optional<std::string> BuildsAbove(std::string folder) {
         if (slash == std::string::npos) return std::nullopt;
         folder.resize(slash);
     }
-}
-
-// What the names of one question's files start with: checks may overlap, when an earlier one ran past its limit.
-std::string NextQuestion() {
-    static std::atomic<std::uint64_t> next{0};
-    const auto time = std::chrono::system_clock::now().time_since_epoch().count();
-    return std::to_string(time) + "-" + std::to_string(next++) + "-";
 }
 
 // Removes the files of a question when it is over. What stays is only litter in the editor's own folder.
@@ -215,7 +207,8 @@ Result<CheckAnswer> ParseCheckAnswer(const std::string_view text) {
 
 Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
                               const std::string& workFolder) {
-    const std::string files = workFolder + "/" + NextQuestion();
+    // Checks may overlap, when an earlier one ran past its limit.
+    const std::string files = workFolder + "/" + UniqueName() + "-";
     const std::string text = files + "candidate.json";
     const std::string question = files + "check.json";
     const std::string answer = files + "answer.json";

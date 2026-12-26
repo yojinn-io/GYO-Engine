@@ -34,10 +34,10 @@ public:
     Hand(Does does, std::vector<Thing> things, editor::gui::Handle handle, const Three& at, const GYO::Engine::Math::Ray& ray);
 
     // Under the ray, in steps; step 0: freely. What it is held over then is no ground, moved ones stay where they were
-    // last.
-    void Follow(const Level& level, const GYO::Engine::Math::Ray& ray, float cut, double step);
+    // last. Whether anything changed.
+    bool Follow(const Level& level, const GYO::Engine::Math::Ray& ray, float cut, double step);
     // Out of the view there is nowhere to put a new one.
-    void Leave();
+    bool Leave();
 
     [[nodiscard]] Does What() const noexcept { return does_; }
     [[nodiscard]] const std::vector<Thing>& Things() const noexcept { return things_; }
@@ -50,8 +50,8 @@ public:
 
 private:
     // Turned about the handle's point, then moved.
-    void Go(const Level& level, const Three& way, double turn);
-    void Put(const Level& level, const std::vector<Placement>& places);
+    bool Go(const Level& level, const Three& way, double turn);
+    bool Put(const Level& level, const std::vector<Placement>& places);
 
     Does does_;
     std::vector<Thing> things_;

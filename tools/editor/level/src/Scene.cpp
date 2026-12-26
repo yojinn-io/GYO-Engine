@@ -161,6 +161,10 @@ Result<std::string> SceneFile::Write(const Scene& scene) const {
     return text += '\n';
 }
 
+void SceneFile::AddMarksOf(const SceneFile& game) {
+    for (const auto& [kind, id] : game.used_) Raise(used_, kind, id);
+}
+
 void SceneFile::Saved(const Scene& scene, std::string text) {
     for (const auto& [kind, id] : MarksOf(scene)) Raise(used_, kind, id);
     objects_ = scene;

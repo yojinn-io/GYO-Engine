@@ -862,6 +862,16 @@ TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of
     CHECK(Data(user, 804) == before);
     CHECK(user.Map().Chosen() == Ids{805});
     CHECK(PlaceOf(user, 805).at == Three{4, 1, 12});
+    user.Command(KeyCode::Z);
+    // Brought back to where it was taken, it would be hidden in the first.
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.MoveTo(held);
+    user.Press(MouseButton::Left);
+    user.MoveTo(held + Math::Vec3{1.1F, 0, 0});
+    user.MoveTo(held);
+    user.Release(MouseButton::Left);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    CHECK_FALSE(user.Map().Document().CanUndo());
 }
 
 TEST_CASE("an arrow moves what is chosen along itself, in steps from where it stood; the ring turns it") {
@@ -915,6 +925,11 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
     // A click on one is no choice of what is behind it.
     drag(kX, {});
     CHECK(user.Map().Chosen() == Ids{801});
+    // At the same point again it is.
+    drag(kX, {});
+    CHECK(user.Map().Chosen().empty());
+    user.Map().Choose({801});
+    user.Settle();
 
     // From +Z to +X, to the nearest 15 degrees, and back.
     const Math::Vec3 at = level::ToVec3(PlaceOf(user, 801).at);
@@ -936,6 +951,9 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
 
 TEST_CASE("several are chosen with Shift, in the list or by a frame, and are moved, copied and taken out as one") {
     const auto root = MakeTown("window-several");
+    std::string scene = kScene;
+    scene.replace(scene.find("[2.0, 1.0, 5.0]"), 15, "[1.8, 1.0, 5.0]"); // off the grid
+    WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
     user.Settle();
     LookDown(user);
@@ -944,7 +962,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
         user.Click();
     };
     const Math::Vec3 on801{2.3F, 1.6F, 3.2F};
-    const Math::Vec3 on803{2.3F, 1.6F, 5.2F};
+    const Math::Vec3 on803{2, 1.6F, 5.2F};
     click(on801);
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
     click(on803);
@@ -978,6 +996,15 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(user.Map().Chosen() == Ids{801, 803, 804});
     frame({4, 1, 13}, {5, 1, 14});
     CHECK(user.Map().Chosen().empty());
+    // Escape gives the frame up, and what was chosen stays.
+    user.Map().Choose({804});
+    user.MoveTo(Math::Vec3{4, 1, 6.5F});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{0.2F, 1, 1.5F});
+    user.Tap(KeyCode::Escape);
+    CHECK_FALSE(Has(level::gui::kFrameColor));
+    user.Release(MouseButton::Left);
+    CHECK(user.Map().Chosen() == Ids{804});
 
     // The one the mouse is on keeps to the grid, the other to it.
     user.Map().Choose({803, 801});
@@ -991,11 +1018,25 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     };
     drag(on801, {1.1F, 0, 2.9F});
     CHECK(PlaceOf(user, 801).at == Three{3, 1, 6});
-    CHECK(PlaceOf(user, 803).at == Three{3, 1, 8});
+    CHECK(PlaceOf(user, 803).at == Three{2.8, 1, 8});
     CHECK(user.Map().Chosen() == Ids{801, 803});
     user.Command(KeyCode::Z);
     CHECK(Need(user.Map().Document().Written()).text == before);
     CHECK_FALSE(user.Map().Document().CanUndo());
+    // A wall turns none of several, nor draws it to itself.
+    drag(on801, {3.5F, 0, 0});
+    CHECK(PlaceOf(user, 801).at == Three{5.5, 1, 3});
+    CHECK(PlaceOf(user, 801).yaw == 0.0);
+    user.Command(KeyCode::Z);
+    // Given up on the way.
+    user.MoveTo(on801);
+    user.Press(MouseButton::Left);
+    user.MoveTo(on801 + Math::Vec3{1, 0, 0});
+    user.Tap(KeyCode::Escape);
+    user.MoveTo(on801 + Math::Vec3{2, 0, 0});
+    user.Release(MouseButton::Left);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{801, 803});
     user.Map().Choose({801, 804});
     drag({1.6F, 1.6F, 2.8F}, {3.1F, 0, 0}); // 804 comes into the wall
     CHECK(Need(user.Map().Document().Written()).text == before);
@@ -1005,7 +1046,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     drag(on801, {2, 0, 0});
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
     CHECK(user.Map().Chosen() == Ids{805, 806});
-    CHECK(PlaceOf(user, 806).at == Three{4, 1, 5});
+    CHECK(PlaceOf(user, 806).at == Three{3.8, 1, 5});
     user.Tap(KeyCode::Delete);
     CHECK(Need(user.Map().Document().Written()).text == before);
     user.Command(KeyCode::Z);
@@ -1016,15 +1057,15 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     // A quarter turn about the middle between them.
     user.Map().Choose({801, 803});
     user.Settle();
-    const Math::Vec3 middle{2, 1, 4};
+    const Math::Vec3 middle{1.9F, 1, 4};
     const float ring = 1.15F * 0.13F * Math::Length(middle - user.Map().View().eye);
     user.MoveTo(middle + Math::Vec3{0, 0, ring});
     user.Press(MouseButton::Left);
     user.MoveTo(middle + Math::Vec3{ring * 0.7F, 0, ring * 0.7F});
     user.MoveTo(middle + Math::Vec3{ring, 0, 0});
     user.Release(MouseButton::Left);
-    CHECK(PlaceOf(user, 801).at == Three{1, 1, 4});
-    CHECK(PlaceOf(user, 803).at == Three{3, 1, 4});
+    CHECK(PlaceOf(user, 801).at == Three{0.9, 1, 3.9});
+    CHECK(PlaceOf(user, 803).at == Three{2.9, 1, 4.1});
     CHECK(*PlaceOf(user, 803).yaw == doctest::Approx(std::numbers::pi / 2).epsilon(1e-6));
 }
 
@@ -1163,6 +1204,14 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
 
+    // Escape gives up what was typed, to the last digit of what was there.
+    user.Enter({"properties", "801", "at", "##2"}, "7");
+    REQUIRE(PlaceOf(user, 801).at[2] == 7);
+    user.Tap(KeyCode::Escape);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{801});
+
     user.Enter({"properties", "801", "yaw", "##value"}, "90");
     user.Tap(KeyCode::Enter);
     CHECK(has("\"yaw\":1.5707963,"));
@@ -1204,11 +1253,24 @@ TEST_CASE("where several differ that is said, and a value that is given is every
     CHECK(row("ドロップ表").find("ばらばら") != std::string::npos);
     CHECK(row("later").find("ばらばら") != std::string::npos);
     CHECK(row("大きさ").find("ばらばら") == std::string::npos);
-    // Also what the first of them has already.
-    user.Enter({"properties", "801", "slots", "##value"}, "12");
+    // Also what the first of them has already, one digit after the other.
+    user.Enter({"properties", "801", "slots", "##value"}, "1");
+    user.Type("2");
     user.Tap(KeyCode::Enter);
     CHECK(have("\"slots\":12"));
     back();
+    // Given up, each has its own again.
+    user.Enter({"properties", "801", "slots", "##value"}, "12");
+    REQUIRE(have("\"slots\":12"));
+    user.Tap(KeyCode::Escape);
+    CHECK(Data(user, 803) == other);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    user.Enter({"properties", "801", "slots", "##value"}, "8");
+    REQUIRE(have("\"slots\":8"));
+    user.Tap(KeyCode::Backspace);
+    CHECK(Data(user, 803) == other);
+    user.Tap(KeyCode::Enter);
+    CHECK_FALSE(user.Map().Document().CanUndo());
     // One axis: the others stay each its own.
     user.Enter({"properties", "801", "at", "##0"}, "3");
     user.Tap(KeyCode::Enter);
@@ -1230,16 +1292,49 @@ TEST_CASE("where several differ that is said, and a value that is given is every
     CHECK(Data(user, 803) == other);
     user.Command(KeyCode::Z);
     back();
+    // One of them has none: it is given what is typed.
+    CHECK(row("届く距離").find("ばらばら") != std::string::npos);
+    user.Enter({"properties", "801", "reach", "##value"}, "3");
+    user.Tap(KeyCode::Enter);
+    CHECK(have("\"reach\":3"));
+    user.Activate({"properties", "801", "reach", "###field.take_out"});
+    CHECK(Data(user, 801).find("reach") == std::string::npos);
+    CHECK(Data(user, 803).find("reach") == std::string::npos);
     user.Activate({"properties", "801", "reach", "###field.fill"});
     CHECK(have("\"reach\":1"));
-    user.Activate({"properties", "801", "reach", "###field.take_out"});
-    CHECK_FALSE(have("reach"));
     // What is wrong is said once.
     user.Enter({"properties", "801", "slots", "##value"}, "99");
     user.Tap(KeyCode::Enter);
     const std::string wrong = "24 以下にしてください";
     REQUIRE(Says(wrong));
     CHECK(said.find(wrong) == said.rfind(wrong));
+}
+
+TEST_CASE("of several, one that has not what the others have keeps what it has, until that is what is given") {
+    const auto root = MakeTown("window-some-have");
+    std::string scene = kScene;
+    scene.replace(scene.find("[2.0, 1.0, 5.0]"), 15, "[2.0, 1.0]");
+    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 1, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "respawn": {"seconds": 5}}},
+    {"id": 2, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0]}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose({803, 801});
+    user.Settle();
+    const std::size_t later = said.rfind("later"); // which only the second has
+    REQUIRE(later != std::string::npos);
+    CHECK(said.substr(later, 60).find("ばらばら") != std::string::npos);
+    const std::string before = Data(user, 803);
+    user.Enter({"properties", "803", "at", "##0"}, "3");
+    user.Tap(KeyCode::Enter);
+    CHECK(PlaceOf(user, 801).at == Three{3, 1, 3});
+    CHECK(Data(user, 803) == before);
+    user.Map().Choose({1, 2});
+    user.Settle();
+    user.Activate({"properties", "1", "respawn", "###field.fill"});
+    CHECK(Data(user, 1).find("\"seconds\": 5") != std::string::npos);
+    CHECK(Data(user, 2).find("\"respawn\":{\"seconds\":30}") != std::string::npos);
 }
 
 TEST_CASE("every type of field can be given a value the description allows") {
@@ -1529,9 +1624,10 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
     std::string left = kScene;
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
-    const auto isThere = [&] { return Need(workspace.Read(KeptKind::Backup, kPath)).has_value(); };
-    const auto leave = [&] { REQUIRE(workspace.Keep(KeptKind::Backup, kPath, {left, VersionOf(kScene)}).has_value()); };
-    const std::string question = "前回は正しく終わりませんでした";
+    const auto isThere = [&] { return !workspace.AllOf(KeptKind::Backup, kPath).empty(); };
+    const auto leave = [&] { REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value()); };
+    const std::string question = "保存していない変更の控えがあります";
+    const std::string aside = "使わなかったほうは";
     leave();
     WriteFile(workspace.WorkFolder() + "/1-0-candidate.json", "old");
     WriteFile(workspace.WorkFolder() + "/2-0-candidate.json", "of another editor");
@@ -1542,8 +1638,12 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
         CHECK_FALSE(fs::exists(workspace.WorkFolder() + "/1-0-candidate.json"));
         CHECK(fs::exists(workspace.WorkFolder() + "/2-0-candidate.json"));
         CHECK(Says(question));
+        user.Map().Choose({804});
+        user.Tap(KeyCode::Delete);
         user.Activate({"notice", "###save.take_up"});
         CHECK_FALSE(Says(question));
+        CHECK(Says(aside)); // what was changed before the answer
+        CHECK(user.Map().Document().Objects().Find(804) != nullptr);
         CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
         CHECK(Says("まだ保存していません"));
         // Gone without a word: as a crash.
@@ -1555,16 +1655,20 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
         user.Window().Closed(); // not answered: asked again
         CHECK(isThere());
         user.Activate({"notice", "###save.take_up"});
+        CHECK_FALSE(Says(aside)); // nothing was
         user.Window().OpenMap("bare");
         user.Settle();
         CHECK_FALSE(isThere());
     }
     leave();
+    WriteFile(workspace.PathOf(KeptKind::Backup, kPath + ".0.json"), "<<<<<<<");
     User user(root, ProjectFolder(root));
     user.Window().OpenMap("town");
     user.Settle();
+    CHECK(Says("読めない控えがあります"));
+    fs::remove(workspace.PathOf(KeptKind::Backup, kPath + ".0.json"));
     user.Activate({"notice", "###save.leave_left"});
-    CHECK(Says("使わなかったほうは"));
+    CHECK(Says(aside));
     CHECK_FALSE(isThere());
     CHECK_FALSE(user.Map().Document().CanUndo());
 }

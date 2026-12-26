@@ -113,7 +113,7 @@ private:
     void TakeHold();
     void LetGo();
     void PickAt(const Pressed& pressed);
-    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 to, bool more);
+    void ChooseIn(const MapView::Seen& seen, ImVec2 from, ImVec2 mouse, bool more);
     // Chooses it as well, or no more.
     void ChooseMore(std::uint64_t id);
     // A value that is dragged or typed is one step: it ends when no field goes on being used.
@@ -174,7 +174,8 @@ private:
     bool editing_ = false;
 
     std::optional<Notice> notice_;
-    std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
+    std::optional<Phrase> aside_; // a file to know of, as the version not chosen; said until the next change
+    std::optional<std::string> noBackup_; // why
     std::optional<Phrase> twoVersions_; // a save found another's: said until one is chosen
     bool saveAgain_ = false; // when the one that goes on has ended
 };

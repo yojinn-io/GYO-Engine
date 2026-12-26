@@ -81,7 +81,7 @@ const Words& AllWords() {
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
              const FileVersion base, const FileVersion draft)
     : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), solid_(std::move(solid)),
-      file_(std::move(file)), base_(base), history_(file_.Objects(), !draft) {
+      file_(std::move(file)), base_(base), history_(file_.Objects(), !draft), backup_(Workspace::OneMoreOf(*map_.scene)) {
     if (draft) draft_ = Drafted{history_.Last().number, draft};
 }
 
@@ -118,14 +118,18 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
         file = std::move(kept);
         base = (*draft)->base;
     }
-    // One that cannot be read says nothing.
-    auto left = workspace.Read(KeptKind::Backup, *entry->scene);
-    if (left && *left && VersionOf((*left)->text) == (version ? version : base)) {
-        static_cast<void>(workspace.Drop(KeptKind::Backup, *entry->scene));
-        left->reset();
-    }
     Level level(std::move(project), std::move(workspace), *entry, std::move(walls), std::move(*file), base, version);
-    if (left) level.left_ = std::move(*left);
+    for (const std::string& name : level.workspace_.AllOf(KeptKind::Backup, *level.map_.scene)) {
+        auto left = level.workspace_.Read(KeptKind::Backup, name);
+        if (!left) {
+            level.unread_ = level.workspace_.PathOf(KeptKind::Backup, name);
+        } else if (*left) {
+            const FileVersion kept = VersionOf((*left)->text);
+            // What is open has it all, or it has no change of its own.
+            if (kept == (version ? version : base) || kept == (*left)->base) static_cast<void>(level.workspace_.Drop(KeptKind::Backup, name));
+            else level.left_.push_back({name, std::move(**left)});
+        }
+    }
     return level;
 }
 
@@ -396,7 +400,7 @@ Result<void> Level::KeepMine() {
         if (!aside) return Base::Err(std::move(aside).error());
         aside_ = std::move(*aside);
         // The ids they gave are used, also when what has them goes.
-        if (const auto file = SceneFile::Read(**theirs)) file_.UseMarksOf(*file);
+        if (const auto file = SceneFile::Read(**theirs)) file_.AddMarksOf(*file);
     }
     base_ = version;
     return {};
@@ -415,64 +419,76 @@ Result<Level> Level::TakeTheirs() const {
         if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
     }
     // Mine is set aside: the backup of it is not one that was left.
-    if (backedUp_ && !BackupOtherThan(backedUp_->version)) static_cast<void>(workspace_.Drop(KeptKind::Backup, *map_.scene));
+    if (backedUp_) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
     auto theirs = Open(project_, workspace_, map_.id, solid_);
     if (theirs) theirs->aside_ = std::move(*aside);
     return theirs;
 }
 
-std::optional<Kept> Level::BackupOtherThan(const FileVersion version) const {
-    auto there = workspace_.Read(KeptKind::Backup, *map_.scene);
-    if (!there || !*there || VersionOf((*there)->text) == version) return std::nullopt;
-    return std::move(*there);
-}
-
 Result<void> Level::BackUp(const PendingSave::Clock::time_point now) {
-    if (left_) return {};
     if (WhereKept() != KeptIn::Nowhere) {
         unkeptSince_.reset();
         DropBackup();
         return {};
     }
     if (!unkeptSince_) unkeptSince_ = now;
-    if (now - *unkeptSince_ < kBackupEvery || (backedUp_ && backedUp_->step == StepNumber())) return {};
+    if (now - *unkeptSince_ < kBackupEvery) return {};
     unkeptSince_ = now;
-    const auto text = Written();
-    if (!text) return Base::Err(text.error());
-    if (const auto others = BackupOtherThan(backedUp_ ? backedUp_->version : FileVersion{})) {
-        if (auto aside = SetAside(*others); !aside) return Base::Err(std::move(aside).error());
+    if (backedUp_ == StepNumber()) {
+        // Another window may have taken it up.
+        const auto there = VersionOfFile(workspace_.PathOf(KeptKind::Backup, backup_));
+        if (there && *there) return {};
     }
-    if (auto kept = workspace_.Keep(KeptKind::Backup, *map_.scene, {text->text, base_}); !kept) return Base::Err(std::move(kept).error());
-    backedUp_ = Drafted{StepNumber(), VersionOf(text->text)};
+    auto text = Written();
+    if (!text) return Base::Err(std::move(text).error());
+    return KeepBackup({std::move(text->text), base_});
+}
+
+Result<void> Level::KeepBackup(const Kept& kept) {
+    if (auto done = workspace_.Keep(KeptKind::Backup, backup_, kept); !done) return done;
+    backedUp_ = StepNumber();
     return {};
 }
 
 void Level::DropBackup() {
     // One that stays is asked about the next time.
-    const auto own = std::exchange(backedUp_, std::nullopt);
-    if (own && !BackupOtherThan(own->version)) static_cast<void>(workspace_.Drop(KeptKind::Backup, *map_.scene));
+    if (std::exchange(backedUp_, std::nullopt)) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
 }
 
 Result<void> Level::TakeUpLeft() {
     // It would end with a version for a document that is another by then.
     if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "a save goes on"));
-    const auto file = SceneFile::Read(left_->text);
+    const Left& left = left_.front();
+    const auto file = SceneFile::Read(left.kept.text);
     if (!file) return Base::Err(file.error());
-    file_.UseMarksOf(*file);
-    history_.Commit(file->Objects());
-    base_ = left_->base;
-    backedUp_ = Drafted{StepNumber(), VersionOf(left_->text)};
-    left_.reset();
+    if (WhereKept() != KeptIn::File) {
+        const auto here = Written();
+        if (!here) return Base::Err(here.error());
+        auto aside = SetAside({here->text, base_});
+        if (!aside) return Base::Err(std::move(aside).error());
+        aside_ = std::move(*aside);
+    }
+    // Before the one that was left goes: there is always one of the two.
+    if (auto done = KeepBackup(left.kept); !done) return done;
+    history_ = History<Scene>(file->Objects(), false);
+    backedUp_ = StepNumber();
+    base_ = left.kept.base;
+    if (draft_) draft_->step = 0; // of no step here
+    DropLeft();
     return {};
 }
 
 Result<void> Level::SetLeftAside() {
-    auto aside = SetAside(*left_);
+    auto aside = SetAside(left_.front().kept);
     if (!aside) return Base::Err(std::move(aside).error());
     aside_ = std::move(*aside);
-    const FileVersion version = VersionOf(left_->text);
-    left_.reset();
-    return BackupOtherThan(version) ? Result<void>{} : workspace_.Drop(KeptKind::Backup, *map_.scene);
+    DropLeft();
+    return {};
+}
+
+void Level::DropLeft() {
+    static_cast<void>(workspace_.Drop(KeptKind::Backup, left_.front().name));
+    left_.erase(left_.begin());
 }
 
 } // namespace editor::level
