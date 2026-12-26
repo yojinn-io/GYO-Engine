@@ -1,11 +1,8 @@
 #include "editor/level/Placing.hpp"
 
-#include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
-#include "engine/asset/ContentPath.hpp"
 #include "engine/math/geometry/Intersection.hpp"
-#include "engine/voxel_map/VoxelMap.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,11 +13,8 @@
 namespace editor::level {
 namespace {
 
-namespace Asset = GYO::Engine::Asset;
-namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
-namespace VoxelMap = GYO::Engine::VoxelMap;
 
 // How deep two boxes may be in each other and still only touch: positions are written to a tenth of a millimetre.
 constexpr float kTouch = 0.002F;
@@ -111,23 +105,32 @@ bool Solid::Holds(ObjectBox box) const {
     return !Fits(box);
 }
 
-std::optional<Math::Vec3> Solid::GroundAt(const Math::Ray& ray) const {
-    std::optional<float> nearest;
-    bool above = false;
+std::optional<Solid::Met> Solid::FirstMet(const Math::Ray& ray, const float cut) const {
+    std::optional<Met> first;
     for (const Math::Aabb& box : boxes_) {
-        const auto t = Math::Intersect(ray, box);
-        if (!t || (nearest && *t >= *nearest)) continue;
-        nearest = t;
-        above = ray.origin.y >= box.maximum.y && std::abs(Math::PointAt(ray, *t).y - box.maximum.y) <= kTouch;
+        if (box.minimum.y >= cut) continue;
+        Math::Aabb shown = box;
+        shown.maximum.y = std::min(box.maximum.y, cut);
+        const auto t = Math::Intersect(ray, shown);
+        if (!t || *t <= 0 || (first && *t >= first->t)) continue;
+        // On the box's own top: where it is cut there is nothing to stand on.
+        first = Met{*t, ray.origin.y >= box.maximum.y && std::abs(Math::PointAt(ray, *t).y - box.maximum.y) <= kTouch};
     }
-    if (floor_ && ray.direction.y < 0 && ray.origin.y >= *floor_) {
+    if (floor_ && *floor_ <= cut && ray.direction.y < 0 && ray.origin.y > *floor_) {
         const float t = (*floor_ - ray.origin.y) / ray.direction.y;
-        if (!nearest || t < *nearest) {
-            nearest = t;
-            above = true;
-        }
+        if (!first || t < first->t) first = Met{t, true};
     }
-    return nearest && above ? std::optional(Math::PointAt(ray, *nearest)) : std::nullopt;
+    return first;
+}
+
+std::optional<float> Solid::SolidAt(const Math::Ray& ray, const float cut) const {
+    const auto first = FirstMet(ray, cut);
+    return first ? std::optional(first->t) : std::nullopt;
+}
+
+std::optional<Math::Vec3> Solid::GroundAt(const Math::Ray& ray, const float cut) const {
+    const auto first = FirstMet(ray, cut);
+    return first && first->onTop ? std::optional(Math::PointAt(ray, first->t)) : std::nullopt;
 }
 
 Placement Solid::Settle(const Kind& kind, const Json::ObjectView& data, const Three& point, const double step) const {
@@ -158,36 +161,6 @@ Placement Solid::Settle(const Kind& kind, const Json::ObjectView& data, const Th
         }
     }
     return place;
-}
-
-Result<Solid> ReadSolid(const Project& project, const MapEntry& map) {
-    const Asset::CatalogEntry* found = nullptr;
-    if (project.catalogs) {
-        for (const Asset::Catalog& catalog : project.catalogs->catalogs) {
-            for (const Asset::CatalogEntry& entry : catalog.assets) {
-                if (entry.id.Text() == map.map) found = &entry;
-            }
-        }
-    }
-    if (found == nullptr) return Base::Err(Error::Make(ErrorCode::Unknown, "the catalogs have no such map", map.map));
-    const auto text = ReadText(project.PathOf(found->path));
-    if (!text) return Base::Err(text.error());
-    const auto index = VoxelMap::ParseVoxelMap(*text);
-    if (!index) return Base::Err(detail::Invalid("not a map", Base::CauseDetail(index.error(), found->path)));
-    VoxelMap::VoxelGeometry geometry;
-    for (const VoxelMap::VoxelMapRegion& region : index->regions) {
-        const auto path = Asset::ResolveReferencePath(found->path, region.file);
-        if (!path) return Base::Err(detail::Invalid("not the name of a file", region.file));
-        const auto regionText = ReadText(project.PathOf(*path));
-        if (!regionText) return Base::Err(regionText.error());
-        auto read = VoxelMap::ParseVoxelRegion(*regionText, *index, region.at);
-        if (!read) return Base::Err(detail::Invalid("not a part of the map", Base::CauseDetail(read.error(), *path)));
-        for (VoxelMap::VoxelChunkDocument& chunk : read->chunks) {
-            chunk.quads.clear(); // the boxes alone
-            VoxelMap::AppendVoxelChunk(geometry, chunk, *index);
-        }
-    }
-    return Solid(std::move(geometry.colliders), map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt);
 }
 
 } // namespace editor::level
