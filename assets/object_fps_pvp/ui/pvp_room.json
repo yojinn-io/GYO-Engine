@@ -1,27 +1,36 @@
 {
   "schema": "gyo.ui",
-  "version": 2,
+  "version": 8,
   "design_canvas": {
     "size": [
-      1280,
-      720
+      1920,
+      1080
     ],
-    "scale_mode": "fit"
+    "scale_mode": "expand"
   },
   "fonts": {
     "ui": "object_fps_pvp.font.ui"
   },
   "default_font": "ui",
   "colors": {
-    "backdrop": "#101724FF",
-    "panel": "#1D2A3AFF",
-    "slot": "#24354AFF",
-    "accent": "#66D9EFFF",
-    "text": "#EAF1FAFF",
-    "muted": "#A3B7CBFF",
-    "button": "#2B4159FF",
-    "focused": "#285F84FF",
-    "pressed": "#307EA2FF"
+    "clear": "#00000000",
+    "lit": "#FFFFFF33",
+    "panel": "#FFFFFFFF",
+    "edge": "#B9C9D8FF",
+    "slot": "#F2F6F9FF",
+    "slot_filled": "#E3ECF4FF",
+    "pick": "#FCEFE3FF",
+    "picture": "#B4C5D6FF",
+    "ink": "#1A2B42FF",
+    "muted": "#5B7288FF",
+    "ok": "#2F7D5BFF",
+    "off": "#C9D4DEFF",
+    "accent": "#C84B11FF",
+    "accent_focused": "#DB5A1DFF",
+    "accent_pressed": "#A93D0BFF",
+    "accent_text": "#FFFFFFFF",
+    "bar": "#1A2B42FF",
+    "bar_text": "#EAF1FAFF"
   },
   "actions": [
     {
@@ -33,11 +42,19 @@
       "payload": "none"
     },
     {
+      "id": "pvp.copy",
+      "payload": "none"
+    },
+    {
       "id": "pvp.leave",
       "payload": "none"
     },
     {
-      "id": "pvp.map",
+      "id": "pvp.map_next",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.map_prev",
       "payload": "none"
     },
     {
@@ -47,22 +64,58 @@
   ],
   "bindings": [
     {
-      "id": "title",
-      "type": "string",
-      "preview": "部屋 #3"
-    },
-    {
       "id": "members",
       "type": "list<object>",
       "item_fields": {
-        "line": "string"
+        "name": "string",
+        "tag": "string",
+        "ready": "boolean",
+        "own": "boolean",
+        "other": "boolean",
+        "open": "boolean",
+        "tagged": "boolean",
+        "untagged": "boolean"
       },
       "preview": [
         {
-          "line": "Player 7（部屋主）（自分）  準備完了"
+          "name": "RIN",
+          "tag": "",
+          "ready": true,
+          "own": false,
+          "other": true,
+          "open": false,
+          "tagged": false,
+          "untagged": true
         },
         {
-          "line": "Player 9  準備中"
+          "name": "YOU",
+          "tag": "部屋主・自分",
+          "ready": false,
+          "own": true,
+          "other": false,
+          "open": false,
+          "tagged": true,
+          "untagged": false
+        },
+        {
+          "name": "KAI",
+          "tag": "",
+          "ready": true,
+          "own": false,
+          "other": true,
+          "open": false,
+          "tagged": false,
+          "untagged": true
+        },
+        {
+          "name": "NOA",
+          "tag": "",
+          "ready": false,
+          "own": false,
+          "other": true,
+          "open": false,
+          "tagged": false,
+          "untagged": true
         }
       ]
     },
@@ -72,9 +125,29 @@
       "preview": "準備する"
     },
     {
+      "id": "main",
+      "type": "string",
+      "preview": "開始"
+    },
+    {
+      "id": "owner",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "member",
+      "type": "boolean",
+      "preview": false
+    },
+    {
+      "id": "can_start",
+      "type": "boolean",
+      "preview": false
+    },
+    {
       "id": "status",
       "type": "string",
-      "preview": "全員が準備したら、部屋主が開始します"
+      "preview": "「準備する」を押してください"
     },
     {
       "id": "team_rules",
@@ -84,40 +157,82 @@
     {
       "id": "map",
       "type": "string",
-      "preview": "マップ: pvp_training_v1"
+      "preview": "セーフハウス"
+    },
+    {
+      "id": "has_map",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "no_map",
+      "type": "boolean",
+      "preview": false
+    },
+    {
+      "id": "aim",
+      "type": "string",
+      "preview": "物資を集めて、15 分以内に撤離する"
+    },
+    {
+      "id": "weapon",
+      "type": "string",
+      "preview": "パッチウッド AK"
+    },
+    {
+      "id": "pack",
+      "type": "string",
+      "preview": "6 / 18"
+    },
+    {
+      "id": "ready_count",
+      "type": "string",
+      "preview": "2"
+    },
+    {
+      "id": "member_count",
+      "type": "string",
+      "preview": "4"
+    },
+    {
+      "id": "capacity",
+      "type": "string",
+      "preview": "4"
+    },
+    {
+      "id": "number",
+      "type": "string",
+      "preview": "481 603"
     },
     {
       "id": "record",
       "type": "string",
-      "preview": "出撃 3 回・死亡 5 回"
-    },
-    {
-      "id": "start",
-      "type": "string",
-      "preview": "開始"
+      "preview": "戦績：出撃 3 回・死亡 5 回"
     }
   ],
   "canvases": [
     {
       "id": "room",
-      "backdrop_color": "backdrop",
+      "backdrop_color": "clear",
       "default_focus": "ready",
+      "cancel_action": "pvp.leave",
       "focus_order": [
         "ready",
         "start",
+        "copy",
         "leave"
       ],
       "children": [
         {
           "type": "panel",
-          "id": "panel",
+          "id": "room_top",
           "rect": {
             "anchor_min": [
               0,
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -125,12 +240,12 @@
               0
             ],
             "position": [
-              120,
-              48
+              0,
+              0
             ],
             "size_delta": [
-              1040,
-              624
+              0,
+              104
             ]
           },
           "color": {
@@ -138,49 +253,15 @@
           }
         },
         {
-          "type": "text",
-          "id": "title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              72
-            ],
-            "size_delta": [
-              960,
-              52
-            ]
-          },
-          "text": {
-            "binding": "title"
-          },
-          "point_size": 30,
-          "text_color": {
-            "color": "accent"
-          },
-          "vertical_align": "center"
-        },
-        {
           "type": "panel",
-          "id": "members_panel",
+          "id": "room_top_rule",
           "rect": {
             "anchor_min": [
               0,
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -188,93 +269,83 @@
               0
             ],
             "position": [
-              160,
-              140
+              0,
+              102
             ],
             "size_delta": [
-              600,
-              300
+              0,
+              2
             ]
           },
           "color": {
-            "color": "slot"
+            "color": "edge"
           }
         },
         {
-          "type": "text",
-          "id": "members_title",
+          "type": "panel",
+          "id": "room_bar",
           "rect": {
             "anchor_min": [
               0,
-              0
+              1
             ],
             "anchor_max": [
-              0,
-              0
+              1,
+              1
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              180,
-              148
+              0,
+              -80
             ],
             "size_delta": [
-              560,
-              30
+              0,
+              80
             ]
           },
-          "text": {
-            "literal": "メンバー"
-          },
-          "point_size": 18,
-          "text_color": {
-            "color": "muted"
+          "color": {
+            "color": "bar"
           }
         },
         {
-          "type": "fixed_step_list",
-          "id": "members",
+          "type": "container",
+          "id": "room_stage",
           "rect": {
             "anchor_min": [
-              0,
+              0.5,
               0
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              1
             ],
             "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
               0,
               0
             ],
-            "position": [
-              180,
-              188
-            ],
             "size_delta": [
-              560,
-              240
+              1920,
+              0
             ]
           },
-          "binding": "members",
-          "max_items": 4,
-          "item_step": [
-            0,
-            52
-          ],
-          "template": [
+          "children": [
             {
               "type": "text",
-              "id": "members_row",
+              "id": "title",
               "rect": {
                 "anchor_min": [
                   0,
                   0
                 ],
                 "anchor_max": [
-                  1,
+                  0,
                   0
                 ],
                 "pivot": [
@@ -282,366 +353,2214 @@
                   0
                 ],
                 "position": [
-                  0,
-                  0
+                  48,
+                  24
                 ],
                 "size_delta": [
-                  0,
-                  46
+                  240,
+                  56
                 ]
               },
               "text": {
-                "item_field": "line"
+                "literal": "部屋の準備"
               },
-              "point_size": 19,
+              "point_size": 38,
               "text_color": {
-                "color": "text"
+                "color": "ink"
               },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "team_rules",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  300,
+                  24
+                ],
+                "size_delta": [
+                  400,
+                  56
+                ]
+              },
+              "text": {
+                "binding": "team_rules"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
+            },
+            {
+              "type": "text",
+              "id": "ready_count",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  850,
+                  24
+                ],
+                "size_delta": [
+                  340,
+                  56
+                ]
+              },
+              "text": {
+                "compose": {
+                  "format": "準備完了 {ready} / {members}",
+                  "placeholders": {
+                    "ready": {
+                      "binding": "ready_count"
+                    },
+                    "members": {
+                      "binding": "member_count"
+                    }
+                  }
+                }
+              },
+              "point_size": 26,
+              "text_color": {
+                "select": {
+                  "binding": "can_start",
+                  "cases": {
+                    "true": "ok",
+                    "false": "muted"
+                  }
+                }
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "member_count",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1200,
+                  24
+                ],
+                "size_delta": [
+                  170,
+                  56
+                ]
+              },
+              "text": {
+                "compose": {
+                  "format": "人数 {members} / {capacity}",
+                  "placeholders": {
+                    "members": {
+                      "binding": "member_count"
+                    },
+                    "capacity": {
+                      "binding": "capacity"
+                    }
+                  }
+                }
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "number_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1430,
+                  24
+                ],
+                "size_delta": [
+                  120,
+                  56
+                ]
+              },
+              "text": {
+                "literal": "部屋番号"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "number",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1556,
+                  24
+                ],
+                "size_delta": [
+                  180,
+                  56
+                ]
+              },
+              "text": {
+                "binding": "number"
+              },
+              "point_size": 34,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "copy_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1744,
+                  24
+                ],
+                "size_delta": [
+                  128,
+                  56
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "button",
+              "id": "copy",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1746,
+                  26
+                ],
+                "size_delta": [
+                  124,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "コピー"
+              },
+              "point_size": 24,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.copy",
+              "background": {
+                "normal": "panel",
+                "focused": "pick",
+                "pressed": "edge",
+                "hovered": "slot"
+              }
+            },
+            {
+              "type": "fixed_step_list",
+              "id": "members",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  550,
+                  -363
+                ],
+                "size_delta": [
+                  1376,
+                  167
+                ]
+              },
+              "binding": "members",
+              "max_items": 4,
+              "item_step": [
+                340,
+                0
+              ],
+              "template": [
+                {
+                  "type": "container",
+                  "id": "own_plate",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      320,
+                      116
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "own"
+                  },
+                  "children": [
+                    {
+                      "type": "panel",
+                      "id": "own_plate_edge",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          320,
+                          116
+                        ]
+                      },
+                      "color": {
+                        "color": "accent"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "own_plate_panel",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          2,
+                          2
+                        ],
+                        "size_delta": [
+                          316,
+                          112
+                        ]
+                      },
+                      "color": {
+                        "color": "panel"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "own_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          148,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "tagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "own_name_whole",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          276,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "untagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "own_tag",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          174,
+                          14
+                        ],
+                        "size_delta": [
+                          124,
+                          44
+                        ]
+                      },
+                      "text": {
+                        "item_field": "tag"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "accent"
+                      },
+                      "horizontal_align": "right",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "id": "own_ready_mark",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          76
+                        ],
+                        "size_delta": [
+                          18,
+                          18
+                        ]
+                      },
+                      "color": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "ok",
+                            "false": "off"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "own_ready",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          52,
+                          62
+                        ],
+                        "size_delta": [
+                          200,
+                          46
+                        ]
+                      },
+                      "text": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "準備完了",
+                            "false": "準備中"
+                          }
+                        }
+                      },
+                      "point_size": 26,
+                      "text_color": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "ok",
+                            "false": "muted"
+                          }
+                        }
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center"
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "other_plate",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      16,
+                      51
+                    ],
+                    "size_delta": [
+                      288,
+                      116
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "other"
+                  },
+                  "children": [
+                    {
+                      "type": "panel",
+                      "id": "other_plate_edge",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          288,
+                          116
+                        ]
+                      },
+                      "color": {
+                        "color": "edge"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "other_plate_panel",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          2,
+                          2
+                        ],
+                        "size_delta": [
+                          284,
+                          112
+                        ]
+                      },
+                      "color": {
+                        "color": "panel"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "other_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          168,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "tagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "other_name_whole",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          12
+                        ],
+                        "size_delta": [
+                          244,
+                          46
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "untagged"
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 30,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis"
+                    },
+                    {
+                      "type": "text",
+                      "id": "other_tag",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          142,
+                          14
+                        ],
+                        "size_delta": [
+                          124,
+                          44
+                        ]
+                      },
+                      "text": {
+                        "item_field": "tag"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "muted"
+                      },
+                      "horizontal_align": "right",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "id": "other_ready_mark",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          22,
+                          76
+                        ],
+                        "size_delta": [
+                          18,
+                          18
+                        ]
+                      },
+                      "color": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "ok",
+                            "false": "off"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "other_ready",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          52,
+                          62
+                        ],
+                        "size_delta": [
+                          200,
+                          46
+                        ]
+                      },
+                      "text": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "準備完了",
+                            "false": "準備中"
+                          }
+                        }
+                      },
+                      "point_size": 26,
+                      "text_color": {
+                        "select": {
+                          "item_field": "ready",
+                          "cases": {
+                            "true": "ok",
+                            "false": "muted"
+                          }
+                        }
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center"
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "open_plate",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      16,
+                      51
+                    ],
+                    "size_delta": [
+                      288,
+                      116
+                    ]
+                  },
+                  "visible": {
+                    "item_field": "open"
+                  },
+                  "children": [
+                    {
+                      "type": "panel",
+                      "id": "open_plate_panel",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          288,
+                          116
+                        ]
+                      },
+                      "color": {
+                        "color": "slot_filled"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "open_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          288,
+                          116
+                        ]
+                      },
+                      "text": {
+                        "literal": "参加を待っています"
+                      },
+                      "point_size": 24,
+                      "text_color": {
+                        "color": "muted"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "room_info",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  -838
+                ],
+                "size_delta": [
+                  504,
+                  710
+                ]
+              },
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "room_info_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      0,
+                      0
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "room_info_panel",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      2,
+                      2
+                    ],
+                    "size_delta": [
+                      -4,
+                      -4
+                    ]
+                  },
+                  "color": {
+                    "color": "panel"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "picture",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      24
+                    ],
+                    "size_delta": [
+                      456,
+                      172
+                    ]
+                  },
+                  "color": {
+                    "color": "picture"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "picture_whole",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      24
+                    ],
+                    "size_delta": [
+                      456,
+                      232
+                    ]
+                  },
+                  "visible": {
+                    "binding": "no_map"
+                  },
+                  "color": {
+                    "color": "picture"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "players_tag",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      40,
+                      40
+                    ],
+                    "size_delta": [
+                      130,
+                      46
+                    ]
+                  },
+                  "color": {
+                    "color": "bar"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "players",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      40,
+                      40
+                    ],
+                    "size_delta": [
+                      130,
+                      46
+                    ]
+                  },
+                  "text": {
+                    "compose": {
+                      "format": "1〜{capacity} 人",
+                      "placeholders": {
+                        "capacity": {
+                          "binding": "capacity"
+                        }
+                      }
+                    }
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "bar_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "map",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      212
+                    ],
+                    "size_delta": [
+                      440,
+                      56
+                    ]
+                  },
+                  "visible": {
+                    "binding": "has_map"
+                  },
+                  "text": {
+                    "binding": "map"
+                  },
+                  "point_size": 36,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "text",
+                  "id": "aim",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      268
+                    ],
+                    "size_delta": [
+                      440,
+                      40
+                    ]
+                  },
+                  "text": {
+                    "binding": "aim"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "panel",
+                  "id": "gear_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      324
+                    ],
+                    "size_delta": [
+                      440,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "weapon_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      340
+                    ],
+                    "size_delta": [
+                      160,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "literal": "武器"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "weapon",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      180,
+                      340
+                    ],
+                    "size_delta": [
+                      292,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "binding": "weapon"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "right",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "text",
+                  "id": "pack_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      394
+                    ],
+                    "size_delta": [
+                      160,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "literal": "バックパック"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "pack",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      180,
+                      394
+                    ],
+                    "size_delta": [
+                      292,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "binding": "pack"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "right",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "panel",
+                  "id": "status_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      454
+                    ],
+                    "size_delta": [
+                      440,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "status",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      462
+                    ],
+                    "size_delta": [
+                      456,
+                      54
+                    ]
+                  },
+                  "text": {
+                    "binding": "status"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "button",
+                  "id": "ready",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      524
+                    ],
+                    "size_delta": [
+                      456,
+                      60
+                    ]
+                  },
+                  "text": {
+                    "binding": "ready"
+                  },
+                  "point_size": 28,
+                  "text_color": {
+                    "select": {
+                      "binding": "owner",
+                      "cases": {
+                        "true": "ink",
+                        "false": "accent_text"
+                      }
+                    }
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.ready",
+                  "background": {
+                    "normal": {
+                      "select": {
+                        "binding": "owner",
+                        "cases": {
+                          "true": "slot",
+                          "false": "accent"
+                        }
+                      }
+                    },
+                    "focused": {
+                      "select": {
+                        "binding": "owner",
+                        "cases": {
+                          "true": "pick",
+                          "false": "accent_focused"
+                        }
+                      }
+                    },
+                    "pressed": {
+                      "select": {
+                        "binding": "owner",
+                        "cases": {
+                          "true": "edge",
+                          "false": "accent_pressed"
+                        }
+                      }
+                    },
+                    "hovered": {
+                      "select": {
+                        "binding": "owner",
+                        "cases": {
+                          "true": "slot_filled",
+                          "false": "accent_focused"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "start",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      596
+                    ],
+                    "size_delta": [
+                      456,
+                      90
+                    ]
+                  },
+                  "visible": {
+                    "binding": "owner"
+                  },
+                  "text": {
+                    "literal": "開始"
+                  },
+                  "point_size": 36,
+                  "text_color": {
+                    "select": {
+                      "binding": "can_start",
+                      "cases": {
+                        "true": "accent_text",
+                        "false": "muted"
+                      }
+                    }
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.start",
+                  "background": {
+                    "normal": {
+                      "select": {
+                        "binding": "can_start",
+                        "cases": {
+                          "true": "accent",
+                          "false": "off"
+                        }
+                      }
+                    },
+                    "focused": {
+                      "select": {
+                        "binding": "can_start",
+                        "cases": {
+                          "true": "accent_focused",
+                          "false": "edge"
+                        }
+                      }
+                    },
+                    "pressed": {
+                      "select": {
+                        "binding": "can_start",
+                        "cases": {
+                          "true": "accent_pressed",
+                          "false": "edge"
+                        }
+                      }
+                    },
+                    "hovered": {
+                      "select": {
+                        "binding": "can_start",
+                        "cases": {
+                          "true": "accent_focused",
+                          "false": "off"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "start_wait",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      596
+                    ],
+                    "size_delta": [
+                      456,
+                      90
+                    ]
+                  },
+                  "visible": {
+                    "binding": "member"
+                  },
+                  "text": {
+                    "literal": "開始は部屋主が行います"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                }
+              ]
+            },
+            {
+              "type": "panel",
+              "id": "room_leave_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "room_leave_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  41,
+                  -59
+                ],
+                "size_delta": [
+                  82,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "room_leave_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Esc"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "room_leave_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  138,
+                  -60
+                ],
+                "size_delta": [
+                  66,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "退出"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "leave",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  -68
+                ],
+                "size_delta": [
+                  160,
+                  56
+                ]
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.leave",
+              "background": {
+                "normal": "clear",
+                "focused": "lit",
+                "pressed": "lit",
+                "hovered": "lit"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "space_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  226,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "space_key_face",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  227,
+                  -59
+                ],
+                "size_delta": [
+                  118,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "space_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  226,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Space"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "main",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  360,
+                  -60
+                ],
+                "size_delta": [
+                  150,
+                  40
+                ]
+              },
+              "text": {
+                "binding": "main"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "copy_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  528,
+                  -60
+                ],
+                "size_delta": [
+                  48,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "copy_key_face",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  529,
+                  -59
+                ],
+                "size_delta": [
+                  46,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "copy_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  528,
+                  -60
+                ],
+                "size_delta": [
+                  48,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "C"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "copy_hint",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  590,
+                  -60
+                ],
+                "size_delta": [
+                  320,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "部屋番号をコピー"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "owner_note",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1380,
+                  -60
+                ],
+                "size_delta": [
+                  500,
+                  40
+                ]
+              },
+              "visible": {
+                "binding": "owner"
+              },
+              "text": {
+                "literal": "あなたは部屋主です"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "right",
               "vertical_align": "center"
             }
           ]
-        },
-        {
-          "type": "panel",
-          "id": "tasks",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              790,
-              300
-            ],
-            "size_delta": [
-              330,
-              140
-            ]
-          },
-          "color": {
-            "color": "slot"
-          }
-        },
-        {
-          "type": "text",
-          "id": "tasks_title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              810,
-              310
-            ],
-            "size_delta": [
-              290,
-              30
-            ]
-          },
-          "text": {
-            "literal": "任務"
-          },
-          "point_size": 20,
-          "text_color": {
-            "color": "text"
-          }
-        },
-        {
-          "type": "text",
-          "id": "tasks_body",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              810,
-              350
-            ],
-            "size_delta": [
-              290,
-              28
-            ]
-          },
-          "text": {
-            "literal": "準備中"
-          },
-          "point_size": 17,
-          "text_color": {
-            "color": "muted"
-          }
-        },
-        {
-          "type": "text",
-          "id": "status",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              470
-            ],
-            "size_delta": [
-              960,
-              40
-            ]
-          },
-          "text": {
-            "binding": "status"
-          },
-          "point_size": 18,
-          "text_color": {
-            "color": "accent"
-          }
-        },
-        {
-          "type": "text",
-          "id": "team_rules",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              520
-            ],
-            "size_delta": [
-              280,
-              48
-            ]
-          },
-          "text": {
-            "binding": "team_rules"
-          },
-          "point_size": 19,
-          "text_color": {
-            "color": "text"
-          },
-          "vertical_align": "center"
-        },
-        {
-          "type": "text",
-          "id": "map",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              460,
-              520
-            ],
-            "size_delta": [
-              660,
-              48
-            ]
-          },
-          "text": {
-            "binding": "map"
-          },
-          "point_size": 19,
-          "text_color": {
-            "color": "text"
-          },
-          "vertical_align": "center"
-        },
-        {
-          "type": "button",
-          "id": "ready",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              584
-            ],
-            "size_delta": [
-              280,
-              52
-            ]
-          },
-          "text": {
-            "binding": "ready"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.ready",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
-        },
-        {
-          "type": "button",
-          "id": "start",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              460,
-              584
-            ],
-            "size_delta": [
-              280,
-              52
-            ]
-          },
-          "text": {
-            "binding": "start"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.start",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
-        },
-        {
-          "type": "button",
-          "id": "leave",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              860,
-              584
-            ],
-            "size_delta": [
-              260,
-              52
-            ]
-          },
-          "text": {
-            "literal": "退出"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.leave",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
         }
       ]
     },
     {
       "id": "solo_room",
-      "backdrop_color": "backdrop",
+      "backdrop_color": "clear",
       "default_focus": "start",
+      "cancel_action": "pvp.back",
       "focus_order": [
         "start",
-        "map",
+        "map_next",
+        "map_prev",
         "back"
       ],
       "children": [
         {
           "type": "panel",
-          "id": "panel",
+          "id": "solo_top",
           "rect": {
             "anchor_min": [
               0,
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -649,12 +2568,12 @@
               0
             ],
             "position": [
-              120,
-              48
+              0,
+              0
             ],
             "size_delta": [
-              1040,
-              624
+              0,
+              104
             ]
           },
           "color": {
@@ -662,49 +2581,15 @@
           }
         },
         {
-          "type": "text",
-          "id": "title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              72
-            ],
-            "size_delta": [
-              960,
-              52
-            ]
-          },
-          "text": {
-            "binding": "title"
-          },
-          "point_size": 30,
-          "text_color": {
-            "color": "accent"
-          },
-          "vertical_align": "center"
-        },
-        {
           "type": "panel",
-          "id": "members_panel",
+          "id": "solo_top_rule",
           "rect": {
             "anchor_min": [
               0,
               0
             ],
             "anchor_max": [
-              0,
+              1,
               0
             ],
             "pivot": [
@@ -712,93 +2597,83 @@
               0
             ],
             "position": [
-              160,
-              140
+              0,
+              102
             ],
             "size_delta": [
-              600,
-              300
+              0,
+              2
             ]
           },
           "color": {
-            "color": "slot"
+            "color": "edge"
           }
         },
         {
-          "type": "text",
-          "id": "members_title",
+          "type": "panel",
+          "id": "solo_bar",
           "rect": {
             "anchor_min": [
               0,
-              0
+              1
             ],
             "anchor_max": [
-              0,
-              0
+              1,
+              1
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              180,
-              148
+              0,
+              -80
             ],
             "size_delta": [
-              560,
-              30
+              0,
+              80
             ]
           },
-          "text": {
-            "literal": "メンバー"
-          },
-          "point_size": 18,
-          "text_color": {
-            "color": "muted"
+          "color": {
+            "color": "bar"
           }
         },
         {
-          "type": "fixed_step_list",
-          "id": "members",
+          "type": "container",
+          "id": "solo_stage",
           "rect": {
             "anchor_min": [
-              0,
+              0.5,
               0
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              1
             ],
             "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
               0,
               0
             ],
-            "position": [
-              180,
-              188
-            ],
             "size_delta": [
-              560,
-              240
+              1920,
+              0
             ]
           },
-          "binding": "members",
-          "max_items": 4,
-          "item_step": [
-            0,
-            52
-          ],
-          "template": [
+          "children": [
             {
               "type": "text",
-              "id": "members_row",
+              "id": "solo_title",
               "rect": {
                 "anchor_min": [
                   0,
                   0
                 ],
                 "anchor_max": [
-                  1,
+                  0,
                   0
                 ],
                 "pivot": [
@@ -806,343 +2681,1136 @@
                   0
                 ],
                 "position": [
-                  0,
-                  0
+                  48,
+                  24
                 ],
                 "size_delta": [
-                  0,
-                  46
+                  400,
+                  56
                 ]
               },
               "text": {
-                "item_field": "line"
+                "literal": "シングルプレイ"
               },
-              "point_size": 19,
+              "point_size": 38,
               "text_color": {
-                "color": "text"
+                "color": "ink"
               },
+              "horizontal_align": "left",
               "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "solo_team_rules",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  460,
+                  24
+                ],
+                "size_delta": [
+                  400,
+                  56
+                ]
+              },
+              "text": {
+                "binding": "team_rules"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
+            },
+            {
+              "type": "container",
+              "id": "solo_info",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  48,
+                  -838
+                ],
+                "size_delta": [
+                  504,
+                  710
+                ]
+              },
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "solo_info_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      0,
+                      0
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "solo_info_panel",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      1,
+                      1
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      2,
+                      2
+                    ],
+                    "size_delta": [
+                      -4,
+                      -4
+                    ]
+                  },
+                  "color": {
+                    "color": "panel"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "picture",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      24
+                    ],
+                    "size_delta": [
+                      456,
+                      172
+                    ]
+                  },
+                  "color": {
+                    "color": "picture"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "players_tag",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      40,
+                      40
+                    ],
+                    "size_delta": [
+                      130,
+                      46
+                    ]
+                  },
+                  "color": {
+                    "color": "bar"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "players",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      40,
+                      40
+                    ],
+                    "size_delta": [
+                      130,
+                      46
+                    ]
+                  },
+                  "text": {
+                    "literal": "1 人"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "bar_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "map",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      212
+                    ],
+                    "size_delta": [
+                      440,
+                      56
+                    ]
+                  },
+                  "text": {
+                    "binding": "map"
+                  },
+                  "point_size": 36,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "text",
+                  "id": "aim",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      268
+                    ],
+                    "size_delta": [
+                      440,
+                      40
+                    ]
+                  },
+                  "text": {
+                    "binding": "aim"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "panel",
+                  "id": "gear_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      324
+                    ],
+                    "size_delta": [
+                      440,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "weapon_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      340
+                    ],
+                    "size_delta": [
+                      160,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "literal": "武器"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "weapon",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      180,
+                      340
+                    ],
+                    "size_delta": [
+                      292,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "binding": "weapon"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "right",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "text",
+                  "id": "pack_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      394
+                    ],
+                    "size_delta": [
+                      160,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "literal": "バックパック"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "pack",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      180,
+                      394
+                    ],
+                    "size_delta": [
+                      292,
+                      48
+                    ]
+                  },
+                  "text": {
+                    "binding": "pack"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "right",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "panel",
+                  "id": "status_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      454
+                    ],
+                    "size_delta": [
+                      440,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "status",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      462
+                    ],
+                    "size_delta": [
+                      456,
+                      54
+                    ]
+                  },
+                  "text": {
+                    "binding": "status"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "button",
+                  "id": "map_prev",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      116
+                    ],
+                    "size_delta": [
+                      56,
+                      56
+                    ]
+                  },
+                  "text": {
+                    "literal": "◀"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.map_prev",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "map_next",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      424,
+                      116
+                    ],
+                    "size_delta": [
+                      56,
+                      56
+                    ]
+                  },
+                  "text": {
+                    "literal": "▶"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.map_next",
+                  "background": {
+                    "normal": "slot",
+                    "focused": "pick",
+                    "pressed": "edge",
+                    "hovered": "slot_filled"
+                  }
+                },
+                {
+                  "type": "button",
+                  "id": "start",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      24,
+                      556
+                    ],
+                    "size_delta": [
+                      456,
+                      110
+                    ]
+                  },
+                  "text": {
+                    "literal": "開始"
+                  },
+                  "point_size": 36,
+                  "text_color": {
+                    "color": "accent_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.start",
+                  "background": {
+                    "normal": "accent",
+                    "focused": "accent_focused",
+                    "pressed": "accent_pressed",
+                    "hovered": "accent_focused"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "panel",
+              "id": "solo_back_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "solo_back_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  41,
+                  -59
+                ],
+                "size_delta": [
+                  82,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "solo_back_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Esc"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "solo_back_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  138,
+                  -60
+                ],
+                "size_delta": [
+                  66,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "戻る"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "back",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  -68
+                ],
+                "size_delta": [
+                  160,
+                  56
+                ]
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.back",
+              "background": {
+                "normal": "clear",
+                "focused": "lit",
+                "pressed": "lit",
+                "hovered": "lit"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "solo_sides_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  214,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "solo_sides_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  215,
+                  -59
+                ],
+                "size_delta": [
+                  82,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "solo_sides_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  214,
+                  -60
+                ],
+                "size_delta": [
+                  84,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "← →"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "solo_sides_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  312,
+                  -60
+                ],
+                "size_delta": [
+                  158,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "マップを選ぶ"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "solo_space_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  480,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "color": {
+                "color": "bar_text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "solo_space_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  481,
+                  -59
+                ],
+                "size_delta": [
+                  118,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "solo_space_key_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  480,
+                  -60
+                ],
+                "size_delta": [
+                  120,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Space"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "solo_space_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  614,
+                  -60
+                ],
+                "size_delta": [
+                  66,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "開始"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "record",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1180,
+                  -60
+                ],
+                "size_delta": [
+                  700,
+                  40
+                ]
+              },
+              "text": {
+                "binding": "record"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
             }
           ]
-        },
-        {
-          "type": "panel",
-          "id": "tasks",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              790,
-              300
-            ],
-            "size_delta": [
-              330,
-              140
-            ]
-          },
-          "color": {
-            "color": "slot"
-          }
-        },
-        {
-          "type": "text",
-          "id": "tasks_title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              810,
-              310
-            ],
-            "size_delta": [
-              290,
-              30
-            ]
-          },
-          "text": {
-            "literal": "任務"
-          },
-          "point_size": 20,
-          "text_color": {
-            "color": "text"
-          }
-        },
-        {
-          "type": "text",
-          "id": "tasks_body",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              810,
-              350
-            ],
-            "size_delta": [
-              290,
-              28
-            ]
-          },
-          "text": {
-            "literal": "準備中"
-          },
-          "point_size": 17,
-          "text_color": {
-            "color": "muted"
-          }
-        },
-        {
-          "type": "text",
-          "id": "status",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              470
-            ],
-            "size_delta": [
-              960,
-              40
-            ]
-          },
-          "text": {
-            "binding": "status"
-          },
-          "point_size": 18,
-          "text_color": {
-            "color": "accent"
-          }
-        },
-        {
-          "type": "text",
-          "id": "team_rules",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              520
-            ],
-            "size_delta": [
-              280,
-              48
-            ]
-          },
-          "text": {
-            "binding": "team_rules"
-          },
-          "point_size": 19,
-          "text_color": {
-            "color": "text"
-          },
-          "vertical_align": "center"
-        },
-        {
-          "type": "button",
-          "id": "map",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              460,
-              520
-            ],
-            "size_delta": [
-              660,
-              48
-            ]
-          },
-          "text": {
-            "binding": "map"
-          },
-          "point_size": 19,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.map",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
-        },
-        {
-          "type": "text",
-          "id": "record",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              180,
-              400
-            ],
-            "size_delta": [
-              560,
-              30
-            ]
-          },
-          "text": {
-            "binding": "record"
-          },
-          "point_size": 17,
-          "text_color": {
-            "color": "muted"
-          },
-          "vertical_align": "center"
-        },
-        {
-          "type": "button",
-          "id": "start",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              160,
-              584
-            ],
-            "size_delta": [
-              280,
-              52
-            ]
-          },
-          "text": {
-            "literal": "開始"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.start",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
-        },
-        {
-          "type": "button",
-          "id": "back",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              860,
-              584
-            ],
-            "size_delta": [
-              260,
-              52
-            ]
-          },
-          "text": {
-            "literal": "戻る"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.back",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
         }
       ]
     }

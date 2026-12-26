@@ -33,13 +33,19 @@ inline constexpr K::EntityId kScreenRoot = 3'000'031;
 inline constexpr K::EntityId kSettingsRoot = 3'000'032;
 inline constexpr K::EntityId kCancelRoot = 3'000'033;
 inline constexpr K::EntityId kLoadingRoot = 3'000'034;
+// The lobby's page "create", over kScreenRoot's page (OpenCreate gives it the later order).
+inline constexpr K::EntityId kCreateRoot = 3'000'039;
+// What stands behind the pages of the screens with figures (ScreenFigures.hpp): the backdrop and its camera, the figures'.
+inline constexpr K::EntityId kBackdropCamera = 3'000'036;
+inline constexpr K::EntityId kFigureCamera = 3'000'037;
+inline constexpr K::EntityId kBackdropRoot = 3'000'038;
 
 // A screen's pages: a page goes up as a document's canvas on a root entity (its UiRoot, UiRootState and UiBindings) and
 // goes away with them.
 using PageRoots = K::CommandsFor<K::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
                                  K::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
 void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document, std::string canvas,
-                 GYO::Engine::Ui::UiBindings bindings);
+                 GYO::Engine::Ui::UiBindings bindings, std::int32_t order = 0);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
@@ -63,8 +69,8 @@ struct SettingsFile final {
 // A System in Main/Update (after the given Systems).
 [[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});
 
-// A 2D camera on the window for a screen's documents (kScreenCamera).
-void PlaceScreenCamera(K::World& world);
+// A 2D camera on the window for a screen's documents.
+void PlaceScreenCamera(K::World& world, K::EntityId id = kScreenCamera);
 // That camera, and the document's root entity (its UiRoot, asked for by its asset
 // id, with the text fields' filter, and UiBindings). Gives the document asked for (the screen's other pages may show it).
 GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::World& world, std::string_view documentId, std::string_view canvas, GYO::Engine::Ui::UiBindings bindings,
@@ -79,17 +85,17 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 void BuildScreenCommon(O::WorldSetup& setup);
 
 // The screens' own parts.
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change);
+// player: the players' kind of character (the figures on the menu and in the rooms).
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player);
 // The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
 // holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
 // content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
 // window (FrameNotes::content).
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
-// rule, on any installed expedition).
-void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices);
-// Whether a single player's game on a stage takes the save's carried list.
-[[nodiscard]] bool SoloTakesCarried(const world::GameContent& game, std::size_t stage);
+// rule, on any installed expedition); game: the installed content.
+void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices,
+                   const std::shared_ptr<const world::GameContent>& game);
 // A single player's game about to be entered (its room's start, or the next leg of the expedition): with the save's carried
 // list on a stage that takes the carried items; the save is not read for one that does not.
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, bool takesCarried, const std::string& savePath);
@@ -101,7 +107,8 @@ struct GatewayContext final {
     RoomChoices choices;
 };
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
-void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
+void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context,
+               const std::shared_ptr<const world::GameContent>& game);
 
 // The document each of these screens places (an asset id): its build and the game screen, which asks for the document of
 // the screen it goes back to as its player sets off (cutscene product-deploy-shot U1 A), both take it from here.

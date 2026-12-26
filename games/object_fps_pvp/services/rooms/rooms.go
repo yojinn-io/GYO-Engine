@@ -7,10 +7,11 @@ package rooms
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"regexp"
 	"slices"
@@ -59,7 +60,6 @@ type Service struct {
 	config  Config
 	mu      sync.Mutex
 	rooms   map[uint64]*room
-	next    uint64
 	replays *api.Replays
 }
 
@@ -99,14 +99,30 @@ func New(config Config) (*Service, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	// Room ids start at a random point: a Client polling a room of an earlier
-	// run of this service does not meet another room under the same id.
-	var random [4]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return nil, err
+	return &Service{config: config, rooms: map[uint64]*room{}, replays: api.NewReplays(4096)}, nil
+}
+
+// A room's id is a number of six digits: a player reads it out to another, who
+// types it in the lobby.
+const (
+	firstRoomID = 100_000
+	lastRoomID  = 999_999
+)
+
+// newRoomID picks an id at random among those no room has now. Random, not
+// counted up: a Client still polling a room of an earlier run of this service
+// rarely meets another room under the same id (and is not its member then).
+func newRoomID(random io.Reader, rooms map[uint64]*room) (uint64, error) {
+	for {
+		offset, err := rand.Int(random, big.NewInt(lastRoomID-firstRoomID+1))
+		if err != nil {
+			return 0, err
+		}
+		id := firstRoomID + offset.Uint64()
+		if _, taken := rooms[id]; !taken {
+			return id, nil
+		}
 	}
-	return &Service{config: config, rooms: map[uint64]*room{}, next: uint64(binary.BigEndian.Uint32(random[:])) << 16,
-		replays: api.NewReplays(4096)}, nil
 }
 
 // Summary is a room in the list.
@@ -265,11 +281,16 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep()
+	// Before the caller leaves the room they are in: without an id they stay.
+	id, err := newRoomID(rand.Reader, s.rooms)
+	if err != nil {
+		api.WriteError(w, http.StatusInternalServerError, "key_failed")
+		return
+	}
 	if !s.leaveOpenRooms(w, caller) {
 		return
 	}
-	s.next++
-	created := &room{id: s.next, teamRules: request.TeamRules, mapID: request.Map, owner: caller,
+	created := &room{id: id, teamRules: request.TeamRules, mapID: request.Map, owner: caller,
 		members: []*member{{user: caller, name: who.Name}}, state: Open}
 	s.rooms[created.id] = created
 	api.WriteJSON(w, http.StatusOK, s.view(created, caller))
