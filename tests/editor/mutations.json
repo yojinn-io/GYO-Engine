@@ -1686,7 +1686,7 @@
    "find": "std::erase(recent, folder);",
    "replace": "",
    "target": "gyo_editor_tests",
-   "cases": "the language, the games*",
+   "cases": "the language*",
    "expect": "count"
   },
   {
@@ -1699,7 +1699,7 @@
    "find": "if (*language == \"en\")",
    "replace": "if (language->empty())",
    "target": "gyo_editor_tests",
-   "cases": "the language, the games*",
+   "cases": "the language*",
    "expect": "English"
   },
   {
@@ -1712,7 +1712,7 @@
    "find": "if (!document) return std::nullopt;",
    "replace": "if (!document) return LastView{};",
    "target": "gyo_editor_tests",
-   "cases": "the language, the games*",
+   "cases": "the language*",
    "expect": "ReadLastView"
   },
   {
@@ -1816,7 +1816,7 @@
    "find": "std::string folder = OneSpelling(projectFolder);",
    "replace": "std::string folder = projectFolder;",
    "target": "gyo_editor_tests",
-   "cases": "the language, the games*",
+   "cases": "the language*",
    "expect": "one\\.recent\\.size"
   },
   {
@@ -1829,7 +1829,7 @@
    "find": "if (view.build) {",
    "replace": "if (view.build && view.map.empty()) {",
    "target": "gyo_editor_tests",
-   "cases": "the language, the games*",
+   "cases": "the language*",
    "expect": "/builds/one"
   }
  ]

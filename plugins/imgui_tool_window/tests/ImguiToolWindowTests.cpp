@@ -366,6 +366,7 @@ TEST_CASE("The Save answer goes on only when the save succeeded") {
 
 TEST_CASE("A prompt that is up speaks the language the tool changes to") {
     auto product = Make("");
+    Frames(*product, 2); // the prompt goes to the middle of a view whose size is known
     Guard(*product).SetUnsaved(true);
     Guard(*product).OfferSave(true);
     CHECK_FALSE(Guard(*product).ReplaceRequested());
@@ -378,7 +379,8 @@ TEST_CASE("A prompt that is up speaks the language the tool changes to") {
         return observed.uiVertices;
     };
     std::size_t before = drawn();
-    for (std::string PromptText::* one : {&PromptText::message, &PromptText::title, &PromptText::save, &PromptText::discard, &PromptText::cancel}) {
+    for (std::string PromptText::* one :
+         {&PromptText::message, &PromptText::save, &PromptText::discard, &PromptText::cancel, &PromptText::title}) {
         text.*one += "longer";
         const std::size_t after = drawn();
         CHECK_MESSAGE(after > before, "[tools-window-prompt-text] a longer text was not drawn");
