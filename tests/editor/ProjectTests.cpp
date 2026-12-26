@@ -110,9 +110,15 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     const GameBuild build = Need(FindBuild(folder, "object_fps_pvp"));
     CHECK(build.directory == Utf8(builds / "b"));
     // A checkout inside this one, not built: the other's program would answer for another version of the game.
-    WriteFile(root / "inner/.git", "gitdir: elsewhere\n");
-    fs::create_directories(root / "inner/games/object_fps_pvp");
-    CHECK_FALSE(FindBuild(Utf8(root / "inner/games/object_fps_pvp"), "object_fps_pvp").has_value());
+    // A linked worktree's .git is a file, a clone's a folder.
+    WriteFile(root / "inner/worktree/.git", "gitdir: elsewhere\n");
+    fs::create_directories(root / "inner/clone/.git");
+    for (const std::string checkout : {"worktree", "clone"}) {
+        CAPTURE(checkout);
+        const auto inner = root / "inner" / checkout / "games/object_fps_pvp";
+        fs::create_directories(inner);
+        CHECK_FALSE(FindBuild(Utf8(inner), "object_fps_pvp").has_value());
+    }
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {

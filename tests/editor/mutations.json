@@ -749,7 +749,7 @@
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "the build asked*",
-   "expect": "root / \"inner"
+   "expect": "FindBuild\\(Utf8\\(inner\\)"
   },
   {
    "id": "editor-check-problem-path",

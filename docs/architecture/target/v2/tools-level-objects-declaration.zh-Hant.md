@@ -667,6 +667,7 @@ tools/editor/
 | 把寫死 `pvp_arena`、`safehouse_team` 數值的測試，改成讀測試自己的場景 | 第一次要用工具改這兩張圖，或設計第 2 步開工（樣板會動到每一份場景），先到的那個 |
 | 把 `gyo_editor` 放進下載檔 | 使用者要在沒有這個 repo 建置的電腦上用它 |
 | 屬性欄打算式 | 設計第 2 步的宣告 |
+| Engine 的 `OS::Process` 能中途停止程式。現在遊戲的檢查程式卡死時，工具只能不再等它，停不掉 | `v8-arch-gyo2-tools-level-objects` 合併後 |
 
 **碰到的既有列**（`rebuild-batch-plan.zh-Hant.md`〈後續小事〉、`feature-lines.zh-Hant.md` 第 7 節）
 
