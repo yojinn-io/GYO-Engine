@@ -3334,7 +3334,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "    backedUp_ = StepNumber();\n    left_.reset();\n",
+   "find": "    backedUp_ = Drafted{StepNumber(), VersionOf(left_->text)};\n    left_.reset();\n",
    "replace": "    left_.reset();\n    static_cast<void>(workspace_.Drop(KeptKind::Backup, *map_.scene));\n",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
@@ -3360,7 +3360,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "    if (backedUp_) static_cast<void>(workspace_.Drop(KeptKind::Backup, *map_.scene));\n",
+   "find": "    if (backedUp_ && !BackupOtherThan(backedUp_->version)) static_cast<void>(workspace_.Drop(KeptKind::Backup, *map_.scene));\n",
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
@@ -3729,6 +3729,45 @@
    "target": "gyo_editor_window_tests",
    "cases": "the sides are put*",
    "expect": "まわり"
+  },
+  {
+   "id": "editor-backup-over-others",
+   "what": "a backup is written over the one of another editor",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "        if (auto aside = SetAside(*others); !aside) return Base::Err(std::move(aside).error());\n    }\n    if (auto kept",
+   "replace": "    }\n    if (auto kept",
+   "target": "gyo_editor_tests",
+   "cases": "two editors of one map*",
+   "expect": "size"
+  },
+  {
+   "id": "editor-backup-drops-others",
+   "what": "an editor that ends takes the backup of another away",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (own && !BackupOtherThan(own->version))",
+   "replace": "if (own)",
+   "target": "gyo_editor_tests",
+   "cases": "two editors of one map*",
+   "expect": "backup"
+  },
+  {
+   "id": "editor-left-drops-others",
+   "what": "leaving a backup takes away what another editor has written since",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "return BackupOtherThan(version) ? Result<void>{} : workspace_",
+   "replace": "return workspace_",
+   "target": "gyo_editor_tests",
+   "cases": "two editors of one map*",
+   "expect": "backup"
   }
  ]
 }

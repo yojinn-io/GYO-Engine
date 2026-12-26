@@ -102,7 +102,7 @@ public:
 
     // To be called again and again. What is kept nowhere is written beside the drafts once it has been so for
     // kBackupEvery, and again as often while it changes; what is kept needs none, and it goes. Nothing is written while
-    // Left is not answered.
+    // Left is not answered. Another editor's backup of the same map is set aside, not written over.
     static constexpr std::chrono::minutes kBackupEvery{2};
     [[nodiscard]] Result<void> BackUp(PendingSave::Clock::time_point now);
     // What is not saved has been given up.
@@ -133,6 +133,8 @@ private:
     [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
     // Beside those set aside before; where it is.
     [[nodiscard]] Result<std::string> SetAside(const Kept& kept) const;
+    // The backup that is there, when it is not the one of this version.
+    [[nodiscard]] std::optional<Kept> BackupOtherThan(FileVersion version) const;
     // Another's draft where this map's would go.
     [[nodiscard]] std::optional<Kept> TheirDraft() const;
     void Replace(std::uint64_t id, std::shared_ptr<const SceneObject> object);
@@ -153,7 +155,7 @@ private:
     std::string aside_;
     std::optional<Taken> saving_;
     std::optional<Kept> left_;
-    std::optional<std::uint64_t> backedUp_; // the step the backup from here is of
+    std::optional<Drafted> backedUp_; // from here
     std::optional<PendingSave::Clock::time_point> unkeptSince_; // or since the last backup
 };
 

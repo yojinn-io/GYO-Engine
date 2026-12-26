@@ -393,6 +393,48 @@ TEST_CASE("a backup that was left is taken up as one step or set aside, and does
     CHECK_FALSE(isThere());
 }
 
+TEST_CASE("two editors of one map do not lose each other's backup") {
+    const auto root = MakeTown("level-two-backups");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const auto backup = [&] {
+        const auto there = Need(workspace.Read(KeptKind::Backup, kPath));
+        return there ? there->text : std::string();
+    };
+    const auto after = [](Level& level, const int minutes) {
+        REQUIRE(level.BackUp(Session::Clock::time_point(std::chrono::minutes(minutes))).has_value());
+    };
+    const auto asides = [&] {
+        std::vector<std::string> files;
+        for (const auto& file : fs::recursive_directory_iterator(workspace.Folder())) {
+            if (file.is_regular_file()) files.push_back(ReadFile(file.path()));
+        }
+        return files;
+    };
+    Session one = Open(root);
+    Session other = Open(root);
+    REQUIRE(one.level.Set(801, "slots", "5").has_value());
+    REQUIRE(other.level.Set(803, "slots", "9").has_value());
+    after(one.level, 0);
+    after(one.level, 2);
+    CHECK(backup() == Need(one.level.Written()).text);
+    after(other.level, 0);
+    after(other.level, 2);
+    CHECK(backup() == Need(other.level.Written()).text);
+    CHECK(asides().size() == 2); // the first one's is still there
+    // One that is given up, saved or left for theirs takes its own away and no other.
+    one.level.DropBackup();
+    CHECK(backup() == Need(other.level.Written()).text);
+
+    // Opened while another has a backup: what that one writes until the answer is its own.
+    Session late = Open(root);
+    REQUIRE(late.level.HasLeft());
+    REQUIRE(other.level.Set(803, "slots", "10").has_value());
+    after(other.level, 4);
+    REQUIRE(late.level.SetLeftAside().has_value());
+    CHECK(AsideText(late.level).find("\"slots\": 9") != std::string::npos);
+    CHECK(backup() == Need(other.level.Written()).text);
+}
+
 TEST_CASE("copies of several things have an id each, and a place that is given back is not written anew") {
     const auto root = MakeTown("level-copies");
     const Level level = Open(root).level;
