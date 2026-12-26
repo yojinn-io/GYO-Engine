@@ -1148,6 +1148,7 @@ TEST_CASE("a save with nothing to write leaves what the game said; one asked for
     user.Map().Choose(801);
     user.Settle();
     user.Enter({"properties", "801", "slots", "##value"}, "9"); // and goes on typing
+    REQUIRE(user.Map().Saving());
     fs::remove(WaitOf(root));
     user.Until([&] { return !user.Map().Saving(); });
     user.Settle();
@@ -1233,6 +1234,60 @@ TEST_CASE("before changes are lost one is asked: to stay, to give them up, or to
     user.Window().OpenMap("town");
     user.Settle();
     CHECK(user.Map().Document().Objects().Find(803) != nullptr);
+}
+
+TEST_CASE("the window closes on what is in the game's file; a draft says why first, and closes when asked again") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    for (const bool answers : {false, true}) {
+        const auto root = MakeTown(answers ? "window-close-save" : "window-close-saved");
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        const auto guard = [&]() -> CloseGuard& { return *user.World().ResourceMut<CloseGuard>(); };
+        const auto closes = [&] { return user.World().ResourceMut<W::WindowRequest>()->close; };
+        const auto remove = [&](const std::uint64_t id) {
+            user.Map().Choose(id);
+            user.Tap(KeyCode::Delete);
+        };
+        remove(804);
+        REQUIRE_FALSE(guard().CloseRequested());
+        guard().Answer(CloseAnswer::Save);
+        user.Settle();
+        user.Until([&] { return !user.Map().Saving(); });
+        user.Settle();
+        CHECK_FALSE(closes());
+        CHECK_FALSE(guard().Asking());
+        CHECK(Says("下書きに保存しました"));
+        CHECK_FALSE(guard().Unsaved());
+
+        // Of changes made since, nothing; but what was saved is a draft, and that is said.
+        BuildGame(root, R"([{"path": "scenes/town.json", "object": 801, "member": "table", "detail": "why"}])");
+        WriteFile(WaitOf(root), "");
+        remove(803);
+        user.Map().Save();
+        user.Settle();
+        remove(802);
+        REQUIRE(user.Map().Saving());
+        fs::remove(WaitOf(root));
+        user.Until([&] { return !user.Map().Saving(); });
+        user.Settle();
+        CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
+        CHECK(Says("下書きに保存しました"));
+
+        // The game takes it while one is still asked, or after.
+        BuildGame(root);
+        WriteFile(WaitOf(root), "");
+        user.Map().Save();
+        user.Settle();
+        REQUIRE_FALSE(guard().CloseRequested());
+        if (answers) guard().Answer(CloseAnswer::Save);
+        user.Settle();
+        REQUIRE(user.Map().Saving());
+        CHECK_FALSE(closes());
+        fs::remove(WaitOf(root));
+        user.Until(closes);
+        CHECK(user.Map().Document().WhereKept() == level::KeptIn::File);
+    }
 }
 
 TEST_CASE("a save that finds another's draft asks whose to keep") {

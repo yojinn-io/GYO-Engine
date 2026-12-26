@@ -146,9 +146,13 @@ void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
     guard.SetText({speech("leave.message"), speech("leave.title"), speech("leave.save"), speech("leave.discard"), speech("leave.stay")});
     guard.OfferSave(true);
     if (!map_) return;
+    const bool isInFile = !map_->Saving() && map_->Document().WhereKept() == level::KeptIn::File;
+    // Saved by now: what was asked about is no more, and one goes on.
+    if (guard.Asking() && isInFile) guard.Answer(TW::CloseAnswer::Discard);
     if (guard.TakeSaveRequest()) map_->Save();
-    // A draft is saved too: nothing is lost.
-    if (guard.Saving() && !map_->Saving()) guard.SaveDone(!guard.Unsaved());
+    // A draft is enough for another map to open. The editor does not close on one: why the game has not got it would not
+    // be seen. Asked again, it closes.
+    if (guard.Saving() && !map_->Saving()) guard.SaveDone(isInFile || (leaving_ && !guard.Unsaved()));
 }
 
 void EditorWindow::UseKeys() {

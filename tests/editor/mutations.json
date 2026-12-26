@@ -2840,8 +2840,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "if (guard.Saving() && !map_->Saving()) guard.SaveDone(!guard.Unsaved());",
-   "replace": "if (guard.Saving() && !map_->Saving()) guard.SaveDone(false);",
+   "find": "guard.SaveDone(isInFile || (leaving_ && !guard.Unsaved()));",
+   "replace": "guard.SaveDone(isInFile);",
    "target": "gyo_editor_window_tests",
    "cases": "before changes are lost*",
    "expect": "20|end|now"
@@ -3035,7 +3035,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    if (again) Do(op::kSave); // without what is being typed\n",
+   "find": "    Do(op::kSave); // without what is being typed\n",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a save with nothing*",
@@ -3048,8 +3048,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    if (again) Do(op::kSave);",
-   "replace": "    if (again) Save();",
+   "find": "    Do(op::kSave); // without",
+   "replace": "    Save(); // without",
    "target": "gyo_editor_window_tests",
    "cases": "a save with nothing*",
    "expect": "slots"
@@ -3074,7 +3074,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    if (Document().WhereKept() != KeptIn::Nowhere) notice_ =",
+   "find": "    if (outcome.state == SaveState::Draft || Document().WhereKept() != KeptIn::Nowhere) notice_ =",
    "replace": "    notice_ =",
    "target": "gyo_editor_window_tests",
    "cases": "a save with nothing*",
@@ -3209,6 +3209,45 @@
    "target": "gyo_editor_window_tests",
    "cases": "a thing dragged from the tray*",
    "expect": "806|3, 1, 11"
+  },
+  {
+   "id": "editor-close-draft",
+   "what": "the window closes on a save that is only a draft",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "guard.SaveDone(isInFile || (leaving_ && !guard.Unsaved()));",
+   "replace": "guard.SaveDone(!guard.Unsaved());",
+   "target": "gyo_editor_window_tests",
+   "cases": "the window closes on*",
+   "expect": "closes\\(\\)"
+  },
+  {
+   "id": "editor-close-by-then",
+   "what": "one is still asked about changes that are saved by then",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    if (guard.Asking() && isInFile) guard.Answer(TW::CloseAnswer::Discard);\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "the window closes on*",
+   "expect": "steady_clock"
+  },
+  {
+   "id": "editor-draft-silent",
+   "what": "a save that is a draft says nothing when there are changes since",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (outcome.state == SaveState::Draft || Document().WhereKept()",
+   "replace": "if (Document().WhereKept()",
+   "target": "gyo_editor_window_tests",
+   "cases": "the window closes on*",
+   "expect": "下書きに保存"
   }
  ]
 }
