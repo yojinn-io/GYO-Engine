@@ -364,6 +364,24 @@
    "expect": "a\\ second\\ processor\\ for\\ text/src\\ is\\ accepted"
   },
   {
+   "id": "ap-bake-one-program",
+   "what": "bake.json names one program for every role",
+   "guards": [
+    "asset 10"
+   ],
+   "file": "build/cmake/GyoContent.cmake",
+   "find": "programs \"${role}\" \"\\\"$<TARGET_FILE:${target}>\\\"\")",
+   "replace": "programs main \"\\\"$<TARGET_FILE:${target}>\\\"\")",
+   "command": [
+    "{cmake}",
+    "-DGENERATOR=Ninja",
+    "-DWORK_ROOT={build}/mutation-work",
+    "-P",
+    "tests/common/cmake/ContentProcessorTests.cmake"
+   ],
+   "expect": "bake\\-programs"
+  },
+  {
    "id": "ap-keep-entry-rewritten",
    "what": "contract version 2: a kept entry's catalog entry still names the processor's output format and settings (no other mutant leaves the kept source deployed under a processed entry)",
    "guards": [

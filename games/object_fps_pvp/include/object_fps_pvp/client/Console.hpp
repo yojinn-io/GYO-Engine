@@ -8,6 +8,7 @@
 // sets it, "name arguments" runs a command; names are found whatever their case.
 
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
 
 #include <cstddef>
 #include <deque>
@@ -65,12 +66,26 @@ struct ConsoleCall final {
     ConsoleLog& log;
 };
 
+// Whether the game has anything now for each check to outline (none: not known, as while the check is not shown). A
+// Resource of the Frame World.
+struct CheckTargets final {
+    static constexpr bool kInSummary = false;
+    std::optional<bool> hitShapes;
+    std::optional<bool> interactables;
+};
+// A check that outlines things of the game: turned on where there are none, it says so (it would look broken).
+struct ConsoleCheck final {
+    std::optional<bool> CheckTargets::*there = nullptr;
+    present::UiLine nothing{};
+};
+
 // A setting the console reads and sets: 0 or 1.
 struct ConsoleVariable final {
     std::string_view name;
     std::string_view help;
     ConsoleAccess access = ConsoleAccess::Always;
     bool ClientSettings::*value = nullptr;
+    std::optional<ConsoleCheck> check{};
 };
 struct ConsoleCommand final {
     std::string_view name;
@@ -96,8 +111,10 @@ private:
 // The console's own: show_hitboxes, show_usables, developer, help, clear.
 [[nodiscard]] ConsoleRegistry DeveloperRegistry();
 
-// Runs one line and prints what comes of it, after the line itself. An empty line does nothing.
-void RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& rights, std::string_view line, ClientSettings& settings, ConsoleLog& log);
+// Runs one line and prints what comes of it, after the line itself. An empty line does nothing. The variable the line
+// set to 1 (it may have been 1), of the registry; nullptr: none.
+const ConsoleVariable* RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& rights, std::string_view line, ClientSettings& settings,
+                                      ConsoleLog& log);
 
 // The text with its name completed as far as every entry that begins with it agrees, a space after the only one; the
 // entries are printed when there are several. A text that is not the beginning of a name stays as it is.
