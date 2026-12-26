@@ -174,17 +174,22 @@ constexpr std::size_t kAll = 9;
 
 TEST_CASE("a game's first map is shown with all that is in it, after a frame that says it is read") {
     const auto root = MakeTown("window-open");
-    // A map of a floor alone, with nothing on it.
-    const auto content = ContentFolder(root);
-    const std::string town = ReadFile(content / "maps/town/map.json");
-    WriteFile(content / "maps/field/map.json", town.substr(0, town.find("\"regions\"")) + "\"regions\": []}");
-    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [
+    // The same map with more ground beside it, and nothing on it.
+    const auto maps = ContentFolder(root) / "maps";
+    const std::string region = ReadFile(maps / "town/regions/r_0_0.json");
+    const std::string wide = region.substr(0, region.rfind("]}")) + R"(, {"at": [1, 0, 0], "quads": [[0, 16, 0, 2, 256, 256, 0]], "colliders": []}]})";
+    std::string index = ReadFile(maps / "town/map.json");
+    index.replace(index.find(Digest(region)), Digest(region).size(), Digest(wide));
+    const std::string bounds = R"("max": [0, 0, 0])";
+    index.replace(index.find(bounds), bounds.size(), R"("max": [1, 0, 0])");
+    WriteFile(maps / "wide/regions/r_0_0.json", wide);
+    WriteFile(maps / "wide/map.json", index);
+    WriteFile(ContentFolder(root) / "asset_catalog.json", R"({"version": 1, "assets": [
         {"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
-        {"id": "sample.map.field", "type": "voxel_map", "path": "maps/field/map.json"}]})");
-    WriteFile(content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "field.json"]})");
-    WriteFile(content / "maps/field.json",
-              R"({"id": "field", "map": "sample.map.field", "scene": "scenes/field.json", "width": 16, "depth": 16, "floor": 1})");
-    WriteFile(content / "scenes/field.json", "{\"version\": 1, \"objects\": []}\n");
+        {"id": "sample.map.wide", "type": "voxel_map", "path": "maps/wide/map.json"}]})");
+    WriteFile(maps / "arenas.json", R"({"version": 1, "arenas": ["town.json", "wide.json"]})");
+    WriteFile(maps / "wide.json", R"({"id": "wide", "map": "sample.map.wide", "scene": "scenes/wide.json", "width": 32, "depth": 16})");
+    WriteFile(ContentFolder(root) / "scenes/wide.json", "{\"version\": 1, \"objects\": []}\n");
     User user(root, ProjectFolder(root));
     user.Frames(1);
     CHECK(user.Window().Map() == nullptr);
@@ -196,13 +201,13 @@ TEST_CASE("a game's first map is shown with all that is in it, after a frame tha
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
     CHECK(piecesDrawn == 0);
+    user.Window().OpenMap("wide");
+    user.Settle();
+    // Two chunks and the person.
+    CHECK(piecesDrawn == 4);
     user.Window().OpenMap("town");
     user.Settle();
     CHECK(piecesDrawn == kAll);
-    user.Window().OpenMap("field");
-    user.Settle();
-    // The floor and the person.
-    CHECK(piecesDrawn == 3);
 }
 
 TEST_CASE("a folder that is no game offers the one above it, and what was open stays open") {

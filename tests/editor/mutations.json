@@ -1856,7 +1856,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a game's first map*",
-   "expect": "piecesDrawn == 3"
+   "expect": "piecesDrawn == kAll"
   },
   {
    "id": "editor-picture-hidden-stay",
