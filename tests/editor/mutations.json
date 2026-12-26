@@ -2814,7 +2814,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "guard.SetUnsaved(map_ && map_->Document().WhereKept() == level::KeptIn::Nowhere);",
+   "find": "guard.SetUnsaved(map_ && (map_->Saving() || map_->Document().WhereKept() == level::KeptIn::Nowhere));",
    "replace": "guard.SetUnsaved(false);",
    "target": "gyo_editor_window_tests",
    "cases": "before changes are lost*",
@@ -3035,11 +3035,63 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    if (again) Save();",
+   "find": "    if (again) Do(op::kSave); // without what is being typed\n",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a save with nothing*",
-   "expect": "KeptIn::File"
+   "expect": "804"
+  },
+  {
+   "id": "editor-save-again-typed",
+   "what": "what is being typed goes along with the save asked for before it",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (again) Do(op::kSave);",
+   "replace": "    if (again) Save();",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save with nothing*",
+   "expect": "slots"
+  },
+  {
+   "id": "editor-close-saving",
+   "what": "the window closes without a word while a save goes on",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "(map_->Saving() || map_->Document().WhereKept()",
+   "replace": "(map_->Document().WhereKept()",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save with nothing*",
+   "expect": "Unsaved"
+  },
+  {
+   "id": "editor-saved-since",
+   "what": "changes made since are said to be saved",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (Document().WhereKept() != KeptIn::Nowhere) notice_ =",
+   "replace": "    notice_ =",
+   "target": "gyo_editor_window_tests",
+   "cases": "a save with nothing*",
+   "expect": "保存済み"
+  },
+  {
+   "id": "editor-draft-asks-on",
+   "what": "a save that is a draft takes the question of the two versions away",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (outcome.state == SaveState::Draft && Document()",
+   "replace": "if (false && Document()",
+   "target": "gyo_editor_window_tests",
+   "cases": "without a build*",
+   "expect": "自分の変更"
   },
   {
    "id": "editor-field-one-axis",

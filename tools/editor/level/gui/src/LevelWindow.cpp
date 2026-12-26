@@ -189,8 +189,10 @@ void LevelWindow::Heard() {
         twoVersions_ = outcome.why;
         return;
     }
-    notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
-    if (again) Save();
+    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
+    // Changes made since are not saved, whatever became of those before.
+    if (Document().WhereKept() != KeptIn::Nowhere) notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
+    if (again) Do(op::kSave); // without what is being typed
 }
 
 std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, const std::function<void(Json::Writer&)>& arguments) {

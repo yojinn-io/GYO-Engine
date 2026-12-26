@@ -141,7 +141,8 @@ void EditorWindow::Leave(TW::CloseGuard& guard) {
 }
 
 void EditorWindow::Guard(const gui::Speech& speech, TW::CloseGuard& guard) {
-    guard.SetUnsaved(map_ && map_->Document().WhereKept() == level::KeptIn::Nowhere);
+    // Until a save has ended it is only a draft, which one who pressed save does not expect.
+    guard.SetUnsaved(map_ && (map_->Saving() || map_->Document().WhereKept() == level::KeptIn::Nowhere));
     guard.SetText({speech("leave.message"), speech("leave.title"), speech("leave.save"), speech("leave.discard"), speech("leave.stay")});
     guard.OfferSave(true);
     if (!map_) return;

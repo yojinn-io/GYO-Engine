@@ -298,7 +298,8 @@ TEST_CASE("a check that ends after a later save has nothing to say") {
     REQUIRE(Need(Operations().CallText(session, op::kCheck, "{}")).has_value());
     REQUIRE(session.level.Remove(804).has_value());
     session.ask = [=](const Candidate&) -> Result<CheckAnswer> { return answering("after"); };
-    CHECK(Save(session) == SaveState::Draft);
+    REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
+    while (session.level.Saving()) session.Poll(Session::Clock::now());
     *end = true;
     while (session.Waiting()) session.Poll(Session::Clock::now());
     CHECK_FALSE(session.answer.has_value());

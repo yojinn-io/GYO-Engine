@@ -1114,6 +1114,11 @@ TEST_CASE("a map without a ground of its own is drawn with its floor, at its hei
     }));
 }
 
+// The game does not answer while it is there.
+fs::path WaitOf(const fs::path& root) {
+    return fs::path(Workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder).Folder()) / "given_wait";
+}
+
 TEST_CASE("a save with nothing to write leaves what the game said; one asked for while another goes on comes after it") {
     const auto root = MakeTown("window-save-again");
     BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
@@ -1130,16 +1135,27 @@ TEST_CASE("a save with nothing to write leaves what the game said; one asked for
         user.Map().Choose(id);
         user.Tap(KeyCode::Delete);
     };
+    const auto has = [&](const std::string& id) { return ReadFile(ContentFolder(root) / kPath).find("\"id\": " + id) != std::string::npos; };
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    WriteFile(WaitOf(root), "");
     remove(803);
     user.Map().Save();
+    user.Settle();
     REQUIRE(user.Map().Saving());
+    CHECK(user.World().ResourceMut<CloseGuard>()->Unsaved()); // to close now would leave a draft
     remove(804);
     user.Map().Save();
+    user.Map().Choose(801);
+    user.Settle();
+    user.Enter({"properties", "801", "slots", "##value"}, "9"); // and goes on typing
+    fs::remove(WaitOf(root));
     user.Until([&] { return !user.Map().Saving(); });
-    CHECK(user.Map().Document().WhereKept() == level::KeptIn::File);
-    const std::string file = ReadFile(ContentFolder(root) / kPath);
-    CHECK(file.find("\"id\": 803") == std::string::npos);
-    CHECK(file.find("\"id\": 804") == std::string::npos);
+    user.Settle();
+    CHECK_FALSE(has("803"));
+    CHECK_FALSE(has("804"));
+    CHECK(ReadFile(ContentFolder(root) / kPath).find("\"slots\": 9") == std::string::npos);
+    CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
+    CHECK_FALSE(Says("保存済み"));
 }
 
 TEST_CASE("without a build a save is a draft and says why; the draft is there the next time") {
@@ -1167,6 +1183,11 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
     User user(root);
     user.Settle();
     CHECK(Says("このファイルは外で変わっています"));
+    CHECK(Says("自分の変更を残す"));
+    // A save that does not get as far as the file does not answer it.
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Map().Saving(); });
+    user.Settle();
     CHECK(Says("自分の変更を残す"));
 }
 
@@ -1230,8 +1251,9 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         CHECK(Says("別の下書きが外で保存されています"));
         CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
         // It is asked until it is answered, whatever else is done and said.
+        user.Map().Choose(801);
+        user.Tap(KeyCode::Delete);
         user.Command(KeyCode::Z);
-        user.Command(KeyCode::Y);
         CHECK(Says("別の下書きが外で保存されています"));
         user.Activate({"notice", mine ? "###mine" : "###theirs"});
         user.Until([&] { return !user.Map().Saving(); });
