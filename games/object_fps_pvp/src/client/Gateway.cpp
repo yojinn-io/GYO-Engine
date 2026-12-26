@@ -201,6 +201,11 @@ void GatewayClient::Start(Call call, const bool session, const std::int64_t now)
     else current_->failure = Base::Describe(started.error());
 }
 
+std::string Describe(const GatewayCallRecord& call) {
+    const std::string answer = call.status != 0 ? std::to_string(call.status) + (call.errorCode.empty() ? "" : " " + call.errorCode) : call.errorCode;
+    return call.method + " " + call.target + " (" + call.tag + (call.session ? ", its session" : "") + ") -> " + answer;
+}
+
 void GatewayClient::Keep(GatewayCallRecord record) {
     if (calls_.size() == kKeptCalls) calls_.erase(calls_.begin());
     calls_.push_back(std::move(record));

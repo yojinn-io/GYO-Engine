@@ -128,6 +128,8 @@ struct GatewayCallRecord final {
     std::int64_t waited = 0;
     std::int64_t took = 0;
 };
+// What was sent and how it ended, on one line.
+[[nodiscard]] std::string Describe(const GatewayCallRecord& call);
 
 class GatewayClient final {
 public:

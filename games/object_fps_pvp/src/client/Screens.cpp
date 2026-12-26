@@ -1,4 +1,5 @@
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/DeveloperMode.hpp"
 
 #include "client/ClientExchange.hpp"
 #include "client/ScreenBuilds.hpp"
@@ -412,7 +413,7 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
     });
 }
 
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player) {
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player, const present::UiLines& lines) {
     K::Registrar& r = setup.Registrar();
     r.Resource<MenuDocument>({.name = "object_fps_pvp.MenuDocument"});
     SM::RegisterStateMachine<MenuPage>(setup);
@@ -426,9 +427,9 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character
     r.AddSystem<&LeaveSettings>(InScreenUpdate("object_fps_pvp.LeaveSettings", {SettingsActionsSystem{}}, {inSettings}));
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
-    setup.Prepare([status = change.status](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([status = change.status, developerNote = DeveloperModeNote(lines, start->settingsPath)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         w.SetResource(MenuDocument{w.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.title")), status});
-        PlaceSettingsPage(w, kSettingsRoot, kScreenCamera, false);
+        PlaceSettingsPage(w, kSettingsRoot, kScreenCamera, false, developerNote);
         PlaceScreenCamera(w);
         // The pages' roots: the entities are there from the start (a page's enter puts the root's components on them).
         w.Insert(kScreenRoot, T::Transform{});

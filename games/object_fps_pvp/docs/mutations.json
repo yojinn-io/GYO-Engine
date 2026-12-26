@@ -22913,6 +22913,318 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: multiplayer*",
    "expect": "pvp-depart-surround-off"
+  },
+  {
+   "id": "pvp-dev-log-remove-newest",
+   "what": "the newest logs are removed, not the oldest",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "    names.resize(names.size() - std::min(names.size(), kept));",
+   "replace": "    names.erase(names.begin(), names.begin() + static_cast<std::ptrdiff_t>(std::min(names.size(), kept)));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the logs stand*",
+   "expect": "pvp-dev-log-oldest"
+  },
+  {
+   "id": "pvp-dev-log-any-name",
+   "what": "a file of the player's own of the logs' length counts as a log",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "        if (!fits) return false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the logs stand*",
+   "expect": "pvp-dev-log-oldest"
+  },
+  {
+   "id": "pvp-dev-log-eleven",
+   "what": "the new log is not reckoned among those kept",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "kLogsKept - 1)",
+   "replace": "kLogsKept)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the program's log*",
+   "expect": "pvp-dev-log-ten"
+  },
+  {
+   "id": "pvp-dev-home-base",
+   "what": "the home is taken to be the whole base of the data directory",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "        base.remove_suffix(inHome.size());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home directory is found*",
+   "expect": "pvp-dev-home"
+  },
+  {
+   "id": "pvp-dev-hide-case-kept",
+   "what": "a home written in another case is not hidden",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "Lower(text[at]) != Lower(c)",
+   "replace": "text[at] != c",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home is hidden*",
+   "expect": "pvp-dev-hide-case"
+  },
+  {
+   "id": "pvp-dev-hide-one-separator",
+   "what": "a home as JSON writes it, each \\ twice, is not hidden",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "            while (at < text.size() && IsSeparator(text[at])) ++at;",
+   "replace": "            ++at;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home is hidden*",
+   "expect": "pvp-dev-hide-separators"
+  },
+  {
+   "id": "pvp-dev-hide-text-only",
+   "what": "the fields go to the file as they came",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "            field.value = L::FieldValue(std::string_view(values_.back()));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: no record*",
+   "expect": "pvp-dev-hide-fields"
+  },
+  {
+   "id": "pvp-dev-hide-fatal-json",
+   "what": "a fatal record's line goes to the file as it came",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "HideHomes(jsonLine, homes_)",
+   "replace": "jsonLine",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: no record*",
+   "expect": "pvp-dev-hide-fatal"
+  },
+  {
+   "id": "pvp-dev-limit-shared",
+   "what": "SDL's lines use up the game's room",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "parts_[IsSdls(record.category) ? 1 : 0]",
+   "replace": "parts_[0]",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: SDL's lines past*",
+   "expect": "pvp-dev-limit-sdl"
+  },
+  {
+   "id": "pvp-dev-limit-sdl-only",
+   "what": "\"sdl\" itself is not counted as SDL's",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "category == \"sdl\" || category",
+   "replace": "category",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: SDL's lines past*",
+   "expect": "pvp-dev-limit-sdl"
+  },
+  {
+   "id": "pvp-dev-limit-holes",
+   "what": "a shorter line that fits is written after one was left out",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "part.leftOut == 0 && part.used",
+   "replace": "part.used",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: SDL's lines past*",
+   "expect": "pvp-dev-limit-sdl"
+  },
+  {
+   "id": "pvp-dev-limit-told-each",
+   "what": "every line left out is told of",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "if (told.leftOut == 1)",
+   "replace": "if (told.leftOut >= 1)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: SDL's lines past*",
+   "expect": "pvp-dev-limit-told-once"
+  },
+  {
+   "id": "pvp-dev-limit-not-counted",
+   "what": "the end does not say how many were left out",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "if (part.leftOut != 0) Tell",
+   "replace": "if (false) Tell",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: SDL's lines past*",
+   "expect": "pvp-dev-limit-counted"
+  },
+  {
+   "id": "pvp-dev-kernel-no-last",
+   "what": "a broken World's last diagnostics are not taken",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "        if (product.HasWorld(name)) (void)GYO",
+   "replace": "        if (false) (void)GYO",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: what each World's*",
+   "expect": "pvp-dev-kernel-broken"
+  },
+  {
+   "id": "pvp-dev-kernel-no-round",
+   "what": "the Worlds do not hand their diagnostics on",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "            GYO::Engine::WorldLogging::ForwardKernelDiagnostics(setup);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: what each World's*",
+   "expect": "pvp-dev-kernel"
+  },
+  {
+   "id": "pvp-dev-note-always",
+   "what": "the note comes with every save while the mode is on",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "page.edited.developerMode && !settings.developerMode",
+   "replace": "page.edited.developerMode",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: turning the developer mode on*",
+   "expect": "pvp-dev-note-turned-on"
+  },
+  {
+   "id": "pvp-dev-off-records",
+   "what": "the program records whatever the settings say",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "settings.developerMode && frames < 0",
+   "replace": "frames < 0",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: a program records only*",
+   "expect": "pvp-dev-off"
+  },
+  {
+   "id": "pvp-dev-tests-record",
+   "what": "a test's run of so many frames records too",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "settings.developerMode && frames < 0",
+   "replace": "settings.developerMode",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: a program records only*",
+   "expect": "pvp-dev-not-in-tests"
+  },
+  {
+   "id": "pvp-dev-home-unknown",
+   "what": "a data directory kept elsewhere is taken for the home: the file is written, the real one in it",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "if (!known || base",
+   "replace": "if (base",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home directory is found*",
+   "expect": "pvp-dev-home-none"
+  },
+  {
+   "id": "pvp-dev-hide-no-boundary",
+   "what": "the home is found in a longer name, whose rest is left",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": " && (length == rest.size() || !GoesOn(rest[length]))",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home is hidden*",
+   "expect": "pvp-dev-hide-boundary"
+  },
+  {
+   "id": "pvp-dev-hide-own-only",
+   "what": "only this player's home is hidden, not a name in another path",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "        if (end != parent) hidden += '~';\n        at += end;",
+   "replace": "        at += parent;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the home is hidden*",
+   "expect": "pvp-dev-hide-names"
+  },
+  {
+   "id": "pvp-dev-limit-text-only",
+   "what": "only a record's text is counted, not its line",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperMode.cpp",
+   "find": "= line.size();",
+   "replace": "= record.text.size();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: the game's lines*",
+   "expect": "pvp-dev-limit-real"
+  },
+  {
+   "id": "pvp-dev-limit-default",
+   "what": "SDL's part of the file is as large as the game's",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/DeveloperMode.hpp",
+   "find": "sdl = 5'000'000;",
+   "replace": "sdl = 15'000'000;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: developer mode: a file is 20 MB*",
+   "expect": "pvp-dev-limit-file"
+  },
+  {
+   "id": "pvp-dev-secrets-token",
+   "what": "the exchange kept for the log has the session's token in it",
+   "guards": [
+    "pvp-settings-page-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Gateway.cpp",
+   "find": "Keep(GatewayCallRecord{going.call.tag, going.session, going.method, going.target,",
+   "replace": "Keep(GatewayCallRecord{going.call.tag, going.session, going.method, going.target + (session_ ? session_->token : std::string()),",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: what is logged*",
+   "expect": "pvp-dev-log-secrets"
   }
  ]
 }

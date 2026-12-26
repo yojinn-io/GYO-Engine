@@ -283,17 +283,20 @@ K::SystemResult CloseUnshown(K::Res<WA::AssetView> assets, K::Query<K::Read<Ui::
 // 適用 puts the choice in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
 // VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay; the
 // mouse: ReadControls; the volume and the picture: SettingsInForce.hpp; the developer mode: the game screen's console,
-// DeveloperConsole.hpp) and saves it.
+// DeveloperConsole.hpp, and from the next start what it records, DeveloperMode.hpp) and saves it.
 void Apply(SettingsPage& page, ClientSettings& settings, const SettingsFile& file, const WindowFit& fit, K::MessageWriter<W::ResizeWindow>& resize,
            K::MessageWriter<W::SetWindowMode>& mode) {
     // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in logical
     // pixels at the window's scale factor.
     resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});
     mode.Send(W::SetWindowMode{page.edited.window});
+    const bool records = page.edited.developerMode && !settings.developerMode;
     settings = page.edited;
     page.status = "適用しました";
     if (auto saved = SaveSettingsFile(file, page.edited); !saved) {
         page.status += "。保存できません: " + Base::Describe(saved.error());
+    } else if (records && !page.developerNote.empty()) {
+        page.status = page.developerNote;
     } else {
         page.status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
     }
@@ -354,12 +357,14 @@ void BuildSettingsPage(O::WorldSetup& setup, std::string enter, std::string exit
     r.AddSystem<&SettingsActions>(InUpdate(std::string(SettingsActionsSystem::kName), {CloseUnshownSettingsSystem{}}, {shown}));
 }
 
-void PlaceSettingsPage(K::World& world, const K::EntityId root, const K::EntityId camera, const bool overGame) {
+void PlaceSettingsPage(K::World& world, const K::EntityId root, const K::EntityId camera, const bool overGame,
+                       std::string developerNote) {
     SettingsPage page;
     page.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.settings"));
     page.root = root;
     page.camera = camera;
     page.overGame = overGame;
+    page.developerNote = std::move(developerNote);
     world.SetResource(std::move(page));
 }
 
