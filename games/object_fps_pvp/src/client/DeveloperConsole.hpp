@@ -19,6 +19,7 @@
 //   Main/Update            OpenConsole     Playing -> Console on the key, in the developer mode
 //   GamePage.Enter.Console EnterConsole    the page, and the backend's text input on
 //   Main/Update            TypeInConsole   the keys and the text; a line run changes the settings in force, saved at once
+//   Main/Update            SayNothingToShow  after it: a check just turned on with nothing to outline says so
 //   GamePage.Exit.Console  StopTyping, ExitConsole
 //   Main/PostUpdate        ShowOutlines    after this frame's cameras (ClientWorld.cpp)
 
@@ -42,10 +43,11 @@ namespace object_fps_pvp::client {
 // The key left of 1 (the user's decision, 2026-12-23), by its place: ~ on a US keyboard, whatever the layout prints on it.
 inline constexpr GYO::Engine::Input::KeyCode kConsoleKey = GYO::Engine::Input::KeyCode::Backquote;
 
-// The things the interaction key can use, of the last picture (a Resource of the Frame World; empty while not shown).
+// The things the interaction key can use, of the last picture (a Resource of the Frame World; none while not gathered:
+// the check off, or on and the Sim World not yet there).
 struct ShownInteractables final {
     static constexpr bool kInSummary = false;
-    std::vector<InteractableSnapshot> things;
+    std::optional<std::vector<InteractableSnapshot>> things;
 };
 
 // An outline's lines in the world and its color.
