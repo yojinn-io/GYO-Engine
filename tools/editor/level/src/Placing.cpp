@@ -29,8 +29,7 @@ constexpr double kWallReach = 0.3;
 
 std::optional<double> NumberIn(const Json::ObjectView& data, const std::string& member) {
     const auto value = data.Find(member);
-    const auto number = value ? value->AsDouble() : Json::JsonResult<double>(Base::Err(Json::JsonError{}));
-    return number ? std::optional(*number) : std::nullopt;
+    return value && value->AsDouble() ? std::optional(*value->AsDouble()) : std::nullopt;
 }
 
 std::optional<Three> ThreeIn(const Json::ObjectView& data, const std::string& member) {
@@ -70,19 +69,24 @@ double OnGrid(const double value, const double step) {
 
 } // namespace
 
-std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
+std::optional<Placement> PlaceOf(const Kind& kind, const Json::ObjectView& data) {
     const auto at = ThreeIn(data, kind.at);
-    const auto yaw = NumberIn(data, kind.yaw);
+    return at ? std::optional(Placement{*at, NumberIn(data, kind.yaw)}) : std::nullopt;
+}
+
+std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
+    const auto place = PlaceOf(kind, data);
     const auto size = SizeOf(kind, data);
-    if (!at || !yaw || !size) return std::nullopt;
-    const double sine = std::sin(*yaw);
-    const double cosine = std::cos(*yaw);
+    if (!place || !place->yaw || !size) return std::nullopt;
+    const Three& at = place->at;
+    const double sine = std::sin(*place->yaw);
+    const double cosine = std::cos(*place->yaw);
     // From the position to the middle, in the thing's own directions: +X turns to (cos, 0, -sin), +Z to (sin, 0, cos).
     const Three& pivot = kind.box.pivot;
     const double x = (0.5 - pivot[0]) * (*size)[0];
     const double z = (0.5 - pivot[2]) * (*size)[2];
-    const Three center{(*at)[0] + x * cosine + z * sine, (*at)[1] + (0.5 - pivot[1]) * (*size)[1], (*at)[2] - x * sine + z * cosine};
-    return ObjectBox{ToVec3(center), ToVec3(*size) * 0.5F, static_cast<float>(*yaw)};
+    const Three center{at[0] + x * cosine + z * sine, at[1] + (0.5 - pivot[1]) * (*size)[1], at[2] - x * sine + z * cosine};
+    return ObjectBox{ToVec3(center), ToVec3(*size) * 0.5F, static_cast<float>(*place->yaw)};
 }
 
 bool Solid::Fits(const ObjectBox& box) const {
@@ -168,12 +172,11 @@ Result<Solid> ReadSolid(const Project& project, const MapEntry& map) {
         const auto read = VoxelMap::ParseVoxelRegion(*regionText, *index, region.at);
         if (!read) return Base::Err(detail::Invalid("not a part of the map", Base::CauseDetail(read.error(), *path)));
         for (const VoxelMap::VoxelChunkDocument& chunk : read->chunks) {
-            const Math::Vec3 origin = VoxelMap::ChunkWorldOrigin(chunk.at, *index);
-            const Math::Vec3 zero = VoxelMap::MapUnitsToWorld({}, *index);
-            for (const VoxelMap::VoxelBox& box : chunk.colliders) {
-                boxes.push_back({origin + VoxelMap::MapUnitsToWorld(box.minimum, *index) - zero,
-                                 origin + VoxelMap::MapUnitsToWorld(box.maximum, *index) - zero});
-            }
+            const auto world = [&](const Math::Vec3i corner) {
+                constexpr auto kUnits = static_cast<std::int32_t>(VoxelMap::kChunkUnits);
+                return VoxelMap::MapUnitsToWorld({corner.x + chunk.at.x * kUnits, corner.y + chunk.at.y * kUnits, corner.z + chunk.at.z * kUnits}, *index);
+            };
+            for (const VoxelMap::VoxelBox& box : chunk.colliders) boxes.push_back({world(box.minimum), world(box.maximum)});
         }
     }
     return Solid(std::move(boxes), map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt);

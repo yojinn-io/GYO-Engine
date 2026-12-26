@@ -47,7 +47,7 @@ struct Scene final {
 
     [[nodiscard]] std::shared_ptr<const SceneObject> Find(std::uint64_t id) const noexcept;
     // By what they say, not by which copy they are.
-    [[nodiscard]] friend bool operator==(const Scene& a, const Scene& b);
+    friend bool operator==(const Scene& a, const Scene& b);
 };
 
 // The largest id of each kind.
@@ -62,8 +62,8 @@ public:
     // What the file held.
     [[nodiscard]] const Scene& Objects() const noexcept { return objects_; }
 
-    // The id a new one of the kind gets: after every one the kind has used, and none another kind has used or could
-    // have. None when there is no id left.
+    // The id a new one of the kind gets: after every one the kind has used, and not one that is in the scene or is the
+    // last another kind has used. None when there is no id left.
     [[nodiscard]] std::optional<std::uint64_t> NextId(const Description& description, const Scene& scene,
                                                       std::string_view kind) const;
 

@@ -41,9 +41,10 @@ void WriteChanged(Json::Writer& writer, const std::optional<Json::ObjectView>& o
     const std::string_view first = path.substr(0, dot);
     const auto change = [&](const std::optional<Json::Value>& old) {
         if (dot != std::string_view::npos) {
-            const auto inner = old ? old->AsObject() : Json::JsonResult<Json::ObjectView>(Base::Err(Json::JsonError{}));
+            std::optional<Json::ObjectView> inner;
+            if (old && old->AsObject()) inner = *old->AsObject();
             writer.Key(first);
-            WriteChanged(writer, inner ? std::optional(*inner) : std::nullopt, path.substr(dot + 1), value);
+            WriteChanged(writer, inner, path.substr(dot + 1), value);
         } else if (value) {
             writer.Key(first);
             Json::WriteValue(writer, *value);

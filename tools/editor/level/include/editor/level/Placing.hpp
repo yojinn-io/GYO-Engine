@@ -20,6 +20,8 @@ struct ObjectBox final {
     float yaw = 0;
 };
 
+// Where the data says the thing is; none while its position is not one.
+[[nodiscard]] std::optional<Placement> PlaceOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 // The box the description gives the data; none while a value it needs is not one.
 [[nodiscard]] std::optional<ObjectBox> BoxOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 

@@ -1,0 +1,7 @@
+{
+  "schema": "gyo.editor_words",
+  "version": 1,
+  "words": [
+    {"word": "level.in_wall", "ja": "半分が壁の中です", "en": "Half of it is in a wall"}
+  ]
+}

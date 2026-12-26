@@ -103,12 +103,9 @@ std::optional<std::uint64_t> SceneFile::NextId(const Description& description, c
                                                const std::string_view kind) const {
     Marks used = used_;
     for (const auto& [other, id] : MarksOf(scene)) Raise(used, other, id);
-    // What a kind has used may have holes that were things once: from its first id to its largest, nothing is free.
+    // Another kind that ran past its own ids may be here, or have been.
     const auto taken = [&](const std::uint64_t id) {
-        return scene.Find(id) != nullptr || std::ranges::any_of(used, [&](const auto& mark) {
-            const Kind* known = description.FindKind(mark.first);
-            return id == mark.second || (known != nullptr && known->firstId <= id && id < mark.second);
-        });
+        return scene.Find(id) != nullptr || std::ranges::any_of(used, [&](const auto& mark) { return mark.second == id; });
     };
     const Kind* known = description.FindKind(kind);
     std::uint64_t id = std::max(MarkOf(used, kind) + 1, known == nullptr ? 1 : known->firstId);
