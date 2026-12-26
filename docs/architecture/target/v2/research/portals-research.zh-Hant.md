@@ -9,7 +9,7 @@
 
 **修訂 2（2026-12-26）**：使用者決定可以實作（`v8-research-portals-implement`：「那個無界傳送門可以實作了，看一下要不要交給工具設計卡」），由本卡接手。動工宣告：[portal-declaration.zh-Hant.md](../portal-declaration.zh-Hant.md)。
 - **重查並改寫**：第 4.6、6.1 節與第 8 節的「現況」，行號基準是 master `ed1be2762`。
-- **做法改了四處**：第 6.3 節（空心外殼，不用碰撞過濾）、第 7.2 節（空間由位置算）、第 5.2 節（固定的淺盒）、第 4.4 節（目前沒有燈光）。各節開頭有「修訂 2」一行。
+- **做法改了五處**：第 4.5 節（HDR 的圖延後）、第 6.3 節（空心外殼，不用碰撞過濾）、第 7.2 節（空間由位置算）、第 5.2 節（固定的淺盒）、第 4.4 節（目前沒有燈光）。各節開頭有「修訂 2」一行。
 - **其他各節保留 2026-12-04 的原文**，裡面的 GYO 行號與「C1 分支」是當時的，不再更新。和宣告不同時，以宣告為準。
 - Q1～Q5 的前提重查過，沒有被推翻。
 
@@ -215,6 +215,8 @@ TARDIS 的關鍵是「室內放在哪」。成熟的做法有三種：
 
 ### 4.5 後處理與 HDR
 
+**修訂 2**：HDR 的圖不在 T0。遊戲沒有燈光，還沒有東西用得到；移到「燈光接門」那張待開卡（宣告第 3.3、12 節）。
+
 - GYO2 的主世界相機是 HDR＋fullscreen tonemapping pass（`Compose.cpp:88-100`；`Hdr`、`Tonemapping`、`Exposure` 在 `Drawables.hpp:129-168`）。來源 World 的 render target **只有 Rgba8Unorm**（`engine/modules/render/include/engine/render/RenderTargets.hpp:35-41`）；底層有 `Rgba16Float`（`RenderTextures.hpp:58-74`），但來源側用不到。
 - 如果門相機畫進 Rgba8 再被主相機 tonemap 一次，室內的顏色會被 tonemap 兩次。Bevy 的鏡面用「emissive 的 alpha 設 0」避開曝光縮放（`mirror.rs:27-31` 的說明）。
 - **建議**：
@@ -252,8 +254,6 @@ TARDIS 的關鍵是「室內放在哪」。成熟的做法有三種：
 | 陰影分段不受斜近平面影響 | `CornersAt` 用畫面中心的深度推四個角，`render/src/Shadows.cpp:28`、`:172-173` | 斜平面下四個角的深度不同，會切錯 |
 | 材質用「某台相機畫的圖」 | `ImageRef` 沒有 `CameraTarget`，`Drawables.hpp:48`；`ResolveImage`，`render/src/Pipeline2d.cpp:14` | 第 4.1 節 |
 | 照螢幕位置讀圖的材質 | 內建只有 `mesh3d*`，`render/shaders/`；片段 shader 已經有 `SV_Position`，`Mesh3D.hlsli:59` | 門面 |
-| 來源圖的格式 | `SourceTargetDesc` 固定 8 位元，`RenderTargets.hpp:36` | 第 4.5 節 |
-| HDR 相機輸出線性光 | `AppendOutput` 不看目標的格式，`render/src/Compose.cpp:43` | 第 4.5 節 |
 
 **T1 不需要、仍然沒有**：
 
@@ -262,6 +262,8 @@ TARDIS 的關鍵是「室內放在哪」。成熟的做法有三種：
 | stencil | 深度格式只有 D32、D24、D16，`plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:341-342` | 做法 R2（沒有選） |
 | 材質的裁切平面 | — | T3 |
 | 鏡像時的繞向 | — | 做鏡子時 |
+| 來源圖的格式 | `SourceTargetDesc` 固定 8 位元，`RenderTargets.hpp:36` | 燈光接門（第 4.5 節） |
+| HDR 相機輸出線性光 | `AppendOutput` 不看目標的格式，`render/src/Compose.cpp:43` | 燈光接門（第 4.5 節） |
 
 **新的交界**：設定頁 #634 的 `FollowPicture` 會把反鋸齒與亮度放到每一台 3D 相機（`claude/pvp-settings-items` 的 `src/client/SettingsInForce.cpp`）。門相機要排除亮度，否則門裡調亮兩次。
 
