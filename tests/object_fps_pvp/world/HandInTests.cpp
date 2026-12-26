@@ -1181,6 +1181,37 @@ TEST_CASE("world: keep seat: a settled user who hands in another request is refu
     CHECK(session.seats->Left(1));
 }
 
+// ---- The match's next World (pvp-extraction-loop declaration 2.5, J16)
+
+namespace {
+
+// The Match plays its next World (its connections and seats stay), and the Client of endpoint follows with a new one.
+void NextWorld(HandInSession& session, const std::size_t endpoint) {
+    REQUIRE(static_cast<bool>(session.match->ReplaceWorld("Game", {})));
+    REQUIRE(session.FramesUntil([&] { return session.Client(endpoint).Resource<PW::LegFollow>()->moveTo.has_value(); }));
+    REQUIRE(static_cast<bool>(session.clients[endpoint]->ReplaceWorld("Game", {})));
+    REQUIRE(session.FramesUntil([&] { return session.Connected(endpoint); }));
+}
+
+} // namespace
+
+TEST_CASE("world: hand-in: a user settled in one World of the match hands another request in at the next one: seated with that list") {
+    HandInSession session(1);
+    SeatUser(session, 0, 1, 271);
+    session.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+    NextWorld(session, 0);
+    session.HandIn(0, 272, {{"nail_ammo", "pocket_1", 0, 42}});
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 120), "[pvp-extract-second-request] taken");
+    CHECK(session.Driver(0).receipts.front().request == 272);
+    const K::EntityId player = PlayerOf(session.Match(), 1);
+    REQUIRE_MESSAGE(player != 0, "[pvp-extract-second-request] seated");
+    const std::vector<PW::CarriedItem> carried = PW::CarriedOf(session.Match(), player);
+    REQUIRE_MESSAGE(carried.size() == 1, "[pvp-extract-second-request] with the second list, not the first");
+    CHECK(carried.front().count == 42);
+    CHECK_FALSE(session.seats->Left(1));
+}
+
 // ---- What is inside a container (inventory-i4-data declaration 4.5, 4.8, 4.10; 7.2)
 
 namespace {
