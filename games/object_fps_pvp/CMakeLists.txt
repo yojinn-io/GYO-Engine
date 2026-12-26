@@ -167,6 +167,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Save.cpp
     src/client/ScreenFigures.cpp
     src/client/Screens.cpp
+    src/client/SettingsInForce.cpp
+    src/client/SettingsPage.cpp
     src/client/Settings.cpp
     src/client/SoloScreen.cpp
     src/client/WireShapes.cpp

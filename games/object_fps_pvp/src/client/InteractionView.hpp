@@ -35,7 +35,7 @@ using PlacedCue = std::pair<present::SoundCue, GYO::Engine::Math::Vec3>;
 struct GatheredInteractables final {
     static constexpr bool kInSummary = false;
     bool wanted = false;
-    std::vector<InteractableSnapshot> things;
+    std::optional<std::vector<InteractableSnapshot>> things;  // none: not gathered
 };
 
 // Sim and Solo Worlds: the focus (InteractionFocus), GatheredInteractables, and their Systems.
