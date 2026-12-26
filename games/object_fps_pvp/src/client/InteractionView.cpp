@@ -58,10 +58,13 @@ K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::I
 
 // Sim (or Solo) World, Main/Update: the colliders FindInteraction's ray meets, the Interactable ones of them, however far.
 K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, K::ResMut<GatheredInteractables> gathered) {
-    if (!gathered.Read().wanted && gathered.Read().things.empty()) return {};
-    std::vector<InteractableSnapshot>& things = gathered->things;
+    if (!gathered.Read().wanted) {
+        if (gathered.Read().things) gathered->things.reset();
+        return {};
+    }
+    if (!gathered.Read().things) gathered->things.emplace();
+    std::vector<InteractableSnapshot>& things = *gathered->things;
     things.clear();
-    if (!gathered.Read().wanted) return {};
     colliders.ForEach([&](const K::EntityId id, const GYO::Engine::Physics3d::Collider& collider, const T::Transform& at) {
         if (targets.Contains(id)) things.push_back(InteractableSnapshot{id, collider.shape, GYO::Engine::Physics3d::Pose{at.translation, at.rotation}});
     });

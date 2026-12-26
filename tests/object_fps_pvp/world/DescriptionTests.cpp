@@ -1,0 +1,332 @@
+// The game's description for the level editor (games/object_fps_pvp/editor/description.json, as committed; that it is
+// what gyo_object_fps_pvp-inspect writes is object_fps_pvp.description's to say), read as the editor reads it: what it
+// says a field may be is what the game takes. Every field of every kind is tried, from the description alone: a kind or
+// a field added to it is tried without a line here.
+#include <doctest/doctest.h>
+
+#include "SceneFieldSupport.hpp"
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/world/Scene.hpp"
+
+#include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace object_fps_pvp::test;
+
+namespace {
+
+namespace Json = GYO::Engine::Json;
+
+const Json::Document& Description() {
+    static const Json::Document document = [] {
+        auto read = Json::Parse(ContentFolder::ReadText(PVP_DESCRIPTION));
+        REQUIRE_MESSAGE(read.has_value(), "no JSON at " PVP_DESCRIPTION);
+        return std::move(read).value();
+    }();
+    return document;
+}
+
+Json::ObjectView Object(const Json::Value& value) {
+    const auto object = value.AsObject();
+    REQUIRE(object.has_value());
+    return object.value();
+}
+Json::Value The(const Json::ObjectView& object, const std::string& name) {
+    const auto value = object.Find(name);
+    REQUIRE_MESSAGE(value.has_value(), "no member " << name);
+    return *value;
+}
+std::string Text(const Json::ObjectView& object, const std::string& name) { return std::string(The(object, name).AsString().value()); }
+std::optional<double> Bound(const Json::ObjectView& field, const std::string& name) {
+    const auto value = field.Find(name);
+    return value ? std::optional<double>(value->AsDouble().value()) : std::nullopt;
+}
+bool Says(const Json::ObjectView& field, const std::string& name) {
+    const auto value = field.Find(name);
+    return value && value->AsBool().value();
+}
+
+std::string Written(const Json::Value& value) {
+    std::string text;
+    Json::Writer writer(text);
+    Json::WriteValue(writer, value);
+    REQUIRE(writer.Finish().has_value());
+    return text;
+}
+std::string Number(const double number, const bool whole) {
+    std::string text;
+    Json::Writer writer(text);
+    if (whole) {
+        writer.Int(std::llround(number));
+    } else {
+        writer.Double(number);
+    }
+    REQUIRE(writer.Finish().has_value());
+    return text;
+}
+
+// An object's data, as (member, value): a member taken out is one not written.
+using Data = std::vector<std::pair<std::string, std::string>>;
+std::string Written(const Data& data) {
+    std::string text;
+    for (const auto& [name, value] : data) text += (text.empty() ? "\"" : ", \"") + name + "\": " + value;
+    return "{" + text + "}";
+}
+Data With(Data data, const std::string& name, const std::string& value) {
+    const auto at = std::find_if(data.begin(), data.end(), [&](const auto& member) { return member.first == name; });
+    if (at == data.end()) {
+        data.emplace_back(name, value);
+    } else {
+        at->second = value;
+    }
+    return data;
+}
+Data Without(Data data, const std::string& name) {
+    std::erase_if(data, [&](const auto& member) { return member.first == name; });
+    return data;
+}
+
+std::vector<Json::ObjectView> Fields(const Json::ObjectView& of) {
+    std::vector<Json::ObjectView> fields;
+    const auto array = The(of, "fields").AsArray();
+    REQUIRE(array.has_value());
+    for (const auto field : array.value()) fields.push_back(Object(field));
+    return fields;
+}
+
+// The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones. raw:
+// what the raw fields hold, which only the game knows.
+Data NewData(const Json::ObjectView& of, const std::map<std::string, std::string>& raw);
+std::string NewValue(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
+    if (const auto initial = field.Find("initial")) return Written(*initial);
+    const std::string type = Text(field, "type");
+    if (type == "position") return "[1.5, 0.0, -2.5]";
+    if (type == "text") return "\"a\"";
+    if (type == "group") return Written(NewData(field, raw));
+    if (type == "raw") {
+        const auto known = raw.find(Text(field, "name"));
+        REQUIRE_MESSAGE(known != raw.end(), "the test knows no value of the raw field " << Text(field, "name"));
+        return known->second;
+    }
+    // A number without an initial value: just inside its range, or 1.
+    const auto above = Bound(field, "above");
+    return Number(above ? *above + 1.0 : Bound(field, "min").value_or(1.0), type == "integer");
+}
+Data NewData(const Json::ObjectView& of, const std::map<std::string, std::string>& raw) {
+    Data data;
+    for (const Json::ObjectView& field : Fields(of)) {
+        if (!Says(field, "optional")) data.emplace_back(Text(field, "name"), NewValue(field, raw));
+    }
+    return data;
+}
+
+// A value of a field and whether the description says the game takes it.
+struct Tried final {
+    std::string value;
+    bool taken = false;
+};
+
+// A step off a bound that a float still sees.
+double Off(const double bound, const double way) { return bound + way * 1e-6 * std::max(1.0, std::abs(bound)); }
+
+std::vector<Tried> NumbersOf(const Json::ObjectView& field, const bool whole) {
+    std::vector<Tried> tried;
+    const auto number = [&](const double value, const bool taken) { tried.push_back({Number(value, whole), taken}); };
+    const auto off = [&](const double bound, const double way) { return whole ? bound + way : Off(bound, way); };
+    const std::optional<double> min = Bound(field, "min");
+    const std::optional<double> max = Bound(field, "max");
+    const std::optional<double> above = Bound(field, "above");
+    if (min) {
+        number(*min, true);
+        number(off(*min, -1.0), false);
+    }
+    if (max) {
+        number(*max, true);
+        number(off(*max, 1.0), false);
+    }
+    if (above) {
+        number(*above, false);
+        number(off(*above, 1.0), true);
+    }
+    // A bound the game has and the description does not say.
+    if (!min && !above) number(-1e6, true);
+    if (!max) number(1e6, true);
+    if (Says(field, "nonzero")) {
+        number(0.0, false);
+    } else if (min.value_or(-1.0) <= 0.0 && max.value_or(1.0) >= 0.0 && above.value_or(-1.0) < 0.0) {
+        number(0.0, true);
+    }
+    if (whole) tried.push_back({Number(min.value_or(0.0) + 0.5, false), false});
+    tried.push_back({"\"1\"", false});
+    return tried;
+}
+
+std::vector<Tried> ThreeOf(const std::vector<std::pair<double, bool>>& numbers) {
+    std::vector<Tried> tried{{"[0.5, 0.5]", false}, {"[0.5, 0.5, 0.5, 0.5]", false}, {"0.5", false}};
+    for (const auto& [number, taken] : numbers) {
+        const std::string value = Number(number, false);
+        tried.push_back({"[" + value + ", 0.5, 0.5]", taken});
+        tried.push_back({"[0.5, " + value + ", 0.5]", taken});
+        tried.push_back({"[0.5, 0.5, " + value + "]", taken});
+    }
+    return tried;
+}
+
+std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw);
+std::vector<Tried> GroupsOf(const Json::ObjectView& group, const std::map<std::string, std::string>& raw) {
+    const Data whole = NewData(group, raw);
+    std::vector<Tried> tried{{Written(whole), true}, {Written(With(whole, "no_such_member", "1")), false}, {"1", false}};
+    for (const Json::ObjectView& field : Fields(group)) {
+        const std::string name = Text(field, "name");
+        tried.push_back({Written(Without(whole, name)), Says(field, "optional")});
+        for (const Tried& value : ValuesOf(field, raw)) tried.push_back({Written(With(whole, name, value.value)), value.taken});
+    }
+    return tried;
+}
+
+std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw) {
+    const std::string type = Text(field, "type");
+    if (type == "number" || type == "angle") return NumbersOf(field, false);
+    if (type == "integer") return NumbersOf(field, true);
+    if (type == "boolean") return {{"true", true}, {"false", true}, {"1", false}};
+    if (type == "text") {
+        const auto most = static_cast<std::size_t>(Bound(field, "max_bytes").value());
+        return {{"\"" + std::string(most, 'a') + "\"", true}, {"\"" + std::string(most + 1, 'a') + "\"", false}, {"1", false}};
+    }
+    if (type == "choice") {
+        std::vector<Tried> tried{{"\"no_such_choice\"", false}};
+        const auto choices = The(field, "choices").AsArray();
+        for (const auto choice : choices.value()) tried.push_back({Written(The(Object(choice), "value")), true});
+        return tried;
+    }
+    if (type == "position") return ThreeOf({{-1e4, true}, {1e4, true}});
+    if (type == "size") return ThreeOf({{0.0, false}, {Off(0.0, 1.0), true}, {1e4, true}});
+    if (type == "color") return ThreeOf({{0.0, true}, {1.0, true}, {Off(0.0, -1.0), false}, {Off(1.0, 1.0), false}});
+    if (type == "group") return GroupsOf(field, raw);
+    if (type == "raw") return {};
+    FAIL("the test tries no values of the type " << type);
+    return {};
+}
+
+// Every {"ja", "en"} under the value has both; where: the way to it.
+void BothLanguages(const Json::Value& value, const std::string& where, std::size_t& seen) {
+    if (const auto array = value.AsArray()) {
+        std::size_t index = 0;
+        for (const auto item : array.value()) BothLanguages(item, where + "[" + std::to_string(index++) + "]", seen);
+        return;
+    }
+    const auto object = value.AsObject();
+    if (!object) return;
+    for (const auto member : object.value()) {
+        const std::string at = where + "." + std::string(member.key);
+        if (member.key == "label" || member.key == "help") {
+            const Json::ObjectView words = Object(member.value);
+            for (const std::string language : {"ja", "en"}) {
+                const auto text = words.Find(language);
+                CHECK_MESSAGE((text && !text->AsString().value().empty()), "[pvp-description-words] " << at << " has no " << language);
+            }
+            ++seen;
+        } else {
+            BothLanguages(member.value, at, seen);
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("world: description: what it says a field may be is what the game takes") {
+    // What only the game knows of a raw field, by kind.
+    const std::map<std::string, std::map<std::string, std::string>> raw{{"pickups", {{"content", R"({"item": "nails", "count": 1})"}}}};
+    const OwnTables tables;
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    REQUIRE(kinds.value().Size() > 0);
+    for (const auto item : kinds.value()) {
+        const Json::ObjectView kind = Object(item);
+        const std::string name = Text(kind, "kind");
+        const auto firstId = static_cast<std::uint32_t>(The(kind, "first_id").AsUint64().value());
+        const auto known = raw.find(name);
+        // The kind's data is read as a group's fields are; its values name what was tried when the game says otherwise.
+        for (const Tried& tried : GroupsOf(kind, known == raw.end() ? std::map<std::string, std::string>{} : known->second)) {
+            std::string error;
+            const bool taken = PW::ParseScene(SceneOf(ObjectOf(firstId, name, tried.value)), PW::SceneKinds(), tables.Named(), error).has_value();
+            CHECK_MESSAGE(taken == tried.taken, "[pvp-description-range] " << name << " " << tried.value << ": the description says "
+                                                                          << std::string(tried.taken ? "taken" : "refused") << "; the game: " << (taken ? std::string("taken") : error));
+        }
+    }
+}
+
+TEST_CASE("world: description: where it says the content, the maps and the player's size are is where the game reads them") {
+    // The way is from the game's folder, where the description is in editor/.
+    const Json::ObjectView root = Object(Description().Root());
+    const std::filesystem::path content = std::filesystem::path(PVP_DESCRIPTION).parent_path().parent_path() / Text(root, "content");
+    CHECK_MESSAGE(std::filesystem::equivalent(content, PVP_CONTENT_ROOT), "[pvp-description-content] the content is not at " << content.string());
+
+    std::string error;
+    const auto arenas = object_fps_pvp::sim::ParseArenaList(ContentFolder::ReadText(content / Text(root, "maps")), error);
+    REQUIRE_MESSAGE(arenas.has_value(), "[pvp-description-content] the maps: " << error);
+    CHECK(arenas->size() == ShippedContent()->arenas.size());
+
+    // The character the game plays, which the content names.
+    const auto& played = ShippedContent()->characters.Player();
+    const Json::ObjectView player = Object(The(root, "player"));
+    const std::string file = Text(player, "file");
+    CHECK_MESSAGE(file == "characters/" + played.name + "/character.json", "[pvp-description-content] the player's file is " << file);
+    const auto character = Json::Parse(ContentFolder::ReadText(content / file));
+    REQUIRE(character.has_value());
+    const auto size = [&](const std::string& way) {
+        Json::Value at = character.value().Root();
+        std::size_t from = 0;
+        while (from <= way.size()) {
+            const std::size_t dot = std::min(way.find('.', from), way.size());
+            at = The(Object(at), way.substr(from, dot - from));
+            from = dot + 1;
+        }
+        return static_cast<float>(at.AsDouble().value());
+    };
+    CHECK_MESSAGE(size(Text(player, "height")) == played.bodySize.height, "[pvp-description-content] the player's height");
+    CHECK_MESSAGE(size(Text(player, "radius")) == played.bodySize.radius, "[pvp-description-content] the player's radius");
+}
+
+TEST_CASE("world: description: the fields a kind is placed and drawn by are there, of the types the editor asks for") {
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    for (const auto item : kinds.value()) {
+        const Json::ObjectView kind = Object(item);
+        std::map<std::string, std::string> types;
+        for (const Json::ObjectView& field : Fields(kind)) types[Text(field, "name")] = Text(field, "type");
+        const auto names = [&](const std::string& member, const Json::Value& value, const std::string& type) {
+            const std::string field(value.AsString().value());
+            CHECK_MESSAGE(types[field] == type, "[pvp-description-names] " << Text(kind, "kind") << ": " << member << " names '" << field << "', no "
+                                                                          << type << " field of it");
+        };
+        names("at", The(kind, "at"), "position");
+        names("yaw", The(kind, "yaw"), "angle");
+        const Json::ObjectView box = Object(The(kind, "box"));
+        const Json::Value size = The(box, "size");
+        if (size.AsString()) names("box.size", size, "size");
+        if (const auto three = size.AsArray()) {
+            for (const auto one : three.value()) {
+                if (one.AsString()) names("box.size", one, "number");
+            }
+        }
+        if (The(box, "color").AsString()) names("box.color", The(box, "color"), "color");
+    }
+}
+
+TEST_CASE("world: description: every word is in both languages") {
+    std::size_t seen = 0;
+    BothLanguages(Description().Root(), "description", seen);
+    CHECK(seen > 0);
+}

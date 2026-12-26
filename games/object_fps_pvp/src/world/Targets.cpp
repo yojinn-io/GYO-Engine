@@ -1,8 +1,9 @@
 #include "object_fps_pvp/world/Targets.hpp"
 
-#include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
+#include "world/FieldTable.hpp"
+#include "world/Placeables.hpp"
 #include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -106,42 +107,51 @@ K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape
     return {};
 }
 
-std::uint32_t HealthPoints(const Json::Value& value) {
-    const std::int64_t points = data::Integer(value, "health");
-    if (points < 1 || points > kMaxTargetHealthPoints) throw std::runtime_error("health is not 1 to " + std::to_string(kMaxTargetHealthPoints) + " points");
-    return static_cast<std::uint32_t>(points) * 1000U;
+// A target's data: its health in points, its name optional.
+struct TargetFields final {
+    Math::Vec3 at{};
+    float yaw = 0.0F;
+    Math::Vec3 size{};
+    std::int64_t health = 0;
+    double resetSeconds = 0.0;
+    TargetBar bar = TargetBar::Engaged;
+    std::optional<std::string> name;
+    Math::Vec3 color{};
+};
+
+const FieldTable<TargetFields>& TargetTable() {
+    static const FieldTable<TargetFields> table =
+        FieldTable<TargetFields>()
+            .Position("at", &TargetFields::at, {"位置", "Position"})
+            .Angle("yaw", &TargetFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
+            .Size("size", &TargetFields::size, {"大きさ", "Size"}, {0.6, 1.8, 0.3})
+            .Integer("health", &TargetFields::health, {"体力", "Health"}, 150, {.min = 1.0, .max = kMaxTargetHealthPoints},
+                     "health is not 1 to " + std::to_string(kMaxTargetHealthPoints) + " points")
+            .Number("reset_seconds", &TargetFields::resetSeconds, {"元に戻るまで", "Resets after"},
+                    {.range = {.min = 0.0}, .initial = 3.0, .unit = "s", .refusal = "reset_seconds is negative"})
+            .Choice("overhead", &TargetFields::bar, {"頭の上の体力", "Health bar"},
+                    {{"engaged", TargetBar::Engaged, {"撃たれたとき", "When shot"}}, {"always", TargetBar::Always, {"いつも", "Always"}}})
+            .Text("name", &TargetFields::name, {"名前", "Name"}, kMaxTargetNameBytes)
+            .Color("color", &TargetFields::color, {"色", "Color"}, {0.8, 0.2, 0.2});
+    return table;
 }
 
-TargetBar Bar(const Json::Value& value) {
-    const std::string bar = data::String(value, "overhead");
-    if (bar == "engaged") return TargetBar::Engaged;
-    if (bar == "always") return TargetBar::Always;
-    throw std::runtime_error("overhead is not 'engaged' or 'always'");
-}
-
-// A target's data: at, yaw, size, health, reset_seconds, overhead, optional name, color.
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables&, std::string& error) {
-    TargetShape shape;
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    TargetFields read;
     try {
-        data::OnlyMembers(data, {"at", "yaw", "size", "health", "reset_seconds", "overhead", "name", "color"}, "a target");
-        shape.at = data::Vector3(data::Member(data, "at"), "at");
-        shape.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        const Math::Vec3 size = data::Vector3(data::Member(data, "size"), "size");
-        if (!(size.x > 0.0F && size.y > 0.0F && size.z > 0.0F)) throw std::runtime_error("size is not three positive numbers");
-        shape.size = size;
-        shape.health = HealthPoints(data::Member(data, "health"));
-        shape.resetSeconds = data::Number(data::Member(data, "reset_seconds"), "reset_seconds");
-        if (!std::isfinite(shape.resetSeconds) || shape.resetSeconds < 0) throw std::runtime_error("reset_seconds is negative");
-        shape.bar = Bar(data::Member(data, "overhead"));
-        if (data::HasMember(data, "name")) {
-            shape.name = data::String(data::Member(data, "name"), "name");
-            if (shape.name.size() > kMaxTargetNameBytes) throw std::runtime_error("name is longer than " + std::to_string(kMaxTargetNameBytes) + " bytes");
-        }
-        shape.color = data::Color(data::Member(data, "color"), "color");
+        read = TargetTable().Read(data, tables, "a target");
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
     }
+    const TargetShape shape{.at = read.at,
+                            .yaw = read.yaw,
+                            .size = read.size,
+                            .health = static_cast<std::uint32_t>(read.health) * 1000U,
+                            .resetSeconds = read.resetSeconds,
+                            .bar = read.bar,
+                            .name = read.name.value_or(""),
+                            .color = read.color};
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.target/1"));
     HashValue(h, shape);
@@ -155,6 +165,16 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTab
 }
 
 } // namespace
+
+Placeable PlaceableTarget() {
+    return {.kind = kTargetsKind,
+            .label = {"的", "Target"},
+            .firstId = 101,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = "size", .pivot = {0.5, 0.0, 0.5}, .color = "color"},
+            .fields = TargetTable().Notes()};
+}
 
 SceneKind TargetsKind() {
     SceneKind kind;
