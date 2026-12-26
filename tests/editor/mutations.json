@@ -2229,8 +2229,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "            settingsError_ = Base::Describe(aside.error());\n            return;\n",
-   "replace": "            settingsError_ = Base::Describe(aside.error());\n",
+   "find": "            return;\n        }\n        settingsAside_ = std::move(*aside);\n",
+   "replace": "        } else {\n            settingsAside_ = std::move(*aside);\n        }\n",
    "target": "gyo_editor_window_tests",
    "cases": "settings that cannot be read*",
    "expect": "settings\\.json.* == newer"
