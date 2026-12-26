@@ -137,15 +137,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Seven ctest entries that run in parallel, each a range of the "client:" cases in their order in the files (doctest's
+# Eleven ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (329 cases, 2026-12-26; for the Linux host, from its total and each case's share of
-# the time on a Mac: 45 s to 54 s, the last 12 s; the Windows runner, the slowest, takes about three times as long: an
-# estimate of up to 162 s; before this cut the open last range of six was at 95 s on the Linux host, near the 300 s
-# timeout there). The last one is the shortest, for the cases to come; cut them again when one entry takes about twice
-# another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:17" "18:65" "66:134" "135:189" "190:209" "210:243" "244:")
+# ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on the
+# Linux host and the time each earlier range took on that runner (396 cases, 2026-12-26: 107 s to 121 s, the last 76 s;
+# before this cut the open last range of seven met the 300 s timeout there). One run of that runner can take about 1.5
+# times another. The order is by file and is not the same on macOS, so do not cut by the times of a Mac. The last range
+# is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
+# --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:15" "16:26" "27:85" "86:119" "120:172" "173:208" "209:237" "238:247" "248:279"
+    "280:303" "304:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

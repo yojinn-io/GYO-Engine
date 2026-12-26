@@ -1844,7 +1844,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);",
+   "find": "        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));",
    "replace": "        exchange->SetPaused(false && solo);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -2103,8 +2103,8 @@
    "guards": [
     "game-flow-declaration 4 (segment 5)"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            resize.Send(W::ResizeWindow{WindowSizeFor(edited.resolution, fit->scale)});\n",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings*",
@@ -2116,9 +2116,9 @@
    "guards": [
     "game-flow-declaration 4 (segment 5)"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            if (auto saved = SaveSettingsFile(*file, edited); !saved) {",
-   "replace": "            if (auto saved = Base::Result<bool, GYO::Engine::IO::IOError>{true}; !saved) {",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {",
+   "replace": "    if (auto saved = Base::Result<bool, GYO::Engine::IO::IOError>{true}; !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings*",
    "expect": "pvp-settings-saved"
@@ -2155,8 +2155,8 @@
    "guards": [
     "game-flow-declaration 4 (segment 5)"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            mode.Send(W::SetWindowMode{edited.window});\n",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    mode.Send(W::SetWindowMode{page.edited.window});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the sizes*",
@@ -2181,8 +2181,8 @@
    "guards": [
     "game-flow-declaration 4 (segment 5)"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    edit->edited = *settings;\n",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    page->edited = *settings;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the start's*",
@@ -2324,9 +2324,9 @@
    "guards": [
     "game-flow-declaration 3.6 (revision 6: physical pixels)"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "resize.Send(W::ResizeWindow{WindowSizeFor(edited.resolution, fit->scale)});",
-   "replace": "resize.Send(W::ResizeWindow{edited.resolution});",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    resize.Send(W::ResizeWindow{WindowSizeFor(page.edited.resolution, fit.scale)});\n",
+   "replace": "    resize.Send(W::ResizeWindow{page.edited.resolution});\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the resolution is physical*",
    "expect": "pvp-settings-apply-physical"
@@ -9009,8 +9009,8 @@
    "find": "    return ChoiceOf(expeditions, expedition).name;",
    "replace": "    return ChoiceOf(expeditions, expedition).id;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: expeditions: a room's map*",
-   "expect": "pvp-exp-name"
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp-lobby-row-map"
   },
   {
    "id": "pvp-exp-lobby-made-by-arena",
@@ -15822,8 +15822,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);",
-   "replace": "        exchange->SetPaused(solo && (world.Resource<GamePageState>()->Current() == GamePage::Paused || world.Resource<GamePageState>()->Current() == GamePage::Inventory));",
+   "find": "        exchange->SetPaused(solo && HoldsSoloGame(world.Resource<GamePageState>()->Current()));",
+   "replace": "        exchange->SetPaused(solo && (HoldsSoloGame(world.Resource<GamePageState>()->Current()) || world.Resource<GamePageState>()->Current() == GamePage::Inventory));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: single player: the search's column*",
    "expect": "pvp-i4u-solo-not-paused"
@@ -15939,8 +15939,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "            settings.mouseSensitivity = data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
-   "replace": "            (void)data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "find": "        settings.mouseSensitivity = PositiveOr(root, \"mouseSensitivity\", settings.mouseSensitivity);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-roundtrip"
@@ -15952,8 +15952,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "turned <= 0)",
-   "replace": "turned < 0)",
+   "find": "if (!std::isfinite(taken) || taken <= 0)",
+   "replace": "if (!std::isfinite(taken) || taken < 0)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-bad"
@@ -15977,9 +15977,9 @@
    "guards": [
     "mouse-sensitivity-declaration 4"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            edited.mouseSensitivity = std::get<double>(action->payload);",
-   "replace": "            (void)action->payload;",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        if (id == \"pvp.settings_slider\" && row) Slide(page, *row, std::get<double>(action->payload));\n",
+   "replace": "        if (false && row) Slide(page, *row, std::get<double>(action->payload));\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-slider"
@@ -15990,8 +15990,8 @@
    "guards": [
     "mouse-sensitivity-declaration 4"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    bindings.Set(\"mouse_sensitivity\", settings.mouseSensitivity);\n",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        bindings.Set(\"value\" + number, row.words(page.edited));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
@@ -16030,8 +16030,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "if (!std::isfinite(turned) || turned <= 0)",
-   "replace": "if (turned <= 0)",
+   "find": "if (!std::isfinite(taken) || taken <= 0)",
+   "replace": "if (taken <= 0)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-bad"
@@ -21608,9 +21608,9 @@
    "guards": [
     "pvp-settings-page-declaration 11.1"
    ],
-   "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            edited.developerMode = !edited.developerMode;\n",
-   "replace": "            edited.developerMode = edited.developerMode;\n",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "                &Flip<&ClientSettings::developerMode>, &Restore<&ClientSettings::developerMode>},",
+   "replace": "                [](ClientSettings&, int) {}, &Restore<&ClientSettings::developerMode>},",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the developer mode*",
    "expect": "pvp-settings-developer-switch"
@@ -22224,6 +22224,331 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: description: the fields a kind is placed*",
    "expect": "pvp\\-description\\-names"
+  },
+  {
+   "id": "pvp-console-nothing-not-said",
+   "what": "a check turned on with nothing to outline says nothing",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-nothing"
+  },
+  {
+   "id": "pvp-console-nothing-always-said",
+   "what": "a check turned on says there is nothing to outline though there is",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        if (there == false) {\n",
+   "replace": "        if (there) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
+   "id": "pvp-console-nothing-too-early",
+   "what": "the usable things not gathered yet are taken for none",
+   "guards": [
+    "pvp-settings-page-declaration 11.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "&ClientSettings::showInteractables) && interactables->things) {\n        usable = *interactables->things;\n",
+   "replace": "&ClientSettings::showInteractables)) {\n        if (interactables->things) usable = *interactables->things;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: a check turned on*",
+   "expect": "pvp-console-something"
+  },
+  {
+   "id": "pvp-settings-tab-keeps-focus",
+   "what": "turning the tab does not put the page again: the focus stays where it was",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        page.tab = next;\n        // The page put again: the focus is world_ui's to give.\n        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.tab = next;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-focus"
+  },
+  {
+   "id": "pvp-settings-tab-drops",
+   "what": "putting the page in the other tab starts the choice anew",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        PutPage(roots, page);\n        return {};\n",
+   "replace": "        page.edited = settings.Read();\n        PutPage(roots, page);\n        return {};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-keeps"
+  },
+  {
+   "id": "pvp-settings-text-takes-press",
+   "what": "a row's value, over its button, takes the press",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"pickable\": false, \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "replace": "         \"text\": {\"binding\": \"value_4\"}, \"point_size\": 28, \"text_color\": {\"color\": \"ink\"}, \"horizontal_align\": \"center\", \"vertical_align\": \"center\", \"visible\": {\"binding\": \"choice_4\"}},\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-click"
+  },
+  {
+   "id": "pvp-settings-bar-takes-no-press",
+   "what": "the bottom bar is out of the pointer's hits, its Esc with it",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_settings.json",
+   "find": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n",
+   "replace": "       \"rect\": {\"anchor_min\": [0.5, 1], \"anchor_max\": [0.5, 1], \"pivot\": [0.5, 1], \"position\": [0, 0], \"size_delta\": [1920, 80]},\n       \"pickable\": false,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: from a game's pause*",
+   "expect": "pvp-settings-back-bar"
+  },
+  {
+   "id": "pvp-settings-past-range-back",
+   "what": "an arrow key outwards brings a sensitivity past the range back to its end",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        if (!atEnd) value =",
+   "replace": "        value =",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: a sensitivity*",
+   "expect": "pvp-settings-past-range"
+  },
+  {
+   "id": "pvp-settings-developer-by-arrows",
+   "what": "the left and right keys change the developer mode",
+   "guards": [
+    "pvp-settings-page-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    if (turned != 0 && focused && RowsOf(page.tab)[*focused].kind != RowKind::Switch) Turn(page, *focused, turned);\n",
+   "replace": "    if (turned != 0 && focused) Turn(page, *focused, turned);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the developer mode*",
+   "expect": "pvp-settings-developer-arrows"
+  },
+  {
+   "id": "pvp-settings-previous-is-next",
+   "what": "‹ goes to the next value",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, -1);",
+   "replace": "        if (id == \"pvp.settings_prev\" && row) Turn(page, *row, 1);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: the arrows*",
+   "expect": "pvp-settings-arrows-click"
+  },
+  {
+   "id": "pvp-settings-defaults-everything",
+   "what": "初期値に戻す sets back everything, the name too",
+   "guards": [
+    "pvp-settings-page-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    for (const SettingsRow& row : RowsOf(page.tab)) row.restore(page.edited, defaults);\n",
+   "replace": "    page.edited = defaults;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: 初期値に戻す*",
+   "expect": "pvp-settings-defaults-tab"
+  },
+  {
+   "id": "pvp-settings-broken-stays",
+   "what": "a document that cannot be shown leaves the page open",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    page->problem = \"設定画面を表示できません\";\n    page->closing = true;\n",
+   "replace": "    page->problem = \"設定画面を表示できません\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: its document*",
+   "expect": "pvp-settings-broken-"
+  },
+  {
+   "id": "pvp-settings-pause-only-stops",
+   "what": "the settings from the pause let the single player's game and cutscene go on",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Pages.hpp",
+   "find": "    return page == GamePage::Paused || page == GamePage::Settings;",
+   "replace": "    return page == GamePage::Paused;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: *single player*",
+   "expect": "pvp-settings-(solo-stops|stops-cutscene)"
+  },
+  {
+   "id": "pvp-settings-back-to-game",
+   "what": "leaving the settings from the pause goes to the game",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (settings->closing) page->Request(GamePage::Paused);",
+   "replace": "    if (settings->closing) page->Request(GamePage::Playing);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: from a game*",
+   "expect": "pvp-settings-back-pause"
+  },
+  {
+   "id": "pvp-settings-slider-off-step",
+   "what": "the pointer sets the sensitivity between its steps",
+   "guards": [
+    "pvp-settings-page-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    page.edited.*row.range.value = OnStep(row.range, row.range.minimum + share * (row.range.maximum - row.range.minimum));",
+   "replace": "    page.edited.*row.range.value = row.range.minimum + share * (row.range.maximum - row.range.minimum) + 0.02;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-slider"
+  },
+  {
+   "id": "pvp-settings-volume-not-given",
+   "what": "the volume in force is not given to the mixer",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "    volume->mixer->SetMasterGain(static_cast<float>(settings->masterVolume));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the volume is in force*",
+   "expect": "pvp-settings-volume-start"
+  },
+  {
+   "id": "pvp-settings-volume-past-one",
+   "what": "a volume past 1 is read",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "settings.masterVolume >= 0 && settings.masterVolume <= 1",
+   "replace": "settings.masterVolume >= 0",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the picture*",
+   "expect": "pvp-settings-items-bad"
+  },
+  {
+   "id": "pvp-settings-picture-kept",
+   "what": "anti-aliasing turned off stays on the cameras",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "            if (msaa != nullptr) commands.Remove<R::Msaa>(camera);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-plain"
+  },
+  {
+   "id": "pvp-settings-picture-samples-once",
+   "what": "the samples of a camera that has some do not change",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "msaa == nullptr || msaa->samples != wanted",
+   "replace": "msaa == nullptr",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-changed"
+  },
+  {
+   "id": "pvp-settings-picture-curve",
+   "what": "the brightness brings the default curve",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "            commands.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});\n",
+   "replace": "            commands.Insert(camera, R::Tonemapping{});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the anti-aliasing and the brightness*",
+   "expect": "pvp-settings-picture-curve"
+  },
+  {
+   "id": "pvp-settings-samples-any",
+   "what": "any number of samples is read",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), samples) == kAntiAliasing.end()) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the picture*",
+   "expect": "pvp-settings-items-bad"
+  },
+  {
+   "id": "pvp-settings-invert-ignored",
+   "what": "the inversion is not given to the controls",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "settings->mouseInvertY ? -settings->mouseVerticalScale : settings->mouseVerticalScale",
+   "replace": "settings->mouseVerticalScale",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the scale and the inversion*",
+   "expect": "pvp-settings-vertical-turn"
+  },
+  {
+   "id": "pvp-settings-rows-left-out-focused",
+   "what": "a row the tab does not have is still there for the keys and the pointer",
+   "guards": [
+    "pvp-settings-page-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "bindings.Set(\"shown\" + number, there);",
+   "replace": "bindings.Set(\"shown\" + number, true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings page: Q and E*",
+   "expect": "pvp-settings-tab-rows"
+  },
+  {
+   "id": "pvp-settings-surround-stays-off",
+   "what": "the colour around the cutscene's picture is not the brightness's: its camera stays off",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (auto surround = cameras.GetMut<C::Camera>(kCutsceneSurround)) surround->active = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-surround-on"
+  },
+  {
+   "id": "pvp-settings-surround-always-on",
+   "what": "the camera of that colour is on in the game too",
+   "guards": [
+    "pvp-settings-page-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    camera.order = -1;\n",
+   "replace": "    camera.order = -1;\n    camera.active = true;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-surround-off"
   }
  ]
 }

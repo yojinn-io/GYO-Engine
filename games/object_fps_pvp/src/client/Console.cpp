@@ -41,7 +41,8 @@ void Help(const ConsoleCall& call) {
     call.log.Print(found != nullptr ? Described(*found) : "ありません: " + std::string(call.arguments.front()));
 }
 
-void RunVariable(const ConsoleVariable& variable, const std::span<const std::string_view> arguments, const bool allowed, ClientSettings& settings,
+// Whether it set the variable to 1.
+bool RunVariable(const ConsoleVariable& variable, const std::span<const std::string_view> arguments, const bool allowed, ClientSettings& settings,
                  ConsoleLog& log) {
     const auto digit = [](const bool on) { return std::string(on ? "1" : "0"); };
     const std::string name(variable.name);
@@ -55,7 +56,9 @@ void RunVariable(const ConsoleVariable& variable, const std::span<const std::str
     } else {
         settings.*variable.value = arguments.front() == "1";
         log.Print(name + " = " + digit(settings.*variable.value));
+        return settings.*variable.value;
     }
+    return false;
 }
 
 } // namespace
@@ -106,9 +109,10 @@ const ConsoleEntry* ConsoleRegistry::Find(const std::string_view name) const {
 
 ConsoleRegistry DeveloperRegistry() {
     ConsoleRegistry registry;
-    registry.Add(ConsoleVariable{"show_hitboxes", "弾が当たる形を赤い枠で見せる（0/1）", ConsoleAccess::WhenAllowed, &ClientSettings::showHitShapes});
+    registry.Add(ConsoleVariable{"show_hitboxes", "ほかのプレイヤーと的の、弾が当たる形を赤い枠で見せる。自分には出ない（0/1）", ConsoleAccess::WhenAllowed,
+                                 &ClientSettings::showHitShapes, ConsoleCheck{&CheckTargets::hitShapes, present::UiLine::ConsoleNoHitShapes}});
     registry.Add(ConsoleVariable{"show_usables", "操作できる物を黄の枠、いま E で使える物を緑の枠で見せる（0/1）", ConsoleAccess::WhenAllowed,
-                                 &ClientSettings::showInteractables});
+                                 &ClientSettings::showInteractables, ConsoleCheck{&CheckTargets::interactables, present::UiLine::ConsoleNoUsables}});
     registry.Add(ConsoleVariable{"developer", "開発者モード（0/1）。0 にすると、次は設定の画面で入れるまで、コンソールは開かない", ConsoleAccess::Always,
                                  &ClientSettings::developerMode});
     registry.Add(ConsoleCommand{"help", "使える名前を並べる。help 名前 で一つだけ", Help});
@@ -118,22 +122,22 @@ ConsoleRegistry DeveloperRegistry() {
 
 // ---- Running and completing
 
-void RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& rights, const std::string_view line, ClientSettings& settings,
-                    ConsoleLog& log) {
+const ConsoleVariable* RunConsoleLine(const ConsoleRegistry& registry, const DeveloperRights& rights, const std::string_view line,
+                                      ClientSettings& settings, ConsoleLog& log) {
     const std::vector<std::string_view> words = Words(line);
-    if (words.empty()) return;
+    if (words.empty()) return nullptr;
     log.Print("] " + std::string(line));
     const ConsoleEntry* entry = registry.Find(words.front());
     if (entry == nullptr) {
         log.Print("ありません: " + std::string(words.front()) + "（help で一覧）");
-        return;
+        return nullptr;
     }
     const std::span<const std::string_view> arguments = std::span(words).subspan(1);
     if (const auto* variable = std::get_if<ConsoleVariable>(entry)) {
-        RunVariable(*variable, arguments, variable->access == ConsoleAccess::Always || rights.checks, settings, log);
-    } else {
-        std::get<ConsoleCommand>(*entry).run(ConsoleCall{arguments, registry, log});
+        return RunVariable(*variable, arguments, variable->access == ConsoleAccess::Always || rights.checks, settings, log) ? variable : nullptr;
     }
+    std::get<ConsoleCommand>(*entry).run(ConsoleCall{arguments, registry, log});
+    return nullptr;
 }
 
 std::string CompleteConsoleName(const ConsoleRegistry& registry, const std::string_view text, ConsoleLog& log) {
