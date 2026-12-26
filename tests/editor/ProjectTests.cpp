@@ -103,6 +103,17 @@ TEST_CASE("what cannot be read is said, and the rest of the game opens") {
     CHECK(none.error().code == ErrorCode::NotAProject);
 }
 
+TEST_CASE("the player has a size when the file gives both of its numbers") {
+    const auto root = MakeProject("project-player");
+    for (const char* const file : {R"({"body": 5})", R"({"body": {"height": 1.8}})", R"({"body": {"radius": 0.35}})"}) {
+        CAPTURE(file);
+        WriteFile(ContentFolder(root) / "characters/player/character.json", file);
+        const Project project = Need(OpenProject(ProjectFolder(root)));
+        CHECK_FALSE(project.player.has_value());
+        CHECK(project.problems.size() == 1);
+    }
+}
+
 TEST_CASE("the build asked is the one whose inspect is newest") {
     const auto root = MakeProject("project-build");
     const auto builds = root / "build/target/_build";

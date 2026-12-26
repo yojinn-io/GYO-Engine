@@ -154,6 +154,33 @@ TEST_CASE("a new thing has the values the description starts it with, and they p
     CHECK(std::get<Phrase>(WhyNoNew(*description.FindKind("chests"), {})->message) == Phrase{"place.list", {{"list", "loot_tables"}}});
 }
 
+TEST_CASE("a description written wrongly is refused where it is wrong") {
+    const std::string good = ReadFile(kContract / "description.json");
+    // The example with the first of a text written in another way.
+    const auto written = [&](const std::string_view text, const std::string_view instead) {
+        const std::size_t at = good.find(text);
+        REQUIRE(at != std::string::npos);
+        return std::string(good).replace(at, text.size(), instead);
+    };
+    const auto refusedAt = [](const std::string& text) {
+        const auto read = ParseDescription(text);
+        return read ? "read" : read.error().detail;
+    };
+    CHECK(refusedAt(good) == "read");
+    CHECK(refusedAt(With(good, "product", "\"a/b\"")) == "product");
+    CHECK(refusedAt(With(good, "player", "5")) == "player");
+    CHECK(refusedAt(With(good, "placeable", "5")) == "placeable");
+    CHECK(refusedAt(written("\"first_id\": 1,", "\"first_id\": \"1\",")) == "doors.first_id");
+    CHECK(refusedAt(written(R"("size": ["width", "height", "thickness"], )", "")) == "doors.box");
+    CHECK(refusedAt(written(R"(, "color": "color"},)", "},")) == "doors.box");
+    CHECK(refusedAt(written(R"("height", "thickness"])", R"("height"])")) == "doors.box.size");
+    CHECK(refusedAt(written(R"("label": {"ja": "ドロップ表", "en": "Loot tables"}, )", "")) == "lists.loot_tables.label");
+    CHECK(refusedAt(written(R"(, "label": {"ja": "撃たれたとき", "en": "When shot"})", "")) == "targets.overhead.engaged.label");
+    // Away from a wall when it does not say.
+    const Description quiet = Need(ParseDescription(written("\"against_wall\": false,", "")));
+    CHECK_FALSE(quiet.FindKind("doors")->againstWall);
+}
+
 #ifdef GYO_EDITOR_GAME_DESCRIPTION
 // The description in the repository (games/<product>/editor/description.json), written by the game's program.
 TEST_CASE("the game's own description reads, and each kind it can start a new one of passes its own check") {
@@ -215,6 +242,7 @@ TEST_CASE("a value is checked by its field: there, its type, its range, its list
         return wrong.empty() ? "" : std::get<Phrase>(wrong.front().message).word;
     };
     CHECK(word("\"a_1\"") == "");
+    CHECK(word("\"ab\"") == "");
     CHECK(word("\"a\"") == "check.short");
     CHECK(word("\"a.b\"") == "check.id");
 
