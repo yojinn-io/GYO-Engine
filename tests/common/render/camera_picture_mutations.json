@@ -1,0 +1,551 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the author's near plane (PerspectiveProjection::nearClipPlane) and of a drawable that shows what a camera draws (ImageRef's CameraTarget, ScreenTextureMaterial, ExtractedCamera::undrawnTargets) (docs/architecture/target/v2/portal-declaration.zh-Hant.md section 3, v8-arch-gyo2-portal-render; camera CM-8, render RD-35). One per independently wrong decision (tests/common/mutation/README.md). Not added: the order after camera_render's ExtractCameraSettings in sprite_render, mesh_render and effect_render (without it the Kernel still runs them after, as camera_render is registered first, so no test can tell).",
+ "mutants": [
+  {
+   "id": "cm-near-plane-ignored",
+   "what": "the plane is not used",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "        out.clipFromView = *cut;\n",
+   "replace": "",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-sides\\]"
+  },
+  {
+   "id": "cm-near-plane-unscaled",
+   "what": "the depths are the plane's distances themselves: past the far plane before farClip",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    const float scale = farClip / ahead;",
+   "replace": "    const float scale = 1.0F;",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-far\\-tight\\]"
+  },
+  {
+   "id": "cm-near-plane-corner",
+   "what": "the far corner nearest along the normal, not the furthest",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    const Math::Vec3 corner{std::copysign(farClip / ordinary.values[0], plane.normal.x),",
+   "replace": "    const Math::Vec3 corner{std::copysign(farClip / ordinary.values[0], -plane.normal.x),",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-far\\]"
+  },
+  {
+   "id": "cm-near-plane-eye-past-used",
+   "what": "a plane the eye is past is used",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    if (plane.distance <= 0.0F) return ordinary;  // the eye is not behind it\n",
+   "replace": "",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane at nearClip changes nothing*",
+   "expect": "\\[cm\\-near\\-plane\\-eye\\-past\\]"
+  },
+  {
+   "id": "cm-near-plane-nothing-seen-valid",
+   "what": "a plane with the whole view behind it leaves the ordinary projection",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "        if (!cut) return out;\n        out.clipFromView = *cut;",
+   "replace": "        if (cut) out.clipFromView = *cut;",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane at nearClip changes nothing*",
+   "expect": "\\[cm\\-near\\-plane\\-nothing\\-seen\\]"
+  },
+  {
+   "id": "cm-near-plane-ordinary-lost",
+   "what": "ordinaryClipFromView is the oblique one",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "        out.clipFromView = *cut;\n",
+   "replace": "        out.clipFromView = *cut;\n        out.ordinaryClipFromView = *cut;\n",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-ordinary\\]"
+  },
+  {
+   "id": "cm-hash-near-plane-empty",
+   "what": "the summary hashes nothing of nearClipPlane",
+   "guards": [
+    "camera CM-3",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
+   "find": "        Kernel::HashValue(h, p->nearClipPlane.has_value());\n        if (p->nearClipPlane) {",
+   "replace": "        if (false) {",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the summary*",
+   "expect": "\\[cm\\-hash\\-near\\-plane\\]"
+  },
+  {
+   "id": "sh-cascade-oblique",
+   "what": "a cascade fitted to the oblique projection's corners",
+   "guards": [
+    "render RD-17",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "camera.computed.ordinaryClipFromView;",
+   "replace": "camera.computed.clipFromView;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's nearClipPlane does not change its cascades",
+   "expect": "\\[sh\\-cascade\\-near\\-plane\\]"
+  },
+  {
+   "id": "env-sky-oblique",
+   "what": "the sky's directions through the oblique near plane",
+   "guards": [
+    "render RD-30",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "Math::Inverse(camera.computed.ordinaryClipFromView)",
+   "replace": "Math::Inverse(camera.computed.clipFromView)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's sky*",
+   "expect": "\\[env\\-sky\\-near\\-plane\\]"
+  },
+  {
+   "id": "ct-undrawn-3d",
+   "what": "a mesh of a picture not drawn yet is drawn",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        if (SamplesUndrawn(camera, materials[item.material].textures)) continue;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a mesh shows a camera's picture once*",
+   "expect": "\\[ct\\-"
+  },
+  {
+   "id": "ct-undrawn-2d",
+   "what": "a sprite of a picture not drawn yet is drawn",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "        if (SamplesUndrawn(camera, {&items[i].texture, 1})) continue;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a sprite shows a camera's picture*",
+   "expect": "\\[ct\\-"
+  },
+  {
+   "id": "ct-earlier-not-counted",
+   "what": "a target an earlier camera drew this frame counts as undrawn",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "        if (camera.target && camera.clear) drawn.push_back(*camera.target);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a mesh shows a camera's picture once*",
+   "expect": "\\[ct\\-shown\\]"
+  },
+  {
+   "id": "ct-no-clear-counted",
+   "what": "a camera that does not clear counts as having drawn its target",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "if (camera.target && camera.clear) drawn",
+   "replace": "if (camera.target) drawn",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: the picture of a camera that does not clear*",
+   "expect": "\\[ct\\-no\\-clear\\]"
+  },
+  {
+   "id": "ct-retained-not-counted",
+   "what": "a retained target counts as undrawn",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "    std::vector<Render::TextureId> drawn = retained;",
+   "replace": "    std::vector<Render::TextureId> drawn; static_cast<void>(retained);",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a camera's picture is shown while its target is retained*",
+   "expect": "\\[ct\\-retained\\]"
+  },
+  {
+   "id": "ct-own-target",
+   "what": "a camera samples the target it draws on when an earlier camera drew it",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "if (!ready || camera.target == entry.texture) camera",
+   "replace": "if (!ready) camera",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a second camera on a target*",
+   "expect": "\\[ct\\-own\\-target\\]"
+  },
+  {
+   "id": "ct-target-size",
+   "what": "a camera's picture is 1 x 1",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "        size = Math::Vec2{static_cast<float>(pixels->width), static_cast<float>(pixels->height)};\n        return *made;",
+   "replace": "        size = Math::Vec2{1.0F, 1.0F};\n        return *made;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a sprite shows a camera's picture*",
+   "expect": "\\[ct\\-sprite\\-size\\]"
+  },
+  {
+   "id": "ct-decoded-accepted",
+   "what": "a camera's picture asked decoded is sampled as bytes, not refused",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "if (std::holds_alternative<Camera::CameraTarget>(texture.image) && SampledAsLinear(texture.format)) {",
+   "replace": "if (false) {",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a camera's picture asked decoded*",
+   "expect": "\\[ct\\-decoded\\-refused\\]"
+  },
+  {
+   "id": "ct-sky-silent",
+   "what": "a camera's picture as a sky is refused without a word",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Environment.cpp",
+   "find": "        images.Refuse(resolved.key, \"a camera's picture as a sky or an environment's light: it is a plane, not a cube\");\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a camera's picture asked decoded*",
+   "expect": "\\[ct\\-sky\\-refused\\]"
+  },
+  {
+   "id": "ct-refused-every-frame",
+   "what": "a refused picture is counted every frame",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "    if (!entries_.emplace(key, Entry{}).second) return;\n    ++refused_;\n    lastRefusal_ = std::move(why);",
+   "replace": "    entries_.emplace(key, Entry{});\n    ++refused_;\n    lastRefusal_ = std::move(why);",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a camera's picture asked decoded*",
+   "expect": "\\[ct\\-sky\\-refused\\]"
+  },
+  {
+   "id": "gs-by-uv",
+   "what": "the screen texture sampled at the mesh's uv",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/ScreenTexture.hlsli",
+   "find": "input.position.xy / float2(width, height)",
+   "replace": "input.uv",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu hdr: the screen texture material*",
+   "expect": "\\[gs\\-same\\-pixels\\]"
+  },
+  {
+   "id": "gs-linear-not-decoded",
+   "what": "on a linear target the picture's bytes taken for light",
+   "guards": [
+    "render RD-15",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/screen_texture_linear.frag.hlsl",
+   "find": "LinearTimes(ScreenTexel(input), input.color)",
+   "replace": "ScreenTexel(input) * input.color",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu hdr: the screen texture material*",
+   "expect": "\\[gs\\-hdr\\-same\\]"
+  },
+  {
+   "id": "spk-target-main-hit",
+   "what": "a sprite of the main target is hit",
+   "guards": [
+    "picking PK-12",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+   "find": "*target != Camera::kMainTarget ? targets.Find(*target) : nullptr",
+   "replace": "targets.Find(*target)",
+   "target": "gyo_sprite_picking_tests",
+   "cases": "sprite_picking: a sprite of a camera*",
+   "expect": "\\[spk\\-target\\-main\\]"
+  },
+  {
+   "id": "spk-target-unit",
+   "what": "a sprite of a camera's picture is picked 1 x 1",
+   "guards": [
+    "picking PK-12",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+   "find": "        return Math::Vec2{static_cast<float>(size->physicalSize.x), static_cast<float>(size->physicalSize.y)};",
+   "replace": "        return Math::Vec2{1.0F, 1.0F};",
+   "target": "gyo_sprite_picking_tests",
+   "cases": "sprite_picking: a sprite of a camera*",
+   "expect": "\\[spk\\-target\\-size\\]"
+  },
+  {
+   "id": "vs-near-plane-ordinary",
+   "what": "the frustum culled by is the ordinary projection's",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "Math::Multiply(computed.clipFromView, *viewFromWorld)",
+   "replace": "Math::Multiply(computed.ordinaryClipFromView, *viewFromWorld)",
+   "target": "gyo_render_tests",
+   "cases": "visibility: a camera with a nearClipPlane*",
+   "expect": "\\[vs\\-near\\-plane\\]"
+  },
+  {
+   "id": "ct-queued-undrawn-drawn",
+   "what": "a queued draw of a picture not drawn yet is drawn",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        if (SamplesUndrawn(camera, draw.material.textures)) continue;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a queued draw whose material samples*",
+   "expect": "\\[ct\\-queued\\-undrawn\\]"
+  },
+  {
+   "id": "cm-near-plane-corner-y",
+   "what": "the far corner nearest along the normal's y, not the furthest",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "                            std::copysign(farClip / ordinary.values[5], plane.normal.y), farClip};\n",
+   "replace": "                            std::copysign(farClip / ordinary.values[5], -plane.normal.y), farClip};\n",
+   "target": "gyo_camera_tests",
+   "cases": "camera: a nearClipPlane is the near plane*",
+   "expect": "\\[cm\\-near\\-plane\\-far\\]"
+  },
+  {
+   "id": "cm-near-plane-ray-slanted-far",
+   "what": "a ray aimed at the slanted far plane: backwards on many lines of sight",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "NdcToView(camera.ordinaryClipFromView, ndc, 1.0F)",
+   "replace": "NdcToView(camera.clipFromView, ndc, 1.0F)",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-ray\\]"
+  },
+  {
+   "id": "cm-near-plane-ray-unchecked",
+   "what": "a ray where the plane leaves nothing to see",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    if (!(clip.w > 0.0F) || clip.z >= clip.w) return Base::Err(Fail(Code::PastNearPlane));\n",
+   "replace": "    static_cast<void>(clip);\n",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-ray\\-none\\]"
+  },
+  {
+   "id": "cm-near-plane-behind-eye",
+   "what": "a point behind the eye has a place on the picture",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/Camera.cpp",
+   "find": "    if (clip.w < 0.0F) return Base::Err(Fail(Code::PastFarPlane));\n",
+   "replace": "",
+   "target": "gyo_camera_tests",
+   "cases": "camera: the conversions with a nearClipPlane*",
+   "expect": "\\[cm\\-near\\-plane\\-behind\\-eye\\]"
+  },
+  {
+   "id": "cm-near-plane-ordinary-stale",
+   "what": "a change of ordinaryClipFromView alone is not written",
+   "guards": [
+    "camera CM-8",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera/src/CameraModule.cpp",
+   "find": " && SameMatrix(a.ordinaryClipFromView, b.ordinaryClipFromView);",
+   "replace": ";",
+   "target": "gyo_camera_tests",
+   "cases": "camera: UpdateCameras writes ordinaryClipFromView*",
+   "expect": "\\[cm\\-near\\-plane\\-ordinary\\-written\\]"
+  },
+  {
+   "id": "p2-behind-eye-drawn",
+   "what": "a 2D item behind the eye is drawn",
+   "guards": [
+    "render RD-7",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": " || origin.w < 0.0F) continue;",
+   "replace": ") continue;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline2d: an item behind the eye*",
+   "expect": "\\[p2\\-behind\\-eye\\]"
+  },
+  {
+   "id": "ct-no-clear-never-shown",
+   "what": "a target drawn over without a clear is not retained: its picture is never shown",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "return e.clear && e.target == entry.texture;",
+   "replace": "return e.target == entry.texture;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: the picture of a camera that does not clear*",
+   "expect": "\\[ct\\-no\\-clear\\-next\\]"
+  },
+  {
+   "id": "dof-near-plane-drawn",
+   "what": "depth of field drawn through a slanted near plane",
+   "guards": [
+    "render RD-34",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+   "find": "        camera.depthOfFieldSkipped = camera.depthOfFieldSkipped || HasSlantedDepth(camera.computed);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: DepthOfField alone*",
+   "expect": "\\[dof\\-world\\-near\\-plane\\]"
+  },
+  {
+   "id": "imgui-preview-undrawn",
+   "what": "the UI samples a target not drawn yet",
+   "guards": [
+    "render RD-35",
+    "portal-declaration 3"
+   ],
+   "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
+   "find": "if (!texture || R::SamplesUndrawn(camera, {&*texture, 1})) continue;",
+   "replace": "if (!texture) continue;",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_preview: a preview whose camera draws after*",
+   "expect": "\\[imgui\\-preview\\-undrawn\\]"
+  },
+  {
+   "id": "gd-near-plane-middle",
+   "what": "a decal takes the depth as if it lay in the picture's middle",
+   "guards": [
+    "render RD-29",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/ForwardDecal.hlsli",
+   "find": "    const float surfaceDepth = surfaceView.x / surfaceView.y;",
+   "replace": "    const float4 middle = mul(float4(0.0f, 0.0f, depth, 1.0f), view.viewFromClip);\n    const float surfaceDepth = middle.z / middle.w;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: a camera's slanted nearClipPlane*",
+   "expect": "\\[gd\\-near\\-plane\\]"
+  },
+  {
+   "id": "ss-near-plane-middle",
+   "what": "the occlusion takes a depth as if it lay in the picture's middle",
+   "guards": [
+    "render RD-28",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/Ssao.hlsli",
+   "find": "mul(float4(ndc, depth, 1.0f), viewFromClip)",
+   "replace": "mul(float4(0.0f, 0.0f, depth, 1.0f), viewFromClip)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: a camera's slanted nearClipPlane*",
+   "expect": "\\[ss\\-near\\-plane\\]"
+  },
+  {
+   "id": "ss-background-slanted",
+   "what": "the occlusion puts the pixels nothing is drawn on at the slanted far plane",
+   "guards": [
+    "render RD-28",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/Ssao.hlsli",
+   "find": "    if (depth >= 1.0f) return kSsaoFarthest;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: a camera's slanted nearClipPlane*",
+   "expect": "\\[ss\\-near\\-plane\\-background\\]"
+  },
+  {
+   "id": "gd-background-slanted",
+   "what": "a decal lies on the slanted far plane where nothing is drawn",
+   "guards": [
+    "render RD-29",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/shaders/ForwardDecal.hlsli",
+   "find": "    if (depth >= 1.0f)\n    {\n        info.worldPosition",
+   "replace": "    if (false)\n    {\n        info.worldPosition",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: a camera's slanted nearClipPlane*",
+   "expect": "\\[gd\\-near\\-plane\\-nothing\\]"
+  },
+  {
+   "id": "ss-acos-past-one",
+   "what": "the arc cosine of a cosine a rounding past 1 is a NaN",
+   "guards": [
+    "render RD-28"
+   ],
+   "file": "engine/modules/render/shaders/Ssao.hlsli",
+   "find": "sqrt(max(1.0f - ax, 0.0f))",
+   "replace": "sqrt(1.0f - ax)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: the arc cosine*",
+   "expect": "\\[ss\\-acos\\-past\\-one\\]"
+  }
+ ]
+}

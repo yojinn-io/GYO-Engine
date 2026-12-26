@@ -140,15 +140,15 @@ struct MaterialReport final {
 [[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders,
                                                  ShaderVariantKey key);
 
-// A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
-// ready yet: nullopt, the mesh is not drawn this frame), its shaders' ids through ShaderIdsOf, the vertex variants of
+// A material as this frame draws it: each texture's picture as a drawable's (TextureOf; one not ready yet: nullopt, the
+// mesh is not drawn this frame; a camera's picture asked decoded: refused), its shaders' ids through ShaderIdsOf, the vertex variants of
 // its vertexShader standing for its shader's (a game shader not loaded yet: nullopt; one not for materials, or a
 // vertexShader of no vertex variant: refused), its named parameters laid out as the game shader's reflection says
 // (PackParameters). A material of a game shader is from content (ExtractedMaterial::fromContent). view: as
 // ResolveImage's.
 [[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,
-                                                               RenderImages& images, RenderTextures& textures, RenderShaders& shaders,
-                                                               MaterialReport& report);
+                                                               RenderImages& images, RenderTextures& textures, const TargetTextures& targets,
+                                                               RenderShaders& shaders, MaterialReport& report);
 
 // Named parameters as the bytes of a game shader's parameters (layout: its reflection, every variant's; Godot's
 // update_uniform_buffer, servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-825): each of the shader's
