@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
-   "replace": "",
+   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -7416,8 +7416,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
-   "replace": "        }\n        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        if (peer == 0) continue;",
+   "replace": "        }\n        if (peer == 0) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -11256,7 +11256,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt",
+   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt",
    "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -15411,8 +15411,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
-   "replace": "escapePressed || gone || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "find": "escapePressed || gone) {\n        page->Request(GamePage::Playing);",
+   "replace": "escapePressed || gone) {\n        page->Request(GamePage::Paused);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it*",
    "expect": "pvp-i4u-no-return"
@@ -15424,9 +15424,9 @@
     "inventory-i4-ui-declaration 7.2",
     "inventory-i4-ui-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !OwnAlive(*view, combats)) {",
-   "replace": "escapePressed || gone) {",
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "    hurt->now = hp < *last;\n",
+   "replace": "    hurt->now = hp != 0 && hp < *last;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the own player's death*",
    "expect": "pvp-i4u-death-closes"
@@ -16598,6 +16598,149 @@
    "expect": "lt\\-hit\\-value"
   },
   {
+   "id": "pvp-extract-survival-leave-unsent",
+   "what": "the room's leave is asked but nobody sends it",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->screen == Screen::SoloGame && origin->afterMulti) static_cast<void>(gateway->Update(real->elapsed));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-room-kept",
+   "what": "a player that extracted stays a member of its room",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    LeaveRoom(*origin, gateway);\n",
+   "replace": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-unwritten-leaves-room",
+   "what": "the room is left though the settlement was not written",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!written || !home) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || !home) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-extract\\-survival\\-unwritten"
+  },
+  {
+   "id": "pvp-extract-survival-failed-says-out",
+   "what": "the box of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".title = failed ? \"撤離できませんでした\" : \"撤離しました\"",
+   "replace": ".title = \"撤離しました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-extract\\-survival\\-failed"
+  },
+  {
+   "id": "pvp-extract-survival-forgets-lobby",
+   "what": "the safehouse forgets that the player came from a multiplayer game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".afterMulti = EntranceOf(origin) == Screen::Lobby}",
+   "replace": ".afterMulti = false}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: from the safehouse*",
+   "expect": "pvp\\-extract\\-survival\\-(alone|lobby)"
+  },
+  {
+   "id": "pvp-extract-resume-forgets-expedition",
+   "what": "a game joined again does not know its expedition",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    attempt.expedition = room->map;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "pvp\\-extract\\-resume\\-home"
+  },
+  {
+   "id": "pvp-extract-line-dropped-loses",
+   "what": "one that extracts in the frame its connection ends is let go with nothing kept",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            !found && !failed && away != state.vacant.end()",
+   "replace": "            false && !found && !failed && away != state.vacant.end()",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-line-dropped-holds",
+   "what": "the seat of one settled in its vacant seat is held for ever",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12, J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            state.vacant.erase(away);\n            if (seats->seats) seats->seats->Unhold(end->userId);\n",
+   "replace": "            state.vacant.erase(away);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-survival-leave-any-game",
+   "what": "every single player's game sends what the lobby left waiting",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->afterMulti) static_cast<void>(gateway->Update",
+   "replace": ") static_cast<void>(gateway->Update",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a single player's own game*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\-only"
+  },
+  {
+   "id": "pvp-extract-line-dropped-expires",
+   "what": "a seat not kept is given up before what its player took out is settled",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        expire.mounts.front().after = {SeatPlayersSystem{}};\n        expire.mounts.front().before = {SettleRoundsSystem{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-searched-kept",
+   "what": "E at a way out keeps the E at something to search before it: refused there, the page opens over the player who asked to leave",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9a"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
+   "replace": "        ++controls->exitsAsked;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: E at a chest\\, then at a point the Match does not take*",
+   "expect": "pvp\\-extract\\-searched\\-forgotten"
+  },
+  {
    "id": "pvp-own-life-dead-steers",
    "what": "the controls of a dead player are sent as its life's: the next one takes them",
    "guards": [
@@ -16636,6 +16779,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
    "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
+  },
+  {
+   "id": "pvp-default-map-training",
+   "what": "a new player is offered the training ground first, which leads to no raid",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4a"
+   ],
+   "file": "assets/object_fps_pvp/expeditions/expeditions.json",
+   "find": "    \"safehouse_team.json\",\n    \"pvp_training_v1.json\",\n",
+   "replace": "    \"pvp_training_v1.json\",\n    \"safehouse_team.json\",\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room is the multiplayer's*",
+   "expect": "pvp\\-default\\-map"
   },
   {
    "id": "pvp-loot-two-kinds",
@@ -17502,8 +17658,8 @@
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++",
-   "replace": "if (controls.Read().interactPressed && card->target) ++",
+   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {",
+   "replace": "if (controls.Read().interactPressed && card->target) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it over the game going on*",
    "expect": "pvp\\-invui\\-exit\\-only"
@@ -20323,8 +20479,8 @@
     "pvp-opened-target-declaration 1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "escapePressed || gone || !Own",
-   "replace": "escapePressed || !Own",
+   "find": "escapePressed || gone) {",
+   "replace": "escapePressed) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: the pack opened*",
    "expect": "pvp\\-opened\\-gone"
@@ -20926,6 +21082,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: in a window of any shape the page is over all of it*",
    "expect": "pvp\\-full\\-panels"
+  },
+  {
+   "id": "pvp-hurt-stays",
+   "what": "the own player hurt leaves the inventory open",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (false && hurt->now) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-closes"
+  },
+  {
+   "id": "pvp-hurt-own-page-only",
+   "what": "hurt closes one's own page only, not what E opened",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && shown->inventory.searching.holder == 0) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a chest half searched*",
+   "expect": "pvp\\-hurt\\-chest"
+  },
+  {
+   "id": "pvp-hurt-esc-uses-up",
+   "what": "an Esc of the frame it was hurt in closes the count box only, and the page stays",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (hurt->now) {",
+   "replace": "    if (hurt->now && !controls->escapePressed) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: with the count box open*",
+   "expect": "pvp\\-hurt\\-esc"
+  },
+  {
+   "id": "pvp-hurt-by-hits",
+   "what": "hurt is a new hit in the HitLog, not HP lost: a landing hurts nobody",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> last, K::ResMut<OwnHurt> hurt) {\n    const PW::HitLog* log = view->ownPlayer != 0 ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = hits > *last;\n    *last = hits;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a landing*",
+   "expect": "pvp\\-hurt\\-landing"
+  },
+  {
+   "id": "pvp-hurt-any-hit",
+   "what": "a hit that takes no HP is a hurt too",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    hurt->now = hp < *last;\n    *last = hp;\n    return {};\n}\n",
+   "replace": "K::SystemResult FollowOwnHurt(K::Res<ClientView> view, K::Query<K::Read<PW::PlayerCombat>> combats, K::Local<std::uint32_t> last,\n                              K::Query<K::Read<PW::HitLog>> logs, K::Local<std::size_t> seen,\n                              K::ResMut<OwnHurt> hurt) {\n    const PW::PlayerCombat* combat = view->ownPlayer != 0 ? combats.Get<PW::PlayerCombat>(view->ownPlayer) : nullptr;\n    const std::uint32_t hp = combat != nullptr ? combat->hp : 0;\n    const PW::HitLog* log = combat != nullptr ? logs.Get<PW::HitLog>(view->ownPlayer) : nullptr;\n    const std::size_t hits = log != nullptr ? log->Count() : 0;\n    hurt->now = hp < *last || hits > *seen;\n    *seen = hits;\n    *last = hp;\n    return {};\n}\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes no HP*",
+   "expect": "pvp\\-hurt\\-nothing\\-taken"
+  },
+  {
+   "id": "pvp-hurt-sticks",
+   "what": "hurt once, the inventory closes whenever it is opened after",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/OwnHurt.cpp",
+   "find": "    hurt->now = hp < *last;\n",
+   "replace": "    hurt->now = hurt->now || hp < *last;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: a hit that takes HP*",
+   "expect": "pvp\\-hurt\\-once"
+  },
+  {
+   "id": "pvp-hurt-closes-pause",
+   "what": "hurt closes the pause",
+   "guards": [
+    "pvp-hurt-closes-inventory-declaration 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "InUpdate(std::string(CloseInventorySystem::kName), {}, {inventory})",
+   "replace": "InUpdate(std::string(CloseInventorySystem::kName), {}, {SM::InState<GamePage, GamePage::Paused>()})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hurt: the pause stays",
+   "expect": "pvp\\-hurt\\-pause"
   },
   {
    "id": "pvp-split-slider-number",

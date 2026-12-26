@@ -164,7 +164,7 @@ set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERT
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)
-add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64)
+add_test(NAME object_fps_pvp.match COMMAND ${object_fps_pvp_match} --port 0 --ticks 64 --expedition pvp_training_v1)
 set_tests_properties(object_fps_pvp.match PROPERTIES LABELS "network" TIMEOUT 60)
 # --load-threads outside 1 to 8 (big-map declaration 17.8): the Match still plays, on the machine's choice, and says
 # that it ignored the count.

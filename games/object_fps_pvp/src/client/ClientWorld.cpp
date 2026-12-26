@@ -15,6 +15,7 @@
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -3129,6 +3130,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildWornSave(setup);
@@ -3150,6 +3152,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
     origin.leg = change.leg;
+    origin.afterMulti = change.afterMulti;
     if (played < options.content->game->scenes.size()) {
         for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
             origin.extraction = origin.extraction || object.kind == PW::kExtractsKind;
@@ -3235,7 +3238,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
-                                                       .nextDocument = std::string(solo ? SoloRoomDocument() : LobbyDocument()),
+                                                       .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
