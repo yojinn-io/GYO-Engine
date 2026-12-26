@@ -898,7 +898,8 @@ struct SsaoParameters final {
     float viewport[4];
     // x, y: the viewport's size over the depth chain's; z, w: 0.
     float depthUvScale[4];
-    // x: the radius; y: the constant object thickness; z: the camera's clipFromView[0][0]; w: 0.
+    // x: the radius; y: the constant object thickness; z: the camera's clipFromView[0][0]; w: the view-space
+    // depth of its far plane without a nearClipPlane (what a pixel nothing is drawn on lies at).
     float settings[4];
     // x: the slices; y: the samples per slice side; z, w: 0.
     std::uint32_t counts[4];

@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -211,6 +212,18 @@ TEST_CASE("pipeline3d: SSAO's three passes: the chain from the depth, the occlus
     CHECK_MESSAGE((parameters.viewFromClip[0] == viewFromClip->values[0] && parameters.viewFromClip[14] == viewFromClip->values[14] &&
                    parameters.viewFromWorld[12] == camera.view.viewFromWorld.values[12]),
                   "[pp-ssao-matrices] view from clip and from world");
+    // The far plane's depth (farClip 1000), with a slanted nearClipPlane as without.
+    C::PerspectiveProjection projection;
+    projection.nearClipPlane = M::MakePlane(M::Vec3{0.0F, 0.0F, 0.4F}, M::Vec3{0.28F, 0.0F, 0.96F});
+    const C::TargetSize size{{64, 40}, 1.0F};
+    R::ExtractedCamera slanted = camera;
+    slanted.computed = C::Compute(C::Camera{}, C::Projection{projection}, &size);
+    const std::vector<R::PassCompute> cut = R::SsaoPasses(shaders, slanted);
+    REQUIRE(cut.size() == 3);
+    Abi::SsaoParameters cutParameters{};
+    std::memcpy(&cutParameters, cut[0].parameters.data(), sizeof(cutParameters));
+    CHECK_MESSAGE((std::fabs(parameters.settings[3] - 1000.0F) < 2.0F && cutParameters.settings[3] == parameters.settings[3]),
+                  "[pp-ssao-far] " << parameters.settings[3] << ", " << cutParameters.settings[3]);
     R::ExtractedCamera without = camera;
     without.ssaoPictures.reset();
     CHECK_MESSAGE(R::SsaoPasses(shaders, without).empty(), "[pp-ssao-none] none without its targets (a multisampled camera's)");

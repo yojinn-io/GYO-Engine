@@ -469,13 +469,27 @@ TEST_CASE("sdl_gpu ssao: a camera's slanted nearClipPlane in front of all it see
     const Picture plain = occlusion(std::nullopt);
     const Picture slanted = occlusion(M::MakePlane(M::Vec3{0.0F, 0.0F, 0.4F}, M::Vec3{0.28F, 0.0F, 0.96F}));
     REQUIRE_MESSAGE((slanted.tally.skippedDraws == 0 && slanted.tally.unmappedPasses == 0), slanted.tally.lastRefusal);
+    const std::uint32_t wallTop = RowOf(2.0F, 3.0F);  // above it nothing is drawn
     long total = 0;
+    long background = 0;  // of total, above wallTop
+    int most = 0;
+    int apart = 0;
     for (std::uint32_t y = 0; y < kSize.height; ++y) {
-        for (std::uint32_t x = 0; x < kSize.width; ++x) total += std::abs(int(plain.At(x, y).r) - int(slanted.At(x, y).r));
+        for (std::uint32_t x = 0; x < kSize.width; ++x) {
+            const int d = std::abs(int(plain.At(x, y).r) - int(slanted.At(x, y).r));
+            total += d;
+            background += y < wallTop ? d : 0;
+            most = std::max(most, d);
+            apart += d > 8 ? 1 : 0;
+        }
     }
     // The two depths round apart: the mean, not each texel.
     const double mean = double(total) / (kSize.width * kSize.height);
+    MESSAGE("slanted: most " << most << ", texels apart by more than 8: " << apart << ", mean " << mean << ", sum " << total << ", of it background " << background);
     CHECK_MESSAGE(mean <= 2.0, "[ss-near-plane] mean " << mean);
+    // Where nothing is drawn, by itself: the slanted far plane's distance there would hide in the whole picture's mean.
+    const double backgroundMean = double(background) / (wallTop * kSize.width);
+    CHECK_MESSAGE(backgroundMean <= 2.0, "[ss-near-plane-background] mean " << backgroundMean);
 }
 
 TEST_CASE("sdl_gpu ssao: the camera and the world turned together: the same occlusion (the normals taken to view space)") {

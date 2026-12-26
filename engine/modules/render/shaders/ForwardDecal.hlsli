@@ -56,6 +56,9 @@ ForwardDecalInfo GetForwardDecalInfo(Mesh3DVarying input, float inverseDepthFade
     // uv runs along the tangent (u) and against the bitangent (v falls along it, Tangents.hpp), one per local unit.
     info.uv = input.uv + along * float2(Vt.x / input.instanceScale.x, -Vt.y / input.instanceScale.z);
     info.alpha = saturate(1.0f - abs(along * Vt.z) * inverseDepthFade);
+    // The clear's 1: no surface here to lie on (a slanted near plane tilts the far plane with it, so that 1 is no longer
+    // a far point there, and may be one behind the eye).
+    if (depth >= 1.0f) info.alpha = 0.0f;
     return info;
 }
 #endif

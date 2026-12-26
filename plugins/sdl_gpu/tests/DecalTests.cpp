@@ -91,11 +91,11 @@ R::ExtractedCamera Camera(const bool orthographic = false, const std::optional<M
     return camera;
 }
 
-// The wall: z kWallZ, facing the camera, wider than the picture.
+// The wall: z kWallZ, facing the camera, wider than the picture; its right edge at x right.
 template <class Draw>
-Draw Wall(R::MeshGeometry& g) {
+Draw Wall(R::MeshGeometry& g, const float right) {
     const auto base = static_cast<std::uint32_t>(g.vertices.size());
-    for (const M::Vec3 corner : {M::Vec3{-8, -8, kWallZ}, M::Vec3{8, -8, kWallZ}, M::Vec3{8, 8, kWallZ}, M::Vec3{-8, 8, kWallZ}}) {
+    for (const M::Vec3 corner : {M::Vec3{-8, -8, kWallZ}, M::Vec3{right, -8, kWallZ}, M::Vec3{right, 8, kWallZ}, M::Vec3{-8, 8, kWallZ}}) {
         g.vertices.push_back({corner, {0, 0, -1}, {0, 0}, {}});
     }
     Draw draw;
@@ -213,6 +213,7 @@ struct Scene {
     float ambient = 1.0F;
     bool orthographic = false;
     std::optional<M::Plane> nearPlane = std::nullopt;
+    float wallRight = 8.0F;
 };
 
 // The frame: the clear, the prepass of the wall copying its depth, the 3D pass of the wall and the decal.
@@ -228,7 +229,7 @@ Picture Draw(DecalCase& c, const Scene& s) {
     prepass.target = c.depth;
     prepass.clipFromWorld = camera.view.clipFromWorld;
     if (s.prepass) prepass.depthCopy = c.depthCopy;
-    prepass.draws.push_back(Wall<R::DepthDraw>(prepass));
+    prepass.draws.push_back(Wall<R::DepthDraw>(prepass, s.wallRight));
     commands.passes.push_back(std::move(prepass));
     R::Pass3D pass;
     pass.target = picture;
@@ -241,7 +242,7 @@ Picture Draw(DecalCase& c, const Scene& s) {
     pass.lighting.ambient = {s.ambient, s.ambient, s.ambient};
     if (s.prepass) pass.lighting.prepassDepth = c.depthCopy;
     pass.materials.push_back(UnlitOf(R::TextureId{}));
-    pass.draws.push_back(Wall<R::Draw3D>(pass));
+    pass.draws.push_back(Wall<R::Draw3D>(pass, s.wallRight));
     pass.materials.push_back(DecalMaterial(c.ring, s.unlit, s.fade));
     pass.draws.push_back(Decal(pass, DecalWorld(s.offset), 1, R::BlendMode::Alpha));
     commands.passes.push_back(std::move(pass));
@@ -365,6 +366,16 @@ TEST_CASE("sdl_gpu decals: a camera's slanted nearClipPlane does not move the de
         CHECK_MESSAGE(Off(plain.At(at, kMiddle), slanted.At(at, kMiddle)) <= 2, "[gd-near-plane] column " << at << ": as without the plane");
     }
     CHECK_MESSAGE(Off(slanted.At(2, kMiddle), kWall) <= 1, "[gd-near-plane] the wall beside it is not cut");
+    // The wall ending left of the decal (x -2 at z 3, column 5): nothing behind the square within its fade of 100.
+    scene.wallRight = -2.0F;
+    scene.fade = 100.0F;
+    const Picture slantedNothing = Draw(c, scene);
+    scene.nearPlane.reset();
+    const Picture plainNothing = Draw(c, scene);
+    for (const std::uint32_t at : {14U, 15U, 16U, 17U}) {
+        CHECK_MESSAGE((Off(plainNothing.At(at, kMiddle), kBlack) == 0 && Off(slantedNothing.At(at, kMiddle), kBlack) == 0),
+                      "[gd-near-plane-nothing] column " << at << ": no surface, no decal, with the plane as without");
+    }
 }
 
 TEST_CASE("sdl_gpu decals: a camera without a depth prepass does not draw the decal, counted once") {
