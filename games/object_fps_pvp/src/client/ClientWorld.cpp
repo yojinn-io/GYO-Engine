@@ -15,6 +15,7 @@
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/Overlay.hpp"
+#include "client/OwnHurt.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -3129,6 +3130,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildWornSave(setup);
