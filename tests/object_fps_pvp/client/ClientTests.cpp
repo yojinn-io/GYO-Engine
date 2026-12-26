@@ -14820,8 +14820,13 @@ TEST_CASE("client: resume: the Match's leg is followed while the leave is being 
     const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
     REQUIRE(player != 0);
     AskLeaveWhileLoading(*setup);
+    // The Match may not have found the first connection gone yet: joined is another one's.
+    const K::EntityId cut = ControllerAtMatch(*setup, player);
     CutLink(*setup, false);
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, player) != 0; }, 2000), "[ks-leave-asked-leg] joined, the same player");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+        const K::EntityId controller = ControllerAtMatch(*setup, player);
+        return controller != 0 && controller != cut;
+    }, 2000), "[ks-leave-asked-leg] joined, the same player");
     CHECK(ReadBack(directory).entry.has_value());
 }
 
@@ -14836,7 +14841,9 @@ TEST_CASE("client: resume: a leave confirmed before the attempt connects does no
     CutLink(*setup, false);
     bool moved = false;
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
-        moved = moved || setup->Client().Resource<PC::ClientView>()->movedTo.has_value();
+        // A screen with no game has no view of one.
+        const auto* view = setup->Client().Resource<PC::ClientView>();
+        moved = moved || (view != nullptr && view->movedTo.has_value());
         return setup->Screen().screen != PC::Screen::MultiGame;
     }, 64 * 6), "[ks-leave-begun-stays]");
     CHECK_MESSAGE(moved, "the attempt connected, and the Match said its leg, before the game was left");
