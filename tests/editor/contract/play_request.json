@@ -1,0 +1,8 @@
+{
+  "schema": "gyo.play_request",
+  "version": 1,
+  "map": "kiriyu_extraction_250m",
+  "at": [128.5, 11.5, 204.0],
+  "yaw": 1.57,
+  "answer": "/work/play_answer.json"
+}
