@@ -7481,7 +7481,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
+   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: no receipt within*",
@@ -8395,7 +8395,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
+   "find": "if (sim->left || sim->ended || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
    "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave waits*",
@@ -9934,8 +9934,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (origin->takesCarried) {",
-   "replace": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (true) {",
+   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "replace": "            if (true) {\n                const auto abandoned",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage reads*",
    "expect": "pvp-train-leave-writes"
@@ -23225,6 +23225,266 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: what is logged*",
    "expect": "pvp-dev-log-secrets"
+  },
+  {
+   "id": "pvp-sky-in-digest",
+   "what": "the arena digest has the sky: another picture is another content",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.killHeight);\n",
+   "replace": "    HashValue(h, v.killHeight);\n    HashValue(h, v.sky.value_or(std::string()));\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the arena digest follows the arena's own values*",
+   "expect": "pvp\\-sky\\-digest"
+  },
+  {
+   "id": "pvp-sky-empty-name",
+   "what": "an arena's empty sky name is read",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/Arena.cpp",
+   "find": "            if (arena.sky->empty()) throw std::runtime_error(\"sky is empty\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP arena: what an arena file says*",
+   "expect": "pvp\\-sky\\-arena"
+  },
+  {
+   "id": "pvp-sky-twice",
+   "what": "an id written twice is read",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S3"
+   ],
+   "file": "games/object_fps_pvp/src/present/Skies.cpp",
+   "find": "            if (Find(settings.skies, sky.id) != nullptr) throw std::runtime_error(\"the sky '\" + sky.id + \"' is written twice\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP skies: what the file may not say*",
+   "expect": "pvp\\-sky\\-refused"
+  },
+  {
+   "id": "pvp-sky-first-when-none",
+   "what": "an arena that names no sky stands under the first of the list",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S7"
+   ],
+   "file": "games/object_fps_pvp/src/present/Skies.cpp",
+   "find": "Find(settings.skies, *arena.sky) : nullptr;",
+   "replace": "Find(settings.skies, *arena.sky) : (settings.skies.empty() ? nullptr : &settings.skies.front());",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP skies: an arena stands under*",
+   "expect": "pvp\\-sky\\-of"
+  },
+  {
+   "id": "pvp-sky-weapon-camera",
+   "what": "the weapon's camera has the sky too: it covers the world",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        world.Insert(kViewCamera, EyeCamera{});\n",
+   "replace": "        world.Insert(kViewCamera, EyeCamera{});\n        if (sky) world.Insert(kViewCamera, *sky);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-cameras"
+  },
+  {
+   "id": "pvp-sky-picture-early",
+   "what": "the world camera has the picture from the start: the sky shows before the loading screen",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            covered.image = R::ImageRef{};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-covered"
+  },
+  {
+   "id": "pvp-sky-picture-never",
+   "what": "the world camera is not given the picture once the loading screen covers the game",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (auto box = skies.GetMut<R::Skybox>(kCamera)) box->image = sky->image;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-shown"
+  },
+  {
+   "id": "pvp-sky-cutscene-none",
+   "what": "the cutscene's camera has no sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S6"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (sky) world.Insert(kCutsceneCamera, *sky);\n",
+   "replace": "    static_cast<void>(sky);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-cameras"
+  },
+  {
+   "id": "pvp-sky-brightness-left",
+   "what": "the brightness the file writes is not taken",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    if (sky->brightness) box.brightness = *sky->brightness;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-brightness"
+  },
+  {
+   "id": "pvp-sky-rotation-left",
+   "what": "the turn the file writes is not taken",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    box.rotation = Math::MakeQuaternionFromAxisAngle({0, 1, 0}, Math::DegreesToRadians(sky->rotationDegrees));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-rotation"
+  },
+  {
+   "id": "pvp-sky-no-loader",
+   "what": "the game has no loader for a processed sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (refused(\"ktx2\", registry->template Register<IM::Ktx2Loader>())) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the arena's sky is on the world camera*",
+   "expect": "pvp\\-sky\\-loads"
+  },
+  {
+   "id": "pvp-sky-not-waited",
+   "what": "the loading screen does not wait for the sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        add(sky->image);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the loading screen waits for the sky*",
+   "expect": "pvp\\-sky\\-waits"
+  },
+  {
+   "id": "pvp-sky-failure-again",
+   "what": "a sky that did not load is told every frame",
+   "guards": [
+    "pvp-map-sky-declaration 6.1 S8"
+   ],
+   "file": "games/object_fps_pvp/src/client/SkyView.cpp",
+   "find": "    state->told = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: a sky that does not load holds nothing*",
+   "expect": "pvp\\-sky\\-failed\\-told"
+  },
+  {
+   "id": "ks-attempt-leave-unwritten",
+   "what": "an attempt left before it connects keeps its entry in the save: the next start joins the game again",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "replace": "            if (origin->takesCarried) {\n                const auto abandoned",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an attempt left before*",
+   "expect": "ks-attempt-leave-written"
+  },
+  {
+   "id": "ks-attempt-leave-given-up-twice",
+   "what": "the entry's hold runs out while the leave waits for its answer: the game's deaths are counted again",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (request.Read().next || leave->started || !Attempting(",
+   "replace": "if (request.Read().next || !Attempting(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an attempt left before*",
+   "expect": "ks-attempt-leave-"
+  },
+  {
+   "id": "ks-leave-asked-swept",
+   "what": "the game's end takes the leave's confirmation off the screen",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave's confirmation stays*",
+   "expect": "ks-leave-asked-stays"
+  },
+  {
+   "id": "ks-leave-asked-hand-in-swept",
+   "what": "the hand-in's give-up takes the leave's confirmation off the screen",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
+   "replace": "SecondsOf(origin->handIn.giveUp)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the leave's confirmation stays*",
+   "expect": "ks-leave-asked-stays"
+  },
+  {
+   "id": "ks-leave-ended-waits",
+   "what": "a leave waits for the answer of a connection that ended",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (sim->left || sim->ended || now",
+   "replace": "if (sim->left || now",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave confirmed before the attempt's connection ends*",
+   "expect": "ks-leave-ended-goes"
+  },
+  {
+   "id": "ks-leave-asked-holds-leg",
+   "what": "the leave's confirmation keeps the game off the Match's next leg: the others there wait for the player",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "page->Current() == GamePage::Leaving && !sim->movedTo)",
+   "replace": "page->Current() == GamePage::Leaving)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the Match's leg is followed*",
+   "expect": "ks-leave-asked-leg"
+  },
+  {
+   "id": "ks-leave-begun-follows-leg",
+   "what": "a game being left is built again on the Match's leg",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (request.Read().next || leave->started) return {};\n    if (page",
+   "replace": "    if (request.Read().next) return {};\n    if (page",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave confirmed before the attempt connects*",
+   "expect": "ks-leave-begun-stays"
   }
  ]
 }
