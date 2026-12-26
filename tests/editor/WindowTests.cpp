@@ -394,6 +394,7 @@ TEST_CASE("the list finds a thing in either language, and choosing in it is choo
     User user(root, ProjectFolder(root));
     user.Settle();
     user.Map().Choose(804);
+    user.Map().CutAt(0); // no names in the view
     user.Settle();
     CHECK(Says("宝箱"));
     CHECK(Says("portals")); // only the scene has it

@@ -2178,7 +2178,7 @@
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
    "find": "text->append(kKeptTogether)",
-   "replace": "text.append(\" \")",
+   "replace": "text->append(\" \")",
    "target": "gyo_editor_window_tests",
    "cases": "a value is shown*",
    "expect": "position\\) == "
