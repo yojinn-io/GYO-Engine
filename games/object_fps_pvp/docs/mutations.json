@@ -9009,8 +9009,8 @@
    "find": "    return ChoiceOf(expeditions, expedition).name;",
    "replace": "    return ChoiceOf(expeditions, expedition).id;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: expeditions: a room's map*",
-   "expect": "pvp-exp-name"
+   "cases": "client: lobby: a room's map is named*",
+   "expect": "pvp-lobby-row-map"
   },
   {
    "id": "pvp-exp-lobby-made-by-arena",
@@ -22262,7 +22262,7 @@
    "find": "settings.masterVolume >= 0 && settings.masterVolume <= 1",
    "replace": "settings.masterVolume >= 0",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the picture, the volume*",
+   "cases": "client: settings: the picture*",
    "expect": "pvp-settings-items-bad"
   },
   {
@@ -22314,7 +22314,7 @@
    "find": "if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), samples) == kAntiAliasing.end()) {",
    "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: settings: the picture, the volume*",
+   "cases": "client: settings: the picture*",
    "expect": "pvp-settings-items-bad"
   },
   {

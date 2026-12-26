@@ -7556,12 +7556,15 @@ TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; th
     Setup setup(1, 4, 0, PC::ScreenChange{});
     OpenMenuSettings(setup);
     CHECK(setup.Binding("tab") == "display");
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "false", "[pvp-settings-behind] over the menu: no game shows beside it");
     TabTo(setup, "row_3");
     setup.Press(I::KeyCode::ArrowRight);
     CHECK((setup.Binding("name_3") == "垂直同期（VSync）" && setup.Binding("value_3") == "オフ"));
     TapE(setup);
     CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
     CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "range_0") == "true" && PageBinding(setup, "settings", "choice_0") == "false"),
+                  "[pvp-settings-row-kind] a number is a slider only, not a choice under it");
     // The tab has one row: the rows left out take no focus and no press.
     setup.Press(I::KeyCode::Tab);
     CHECK_MESSAGE(FocusedElement(setup) == "defaults", "[pvp-settings-tab-rows] after the last row, the buttons: " << FocusedElement(setup));
@@ -7583,6 +7586,23 @@ TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; th
     CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-click] " << setup.Binding("tab"));
     ClickAt(setup, ElementCentre(setup, "tab_sound"));
     CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+}
+
+TEST_CASE("client: settings page: a key of the frame that puts the page, before it is shown, does nothing on it") {
+    // Which frame that is, counted from the press on 設定, is the engine's to say: the one after which the page is shown.
+    bool met = false;
+    for (int wait = 0; wait < 6 && !met; ++wait) {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        TabTo(setup, "settings");
+        setup.Press(I::KeyCode::Enter);
+        setup.Frames(wait);
+        REQUIRE_MESSAGE(!CanvasShown(setup, "settings"), "no frame of the page before it is shown takes the key");
+        setup.Press(I::KeyCode::E);
+        met = CanvasShown(setup, "settings");
+        if (met) CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-unseen-keys] " << setup.Binding("tab"));
+    }
+    CHECK_MESSAGE(met, "[pvp-settings-unseen-keys] the page is shown");
 }
 
 TEST_CASE("client: settings page: the pointer reaches all that can be pressed, on every tab") {
@@ -7683,6 +7703,7 @@ TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and
     setup.Frames(3);
     OpenPause(setup);
     OpenPauseSettings(setup);
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "true", "[pvp-settings-behind] the game shows beside the page");
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
     const GYO::Engine::Math::Vec3 feet = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
@@ -11639,8 +11660,10 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     setup.Frame();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kPackPrompt; }), Prompt(setup));
     TapE(setup);
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }));
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
+    // E opens the page at once, so the search goes on under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }), "[pvp-i4u-solo-not-paused] the search begins");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400),
+                    "[pvp-i4u-solo-not-paused] the search goes on");
     REQUIRE(!solo.Get<PW::Revealed>(own)->Has(pack, second));
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
