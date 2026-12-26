@@ -13597,7 +13597,7 @@ void CheckFigure(Setup& setup, const bool shown) {
         meshes += client.Get<R::Mesh3d>(id) != nullptr && layers != nullptr && layers->mask == 1U << 4U ? 1 : 0;
     }
     CHECK_MESSAGE((meshes > 0) == shown, "[pvp-result-figure] its meshes: " << meshes);
-    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'030)->active == shown, "[pvp-result-figure] its camera");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'041)->active == shown, "[pvp-result-figure] its camera");
     CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'010)->active == !shown, "[pvp-result-world-hidden] the world");
     CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'018)->active == !shown, "[pvp-result-world-hidden] the weapon in hand");
     CHECK_MESSAGE((client.Get<R::RenderLayers>(3'000'011)->mask == 0U) == shown, "[pvp-result-hud-hidden]");
@@ -13607,8 +13607,8 @@ void CheckFigure(Setup& setup, const bool shown) {
 GYO::Engine::Math::Rect FigureInWindow(Setup& setup) {
     namespace Math = GYO::Engine::Math;
     K::World& client = setup.Client();
-    const auto& computed = *client.Get<GYO::Engine::Camera::ComputedCamera>(3'000'030);
-    const auto& view = *client.Get<T::GlobalTransform>(3'000'030);
+    const auto& computed = *client.Get<GYO::Engine::Camera::ComputedCamera>(3'000'041);
+    const auto& view = *client.Get<T::GlobalTransform>(3'000'041);
     REQUIRE(computed.valid);
     Math::Vec2 low{1.0e9F, 1.0e9F};
     Math::Vec2 high{-1.0e9F, -1.0e9F};
