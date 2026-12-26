@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.30)
 # Content processors in the build layer (docs/architecture/target/v2/asset.zh-Hant.md, AP-B): a unit's
 # processor reaches only the products carrying that unit, after the target that makes it; a second
 # processor for the same (type, from) is refused; a required format without a processor fails assembly;
-# bake.json's command builds the content target, which writes report.json.
+# bake.json's command builds the content target, which writes report.json, and its programs are the product's.
 get_filename_component(repository "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT DEFINED WORK_ROOT)
     set(WORK_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
@@ -42,6 +42,12 @@ set_property(TARGET server PROPERTY GYO_PRODUCT_UNITS module_a)
 gyo_attach_content(client alpha)
 gyo_attach_content(server beta)
 add_custom_target(processor_tool COMMAND [==[${CMAKE_COMMAND}]==] -E touch [==[${source}/tool-built]==])
+add_executable(alpha_program IMPORTED)
+set_target_properties(alpha_program PROPERTIES IMPORTED_LOCATION [==[${source}/bin/alpha-program]==])
+add_executable(alpha_asked IMPORTED)
+set_target_properties(alpha_asked PROPERTIES IMPORTED_LOCATION [==[${source}/bin/alpha-asked]==])
+gyo_record_product_program(alpha main alpha_program)
+gyo_record_product_program(alpha asked alpha_asked)
 gyo_register_content_processor(NAME test.upper VERSION 1 UNIT plugin_gpu TYPE text FROM src TO txt
     COMMAND [==[${python}]==] -B [==[${repository}/tests/common/assembly/fixtures/upper_processor.py]==]
     DEPENDS processor_tool)
@@ -88,6 +94,16 @@ foreach(index RANGE ${bake_last})
 endforeach()
 if(NOT bake_version EQUAL 1 OR NOT bake_product STREQUAL "alpha" OR NOT "gyo_alpha--content" IN_LIST bake_command)
     message(FATAL_ERROR "bake.json does not name alpha's content target:\n${bake}")
+endif()
+# It says where each recorded program is, by its role; a product with none does not have the member.
+file(READ "${source}/build/content/beta/bake.json" beta_bake)
+string(JSON programs LENGTH "${bake}" programs)
+string(JSON main_program GET "${bake}" programs main)
+string(JSON asked_program GET "${bake}" programs asked)
+string(JSON beta_programs ERROR_VARIABLE beta_without GET "${beta_bake}" programs)
+if(NOT programs EQUAL 2 OR NOT main_program STREQUAL "${source}/bin/alpha-program"
+   OR NOT asked_program STREQUAL "${source}/bin/alpha-asked" OR beta_without STREQUAL "NOTFOUND")
+    message(FATAL_ERROR "[bake-programs] bake.json does not say where the product's programs are:\n${bake}\n${beta_bake}")
 endif()
 run_checked(alpha_build ${bake_command})
 if(NOT alpha_build_result EQUAL 0 OR NOT EXISTS "${source}/tool-built")
