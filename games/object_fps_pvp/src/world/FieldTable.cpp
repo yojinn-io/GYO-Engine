@@ -33,6 +33,12 @@ std::int64_t ReadIntegerField(const FieldRange& range, const std::string& refusa
     return number;
 }
 
+std::uint32_t ReadUnsignedField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at) {
+    const std::uint32_t number = data::Unsigned32(value, at);
+    if (!InRange(range, number)) throw std::runtime_error(refusal);
+    return number;
+}
+
 std::string ReadTextField(const std::size_t maxBytes, const Json::Value& value, const std::string& at) {
     std::string text = data::String(value, at);
     if (text.size() > maxBytes) throw std::runtime_error(at + " is longer than " + std::to_string(maxBytes) + " bytes");

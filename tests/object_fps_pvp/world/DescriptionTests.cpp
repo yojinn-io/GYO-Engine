@@ -105,6 +105,37 @@ std::vector<Json::ObjectView> Fields(const Json::ObjectView& of) {
     return fields;
 }
 
+// The ids of one of the description's lists, read as the editor reads them (game-contract 2.1).
+std::vector<std::string> ReadList(const std::string& name) {
+    const Json::ObjectView root = Object(Description().Root());
+    const Json::ObjectView list = Object(The(Object(The(root, "lists")), name));
+    const std::filesystem::path content = std::filesystem::path(PVP_DESCRIPTION).parent_path().parent_path() / Text(root, "content");
+    const auto parsed = [](const std::filesystem::path& file) {
+        auto document = Json::Parse(ContentFolder::ReadText(file));
+        REQUIRE_MESSAGE(document.has_value(), "no JSON at " << file.string());
+        return std::move(document).value();
+    };
+    std::vector<std::string> ids;
+    if (list.Find("catalog_type")) {
+        const Json::Document catalog = parsed(content / "asset_catalog.json");
+        const auto assets = The(Object(catalog.Root()), "assets").AsArray();
+        REQUIRE(assets.has_value());
+        for (const auto asset : assets.value()) {
+            if (Text(Object(asset), "type") == Text(list, "catalog_type")) ids.push_back(Text(Object(asset), "id"));
+        }
+        return ids;
+    }
+    const std::filesystem::path index = content / Text(list, "index");
+    const Json::Document files = parsed(index);
+    const auto names = The(Object(files.Root()), Text(list, "member")).AsArray();
+    REQUIRE(names.has_value());
+    for (const auto file : names.value()) {
+        const Json::Document one = parsed(index.parent_path() / std::string(file.AsString().value()));
+        ids.push_back(Text(Object(one.Root()), Text(list, "id")));
+    }
+    return ids;
+}
+
 // The data a kind's new object has: each field's initial value, or one its type takes; without the optional ones. raw:
 // what the raw fields hold, which only the game knows.
 Data NewData(const Json::ObjectView& of, const std::map<std::string, std::string>& raw);
@@ -113,6 +144,11 @@ std::string NewValue(const Json::ObjectView& field, const std::map<std::string, 
     const std::string type = Text(field, "type");
     if (type == "position") return "[1.5, 0.0, -2.5]";
     if (type == "text") return "\"a\"";
+    if (type == "reference") {
+        const std::vector<std::string> ids = ReadList(Text(field, "list"));
+        REQUIRE_MESSAGE(!ids.empty(), "[pvp-description-list] nothing in " << Text(field, "list"));
+        return "\"" + ids.front() + "\"";
+    }
     if (type == "group") return Written(NewData(field, raw));
     if (type == "raw") {
         const auto known = raw.find(Text(field, "name"));
@@ -210,6 +246,12 @@ std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::s
         for (const auto choice : choices.value()) tried.push_back({Written(The(Object(choice), "value")), true});
         return tried;
     }
+    if (type == "reference") {
+        // What is in none of them is the kind's to say: a merchant or a cutscene the content does not have is taken.
+        std::vector<Tried> tried{{"1", false}};
+        for (const std::string& id : ReadList(Text(field, "list"))) tried.push_back({"\"" + id + "\"", true});
+        return tried;
+    }
     if (type == "position") return ThreeOf({{-1e4, true}, {1e4, true}});
     if (type == "size") return ThreeOf({{0.0, false}, {Off(0.0, 1.0), true}, {1e4, true}});
     if (type == "color") return ThreeOf({{0.0, true}, {1.0, true}, {Off(0.0, -1.0), false}, {Off(1.0, 1.0), false}});
@@ -248,7 +290,15 @@ void BothLanguages(const Json::Value& value, const std::string& where, std::size
 TEST_CASE("world: description: what it says a field may be is what the game takes") {
     // What only the game knows of a raw field, by kind.
     const std::map<std::string, std::map<std::string, std::string>> raw{{"pickups", {{"content", R"({"item": "nails", "count": 1})"}}}};
-    const OwnTables tables;
+    OwnTables tables;
+    // The loot tables of the description's list, each of one item: how many a table gives next to the slots there are is no
+    // field's to say.
+    tables.loot.clear();
+    for (const std::string& id : ReadList("loot_tables")) {
+        tables.loot.emplace_back();
+        tables.loot.back().id = id;
+        tables.loot.back().maxItems = 1;
+    }
     const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
     REQUIRE(kinds.has_value());
     REQUIRE(kinds.value().Size() > 0);
@@ -297,6 +347,53 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
     };
     CHECK_MESSAGE(size(Text(player, "height")) == played.bodySize.height, "[pvp-description-content] the player's height");
     CHECK_MESSAGE(size(Text(player, "radius")) == played.bodySize.radius, "[pvp-description-content] the player's radius");
+}
+
+TEST_CASE("world: description: every kind of the game is in it, once") {
+    std::vector<std::string> told;
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    for (const auto kind : kinds.value()) told.push_back(Text(Object(kind), "kind"));
+    std::vector<std::string> played;
+    for (const PW::SceneKind& kind : PW::SceneKinds()) played.push_back(kind.name);
+    CHECK_MESSAGE(told == played, "[pvp-description-kinds] the description has " << told.size() << " kinds, the game " << played.size());
+}
+
+TEST_CASE("world: description: a list has what the shipped scenes name of it") {
+    std::vector<std::string> loot;
+    for (const PW::LootTable& table : ShippedContent()->loot) loot.push_back(table.id);
+    CHECK_MESSAGE(ReadList("loot_tables") == loot, "[pvp-description-list] the loot tables are not the game's");
+
+    // By kind, the fields that name something of a list.
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> references;
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    for (const auto kind : kinds.value()) {
+        for (const Json::ObjectView& field : Fields(Object(kind))) {
+            if (Text(field, "type") == "reference") references[Text(Object(kind), "kind")].emplace_back(Text(field, "name"), Text(field, "list"));
+        }
+    }
+    std::map<std::string, std::size_t> named;
+    for (const auto& arena : ShippedContent()->arenas) {
+        if (!arena.scene) continue;
+        const auto scene = Json::Parse(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / *arena.scene));
+        REQUIRE(scene.has_value());
+        const auto objects = The(Object(scene.value().Root()), "objects").AsArray();
+        for (const auto item : objects.value()) {
+            const Json::ObjectView object = Object(item);
+            const Json::ObjectView data = Object(The(object, "data"));
+            for (const auto& [field, list] : references[Text(object, "set")]) {
+                if (!data.Find(field)) continue;
+                const std::vector<std::string> ids = ReadList(list);
+                CHECK_MESSAGE(std::find(ids.begin(), ids.end(), Text(data, field)) != ids.end(),
+                              "[pvp-description-list] '" << Text(data, field) << "' is not in " << list);
+                ++named[list];
+            }
+        }
+    }
+    for (const std::string list : {"merchants", "timelines", "loot_tables"}) {
+        CHECK_MESSAGE(named[list] > 0, "no shipped scene names something of " << list << ": nothing says where that list is");
+    }
 }
 
 TEST_CASE("world: description: the fields a kind is placed and drawn by are there, of the types the editor asks for") {

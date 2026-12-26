@@ -181,14 +181,7 @@ const FieldTable<PointFields>& PointTable() {
     return table;
 }
 
-std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    PointFields read;
-    try {
-        read = PointTable().Read(data, tables, "a pickup point");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData PointObject(const PointFields& read) {
     PickupPoint point{.at = read.at, .yaw = read.yaw, .content = read.content, .respawn = {}};
     if (read.respawn) point.respawn = PickupRespawn{read.respawn->seconds};
     K::Hasher h;
@@ -199,11 +192,14 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
                          world.Insert(entity, PickupSlot{});
                      }};
 }
+
+std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    return ReadObject(PointTable(), data, tables, "a pickup point", error, &PointObject);
+}
 } // namespace
 
 Placeable PlaceablePickup() {
-    return {.kind = kPickupsKind,
-            .label = {"拾う物", "Pickup"},
+    return {.label = {"拾う物", "Pickup"},
             .firstId = 201,
             .at = "at",
             .yaw = "yaw",

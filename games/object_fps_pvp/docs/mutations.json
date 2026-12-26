@@ -11139,8 +11139,8 @@
     "safehouse-phase1 declaration S1-e"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n",
-   "replace": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n        stand.merchant = \"m\";\n",
+   "find": "MerchantStand{ShapeOf(read.fixture), read.merchant}",
+   "replace": "MerchantStand{ShapeOf(read.fixture), \"m\"}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: scene: *",
    "expect": "pvp-safe-fixture-"
@@ -19595,8 +19595,8 @@
     "pvp-loot-tables-declaration 5.1 L15"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "most > slots) {",
-   "replace": "most > slots + 1) {",
+   "find": "most > read.slots) {",
+   "replace": "most > read.slots + 1) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: a scene's chest reads*",
    "expect": "pvp\\-chest\\-read"
@@ -19608,8 +19608,8 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "slots == 0 || slots > kMaxChestSlots)",
-   "replace": "slots == 0)",
+   "find": "{.min = 1, .max = kMaxChestSlots}",
+   "replace": "{.min = 1}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: a scene's chest reads*",
    "expect": "pvp\\-chest\\-read"
@@ -22214,16 +22214,55 @@
   },
   {
    "id": "pvp-description-box-other-field",
-   "what": "a kind's box is as large as a field that is no size",
+   "what": "a kind's box is as deep as a field that is no number",
    "guards": [
     "tools-level-objects-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/editor/description.json",
-   "find": "\"size\": \"size\"",
-   "replace": "\"size\": \"color\"",
+   "find": "[\"width\", \"height\", \"thickness\"]",
+   "replace": "[\"width\", \"height\", \"color\"]",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: description: the fields a kind is placed*",
    "expect": "pvp\\-description\\-names"
+  },
+  {
+   "id": "pvp-description-list-other-type",
+   "what": "the cutscenes an author picks from are the content's assets of another type",
+   "guards": [
+    "tools-level-objects-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"catalog_type\": \"timeline\"",
+   "replace": "\"catalog_type\": \"voxel_map\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: a list has what*",
+   "expect": "pvp\\-description\\-list"
+  },
+  {
+   "id": "pvp-description-kind-unknown",
+   "what": "the editor is told of a kind the game does not have, and not of one it has",
+   "guards": [
+    "tools-level-objects-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"kind\": \"stash\"",
+   "replace": "\"kind\": \"stashes\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: every kind of the game*",
+   "expect": "pvp\\-description\\-kinds"
+  },
+  {
+   "id": "pvp-fixture-reach-dropped",
+   "what": "a fixture's own reach is read and not kept",
+   "guards": [
+    "tools-level-objects-declaration K-4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    if (read.reach) reach = InteractionReach{*read.reach};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene fields: each fixture reads*",
+   "expect": "pvp\\-field\\-digest"
   }
  ]
 }

@@ -136,14 +136,7 @@ const FieldTable<DoorFields>& DoorTable() {
     return table;
 }
 
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    DoorFields read;
-    try {
-        read = DoorTable().Read(data, tables, "a door");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData DoorObject(const DoorFields& read) {
     const DoorShape shape{.hinge = read.hinge,
                           .yaw = read.yaw,
                           .width = read.width,
@@ -173,11 +166,14 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
                      }};
 }
 
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    return ReadObject(DoorTable(), data, tables, "a door", error, &DoorObject);
+}
+
 } // namespace
 
 Placeable PlaceableDoor() {
-    return {.kind = kDoorsKind,
-            .label = {"扉", "Door"},
+    return {.label = {"扉", "Door"},
             .firstId = 1,
             .at = "hinge",
             .yaw = "yaw",

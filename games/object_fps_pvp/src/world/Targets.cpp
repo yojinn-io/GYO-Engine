@@ -136,14 +136,7 @@ const FieldTable<TargetFields>& TargetTable() {
     return table;
 }
 
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
-    TargetFields read;
-    try {
-        read = TargetTable().Read(data, tables, "a target");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
+SceneData TargetObject(const TargetFields& read) {
     const TargetShape shape{.at = read.at,
                             .yaw = read.yaw,
                             .size = read.size,
@@ -164,11 +157,14 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTab
                      }};
 }
 
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
+    return ReadObject(TargetTable(), data, tables, "a target", error, &TargetObject);
+}
+
 } // namespace
 
 Placeable PlaceableTarget() {
-    return {.kind = kTargetsKind,
-            .label = {"的", "Target"},
+    return {.label = {"的", "Target"},
             .firstId = 101,
             .at = "at",
             .yaw = "yaw",

@@ -17,6 +17,8 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
+#include "world/ContentLists.hpp"
+#include "world/Words.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/json/Document.hpp"
@@ -41,14 +43,8 @@ namespace object_fps_pvp::world {
 namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
-// Words the editor shows, in both its languages.
-struct Words final {
-    std::string ja;
-    std::string en;
-};
-
 // What a field is in the file, by the names of the editor's contract (tools/editor/docs/game-contract.zh-Hant.md 2.3).
-enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Group, Raw };
+enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Reference, Group, Raw };
 
 // The numbers a field takes: from min to max, both included, above a number, and not 0; each only when said. A bound is
 // taken as the field's own type: a float is compared with the float nearest to it, so a bound written in seven digits is
@@ -81,6 +77,8 @@ struct FieldNote final {
     FieldRange range{};
     std::optional<std::size_t> maxBytes{};
     std::vector<FieldChoice> choices{};
+    // A reference's.
+    std::optional<ContentList> list{};
     // A group's.
     std::vector<FieldNote> fields{};
 };
@@ -106,6 +104,7 @@ struct ChoiceSpec final {
 [[nodiscard]] float ReadFloatField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
 [[nodiscard]] double ReadDoubleField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
 [[nodiscard]] std::int64_t ReadIntegerField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
+[[nodiscard]] std::uint32_t ReadUnsignedField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
 [[nodiscard]] std::string ReadTextField(std::size_t maxBytes, const Json::Value& value, const std::string& at);
 [[nodiscard]] Math::Vec3 ReadSizeField(const Json::Value& value, const std::string& at);
 // The place of the choice whose value the file writes.
@@ -141,13 +140,19 @@ public:
     FieldTable& Angle(std::string name, Member Fields::*member, Words label, NumberSpec spec = {}) {
         return AddNumber(FieldType::Angle, std::move(name), member, std::move(label), std::move(spec));
     }
-    // A whole number (std::int64_t); it always has a refusal, its range being its own.
+    // A whole number (std::int64_t, or std::uint32_t for one that is never negative); it always has a refusal, its range
+    // being its own.
     template <typename Member>
     FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal) {
-        static_assert(std::is_same_v<FieldValue<Member>, std::int64_t>);
+        using Value = FieldValue<Member>;
+        static_assert(std::is_same_v<Value, std::int64_t> || std::is_same_v<Value, std::uint32_t>);
         return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .initial = initial, .range = range}, member,
                    [range, refusal = std::move(refusal)](const Json::Value& value, const std::string& at, const SceneTables&) {
-                       return ReadIntegerField(range, refusal, value, at);
+                       if constexpr (std::is_same_v<Value, std::uint32_t>) {
+                           return ReadUnsignedField(range, refusal, value, at);
+                       } else {
+                           return ReadIntegerField(range, refusal, value, at);
+                       }
                    });
     }
     template <typename Member>
@@ -197,6 +202,26 @@ public:
         return Add({.name = std::move(name), .type = FieldType::Color, .label = std::move(label), .initial = initial}, member,
                    [](const Json::Value& value, const std::string& at, const SceneTables&) { return data::Color(value, at); });
     }
+    // The id of something of a list of the content: reader (the id, the field's name, tables) makes the member's value of
+    // it, and throws for one the game does not take.
+    template <typename Member, typename Reader>
+    FieldTable& Reference(std::string name, Member Fields::*member, Words label, ContentList list, Reader reader, std::optional<Words> help = {}) {
+        return Add({.name = std::move(name), .type = FieldType::Reference, .label = std::move(label), .help = std::move(help), .list = std::move(list)},
+                   member, [reader = std::move(reader)](const Json::Value& value, const std::string& at, const SceneTables& tables) {
+                       return reader(data::String(value, at), at, tables);
+                   });
+    }
+    // The fields several kinds have, each a member of the object itself, in the file and in the order they are read; the
+    // struct has them together.
+    template <typename Shared>
+    FieldTable& Part(Shared Fields::*member, const FieldTable<Shared>& shared) {
+        for (const auto& entry : shared.entries_) {
+            AddEntry(entry.note, [member, read = entry.read](const Json::Value& value, const std::string& at, const SceneTables& tables, Fields& into) {
+                read(value, at, tables, into.*member);
+            });
+        }
+        return *this;
+    }
     // An object of its own fields; their errors name them behind the group's name ("respawn.seconds").
     template <typename Member>
     FieldTable& Group(std::string name, Member Fields::*member, Words label, FieldTable<FieldValue<Member>> fields) {
@@ -236,9 +261,13 @@ public:
     }
 
 private:
+    template <typename Other>
+    friend class FieldTable;
+
+    using ReadInto = std::function<void(const Json::Value&, const std::string& at, const SceneTables&, Fields&)>;
     struct Entry final {
         FieldNote note;
-        std::function<void(const Json::Value&, const std::string& at, const SceneTables&, Fields&)> read;
+        ReadInto read;
     };
 
     template <typename Member>
@@ -263,15 +292,32 @@ private:
 
     template <typename Member, typename Reader>
     FieldTable& Add(FieldNote note, Member Fields::*member, Reader reader) {
+        note.optional = detail::FieldValueOf<Member>::kOptional;
+        AddEntry(std::move(note), [member, reader = std::move(reader)](const Json::Value& value, const std::string& at, const SceneTables& tables,
+                                                                       Fields& into) { into.*member = reader(value, at, tables); });
+        return *this;
+    }
+
+    void AddEntry(FieldNote note, ReadInto read) {
         GYO_ASSERT(std::none_of(entries_.begin(), entries_.end(), [&](const Entry& entry) { return entry.note.name == note.name; }) &&
                    "a table names a field once");
-        note.optional = detail::FieldValueOf<Member>::kOptional;
-        entries_.push_back({std::move(note), [member, reader = std::move(reader)](const Json::Value& value, const std::string& at, const SceneTables& tables,
-                                                                                 Fields& into) { into.*member = reader(value, at, tables); }});
-        return *this;
+        entries_.push_back({std::move(note), std::move(read)});
     }
 
     std::vector<Entry> entries_;
 };
+
+// A kind's reader (SceneReader) by its table: make has the fields read, and makes of them what the scene has of the
+// object. nullopt with error: the first thing wrong, which make may throw too (std::runtime_error).
+template <typename Fields, typename Make>
+[[nodiscard]] std::optional<SceneData> ReadObject(const FieldTable<Fields>& table, const Json::ObjectView& data, const SceneTables& tables,
+                                                  const std::string_view what, std::string& error, Make&& make) {
+    try {
+        return make(table.Read(data, tables, what));
+    } catch (const std::runtime_error& failure) {
+        error = failure.what();
+        return std::nullopt;
+    }
+}
 
 } // namespace object_fps_pvp::world

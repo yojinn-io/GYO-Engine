@@ -9,6 +9,7 @@
 #include "engine/json/Writer.hpp"
 
 #include <cmath>
+#include <map>
 
 namespace object_fps_pvp::world {
 
@@ -55,6 +56,7 @@ std::string_view TypeName(const FieldType type) {
         case FieldType::Position: return "position";
         case FieldType::Size: return "size";
         case FieldType::Color: return "color";
+        case FieldType::Reference: return "reference";
         case FieldType::Group: return "group";
         case FieldType::Raw: return "raw";
     }
@@ -107,11 +109,41 @@ void WriteFields(Json::Writer& writer, const std::vector<FieldNote>& fields) {
             }
             writer.EndArray();
         }
+        if (field.list) WriteText(writer, "list", field.list->name);
         WriteInitial(writer, field.initial);
         if (field.type == FieldType::Group) WriteFields(writer, field.fields);
         writer.EndObject();
     }
     writer.EndArray();
+}
+
+// The lists the fields name something of, by their names.
+void CollectLists(const std::vector<FieldNote>& fields, std::map<std::string, ContentList>& lists) {
+    for (const FieldNote& field : fields) {
+        if (field.list) lists.emplace(field.list->name, *field.list);
+        CollectLists(field.fields, lists);
+    }
+}
+
+void WriteLists(Json::Writer& writer) {
+    std::map<std::string, ContentList> lists;
+    for (const GameKind& kind : GameKinds()) CollectLists(kind.editor.fields, lists);
+    writer.Key("lists");
+    writer.BeginObject();
+    for (const auto& [name, list] : lists) {
+        writer.Key(name);
+        writer.BeginObject();
+        WriteWords(writer, "label", list.label);
+        std::visit(Overloaded{[&](const ListedFiles& files) {
+                                  WriteText(writer, "index", files.index);
+                                  WriteText(writer, "member", files.member);
+                                  WriteText(writer, "id", "id");
+                              },
+                              [&](const CatalogAssets& assets) { WriteText(writer, "catalog_type", assets.type); }},
+                   list.source);
+        writer.EndObject();
+    }
+    writer.EndObject();
 }
 
 void WriteBox(Json::Writer& writer, const PlaceableBox& box) {
@@ -154,15 +186,12 @@ std::string DescribeGame() {
     WriteText(writer, "height", "body.height");
     WriteText(writer, "radius", "body.radius");
     writer.EndObject();
-    // No field names something of a list yet.
-    writer.Key("lists");
-    writer.BeginObject();
-    writer.EndObject();
+    WriteLists(writer);
     writer.Key("placeable");
     writer.BeginArray();
-    for (const Placeable& placeable : {PlaceableDoor(), PlaceableTarget(), PlaceablePickup()}) {
+    for (const auto& [scene, placeable] : GameKinds()) {
         writer.BeginObject();
-        WriteText(writer, "kind", placeable.kind);
+        WriteText(writer, "kind", scene.name);
         WriteWords(writer, "label", placeable.label);
         writer.Key("first_id");
         writer.Uint(placeable.firstId);

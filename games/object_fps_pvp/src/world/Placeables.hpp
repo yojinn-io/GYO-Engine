@@ -1,15 +1,15 @@
 #pragma once
 
-// The scene kinds an author places in the level editor (tools-level-objects declaration 3.3), as it is told of them: what
-// each is called, how it is drawn and placed, and its fields. Told apart from SceneKind, which is what the game does with
-// an object. For now a kind without these is read and played, and the editor does not know it: nothing says so until every
-// kind has its table (declaration 3.2, G2).
+// The scene kinds as the level editor is told of them (tools-level-objects declaration 3.3): what each is called, how it is
+// drawn and placed, and its fields. Told apart from SceneKind, which is what the game does with an object; GameKinds has
+// both of every kind.
 
 #include "world/FieldTable.hpp"
 
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -26,8 +26,6 @@ struct PlaceableBox final {
 };
 
 struct Placeable final {
-    // The scene kind's name (SceneKind::name).
-    std::string kind;
     Words label;
     // A new object's id is the first free one from here (world/Scene.hpp: 1 to kMaxSceneObjectId).
     std::uint32_t firstId = 1;
@@ -40,9 +38,25 @@ struct Placeable final {
     std::vector<FieldNote> fields;
 };
 
-// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp).
+// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp).
 [[nodiscard]] Placeable PlaceableDoor();
 [[nodiscard]] Placeable PlaceableTarget();
 [[nodiscard]] Placeable PlaceablePickup();
+[[nodiscard]] Placeable PlaceableMerchant();
+[[nodiscard]] Placeable PlaceableStash();
+[[nodiscard]] Placeable PlaceableDeploy();
+[[nodiscard]] Placeable PlaceableExtract();
+[[nodiscard]] Placeable PlaceableChest();
+
+// One of the game's own kinds: both must be said, so a kind the editor would not know of does not compile.
+struct GameKind final {
+    GameKind(SceneKind kind, Placeable placeable) : scene(std::move(kind)), editor(std::move(placeable)) {}
+
+    SceneKind scene;
+    Placeable editor;
+};
+
+// In registration order (SceneKinds.cpp); SceneKinds is their scene part.
+[[nodiscard]] const std::vector<GameKind>& GameKinds();
 
 } // namespace object_fps_pvp::world
