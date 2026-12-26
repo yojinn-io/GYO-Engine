@@ -10,6 +10,7 @@
 #include "world/FieldTable.hpp"
 #include "world/ItemContentJson.hpp"
 #include "world/Overloaded.hpp"
+#include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -199,6 +200,16 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
                      }};
 }
 } // namespace
+
+Placeable PlaceablePickup() {
+    return {.kind = kPickupsKind,
+            .label = {"拾う物", "Pickup"},
+            .firstId = 201,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = std::array<double, 3>{0.4, 0.2, 0.4}, .pivot = {0.5, 0.0, 0.5}, .color = std::array<double, 3>{0.9, 0.8, 0.3}},
+            .fields = PointTable().Notes()};
+}
 
 SceneKind PickupsKind() {
     SceneKind kind;

@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "world/FieldTable.hpp"
+#include "world/Placeables.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -173,6 +174,16 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
 }
 
 } // namespace
+
+Placeable PlaceableDoor() {
+    return {.kind = kDoorsKind,
+            .label = {"扉", "Door"},
+            .firstId = 1,
+            .at = "hinge",
+            .yaw = "yaw",
+            .box = {.size = std::array<std::string, 3>{"width", "height", "thickness"}, .pivot = {0.0, 0.0, 0.5}, .color = "color"},
+            .fields = DoorTable().Notes()};
+}
 
 SceneKind DoorsKind() {
     SceneKind kind;

@@ -3,6 +3,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
 #include "world/FieldTable.hpp"
+#include "world/Placeables.hpp"
 #include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -164,6 +165,16 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTab
 }
 
 } // namespace
+
+Placeable PlaceableTarget() {
+    return {.kind = kTargetsKind,
+            .label = {"的", "Target"},
+            .firstId = 101,
+            .at = "at",
+            .yaw = "yaw",
+            .box = {.size = "size", .pivot = {0.5, 0.0, 0.5}, .color = "color"},
+            .fields = TargetTable().Notes()};
+}
 
 SceneKind TargetsKind() {
     SceneKind kind;

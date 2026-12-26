@@ -25,6 +25,7 @@
 # main: the Client (src/client_main.cpp) with the sdl_window, sdl_audio and sdl_gpu Plugins: the menu first; the
 # screens change between two frames of sdl_window's runner.
 # match: the Match (src/match_main.cpp), headless, listening on UDP.
+# inspect: the game answering the level editor (src/inspect_main.cpp), headless; it is not installed.
 # services: the Gateway and the services behind it (docs/gateway-declaration.zh-Hant.md), a Go module of its own
 # (go.mod here, the packages in services/): one executable, a subcommand per service. Native builds never need Go.
 gyo_game_project()
@@ -102,6 +103,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Fixtures.cpp
     src/world/FinalStats.cpp
     src/world/Targets.cpp
+    src/world/GameDescription.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
     src/world/ItemContentJson.cpp
@@ -195,6 +197,14 @@ gyo_product_units(${object_fps_pvp_match} MODULES physics_3d)
 # the content both read.
 gyo_install_product_target(TARGET ${object_fps_pvp_match} PRODUCT object_fps_pvp KIND game OWNER object_fps_pvp ROLE match)
 add_dependencies(${object_fps_pvp_match} gyo_object_fps_pvp--content)
+
+# inspect: what the level editor asks of the game (src/inspect_main.cpp). Not installed: a player has no use for it.
+gyo_game_add_executable(inspect OUT_TARGET object_fps_pvp_inspect
+    LIBRARIES ${object_fps_pvp_world} GYO::IO GYO::OS
+    SOURCES
+    src/inspect_main.cpp)
+target_include_directories(${object_fps_pvp_inspect} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+gyo_product_units(${object_fps_pvp_inspect} MODULES physics_3d)
 
 gyo_game_add_go_service(services PACKAGE ./services/cmd/services
     PLATFORMS windows-x64 linux-x64 macos-arm64 macos-x64)
