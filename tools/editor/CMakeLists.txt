@@ -53,9 +53,34 @@ gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
 
 add_executable(gyo_editor app/Main.cpp)
 target_link_libraries(gyo_editor PRIVATE gyo_editor_level GYO::OS)
+set(_gyo_editor_targets gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor)
+if(GYO_TOOL_VARIANT STREQUAL "gui")
+    # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
+    # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
+    target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Look.cpp)
+    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
+
+    add_library(gyo_editor_level_gui STATIC level/gui/src/LevelWindow.cpp level/gui/src/Models.cpp level/gui/src/Picture.cpp)
+    target_include_directories(gyo_editor_level_gui
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/src")
+    target_link_libraries(gyo_editor_level_gui
+        PUBLIC gyo_editor_level gyo_editor_foundation_gui GYO::Image GYO::Kernel GYO::Model GYO::Orchestration GYO::Render)
+
+    add_library(gyo_editor_window STATIC app/gui/EditorWindow.cpp)
+    target_include_directories(gyo_editor_window PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/app/gui")
+    target_link_libraries(gyo_editor_window PUBLIC gyo_editor_level_gui GYO::ImguiToolWindow GYO::Window)
+
+    target_sources(gyo_editor PRIVATE app/gui/RunEditor.cpp)
+    target_compile_definitions(gyo_editor PRIVATE GYO_EDITOR_GUI=1)
+    target_link_libraries(gyo_editor PRIVATE gyo_editor_window)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_editor MODULES mesh_render PLUGINS sdl_window sdl_gpu)
+    list(APPEND _gyo_editor_targets gyo_editor_level_gui gyo_editor_window)
+endif()
 gyo_tool_install_target(TARGET gyo_editor ROLE main)
 
-foreach(_target IN ITEMS gyo_editor_foundation gyo_editor_foundation_gui gyo_editor_level gyo_editor)
+foreach(_target IN LISTS _gyo_editor_targets)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(${_target} PRIVATE NOMINMAX)

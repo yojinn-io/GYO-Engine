@@ -4,6 +4,31 @@
   "words": [
     {"word": "level.in_air", "ja": "宙に浮いています", "en": "There is nothing under it"},
     {"word": "level.in_wall", "ja": "半分が壁の中です", "en": "Half of it is in a wall"},
-    {"word": "level.off_map", "ja": "マップの外です", "en": "It is off the map"}
+    {"word": "level.off_map", "ja": "マップの外です", "en": "It is off the map"},
+    {"word": "level.count", "ja": "物が {count} 個", "en": "{count} things"},
+    {"word": "level.filter", "ja": "名前か番号で探す", "en": "Find by name or number"},
+    {"word": "level.loading", "ja": "マップを読んでいます…", "en": "Reading the map…"},
+    {"word": "level.no_map", "ja": "物を置けるマップがありません", "en": "There is no map to place things in"},
+    {"word": "level.not_opened", "ja": "マップ「{map}」を開けません", "en": "The map \"{map}\" cannot be opened"},
+    {"word": "level.person", "ja": "身長 {height} の人", "en": "A person, {height} tall"},
+    {"word": "level.person_here", "ja": "身長 {height} の人をここへ", "en": "Put a person of {height} here"},
+    {"word": "level.roof", "ja": "屋根を隠す", "en": "Hide the roof"},
+    {"word": "level.roof_whole", "ja": "全部見せる", "en": "Show all"},
+    {"word": "level.things", "ja": "このマップの中", "en": "In this map"},
+    {"word": "level.unknown_kind", "ja": "説明ファイルにない種類です。書かれているまま残します", "en": "A kind the description does not have; it is kept as written"},
+    {"word": "hint.left", "ja": "左クリック", "en": "Left click"},
+    {"word": "hint.choose", "ja": "選ぶ", "en": "choose"},
+    {"word": "hint.right", "ja": "右ボタンを押す", "en": "Hold right"},
+    {"word": "hint.look", "ja": "見回す。WASD で飛ぶ", "en": "look, WASD to fly"},
+    {"word": "hint.wheel", "ja": "ホイール", "en": "Wheel"},
+    {"word": "hint.nearer", "ja": "近づく、離れる", "en": "nearer, farther"},
+    {"word": "hint.middle", "ja": "中ボタンで引く", "en": "Drag middle"},
+    {"word": "hint.around", "ja": "まわりを回る", "en": "go around"},
+    {"word": "hint.around_chosen", "ja": "選んだ物のまわりを回る", "en": "go around it"},
+    {"word": "hint.aim", "ja": "寄る", "en": "go to it"},
+    {"word": "hint.let_go", "ja": "選ぶのをやめる", "en": "let go"},
+    {"word": "hint.fly", "ja": "飛ぶ", "en": "fly"},
+    {"word": "hint.up_down", "ja": "下、上", "en": "down, up"},
+    {"word": "hint.faster", "ja": "速く", "en": "faster"}
   ]
 }

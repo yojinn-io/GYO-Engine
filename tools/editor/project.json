@@ -1,8 +1,12 @@
 {
   "version": 2,
-  "default_variant": "cli",
+  "default_variant": "gui",
   "requires_games": {},
   "variants": {
+    "gui": {
+      "components": [],
+      "packageable": true
+    },
     "cli": {
       "components": [],
       "packageable": false

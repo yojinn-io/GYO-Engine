@@ -51,5 +51,7 @@ struct Project final {
 // NotAProject for a folder without a description; InvalidFormat for a description the editor does not read; an error of
 // the maps' index, since there is nothing to show without it. A map or a list that cannot be read is a problem.
 [[nodiscard]] Result<Project> OpenProject(const std::string& folder);
+// The game a folder without a description is in: the nearest folder above it that has one. None when it does not open.
+[[nodiscard]] std::optional<Project> ProjectAbove(const std::string& folder);
 
 } // namespace editor

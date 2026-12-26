@@ -180,4 +180,17 @@ Result<Project> OpenProject(const std::string& folder) {
     return project;
 }
 
+std::optional<Project> ProjectAbove(const std::string& folder) {
+    const auto absolute = GYO::Engine::IO::FS::AbsoluteNativePath(folder);
+    if (!absolute) return std::nullopt;
+    std::string above = *absolute;
+    for (std::size_t end = above.rfind('/'); end != std::string::npos && end > 0; end = above.rfind('/')) {
+        above.resize(end);
+        auto project = OpenProject(above);
+        if (project) return std::move(*project);
+        if (project.error().code != ErrorCode::NotAProject) return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 } // namespace editor
