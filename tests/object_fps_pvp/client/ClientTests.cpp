@@ -5479,10 +5479,11 @@ std::unique_ptr<Setup> LobbyWith(FakeGateway& gateway, const TempDirectory& dire
     return setup;
 }
 
-// The numbers of the rows shown, joined by ", ", the row picked in brackets.
+// The numbers of the rows shown, joined by ", ", the row picked in brackets. No REQUIRE here: a check's message calls
+// this, and doctest holds its lock while it writes one, so an assertion that fails in it never returns.
 std::string RowsShown(Setup& setup) {
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    REQUIRE(bindings != nullptr);
+    if (bindings == nullptr || bindings->Find("rooms") == nullptr) return "(no page with rooms takes input)";
     std::string out;
     for (const GYO::Engine::Ui::UiListItem& row : std::get<GYO::Engine::Ui::UiList>(*bindings->Find("rooms")).items) {
         const std::string number = std::get<std::string>(row.fields.at("number"));
@@ -5685,8 +5686,13 @@ TEST_CASE("client: lobby: 参加する pressed again while the Gateway is asked 
     ClickAt(*setup, ElementCentre(*setup, "join"));
     REQUIRE(FramesUntil(*setup, [&] { return gateway.Held() == 1; }));
     ClickAt(*setup, ElementCentre(*setup, "join"));
+    // The room is gone by the answer: the lobby stays, where a second call kept waiting would go next.
+    const std::string asking = setup->Binding("status");
+    gateway.OfferRooms({});
     gateway.Release();
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }));
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Binding("status") != asking; }));
+    const int lists = gateway.TimesAsked("GET", "/v1/rooms");
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.TimesAsked("GET", "/v1/rooms") > lists; }));
     CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/300002/join") == 1, "[pvp-lobby-join-once]");
 }
 
