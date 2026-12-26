@@ -6,7 +6,7 @@
 
 **修訂 3**（2026-12-26，第 1 個 PR 實作與兩份審查之後）。
 
-- **等使用者同意**：`render` 的公開標頭多五處，第 3 節沒有點名。都是第 3.2 節「還沒畫過就不畫」「不支援要回報」的實作，給畫圖的 Module 用，作者不必碰：
+- **使用者已同意**（`v8-arch-gyo2-portal-render-public-interface`，2026-12-26，主會話轉達；原話：「轉給主會話，傳送門那五處介面照建議保留」）：`render` 的公開標頭多五處，第 3 節沒有點名。都是第 3.2 節「還沒畫過就不畫」「不支援要回報」的實作，給畫圖的 Module 用，作者不必碰：
   - `ExtractedCamera::undrawnTargets`：這台相機這一幀不能讀的圖；`camera_render` 寫。
   - `SamplesUndrawn`：一個 draw 有沒有讀到這種圖；`render` 與 `imgui_render` 用。
   - `TextureOf`：`ImageRef` 這一幀的貼圖與大小；`render` 與 `sprite_render` 用。
