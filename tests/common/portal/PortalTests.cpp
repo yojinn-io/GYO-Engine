@@ -267,7 +267,7 @@ struct Asked final {
     std::string which;
 };
 std::vector<Asked> asked;
-constexpr K::EntityId kLastAsked = 8;
+constexpr K::EntityId kLastAsked = 9;
 
 K::SystemResult Ask(P::Portals portals) {
     asked.clear();
@@ -329,6 +329,7 @@ TEST_CASE("portal: a World's portal leads to its other, or says why not; no came
     put(7, Door(1), {7.0F, 0.0F, 0.0F});
     world.Insert(7, K::ChildOf{6});
     put(8, Door(7), {8.0F, 0.0F, 0.0F});
+    put(9, {}, {9.0F, 0.0F, 0.0F});
     auto ran = (*built)->RunFrame();
     REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message));
     REQUIRE(asked.size() == kLastAsked);
@@ -340,6 +341,7 @@ TEST_CASE("portal: a World's portal leads to its other, or says why not; no came
     CHECK_MESSAGE(asked[5].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-none] what is no portal leads nowhere");
     CHECK_MESSAGE(asked[6].refused == P::PortalErrorCode::InvalidPortal, "[pt-world-parent] nor what has a parent");
     CHECK_MESSAGE(asked[7].refused == P::PortalErrorCode::NoOther, "[pt-world-other-parent] nor to what has one");
+    CHECK_MESSAGE(asked[8].refused == P::PortalErrorCode::NoOther, "[pt-world-unset] one whose other was never set leads nowhere");
 
     T::Transform leaning = At({2.0F, 0.0F, 0.0F});
     leaning.rotation = M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, 0.5F);
