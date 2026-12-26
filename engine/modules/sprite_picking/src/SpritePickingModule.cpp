@@ -51,9 +51,14 @@ std::uint32_t LayersOf(LayersQuery& layers, const Kernel::EntityId id) {
     return l != nullptr ? l->mask : Render::RenderLayers{}.mask;
 }
 
-// The size of the picture a sprite shows, as sprite_render draws it: 1 x 1 for no picture; none while an image is not
-// loaded (it is not drawn).
-std::optional<Math::Vec2> PictureSize(const Render::Sprite& sprite, const WorldAsset::AssetView& assets) {
+// The size of the picture a sprite shows, as sprite_render draws it: 1 x 1 for no picture; a camera's picture its
+// target's; none while an image is not loaded or a target has no size (it is not drawn).
+std::optional<Math::Vec2> PictureSize(const Render::Sprite& sprite, const WorldAsset::AssetView& assets, const Camera::CameraTargetSizes& targets) {
+    if (const auto* target = std::get_if<Camera::CameraTarget>(&sprite.image)) {
+        const Camera::TargetSize* size = *target != Camera::kMainTarget ? targets.Find(*target) : nullptr;
+        if (size == nullptr || size->physicalSize.x <= 0 || size->physicalSize.y <= 0) return std::nullopt;
+        return Math::Vec2{static_cast<float>(size->physicalSize.x), static_cast<float>(size->physicalSize.y)};
+    }
     const Render::ResolvedImage image = Render::ResolveImage(sprite.image, sprite.filter, &assets);
     if (image.key.asset.empty() && image.key.held == nullptr) return Math::Vec2{1.0F, 1.0F};
     if (image.data == nullptr || image.data->Width() == 0 || image.data->Height() == 0) return std::nullopt;
@@ -61,10 +66,11 @@ std::optional<Math::Vec2> PictureSize(const Render::Sprite& sprite, const WorldA
 }
 
 // The sprites that are drawn, in draw order from the top: the larger z first, then the larger entity id.
-std::vector<Candidate> Candidates(SpritesQuery& sprites, LayersQuery& layers, const WorldAsset::AssetView& assets) {
+std::vector<Candidate> Candidates(SpritesQuery& sprites, LayersQuery& layers, const WorldAsset::AssetView& assets,
+                                  const Camera::CameraTargetSizes& targets) {
     std::vector<Candidate> out;
     sprites.ForEach([&](const Kernel::EntityId id, const Render::Sprite& sprite, const Transform::GlobalTransform& at) {
-        const std::optional<Math::Vec2> picture = PictureSize(sprite, assets);
+        const std::optional<Math::Vec2> picture = PictureSize(sprite, assets, targets);
         if (!picture) return;
         const std::optional<Math::Matrix4> local = Math::Inverse(at.matrix);
         if (!local) return;
@@ -105,12 +111,12 @@ std::optional<Picking::HitData> Hit(const Candidate& sprite, const Math::Ray& ra
 
 SystemResult PickSprites(Kernel::Res<WorldPicking::PointerRays> rays, CamerasQuery cameras, SpritesQuery sprites,
                          LayersQuery layers, Kernel::Res<WorldAsset::AssetView> assets,
-                         Kernel::MessageWriter<Picking::PointerHits> out) {
+                         Kernel::Res<Camera::CameraTargetSizes> targets, Kernel::MessageWriter<Picking::PointerHits> out) {
     std::optional<std::vector<Candidate>> candidates;
     for (const WorldPicking::PointerRays::Entry& entry : rays->All()) {
         const Camera::Camera* camera = cameras.Get<Camera::Camera>(entry.camera);
         if (camera == nullptr) continue;
-        if (!candidates) candidates = Candidates(sprites, layers, *assets);
+        if (!candidates) candidates = Candidates(sprites, layers, *assets, *targets);
         const std::uint32_t cameraLayers = LayersOf(layers, entry.camera);
         Picking::PointerHits hits{.pointer = entry.pointer, .order = {camera->order, 0, 0}, .picks = {}};
         for (const Candidate& sprite : *candidates) {

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/base/Result.hpp"
+#include "engine/camera_render/CameraRenderModule.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
@@ -19,6 +20,7 @@
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -83,6 +85,7 @@ std::string_view FacingVertexShader(const Render::ParticleFacing facing) {
 struct MaterialTables final {
     Render::RenderImages& images;
     Render::RenderTextures& textures;
+    const Render::TargetTextures& targets;
     Render::RenderShaders& shaders;
     Render::MaterialReport& report;
 };
@@ -95,7 +98,7 @@ ExtractedEffectMaterial ExtractEffectMaterial(const Render::EffectMaterial3d* gi
     bool fromContent = false;
     const std::optional<Render::Material3d> material = SourceMaterial(given, view, fromContent);
     if (!material) return out;
-    out.extracted = Render::ExtractMaterial(*material, view, tables.images, tables.textures, tables.shaders, tables.report);
+    out.extracted = Render::ExtractMaterial(*material, view, tables.images, tables.textures, tables.targets, tables.shaders, tables.report);
     out.blend = material->blend;
     out.depthTest = material->depthTest;
     out.depthWrite = material->depthWrite.value_or(material->blend == Render::BlendMode::Opaque);
@@ -118,12 +121,13 @@ SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter
                             Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<WorldAsset::AssetView> assets,
                             Kernel::ExtractRes<WorldTime::VirtualTime> time, Kernel::ResMut<ExtractedEffects> out,
                             Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
-                            Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<EffectRenderStatusLink> link) {
+                            Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<Render::TargetTextures> targets,
+                            Kernel::Res<EffectRenderStatusLink> link) {
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     ExtractedEffects extracted;
     extracted.delta = time.Present() ? static_cast<float>(static_cast<double>(time->delta) * 1e-9) : 0.0F;
     Render::MaterialReport report;
-    const MaterialTables tables{images.Get(), textures.Get(), shaders.Get(), report};
+    const MaterialTables tables{images.Get(), textures.Get(), *targets, shaders.Get(), report};
     // Whether an effect can be drawn this frame does not decide whether it lives: a material not loaded yet or refused
     // leaves it going, undrawn.
     emitters.ForEach([&](const Kernel::EntityId id, const Render::ParticleEmitter& emitter) {
@@ -263,15 +267,18 @@ SystemResult QueueEffects(Kernel::Res<Render::ExtractedCameras> cameras, Kernel:
     return {};
 }
 
-// A System of Label's name in schedule / stage, before the order target before if there is one.
+// A System of Label's name in schedule / stage, before the order target before and after the order target after if
+// there is one.
 template <auto System, class Label>
-void AddSystemAt(Kernel::Registrar& r, const std::string_view schedule, const std::string_view stage, const std::optional<Kernel::OrderTarget> before) {
+void AddSystemAt(Kernel::Registrar& r, const std::string_view schedule, const std::string_view stage, const std::optional<Kernel::OrderTarget> before,
+                 const std::optional<Kernel::OrderTarget> after = std::nullopt) {
     Kernel::SystemOptions options;
     options.name = std::string(Label::kName);
     Kernel::Mount mount;
     mount.schedule = std::string(schedule);
     mount.stage = std::string(stage);
     if (before) mount.before.push_back(*before);
+    if (after) mount.after.push_back(*after);
     options.mounts.push_back(std::move(mount));
     r.AddSystem<System>(std::move(options));
 }
@@ -294,7 +301,9 @@ void EffectRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<EffectRenderStatusLink>({.name = "EffectRenderStatusLink"});
     EffectRenderStatus* status = setup.ProductBuffer().Find<EffectRenderStatus>();
 
-    AddSystemAt<&ExtractEffects, ExtractEffectsSystem>(r, RenderWorld::kExtractSchedule, RenderWorld::kExtractSchedule, std::nullopt);
+    // Once the source's render targets have their textures (TargetTextures).
+    AddSystemAt<&ExtractEffects, ExtractEffectsSystem>(r, RenderWorld::kExtractSchedule, RenderWorld::kExtractSchedule, std::nullopt,
+                                                       CameraRender::ExtractCameraSettingsSystem{});
     AddSystemAt<&SimulateParticles, SimulateParticlesSystem>(r, options.schedule, options.stage, QueueEffectsSystem{});
     AddSystemAt<&SimulateTrails, SimulateTrailsSystem>(r, options.schedule, options.stage, QueueEffectsSystem{});
     AddSystemAt<&QueueEffects, QueueEffectsSystem>(r, options.schedule, options.stage, MeshRender::Queue3dPassesSystem{});

@@ -26,6 +26,7 @@
 #include "engine/asset/AssetRef.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
+#include "engine/camera/Camera.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
@@ -43,10 +44,20 @@ namespace GYO::Engine::Render {
 // The picture a drawable shows: none (the white texture: the vertex colours alone), an image asset (drawn once it is
 // loaded; until then the drawable is skipped, as Bevy skips a sprite whose image is not ready), an image the author
 // holds (a glyph atlas the game rasterizes into; a new ImageData is a new picture, the old one is let go when no
-// drawable shows it any more), or an image another asset refers to (a material file's texture: the store keeps it
-// while the referring asset lives; render-pipeline declaration 18.3 point 7).
+// drawable shows it any more), an image another asset refers to (a material file's texture: the store keeps it
+// while the referring asset lives; render-pipeline declaration 18.3 point 7), or what the cameras of a render target
+// draw (RenderTargets; a mirror, a monitor, a scope, a map: Bevy names the same Image as a camera's RenderTarget and a
+// material's texture).
+//
+// A camera's picture is bytes, sampled by its target's filter (SourceTargetDesc::filter, not the drawable's). A camera
+// shows it when a camera before it (by order) that clears drew the target this frame, or no camera clears the target this
+// frame and an earlier frame drew it (TargetUpdate; of a camera that draws over what is there, a camera before it shows
+// the frame before). Else, on the target itself, and when the id names no live target (the main target among them), what
+// shows it is not drawn on that camera this frame (ExtractedCamera::undrawnTargets).
+// A plane picture where a cube is needed (Skybox, EnvironmentMapLight), or bytes where a material asks its texture
+// decoded (MaterialTexture::format; StandardMaterial's colours), is refused and counted, and not drawn.
 using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, std::shared_ptr<const Image::ImageData>,
-                              Asset::AssetRef<Image::ImageData>>;
+                              Asset::AssetRef<Image::ImageData>, Camera::CameraTarget>;
 
 // Which cameras draw an entity: a camera draws it when their masks share a bit. No RenderLayers: layer 0 (mask 1),
 // as Bevy's default. 32 layers (Bevy's is unbounded); a HUD is a second camera on another layer.
@@ -111,8 +122,8 @@ struct ClearColorConfig final {
 // When a camera on a render target draws (render-pipeline declaration 14.11; after Godot's SubViewport
 // render_target_update_mode, scene/main/viewport.h:917-921, which is the viewport's: here it is the camera's and the
 // decision is the target's). No component: Always. A Disabled camera waits while its target has a picture; a target
-// none of whose cameras draws this frame (waiting, inactive, not valid) and that has a picture is retained
-// (RenderCommands::retained: its last picture stands for this frame's); if any camera draws it, its waiting cameras
+// no camera clears this frame (each waiting, inactive, not valid, drawing over what is there, or gone) and that has a
+// picture is retained (RenderCommands::retained: its last picture stands for this frame's); if any camera draws it, its waiting cameras
 // draw too. A target with no picture (made, or its size changed, and not drawn on since) is drawn by its cameras. A
 // camera on the main target always draws (the window's picture is not kept from frame to frame).
 struct TargetUpdate final {
@@ -362,7 +373,8 @@ struct Bloom final {
 // defaults, :330-342; render-pipeline G declaration 1.2): each pixel of its picture is blurred by its circle of
 // confusion, from its distance against focalDistance, in its PostProcess phase after the bloom and before the
 // tonemapping. The camera draws on a picture of its own for it (its depth read there). Not drawn on a camera with Msaa
-// above Off (counted: SDL samples no multisampled depth). Not looked at on a camera that is not a Camera3d.
+// above Off (counted: SDL samples no multisampled depth), nor on one whose nearClipPlane is not across its view direction
+// (counted: a depth is then no distance by itself). Not looked at on a camera that is not a Camera3d.
 struct DepthOfField final {
     static constexpr bool kInSummary = false;
     // How the blur looks (Bevy's DepthOfFieldMode, :150-167).
@@ -612,6 +624,13 @@ struct Material3d final {
 // parameters). What a Mesh3d without a MeshMaterial3d draws, with its own image, filter, blend, depth and cull.
 [[nodiscard]] Material3d UnlitMaterial(ImageRef image, TextureFilter filter = TextureFilter::Linear, BlendMode blend = BlendMode::Opaque,
                                        bool depthTest = true, std::optional<bool> depthWrite = std::nullopt, CullMode cull = CullMode::None);
+
+// The built-in material that shows image where it lies on the screen: each pixel takes the image's pixel at the same
+// place of the target, whatever the mesh's shape and uv (Bevy's assets/shaders/screen_space_texture_material.wesl, its
+// mirror example's), times the instance's colour, opaque, unlit; decoded to linear light on a linear target. For the
+// picture of a camera placed to see what the mesh is an opening onto: the picture has to be of the size of the target it
+// is shown on, drawn through the same viewport.
+[[nodiscard]] Material3d ScreenTextureMaterial(ImageRef image);
 
 } // namespace GYO::Engine::Render
 

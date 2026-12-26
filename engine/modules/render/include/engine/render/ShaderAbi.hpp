@@ -63,6 +63,10 @@ inline constexpr std::uint32_t kPass2DFragmentSamplers = 1;
 // unlit material's is mesh3d.frag (the texture times the instance's colour) and, on a linear target, mesh3d_linear.frag.
 inline constexpr std::string_view kMesh3DVertexSource = "mesh3d.vert.hlsl";
 inline constexpr std::string_view kMesh3DFragmentSource = "mesh3d.frag.hlsl";
+// The built-in screen texture material's (ScreenTextureMaterial): mesh3d.frag and mesh3d_linear.frag with the texture
+// read at the pixel's own place on the target instead of the mesh's uv; the same inputs and resources.
+inline constexpr std::string_view kScreenTextureFragmentSource = "screen_texture.frag.hlsl";
+inline constexpr std::string_view kScreenTextureLinearFragmentSource = "screen_texture_linear.frag.hlsl";
 
 // Vertex input, buffer slot 0, one Vertex3D per vertex. The normal and the tangent came after the instance's inputs
 // (render-pipeline declaration 19.3 point 7): their locations follow, the others' stay.
@@ -586,6 +590,8 @@ inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
 inline constexpr std::string_view kMesh3DDitherVertexSource = "mesh3d_dither.vert.hlsl";
 inline constexpr std::string_view kMesh3DDitherFragmentSource = "mesh3d_dither.frag.hlsl";
 inline constexpr std::string_view kMesh3DLinearDitherFragmentSource = "mesh3d_linear_dither.frag.hlsl";
+inline constexpr std::string_view kScreenTextureDitherFragmentSource = "screen_texture_dither.frag.hlsl";
+inline constexpr std::string_view kScreenTextureLinearDitherFragmentSource = "screen_texture_linear_dither.frag.hlsl";
 inline constexpr std::string_view kStandardDitherFragmentSource = "standard_dither.frag.hlsl";
 inline constexpr std::string_view kStandardLinearDitherFragmentSource = "standard_linear_dither.frag.hlsl";
 inline constexpr std::string_view kStandardUnlitDitherFragmentSource = "standard_unlit_dither.frag.hlsl";
@@ -902,9 +908,11 @@ static_assert(sizeof(SsaoParameters) == 192);
 // A built-in material fragment shader's dithered variant by the plain one's name (ShaderName); empty: the name is none
 // of the six (a shader of the game's own, or not a material's), which has no dithered variant here.
 [[nodiscard]] constexpr std::string_view DitheredFragmentOf(const std::string_view name) noexcept {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDithered{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kDithered{{
         {kMesh3DFragmentSource, kMesh3DDitherFragmentSource},
         {kMesh3DLinearFragmentSource, kMesh3DLinearDitherFragmentSource},
+        {kScreenTextureFragmentSource, kScreenTextureDitherFragmentSource},
+        {kScreenTextureLinearFragmentSource, kScreenTextureLinearDitherFragmentSource},
         {kStandardFragmentSource, kStandardDitherFragmentSource},
         {kStandardLinearFragmentSource, kStandardLinearDitherFragmentSource},
         {kStandardUnlitFragmentSource, kStandardUnlitDitherFragmentSource},

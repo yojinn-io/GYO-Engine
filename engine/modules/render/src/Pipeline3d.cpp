@@ -270,7 +270,9 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     // Its sky (C declaration 4.3 point 3), after the opaque depth-tested draws (group 0 below, drawsBefore at the end).
     // Without a view to world or a projection to undo, no sky.
     if (camera.skybox && hasWorldFromView) {
-        if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView)) {
+        // Without its nearClipPlane: the sky takes each pixel's direction through its point on the near plane, which the
+        // directions along that plane or away from it never meet.
+        if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.ordinaryClipFromView)) {
             pass.skybox = PassSkybox{camera.skybox->cube, camera.skybox->brightness * camera.exposure, camera.skybox->cubeFromWorld,
                                      *viewFromClip, 0};
         }
@@ -292,13 +294,16 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         if ((item.layers & camera.layers) == 0) continue;
         if (std::binary_search(camera.culled.begin(), camera.culled.end(), item.entity)) continue;
         if (item.mesh == MeshId{} && item.indices.empty()) continue;
+        if (SamplesUndrawn(camera, materials[item.material].textures)) continue;
         const Math::Vec3 origin{item.world.values[12], item.world.values[13], item.world.values[14]};
         order.push_back(Entry{i, groupOf(item.depthTest, item.blend), distanceOf(origin), false});
     }
-    // The producer chose its camera already (layers, frustum): only a draw of nothing is left out.
+    // The producer chose its camera already (layers, frustum): only a draw of nothing, or of a picture this camera
+    // cannot sample, is left out.
     for (std::size_t i = 0; i < queued.size(); ++i) {
         const Queued3dDraw& draw = queued[i];
         if (draw.instances.empty() || (draw.mesh == MeshId{} && draw.indices.empty())) continue;
+        if (SamplesUndrawn(camera, draw.material.textures)) continue;
         order.push_back(Entry{i, groupOf(draw.depthTest, draw.blend), distanceOf(draw.origin), true});
     }
     const auto entityOf = [&](const Entry& e) { return e.queued ? queued[e.index].entity : items[e.index].entity; };
