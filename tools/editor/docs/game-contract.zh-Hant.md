@@ -1,0 +1,146 @@
+<!-- spec -->
+# 工具和遊戲之間的檔案（資料契約，version 1）
+
+工具（`gyo_editor`）不連結遊戲。它要知道的、要請遊戲做的，都經過這裡的檔案。
+
+```text
+遊戲 ──說明檔──────→ 工具    有哪些東西能擺、每一種有哪些欄位
+工具 ──問的檔──────→ 遊戲    這份還沒存的場景，讀得進去嗎
+遊戲 ──答的檔──────→ 工具    哪幾個東西有什麼錯
+工具 ──試玩的要求──→ 遊戲    從這張圖的這裡開始
+遊戲 ──試玩的回答──→ 工具    開始了，站在哪裡
+```
+
+出處：[tools-level-objects-declaration.zh-Hant.md](../../../docs/architecture/target/v2/tools-level-objects-declaration.zh-Hant.md) 第 3～6 節。
+範例檔：`tests/editor/contract/`。`cases.json` 列出每一份讀不讀得進、為什麼；工具與遊戲的測試用同一組。
+
+## 1. 每一種檔都一樣的規則
+
+- UTF-8 的 JSON 物件，有 `schema`（哪一種）與 `version`（1）。兩者有一個不對就不讀。
+- **不認得的成員略過**，所以加選填成員不必換版本。認得的成員型別寫錯，整份不讀。改已有成員的意思或型別，才把 `version` 加一。
+- 內容檔的路徑（`path`、`index`、`maps`…）相對於內容根，用 `/`，不能有 `..`，不能是絕對路徑。
+- `file`、`content`（問的檔裡）、`answer` 是這台電腦的絕對路徑。
+- 長度是公尺，角度是弧度，繞 +Y 轉，0 朝 +Z。顏色是 `[r, g, b]`，各 0～1。
+- **給人看的字**是 `{"ja": …, "en": …}`。寫的人兩種都要寫；讀的人遇到缺一種時顯示另一種，兩種都沒有就不讀。
+
+## 2. 說明檔 `gyo.game_description`
+
+放在 `<專案資料夾>/editor/description.json`。有這個檔的資料夾，就是工具打得開的遊戲。
+由遊戲的程式寫，不手改：
+
+```text
+gyo_<product>-inspect describe <寫到哪個檔>
+```
+
+結束碼：0＝寫好了；1＝寫不出去，原因在 stderr；2＝參數不對。它不讀內容，所以說明檔裡沒有要讀內容才知道的值。
+
+| 成員 | 意思 |
+|---|---|
+| `product`、`title` | 產品的代號（找 `bake.json` 用，所以是一個資料夾名，不能有 `/`）、畫面上的名字 |
+| `content` | 內容根，相對於**專案資料夾**，可以有 `..` |
+| `maps` | 地圖清單的檔 |
+| `player` | 人的大小寫在哪：`file` 是檔，`height`、`radius` 是成員，用 `.` 走進裡面 |
+| `lists` | 欄位能指到的東西，名字 → 清單（第 2.1 節）；沒有 `reference` 時是 `{}` |
+| `placeable` | 能擺進地圖的每一種（第 2.2 節），名字不能重複 |
+
+`maps` 那個檔有一個陣列 `arenas`，每一筆是一個檔名（相對於 `maps` 所在的資料夾）。那個檔是一張圖，工具讀它的 `id`、`map`（catalog 裡 `voxel_map` 的 id）、`width` 與 `depth`（公尺）、`spawns`（出生點，每一筆有 `position` 與 `yaw`），還有選填的 `scene`（場景檔的 `path`）、`floor`（地面的高度；沒有時，地面是地圖自己的方塊）。這是遊戲本來的內容格式，工具只讀不寫。
+
+### 2.1 清單
+
+每一張都有 `label`。東西從哪裡來，二選一，不能兩個都寫：
+
+- **一份清單檔**：`index` 是檔，`member` 是裡面的陣列，陣列的每一筆是一個檔名（相對於 `index` 所在的資料夾），那個檔的 `id` 成員是代號。
+- **catalog 的一種**：`catalog_type`，catalog 裡這個 `type` 的每一筆的 `id`。
+
+### 2.2 能擺的一種
+
+| 成員 | 意思 |
+|---|---|
+| `kind` | 場景檔的 `set` |
+| `label` | 名字 |
+| `first_id` | 編號從哪裡起，1～99,999（場景檔的編號範圍） |
+| `at`、`yaw` | 位置與方向是哪一個欄位 |
+| `box` | 3D 裡的盒子。`size`：一個 `size` 欄位的名字、三個 `number` 欄位的名字（寬、高、深），或固定的三個大於 0 的數。`pivot`：位置落在盒子的哪裡，三個 0～1。`color`：一個欄位的名字，或固定的顏色 |
+| `against_wall` | 靠近牆時，背面（−Z）轉向牆 |
+| `fields` | `data` 的每一個成員，照屬性欄要顯示的順序。沒有列出的成員，遊戲不收 |
+
+### 2.3 欄位
+
+共同的成員：`name`、`type`、`label`；選填 `help`（一句說明）、`unit`、`optional`（檔裡可以沒有）、`initial`（新放一個時填的值，要在自己的範圍內）。
+
+| `type` | 檔裡是 | 自己的成員 |
+|---|---|---|
+| `number` | 數 | `min`、`max`（含）、`above`（不含）、`nonzero` |
+| `integer` | 整數，**不寫小數點**：`150.0` 遊戲不收 | 同上 |
+| `angle` | 弧度；畫面上是度 | 同上 |
+| `boolean` | `true`／`false` | |
+| `text` | 字串 | `min_bytes`、`max_bytes` |
+| `id` | 字串，只有 a～z、0～9、`_`，至少一個字 | `max_bytes` |
+| `choice` | 字串 | `choices`：`[{"value", "label"}]` |
+| `position` | 三個數 | |
+| `size` | 三個大於 0 的數 | |
+| `color` | 三個 0～1 的數 | |
+| `reference` | 清單裡一筆的代號 | `list` |
+| `group` | 物件 | `fields`（同一套，再一層） |
+| `raw` | 任何值；工具顯示原文、不改裡面 | |
+
+- 新放一個時：有 `initial` 就填它；`reference` 沒有 `initial`，填清單的第一筆；`position` 是放的地方；`optional` 的不寫。
+- 必填而工具填不出來的（沒有 `initial` 的 `raw`），那一種**不能從盤子放新的**，只能複製已經有的。現在只有拾取物，它的 `content` 是物品或掉落表二選一。
+- 不認得的 `type` 當成 `raw`。所以遊戲加了新型別，舊的工具照樣打得開；只有 `at`、`yaw`、`box` 指到的欄位，一定要是上表的型別。
+- 跨欄位的規則不寫在這裡，只有遊戲知道，由 `check` 說。
+
+## 3. 只檢查
+
+```text
+gyo_<product>-inspect check <問的檔> <答的檔>
+```
+
+**問** `gyo.check_request`：`content` 是內容根；`replace` 是一串 `{"path", "file"}`：讀 `path` 時，改讀 `file`。只收地圖引用的場景檔。
+
+**答** `gyo.check_answer`：
+
+| 成員 | 意思 |
+|---|---|
+| `checked` | `replace` 裡真的讀到、檢查過的 `path`。前面的檔（物品、掉落表…）壞了就輪不到場景，這時不在裡面 |
+| `problems[].path` | 選填：哪個檔。場景的錯一定寫；其他檔的錯，認得出是哪個檔才寫。沒有時工具直接顯示 `detail` |
+| `problems[].object` | 選填：場景裡那個東西的編號 |
+| `problems[].member` | 選填：哪一欄。`group` 裡面用 `.`，例 `respawn.seconds`。可以是說明檔沒有的名字：遊戲說「不收這個成員」時，指的就是它 |
+| `problems[].message` | 選填：給作者看的一句。沒有時由工具說一句通用的 |
+| `problems[].detail` | 遊戲原本的英文訊息，不含檔名 |
+
+- 列出**每一個**讀不進的物件，但一個物件最多一條：讀到它的第一個錯就換下一個。修好之後再檢查，才看得到它的下一個錯。
+- 場景檔本身壞了（不是 JSON、`version` 不對）也算檢查過：`checked` 裡有它，`problems` 有一條沒有 `object` 的。
+
+結束碼：0＝檢查跑完了，有沒有問題看答的檔；1＝沒跑成，不寫答的檔，原因在 stderr；2＝參數或問的檔不對。
+
+工具的用法：`checked` 有這個場景、`problems` 沒有它的錯，才寫進遊戲讀的那一份。
+
+## 4. 從某處開始玩
+
+```text
+gyo_<product> --play <要求的檔>
+```
+
+**要求** `gyo.play_request`：`map` 是地圖的 `id`；`at` 是腳底的位置；`yaw` 是朝向；`answer` 是回答寫到哪裡。
+
+**回答** `gyo.play_answer`，開始玩的那一刻寫：`expedition` 是用了哪一條遠征；`at` 是真正站的位置；`moved` 是 `true` 時，要求的地方站不下，改在出生點。
+
+- 站不下是指和牆或地面重疊。浮在空中算站得下：人會掉下去，`moved` 是 `false`。
+- `at` 是遊戲用的 float 轉出來的，不要和要求的值逐位比；有沒有換位置看 `moved`。
+
+結束碼：
+- 0＝正常關掉。載入途中就關掉視窗也是 0，這時沒有回答；工具不當成錯誤。
+- 1＝沒開起來：內容或地圖讀不進、沒有遠征用到這張 `map`。不寫回答。
+- 2＝要求的檔不對（格式）。不寫回答。
+
+工具在啟動之前先刪掉舊的回答，免得把上一次的當成這一次的。
+
+## 5. 遊戲的程式在哪裡
+
+建置時寫的 `<建置目錄>/content/<product>/bake.json`（version 1，[asset.zh-Hant.md](../../../docs/architecture/target/v2/asset.zh-Hant.md) 第 10 節）多一個選填的成員：
+
+```json
+{"programs": {"main": "/…/gyo_object_fps_pvp", "inspect": "/…/gyo_object_fps_pvp-inspect"}}
+```
+
+名字是遊戲登記執行檔時的 role。工具用 `inspect` 跑第 2、3 節，用 `main` 跑第 4 節，用 `command` 在試玩前更新內容。沒有 `programs` 的 `bake.json` 當成那個遊戲還沒建置。

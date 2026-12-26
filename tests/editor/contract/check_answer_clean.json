@@ -1,0 +1,6 @@
+{
+  "schema": "gyo.check_answer",
+  "version": 1,
+  "checked": ["scenes/kiriyu_extraction_250m.json"],
+  "problems": []
+}

@@ -17,6 +17,37 @@ namespace Base = GYO::Engine::Base;
 namespace J = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 
+namespace {
+
+// A switch a file of an earlier Client does not have: off.
+bool SwitchOf(const J::ObjectView& root, const std::string& name) {
+    if (!data::HasMember(root, name)) return false;
+    const auto on = data::Member(root, name).AsBool();
+    if (!on) throw std::runtime_error(name + " is not true or false");
+    return *on;
+}
+
+// A number a file of an earlier Client does not have: absent, what it played with. Judged as what takes it does (a float, as
+// data::Positive does): 1e39 or 1e-50 is none.
+double PositiveOr(const J::ObjectView& root, const std::string& name, const double absent) {
+    if (!data::HasMember(root, name)) return absent;
+    const double value = data::Number(data::Member(root, name), name);
+    const auto taken = static_cast<float>(value);
+    if (!std::isfinite(taken) || taken <= 0) throw std::runtime_error(name + " is not a positive number");
+    return value;
+}
+
+// The choice beside now (direction 1: the next, -1: the one before), round; the first when now is none of them.
+template <class Choices>
+typename Choices::value_type ChoiceBeside(const Choices& choices, const typename Choices::value_type& now, const int direction) {
+    const auto at = std::find(choices.begin(), choices.end(), now);
+    if (at == choices.end()) return choices.front();
+    const auto index = static_cast<std::size_t>(at - choices.begin());
+    return choices[(index + choices.size() + static_cast<std::size_t>(direction)) % choices.size()];
+}
+
+} // namespace
+
 std::string EncodeSettings(const ClientSettings& settings) {
     std::string out;
     J::Writer writer(out);
@@ -40,6 +71,22 @@ std::string EncodeSettings(const ClientSettings& settings) {
     writer.Bool(settings.performanceOverlay);
     writer.Key("mouseSensitivity");
     writer.Double(settings.mouseSensitivity);
+    writer.Key("mouseVerticalScale");
+    writer.Double(settings.mouseVerticalScale);
+    writer.Key("mouseInvertY");
+    writer.Bool(settings.mouseInvertY);
+    writer.Key("antiAliasing");
+    writer.Int(settings.antiAliasing);
+    writer.Key("brightness");
+    writer.Double(settings.brightness);
+    writer.Key("masterVolume");
+    writer.Double(settings.masterVolume);
+    writer.Key("developerMode");
+    writer.Bool(settings.developerMode);
+    writer.Key("showHitShapes");
+    writer.Bool(settings.showHitShapes);
+    writer.Key("showInteractables");
+    writer.Bool(settings.showInteractables);
     writer.EndObject();
     (void)writer.Finish();
     return out;
@@ -68,18 +115,24 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         if (!vsync) throw std::runtime_error("vsync is not true or false");
         settings.vsync = *vsync;
         if (data::HasMember(root, "name")) settings.name = data::String(data::Member(root, "name"), "name");
-        // Absent in a file an earlier Client wrote: not shown.
-        if (data::HasMember(root, "performanceOverlay")) {
-            const auto overlay = data::Member(root, "performanceOverlay").AsBool();
-            if (!overlay) throw std::runtime_error("performanceOverlay is not true or false");
-            settings.performanceOverlay = *overlay;
+        settings.performanceOverlay = SwitchOf(root, "performanceOverlay");
+        settings.developerMode = SwitchOf(root, "developerMode");
+        settings.showHitShapes = SwitchOf(root, "showHitShapes");
+        settings.showInteractables = SwitchOf(root, "showInteractables");
+        settings.mouseSensitivity = PositiveOr(root, "mouseSensitivity", settings.mouseSensitivity);
+        settings.mouseVerticalScale = PositiveOr(root, "mouseVerticalScale", settings.mouseVerticalScale);
+        settings.mouseInvertY = SwitchOf(root, "mouseInvertY");
+        settings.brightness = PositiveOr(root, "brightness", settings.brightness);
+        if (data::HasMember(root, "antiAliasing")) {
+            const std::int64_t samples = data::Integer(data::Member(root, "antiAliasing"), "antiAliasing");
+            if (std::find(kAntiAliasing.begin(), kAntiAliasing.end(), samples) == kAntiAliasing.end()) {
+                throw std::runtime_error("antiAliasing is not one of the samples offered");
+            }
+            settings.antiAliasing = static_cast<std::int32_t>(samples);
         }
-        // Absent in a file an earlier Client wrote: the rate it played with.
-        if (data::HasMember(root, "mouseSensitivity")) {
-            settings.mouseSensitivity = data::Number(data::Member(root, "mouseSensitivity"), "mouseSensitivity");
-            // Judged as the controls take it (a float, as data::Positive does): 1e39 or 1e-50 is no turn.
-            const auto turned = static_cast<float>(settings.mouseSensitivity);
-            if (!std::isfinite(turned) || turned <= 0) throw std::runtime_error("mouseSensitivity is not a positive number");
+        if (data::HasMember(root, "masterVolume")) {
+            settings.masterVolume = data::Number(data::Member(root, "masterVolume"), "masterVolume");
+            if (!(settings.masterVolume >= 0 && settings.masterVolume <= 1)) throw std::runtime_error("masterVolume is not from 0 to 1");
         }
         return settings;
     } catch (const std::runtime_error& failure) {
@@ -125,11 +178,11 @@ Math::Vec2i WindowSizeFor(const Math::Vec2i physical, const float scale) {
     return {static_cast<int>(std::lround(static_cast<float>(physical.x) / by)), static_cast<int>(std::lround(static_cast<float>(physical.y) / by))};
 }
 
-Math::Vec2i NextResolution(const Math::Vec2i now) {
-    const auto at = std::find(kResolutions.begin(), kResolutions.end(), now);
-    if (at == kResolutions.end() || at + 1 == kResolutions.end()) return kResolutions[0];
-    return *(at + 1);
+Math::Vec2i NextResolution(const Math::Vec2i now, const int direction) {
+    return ChoiceBeside(kResolutions, now, direction);
 }
+
+std::int32_t NextAntiAliasing(const std::int32_t now, const int direction) { return ChoiceBeside(kAntiAliasing, now, direction); }
 
 std::string ResolutionText(const Math::Vec2i size) { return std::to_string(size.x) + " × " + std::to_string(size.y); }
 

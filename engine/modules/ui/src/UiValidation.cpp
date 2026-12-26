@@ -3,6 +3,7 @@
 // before writing.
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -11,12 +12,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "engine/ui/UiLayout.hpp"
 
 namespace GYO::Engine::Ui {
 namespace {
@@ -380,6 +383,64 @@ struct ValidationContext final {
     return {};
 }
 
+[[nodiscard]] bool AreLengths(const std::array<float, 4>& values) noexcept {
+    return std::all_of(values.begin(), values.end(),
+                       [](const float value) { return std::isfinite(value) && value >= 0.0F; });
+}
+
+// What version 9 adds to an element: radius, border, slice and show_value.
+[[nodiscard]] UiResult<void> ValidateElementVersion9(
+    const UiElement& element,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    const bool pressable = IsInteractive(element.type);
+    const bool box = pressable || element.type == UiElementType::Panel;
+    for (const auto& [name, written, taken] :
+         {std::tuple{"radius", element.radius.has_value(), box}, std::tuple{"border", element.border.has_value(), box},
+          std::tuple{"slice", element.slice.has_value(), element.type == UiElementType::Image},
+          std::tuple{"show_value", element.showValue.has_value(), element.type == UiElementType::HorizontalSlider}}) {
+        if (!written) continue;
+        const std::string at = path + "/" + name;
+        if (context.document.version < 9) {
+            return Invalid(std::string(name) + " needs gyo.ui version 9", at, UiFailureCode::UnsupportedVersion);
+        }
+        if (!taken) return Invalid(std::string("this element does not take ") + name, at);
+    }
+    if (element.radius && !AreLengths(*element.radius)) {
+        return Invalid("radius must be finite and not negative", path + "/radius");
+    }
+    if (element.slice) {
+        if (!AreLengths(element.slice->insets)) {
+            return Invalid("slice insets must be finite and not negative", path + "/slice/insets");
+        }
+        if (element.slice->scale && (!std::isfinite(*element.slice->scale) || *element.slice->scale <= 0.0F)) {
+            return Invalid("slice scale must be finite and positive", path + "/slice/scale");
+        }
+    }
+    if (!element.border) return {};
+    const UiBorder& border = *element.border;
+    if (!AreLengths(border.width)) return Invalid("border width must be finite and not negative", path + "/border/width");
+    // The colour the other kind of element has would not be written.
+    if (pressable && border.color) return Invalid("this border's color is in its colors", path + "/border/color");
+    if (!pressable) {
+        const UiButtonColors& states = border.colors;
+        if (states.normal || states.focused || states.pressed || states.hovered) {
+            return Invalid("this border has one color, not colors", path + "/border/colors");
+        }
+        if (!border.color) return Invalid("a border needs a color", path + "/border/color");
+        return ValidateColorSource(border.color, context, listBinding, path + "/border/color", false);
+    }
+    if (!border.colors.normal) return Invalid("a border needs a normal color", path + "/border/colors/normal");
+    for (const auto& [name, color] :
+         {std::pair{"normal", &border.colors.normal}, std::pair{"focused", &border.colors.focused},
+          std::pair{"pressed", &border.colors.pressed}, std::pair{"hovered", &border.colors.hovered}}) {
+        auto validation = ValidateColorSource(*color, context, listBinding, path + "/border/colors/" + name, true);
+        if (!validation) return validation;
+    }
+    return {};
+}
+
 struct CanvasElementState final {
     std::unordered_set<std::string> ids;
     std::vector<std::string> interactive;
@@ -442,6 +503,9 @@ struct CanvasElementState final {
             if (element.type != UiElementType::Button) {
                 return Invalid("only button takes activate_on", elementPath + "/activate_on");
             }
+        }
+        if (auto validation = ValidateElementVersion9(element, context, listBinding, elementPath); !validation) {
+            return validation;
         }
         // Only a text's and a button's text breaks to fit its bounds: a slider's label shares its line with the
         // value, a text field holds one line.

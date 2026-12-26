@@ -31,7 +31,9 @@ inline constexpr GYO::Kernel::EntityId kCardInfo1 = 3'000'026;        // the foc
 inline constexpr GYO::Kernel::EntityId kCardInfo2 = 3'000'027;
 inline constexpr GYO::Kernel::EntityId kRoundTimeText = 3'000'028;    // the time left before the leg's limit
 inline constexpr GYO::Kernel::EntityId kHoldRing = 3'000'029;         // the interaction key's hold, around the crosshair
-inline constexpr GYO::Kernel::EntityId kRoundFigureCamera = 3'000'030; // the round's page's camera, before the figure (off but on that page)
+inline constexpr GYO::Kernel::EntityId kRoundFigureCamera = 3'000'041; // the round's page's camera, before the figure (off but on that page)
+inline constexpr GYO::Kernel::EntityId kOutlines = 3'000'035;         // the developer console's outlines (DeveloperConsole.hpp)
+inline constexpr GYO::Kernel::EntityId kCutsceneSurround = 3'000'040; // the colour around the cutscene's letterboxed picture (on with it)
 // The focus card's lines from the top: its action, then its info lines.
 inline constexpr std::array<GYO::Kernel::EntityId, 3> kCardLines{kCardAction, kCardInfo1, kCardInfo2};
 

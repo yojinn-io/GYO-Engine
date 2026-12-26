@@ -235,7 +235,7 @@ private:
 struct BakedSurface final {
     NavSource source;
     BakedNav baked;
-    Nav::NavTileDocument tile;
+    std::vector<Nav::NavTileDocument> tiles;
     Nav::NavMesh mesh;
     Solids solids;
     SurfaceCells cells;
@@ -245,15 +245,20 @@ inline BakedSurface BakeSurface(NavSource source) {
     auto baked = BakeNav(source);
     REQUIRE_MESSAGE(baked.has_value(), (baked ? std::string() : GYO::Engine::Base::Describe(baked.error())));
     const auto index = Nav::ParseNavMesh(baked->index);
-    auto tile = Nav::ParseNavTile(baked->tile);
     REQUIRE(index.has_value());
-    REQUIRE(tile.has_value());
-    const Nav::NavTileDocument* const tiles[] = {&*tile};
-    auto mesh = Nav::NavMesh::Build(*index, tiles);
+    std::vector<Nav::NavTileDocument> tiles;
+    for (const BakedTile& written : baked->tiles) {
+        auto tile = Nav::ParseNavTile(written.text);
+        REQUIRE(tile.has_value());
+        tiles.push_back(std::move(*tile));
+    }
+    std::vector<const Nav::NavTileDocument*> documents;
+    for (const Nav::NavTileDocument& tile : tiles) documents.push_back(&tile);
+    auto mesh = Nav::NavMesh::Build(*index, documents);
     REQUIRE(mesh.has_value());
     Solids solids(source);
     SurfaceCells cells(source, solids, *mesh);
-    return {std::move(source), std::move(*baked), std::move(*tile), std::move(*mesh), std::move(solids), std::move(cells)};
+    return {std::move(source), std::move(*baked), std::move(tiles), std::move(*mesh), std::move(solids), std::move(cells)};
 }
 
 // The body the game's human is, on cells of an eighth of a metre.
@@ -312,10 +317,12 @@ inline Agreement CompareWithSolids(const BakedSurface& surface) {
     };
     Agreement agreement;
     agreement.walkable = cells.All().size();
-    for (const Nav::NavPolygon& polygon : surface.tile.polygons) {
-        const auto corner = [&](const std::size_t i) { return surface.tile.vertices[polygon[i]] - surface.tile.vertices[polygon[0]]; };
-        for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
-            agreement.area += 0.5 * (1.0 * corner(i).x * corner(i + 1).z - 1.0 * corner(i).z * corner(i + 1).x);
+    for (const Nav::NavTileDocument& tile : surface.tiles) {
+        for (const Nav::NavPolygon& polygon : tile.polygons) {
+            const auto corner = [&](const std::size_t i) { return tile.vertices[polygon[i]] - tile.vertices[polygon[0]]; };
+            for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
+                agreement.area += 0.5 * (1.0 * corner(i).x * corner(i + 1).z - 1.0 * corner(i).z * corner(i + 1).x);
+            }
         }
     }
     for (int cellZ = cells.MinimumZ(); cellZ < cells.MinimumZ() + cells.Depth(); ++cellZ) {

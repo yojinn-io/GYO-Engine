@@ -1,0 +1,88 @@
+{
+  "schema": "gyo.ui",
+  "version": 9,
+  "design_canvas": { "size": [200, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "white": "#FFFFFFFF", "accent": "#E08020FF", "gray": "#808080FF" },
+  "actions": [
+    { "id": "go", "payload": "none" },
+    { "id": "set_volume", "payload": "number" },
+    { "id": "rename", "payload": "string" }
+  ],
+  "bindings": [
+    { "id": "item_color", "type": "color", "preview": "#7A8C5C" },
+    { "id": "volume", "type": "number", "preview": 0.5 },
+    { "id": "name", "type": "string", "preview": "" }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": ["go_button", "volume_slider", "name_field"],
+      "children": [
+        {
+          "type": "panel",
+          "id": "info",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [40, 30] },
+          "color": { "color": "white" },
+          "radius": [12, 12, 12, 12],
+          "border": { "width": 2, "color": { "color": "accent" } }
+        },
+        {
+          "type": "panel",
+          "id": "line",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 40], "size_delta": [40, 2] },
+          "border": { "width": [0, 0, 0, 1], "color": { "binding": "item_color" } }
+        },
+        {
+          "type": "button",
+          "id": "go_button",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 0], "size_delta": [80, 20] },
+          "text": { "literal": "Go" },
+          "action": "go",
+          "background": { "normal": "gray", "focused": "accent", "pressed": "white" },
+          "radius": [4, 3, 2, 1],
+          "border": { "width": 1, "colors": { "normal": "gray", "hovered": { "binding": "item_color" } } }
+        },
+        {
+          "type": "image",
+          "id": "card",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 0], "size_delta": [40, 30] },
+          "texture_asset": "icons",
+          "slice": { "insets": [8, 6, 8, 6], "scale": 0.5 }
+        },
+        {
+          "type": "image",
+          "id": "plain_card",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 40], "size_delta": [40, 30] },
+          "texture_asset": "icons",
+          "slice": { "insets": 8 }
+        },
+        {
+          "type": "horizontal_slider",
+          "id": "volume_slider",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 30], "size_delta": [80, 20] },
+          "text": { "literal": "Vol" },
+          "action": "set_volume",
+          "binding": "volume",
+          "minimum": 0,
+          "maximum": 1,
+          "step": 0.1,
+          "value_format": { "decimals": 1, "show_plus": false },
+          "show_value": false,
+          "track_color": "gray"
+        },
+        {
+          "type": "text_field",
+          "id": "name_field",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [110, 60], "size_delta": [80, 20] },
+          "action": "rename",
+          "binding": "name",
+          "max_length": 8,
+          "radius": 5
+        }
+      ]
+    }
+  ]
+}

@@ -1,31 +1,29 @@
 {
   "schema": "gyo.ui",
-  "version": 2,
+  "version": 8,
   "design_canvas": {
     "size": [
-      1280,
-      720
+      1920,
+      1080
     ],
-    "scale_mode": "fit"
+    "scale_mode": "expand"
   },
   "fonts": {
     "ui": "object_fps_pvp.font.ui"
   },
   "default_font": "ui",
   "colors": {
-    "clear": "#00000000",
-    "shade": "#0A0F18B0",
-    "panel": "#1D2A3AF0",
-    "accent": "#66D9EFFF",
-    "text": "#EAF1FAFF",
-    "muted": "#A3B7CBFF",
-    "button": "#2B4159FF",
-    "focused": "#285F84FF",
-    "pressed": "#307EA2FF",
-    "backdrop": "#101724FF",
-    "track": "#24354AFF",
-    "fill": "#66D9EFFF",
-    "thumb": "#EAF1FAFF"
+    "frame": "#DFE7EEFF",
+    "panel": "#FFFFFFFF",
+    "edge": "#B9C9D8FF",
+    "slot": "#F2F6F9FF",
+    "pick": "#FCEFE3FF",
+    "ink": "#1A2B42FF",
+    "muted": "#5B7288FF",
+    "accent": "#C84B11FF",
+    "accent_focused": "#DB5A1DFF",
+    "accent_pressed": "#A93D0BFF",
+    "accent_text": "#FFFFFFFF"
   },
   "actions": [
     {
@@ -46,133 +44,289 @@
       "id": "status",
       "type": "string",
       "preview": "対戦に戻ろうとしています（1 回目）"
+    },
+    {
+      "id": "reason",
+      "type": "string",
+      "preview": "Gateway（127.0.0.1:7700）に接続できません"
     }
   ],
   "canvases": [
     {
       "id": "resume",
-      "backdrop_color": "backdrop",
+      "backdrop_color": "frame",
       "default_focus": "cancel",
       "focus_order": [
         "cancel"
       ],
       "children": [
         {
-          "type": "text",
-          "id": "title",
+          "type": "container",
+          "id": "resume_box",
           "rect": {
             "anchor_min": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "pivot": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "position": [
-              340,
-              250
+              0,
+              0
             ],
             "size_delta": [
-              600,
-              56
+              864,
+              392
             ]
           },
-          "text": {
-            "literal": "再接続中…"
-          },
-          "point_size": 32,
-          "text_color": {
-            "color": "accent"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center"
-        },
-        {
-          "type": "text",
-          "id": "status",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              240,
-              330
-            ],
-            "size_delta": [
-              800,
-              80
-            ]
-          },
-          "text": {
-            "binding": "status"
-          },
-          "point_size": 18,
-          "text_color": {
-            "color": "muted"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center"
-        },
-        {
-          "type": "button",
-          "id": "cancel",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              510,
-              480
-            ],
-            "size_delta": [
-              260,
-              52
-            ]
-          },
-          "text": {
-            "literal": "キャンセル"
-          },
-          "point_size": 20,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.resume_cancel",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
+          "children": [
+            {
+              "type": "panel",
+              "id": "resume_box_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  0,
+                  0
+                ],
+                "size_delta": [
+                  0,
+                  0
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "resume_box_panel",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  2,
+                  2
+                ],
+                "size_delta": [
+                  -4,
+                  -4
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            },
+            {
+              "type": "text",
+              "id": "title",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  40
+                ],
+                "size_delta": [
+                  800,
+                  60
+                ]
+              },
+              "text": {
+                "literal": "再接続中…"
+              },
+              "point_size": 40,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "status",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  116
+                ],
+                "size_delta": [
+                  800,
+                  44
+                ]
+              },
+              "text": {
+                "binding": "status"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "reason",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  168
+                ],
+                "size_delta": [
+                  800,
+                  44
+                ]
+              },
+              "text": {
+                "binding": "reason"
+              },
+              "point_size": 24,
+              "text_color": {
+                "color": "accent"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
+            },
+            {
+              "type": "panel",
+              "id": "cancel_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  256,
+                  252
+                ],
+                "size_delta": [
+                  352,
+                  88
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "button",
+              "id": "cancel",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  258,
+                  254
+                ],
+                "size_delta": [
+                  348,
+                  84
+                ]
+              },
+              "text": {
+                "literal": "キャンセル"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.resume_cancel",
+              "background": {
+                "normal": "panel",
+                "focused": "pick",
+                "pressed": "edge",
+                "hovered": "slot"
+              }
+            }
+          ]
         }
       ]
     },
     {
       "id": "resume_cancel",
-      "backdrop_color": "shade",
       "default_focus": "wait",
       "focus_order": [
         "wait",
@@ -180,152 +334,276 @@
       ],
       "children": [
         {
-          "type": "panel",
-          "id": "panel",
+          "type": "container",
+          "id": "resume_cancel_box",
           "rect": {
             "anchor_min": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "pivot": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "position": [
-              400,
-              200
+              0,
+              0
             ],
             "size_delta": [
-              480,
-              320
+              864,
+              392
             ]
           },
-          "color": {
-            "color": "panel"
-          }
-        },
-        {
-          "type": "text",
-          "id": "title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              420,
-              224
-            ],
-            "size_delta": [
-              440,
-              64
-            ]
-          },
-          "text": {
-            "literal": "対戦を放棄します。持ち物は戻りません"
-          },
-          "point_size": 20,
-          "text_color": {
-            "color": "accent"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center"
-        },
-        {
-          "type": "button",
-          "id": "abandon",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              510,
-              340
-            ],
-            "size_delta": [
-              260,
-              56
-            ]
-          },
-          "text": {
-            "literal": "放棄する"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.resume_abandon",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
-        },
-        {
-          "type": "button",
-          "id": "wait",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              510,
-              420
-            ],
-            "size_delta": [
-              260,
-              56
-            ]
-          },
-          "text": {
-            "literal": "待つ"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center",
-          "action": "pvp.resume_wait",
-          "background": {
-            "normal": "button",
-            "focused": "focused",
-            "pressed": "pressed"
-          }
+          "children": [
+            {
+              "type": "panel",
+              "id": "resume_cancel_box_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  0,
+                  0
+                ],
+                "size_delta": [
+                  0,
+                  0
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "resume_cancel_box_panel",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  2,
+                  2
+                ],
+                "size_delta": [
+                  -4,
+                  -4
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            },
+            {
+              "type": "text",
+              "id": "title",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  40
+                ],
+                "size_delta": [
+                  800,
+                  60
+                ]
+              },
+              "text": {
+                "literal": "対戦を放棄しますか？"
+              },
+              "point_size": 40,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "words",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  116
+                ],
+                "size_delta": [
+                  800,
+                  44
+                ]
+              },
+              "text": {
+                "literal": "持ち物は戻りません。"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "wait",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  64,
+                  252
+                ],
+                "size_delta": [
+                  352,
+                  88
+                ]
+              },
+              "text": {
+                "literal": "待つ"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "accent_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.resume_wait",
+              "background": {
+                "normal": "accent",
+                "focused": "accent_focused",
+                "pressed": "accent_pressed",
+                "hovered": "accent_focused"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "abandon_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  448,
+                  252
+                ],
+                "size_delta": [
+                  352,
+                  88
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "button",
+              "id": "abandon",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  450,
+                  254
+                ],
+                "size_delta": [
+                  348,
+                  84
+                ]
+              },
+              "text": {
+                "literal": "放棄する"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.resume_abandon",
+              "background": {
+                "normal": "panel",
+                "focused": "pick",
+                "pressed": "edge",
+                "hovered": "slot"
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "backdrop_color": "frame"
     }
   ]
 }

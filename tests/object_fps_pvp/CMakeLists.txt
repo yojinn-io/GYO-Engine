@@ -109,7 +109,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/SaveTests.cpp)
+    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
@@ -126,14 +126,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Six ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
+# Eleven ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (300 cases, 2026-12-25; the Linux host with 2 CPUs: 44 s, 55 s, 45 s, 44 s, 51 s and
-# 35 s; the Windows runner, the slowest, takes about three times as long: an estimate of 108 s to 160 s; before this cut
-# into six the open last range of four was over the 300 s timeout there). The last one is the shortest, for the cases to
-# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:16" "17:35" "36:106" "107:166" "167:200" "201:")
+# ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on the
+# Linux host and the time each earlier range took on that runner (396 cases, 2026-12-26: 107 s to 121 s, the last 76 s;
+# before this cut the open last range of seven met the 300 s timeout there). One run of that runner can take about 1.5
+# times another. The order is by file and is not the same on macOS, so do not cut by the times of a Mac. The last range
+# is the shortest, for the cases to come; cut them again when one entry takes about twice another (doctest
+# --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:15" "16:26" "27:85" "86:119" "120:172" "173:208" "209:237" "238:247" "248:279"
+    "280:303" "304:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

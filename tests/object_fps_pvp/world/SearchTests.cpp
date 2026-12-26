@@ -200,8 +200,101 @@ TEST_CASE("world: search: the page left before all is revealed: the search begin
     for (int i = 0; i < 600 && match.SearchOf(player).next != 0U; ++i) match.Run(1);
     CHECK((match.RevealedTo(player).Has(bag, first) && match.RevealedTo(player).Has(bag, second)));
     REQUIRE_MESSAGE(match.RevealedTo(player).Done(bag), "[pvp-stop-done-at-once] in the step of the last");
-    match.TakeAndDropInOneStep(player, bag);
-    CHECK_MESSAGE(!match.RevealedTo(player).Done(bag), "[pvp-stop-done-anew] taken and dropped: searched anew");
+    match.TakeAndDropInOneStep(other, bag);
+    CHECK_MESSAGE(!match.RevealedTo(player).Done(bag), "[pvp-stop-done-anew] taken by another and dropped: searched anew");
+}
+
+// The user's 2026-12-25 (「我自己丟的背包還需要調查」): what one carried and put down one knows.
+TEST_CASE("world: search: own drop: a pack a player drops, all in it is known to it, and searched for by another; what another puts there since is searched for alone") {
+    SearchMatch match;
+    const std::uint32_t pouch = AddPouch(match.World());
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId other = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId inner = match.Put(pouch, bag, 1);
+    const K::EntityId deep = match.Put(match.nails, inner, 1, 10);
+    const K::EntityId flat = match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    match.PickUp(player, bag);
+    REQUIRE(match.World().Get<PW::ItemIn>(bag) != nullptr);
+    match.Run(3);
+    REQUIRE_FALSE(match.Ask(player, Drop(bag)).refused);
+    REQUIRE(match.World().Get<PW::OnGround>(bag) != nullptr);
+    const auto knowsAll = [&] {
+        const PW::Revealed& known = match.RevealedTo(player);
+        return known.Has(bag, inner) && known.Has(bag, deep) && known.Has(bag, flat) && known.Done(bag);
+    };
+    CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-known] what is in the pouch too");
+    CHECK_MESSAGE((match.RevealedTo(other).items.empty() && !match.RevealedTo(other).Done(bag)), "[pvp-own-drop-own] to its dropper alone");
+    match.Run(2);
+    SUBCASE("opened as it was dropped") {
+        match.Use(player, bag);
+        CHECK_MESSAGE((match.SearchOf(player).holder == bag && match.SearchOf(player).next == 0U), "[pvp-own-drop-known] opened: none waits");
+        CHECK(knowsAll());
+        // Another: one by one, from the first.
+        match.Use(other, bag);
+        CHECK_MESSAGE((match.SearchOf(other).next != 0U && match.SearchOf(other).left == 3U), "[pvp-own-drop-own] another searches for it");
+    }
+    SUBCASE("something put there before its dropper first opens it") {
+        // Before: opened, a search with none waiting is done of itself. What is new alone is searched for, and the page
+        // left meanwhile ends nothing known.
+        const K::EntityId added = match.Put(match.nails, bag, 3, 5);
+        match.Use(player, bag);
+        CHECK_MESSAGE((match.SearchOf(player).next != 0U && match.SearchOf(player).left == 1U), "[pvp-own-drop-added] what is new alone");
+        match.StopSearch(player, bag);
+        CHECK_MESSAGE(knowsAll(), "[pvp-own-drop-done] left before it was found: the rest stays known");
+        match.UntilRevealed(player);
+        CHECK_MESSAGE(match.RevealedTo(player).Has(bag, added), "[pvp-own-drop-added]");
+    }
+}
+
+TEST_CASE("world: search: own drop: picked up by another and dropped, known to that one alone; also taken and dropped in one step") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId other = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    const auto knows = [&](const K::EntityId who) { return match.RevealedTo(who).Has(bag, first) && match.RevealedTo(who).Done(bag); };
+    const auto nothing = [&](const K::EntityId who) { return match.RevealedTo(who).items.empty() && !match.RevealedTo(who).Done(bag); };
+    // In the middle of its own search: taken and dropped in that step, the search ends and all is known.
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).next != 0U);
+    REQUIRE_FALSE(match.TakeAndDropInOneStep(player, bag).refused);
+    CHECK_MESSAGE(knows(player), "[pvp-own-drop-one-step] dropped in the step it was taken");
+    CHECK(match.SearchOf(player).holder == 0U);
+
+    SUBCASE("in one step") {
+        REQUIRE_FALSE(match.TakeAndDropInOneStep(other, bag).refused);
+    }
+    SUBCASE("carried a while") {
+        match.PickUp(other, bag);
+        REQUIRE(match.World().Get<PW::ItemIn>(bag) != nullptr);
+        CHECK_MESSAGE(nothing(player), "[pvp-own-drop-taken] once another has it");
+        REQUIRE_FALSE(match.Ask(other, Drop(bag)).refused);
+    }
+    CHECK_MESSAGE(knows(other), "[pvp-own-drop-taken] who dropped it last");
+    CHECK_MESSAGE(nothing(player), "[pvp-own-drop-taken] not who did before");
+    match.Run(2);
+    match.Use(player, bag);
+    CHECK_MESSAGE((match.SearchOf(player).next != 0U && match.SearchOf(player).left == 2U), "[pvp-own-drop-taken] from the first");
+}
+
+TEST_CASE("world: search: own drop: a pouch dropped out of a pack searched is not known: what is in it was not shown") {
+    SearchMatch match;
+    const std::uint32_t pouch = AddPouch(match.World());
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId inner = match.Put(pouch, bag, 1);
+    const K::EntityId deep = match.Put(match.nails, inner, 1, 10);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE((match.RevealedTo(player).Has(bag, inner) && !match.RevealedTo(player).Has(bag, deep)));
+    REQUIRE_FALSE(match.Ask(player, Drop(inner)).refused);
+    REQUIRE(match.World().Get<PW::OnGround>(inner) != nullptr);
+    CHECK_MESSAGE((!match.RevealedTo(player).Has(inner, deep) && !match.RevealedTo(player).Done(inner)), "[pvp-own-drop-carried] not carried");
 }
 
 TEST_CASE("world: search: a pack picked up and dropped in the same step lies on the ground; every search of it stops") {

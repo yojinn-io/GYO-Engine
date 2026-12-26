@@ -140,6 +140,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
     src/client/DepartureView.cpp
+    src/client/Console.cpp
+    src/client/DeveloperConsole.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
     src/client/GameEnd.cpp
@@ -148,9 +150,11 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryScreen.cpp
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
+    src/client/OwnHurt.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
     src/client/Stash.cpp
@@ -158,13 +162,18 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
-    src/client/ModelDraw.cpp
+    src/client/RoomChoices.cpp
+    src/client/RoomWords.cpp
     src/client/RoundFigure.cpp
     src/client/RoundPage.cpp
     src/client/Save.cpp
+    src/client/ScreenFigures.cpp
     src/client/Screens.cpp
+    src/client/SettingsInForce.cpp
+    src/client/SettingsPage.cpp
     src/client/Settings.cpp
     src/client/SoloScreen.cpp
+    src/client/WireShapes.cpp
     src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.

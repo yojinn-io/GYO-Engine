@@ -1,12 +1,12 @@
 {
   "schema": "gyo.ui",
-  "version": 5,
+  "version": 7,
   "design_canvas": {
     "size": [
       1920,
       1080
     ],
-    "scale_mode": "fit"
+    "scale_mode": "expand"
   },
   "fonts": {
     "ui": "object_fps_pvp.font.ui"
@@ -704,8 +704,8 @@
               0
             ],
             "anchor_max": [
-              0,
-              0
+              1,
+              1
             ],
             "pivot": [
               0,
@@ -716,8 +716,8 @@
               0
             ],
             "size_delta": [
-              1920,
-              1000
+              0,
+              -80
             ]
           },
           "color": {
@@ -725,392 +725,34 @@
           }
         },
         {
-          "type": "panel",
-          "id": "inv_left_edge",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              32,
-              32
-            ],
-            "size_delta": [
-              912,
-              944
-            ]
-          },
-          "color": {
-            "color": "edge"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_left",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              34,
-              34
-            ],
-            "size_delta": [
-              908,
-              940
-            ]
-          },
-          "color": {
-            "color": "panel"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_right_edge",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              976,
-              32
-            ],
-            "size_delta": [
-              912,
-              944
-            ]
-          },
-          "color": {
-            "color": "edge"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_right",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              978,
-              34
-            ],
-            "size_delta": [
-              908,
-              940
-            ]
-          },
-          "color": {
-            "color": "panel"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_left_mark",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              64,
-              64
-            ],
-            "size_delta": [
-              8,
-              40
-            ]
-          },
-          "color": {
-            "color": "accent"
-          }
-        },
-        {
-          "type": "text",
-          "id": "inv_left_title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              92,
-              60
-            ],
-            "size_delta": [
-              500,
-              48
-            ]
-          },
-          "text": {
-            "select": {
-              "binding": "inv_page",
-              "cases": {
-                "worn": "装備",
-                "corpse": "バックパック",
-                "chest": "バックパック",
-                "ground": "バックパック",
-                "stash": "バックパック"
-              }
-            }
-          },
-          "point_size": 34,
-          "text_color": {
-            "color": "ink"
-          },
-          "horizontal_align": "left",
-          "vertical_align": "center"
-        },
-        {
-          "type": "text",
-          "id": "inv_opened_title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1268,
-              64
-            ],
-            "size_delta": [
-              160,
-              44
-            ]
-          },
-          "text": {
-            "binding": "inv_opened_title"
-          },
-          "point_size": 24,
-          "text_color": {
-            "color": "muted"
-          },
-          "horizontal_align": "left",
-          "vertical_align": "center"
-        },
-        {
-          "type": "panel",
-          "id": "inv_left_rule",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              64,
-              132
-            ],
-            "size_delta": [
-              848,
-              2
-            ]
-          },
-          "color": {
-            "color": "edge"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_right_mark",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1008,
-              64
-            ],
-            "size_delta": [
-              8,
-              40
-            ]
-          },
-          "color": {
-            "color": "accent"
-          }
-        },
-        {
-          "type": "text",
-          "id": "inv_right_title",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1036,
-              60
-            ],
-            "size_delta": [
-              230,
-              48
-            ]
-          },
-          "text": {
-            "select": {
-              "binding": "inv_page",
-              "cases": {
-                "worn": "バックパック",
-                "corpse": "死体",
-                "chest": "宝箱",
-                "ground": "地面の物",
-                "stash": "倉庫"
-              }
-            }
-          },
-          "point_size": 34,
-          "text_color": {
-            "color": "ink"
-          },
-          "horizontal_align": "left",
-          "vertical_align": "center"
-        },
-        {
-          "type": "panel",
-          "id": "inv_right_rule",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1008,
-              132
-            ],
-            "size_delta": [
-              848,
-              2
-            ]
-          },
-          "color": {
-            "color": "edge"
-          }
-        },
-        {
           "type": "container",
-          "id": "inv_worn_area",
+          "id": "inv_stage",
           "rect": {
             "anchor_min": [
-              0,
+              0.5,
               0
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              1
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              0,
+              -960,
               0
             ],
             "size_delta": [
-              944,
-              776
+              1920,
+              -80
             ]
-          },
-          "visible": {
-            "binding": "inv_worn_shown"
           },
           "children": [
             {
               "type": "panel",
-              "id": "inv_locked_head_edge",
+              "id": "inv_left_edge",
               "rect": {
                 "anchor_min": [
                   0,
@@ -1118,1020 +760,28 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
                   0
                 ],
                 "position": [
-                  104,
-                  164
+                  32,
+                  32
                 ],
                 "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_head",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  106,
-                  166
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_head_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  108,
-                  164
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "頭"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_body_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  104,
-                  316
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_body",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  106,
-                  318
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_body_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  108,
-                  316
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "防弾ベスト"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_hands_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  104,
-                  468
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_hands",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  106,
-                  470
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_hands_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  108,
-                  468
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "手袋"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_feet_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  104,
-                  620
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_feet",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  106,
-                  622
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_feet_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  108,
-                  620
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "靴"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_pouch_1_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  744,
-                  316
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_pouch_1",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  746,
-                  318
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_pouch_1_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  748,
-                  316
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "弾薬ポーチ 1"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_pouch_2_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  744,
-                  468
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_pouch_2",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  746,
-                  470
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_pouch_2_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  748,
-                  468
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "弾薬ポーチ 2"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_companion_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  744,
-                  620
-                ],
-                "size_delta": [
-                  128,
-                  128
-                ]
-              },
-              "color": {
-                "color": "locked_edge"
-              }
-            },
-            {
-              "type": "panel",
-              "id": "inv_locked_companion",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  746,
-                  622
-                ],
-                "size_delta": [
-                  124,
-                  124
-                ]
-              },
-              "color": {
-                "color": "locked"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_locked_companion_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  748,
-                  620
-                ],
-                "size_delta": [
-                  120,
-                  128
-                ]
-              },
-              "text": {
-                "literal": "ペット／スキル"
-              },
-              "point_size": 18,
-              "text_color": {
-                "color": "locked_text"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_figure",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  264,
-                  164
-                ],
-                "size_delta": [
-                  448,
-                  584
-                ]
-              },
-              "color": {
-                "color": "figure"
-              }
-            }
-          ]
-        },
-        {
-          "type": "fixed_step_list",
-          "id": "inv_gear_list",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              64,
-              144
-            ],
-            "size_delta": [
-              848,
-              632
-            ]
-          },
-          "visible": {
-            "binding": "inv_worn_shown"
-          },
-          "binding": "inv_gear",
-          "max_items": 8,
-          "item_step": [
-            0,
-            0
-          ],
-          "template": [
-            {
-              "type": "panel",
-              "id": "inv_gear_cell",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  {
-                    "item_field": "x"
-                  },
-                  {
-                    "item_field": "y"
-                  }
-                ],
-                "size_delta": [
-                  128,
-                  128
+                  912,
+                  -56
                 ]
               },
               "color": {
                 "color": "edge"
-              },
-              "children": [
-                {
-                  "type": "panel",
-                  "id": "inv_gear_selected",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      0,
-                      0
-                    ],
-                    "size_delta": [
-                      0,
-                      0
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "selected"
-                  },
-                  "color": {
-                    "color": "accent"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_gear_free",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "color": {
-                    "color": "slot"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_gear_filled",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "filled"
-                  },
-                  "color": {
-                    "color": "slot_filled"
-                  }
-                },
-                {
-                  "type": "text",
-                  "id": "inv_gear_label",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      6,
-                      8
-                    ],
-                    "size_delta": [
-                      116,
-                      24
-                    ]
-                  },
-                  "text": {
-                    "item_field": "label"
-                  },
-                  "point_size": 16,
-                  "text_color": {
-                    "color": "muted"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_gear_name",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      6,
-                      36
-                    ],
-                    "size_delta": [
-                      116,
-                      52
-                    ]
-                  },
-                  "text": {
-                    "item_field": "name"
-                  },
-                  "point_size": 18,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center",
-                  "text_overflow": "ellipsis",
-                  "line_break": "word_boundary"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_gear_count",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      6,
-                      94
-                    ],
-                    "size_delta": [
-                      114,
-                      26
-                    ]
-                  },
-                  "text": {
-                    "item_field": "count"
-                  },
-                  "point_size": 20,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "right",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_gear_waiting",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "waiting"
-                  },
-                  "color": {
-                    "color": "waiting"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "fixed_step_list",
-          "id": "inv_weapon_list",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              136,
-              784
-            ],
-            "size_delta": [
-              704,
-              160
-            ]
-          },
-          "visible": {
-            "binding": "inv_worn_shown"
-          },
-          "binding": "inv_weapon",
-          "max_items": 4,
-          "item_step": [
-            0,
-            0
-          ],
-          "template": [
+              }
+            },
             {
               "type": "panel",
-              "id": "inv_weapon_cell",
+              "id": "inv_left",
               "rect": {
                 "anchor_min": [
                   0,
@@ -2139,361 +789,86 @@
                 ],
                 "anchor_max": [
                   0,
-                  0
+                  1
                 ],
                 "pivot": [
                   0,
                   0
                 ],
                 "position": [
-                  {
-                    "item_field": "x"
-                  },
-                  {
-                    "item_field": "y"
-                  }
+                  34,
+                  34
                 ],
                 "size_delta": [
-                  344,
-                  160
+                  908,
+                  -60
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "inv_right_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  976,
+                  32
+                ],
+                "size_delta": [
+                  912,
+                  -56
                 ]
               },
               "color": {
                 "color": "edge"
-              },
-              "children": [
-                {
-                  "type": "panel",
-                  "id": "inv_weapon_selected",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      0,
-                      0
-                    ],
-                    "size_delta": [
-                      0,
-                      0
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "selected"
-                  },
-                  "color": {
-                    "color": "accent"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_weapon_free",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "color": {
-                    "color": "slot"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_weapon_filled",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "filled"
-                  },
-                  "color": {
-                    "color": "slot_filled"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_weapon_badge",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      12,
-                      12
-                    ],
-                    "size_delta": [
-                      32,
-                      32
-                    ]
-                  },
-                  "color": {
-                    "color": "bar"
-                  }
-                },
-                {
-                  "type": "text",
-                  "id": "inv_weapon_key",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      12,
-                      12
-                    ],
-                    "size_delta": [
-                      32,
-                      32
-                    ]
-                  },
-                  "text": {
-                    "item_field": "key"
-                  },
-                  "point_size": 20,
-                  "text_color": {
-                    "color": "bar_text"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_weapon_label",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      56,
-                      12
-                    ],
-                    "size_delta": [
-                      272,
-                      32
-                    ]
-                  },
-                  "text": {
-                    "item_field": "label"
-                  },
-                  "point_size": 20,
-                  "text_color": {
-                    "color": "muted"
-                  },
-                  "horizontal_align": "left",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_weapon_name",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      16,
-                      52
-                    ],
-                    "size_delta": [
-                      312,
-                      60
-                    ]
-                  },
-                  "text": {
-                    "item_field": "name"
-                  },
-                  "point_size": 26,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "left",
-                  "vertical_align": "center",
-                  "text_overflow": "ellipsis",
-                  "line_break": "word_boundary"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_weapon_count",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      16,
-                      116
-                    ],
-                    "size_delta": [
-                      312,
-                      34
-                    ]
-                  },
-                  "text": {
-                    "item_field": "count"
-                  },
-                  "point_size": 24,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "right",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_weapon_waiting",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "waiting"
-                  },
-                  "color": {
-                    "color": "waiting"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "container",
-          "id": "inv_corpse",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1056,
-              0
-            ],
-            "size_delta": [
-              752,
-              944
-            ]
-          },
-          "visible": {
-            "binding": "inv_corpse_shown"
-          },
-          "children": [
+              }
+            },
             {
-              "type": "text",
-              "id": "inv_corpse_weapons",
+              "type": "panel",
+              "id": "inv_right",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  978,
+                  34
+                ],
+                "size_delta": [
+                  908,
+                  -60
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "inv_left_mark",
               "rect": {
                 "anchor_min": [
                   0,
@@ -2508,861 +883,21 @@
                   0
                 ],
                 "position": [
-                  0,
-                  146
+                  64,
+                  64
                 ],
                 "size_delta": [
-                  370,
+                  8,
                   40
-                ]
-              },
-              "text": {
-                "literal": "武器"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
-            },
-            {
-              "type": "text",
-              "id": "inv_corpse_worn",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  384,
-                  146
-                ],
-                "size_delta": [
-                  190,
-                  40
-                ]
-              },
-              "text": {
-                "literal": "バックパック"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_corpse_rule",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  306
-                ],
-                "size_delta": [
-                  752,
-                  2
-                ]
-              },
-              "color": {
-                "color": "edge"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_corpse_pockets",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  314
-                ],
-                "size_delta": [
-                  370,
-                  40
-                ]
-              },
-              "text": {
-                "literal": "所持品"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_corpse_pack_rule",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  474
-                ],
-                "size_delta": [
-                  752,
-                  2
-                ]
-              },
-              "visible": {
-                "binding": "inv_corpse_pack_shown"
-              },
-              "color": {
-                "color": "edge"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_corpse_pack",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  482
-                ],
-                "size_delta": [
-                  370,
-                  40
-                ]
-              },
-              "visible": {
-                "binding": "inv_corpse_pack_shown"
-              },
-              "text": {
-                "literal": "バックパックの中"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
-            }
-          ]
-        },
-        {
-          "type": "fixed_step_list",
-          "id": "inv_opened_list",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1056,
-              144
-            ],
-            "size_delta": [
-              752,
-              800
-            ]
-          },
-          "binding": "inv_opened",
-          "max_items": 30,
-          "item_step": [
-            0,
-            0
-          ],
-          "template": [
-            {
-              "type": "panel",
-              "id": "inv_opened_cell",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  {
-                    "item_field": "x"
-                  },
-                  {
-                    "item_field": "y"
-                  }
-                ],
-                "size_delta": [
-                  112,
-                  112
-                ]
-              },
-              "color": {
-                "color": "edge"
-              },
-              "children": [
-                {
-                  "type": "panel",
-                  "id": "inv_opened_selected",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      0,
-                      0
-                    ],
-                    "size_delta": [
-                      0,
-                      0
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "selected"
-                  },
-                  "color": {
-                    "color": "accent"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_opened_free",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "color": {
-                    "color": "slot"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_opened_filled",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "filled"
-                  },
-                  "color": {
-                    "color": "slot_filled"
-                  }
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_opened_unknown",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "unknown"
-                  },
-                  "color": {
-                    "color": "unknown"
-                  }
-                },
-                {
-                  "type": "text",
-                  "id": "inv_opened_unknown_mark",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "unknown"
-                  },
-                  "text": {
-                    "literal": "？"
-                  },
-                  "point_size": 42,
-                  "text_color": {
-                    "color": "muted"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_opened_name",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      6,
-                      10
-                    ],
-                    "size_delta": [
-                      100,
-                      56
-                    ]
-                  },
-                  "text": {
-                    "item_field": "name"
-                  },
-                  "point_size": 18,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center",
-                  "text_overflow": "ellipsis",
-                  "line_break": "word_boundary"
-                },
-                {
-                  "type": "text",
-                  "id": "inv_opened_count",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      0,
-                      0
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      6,
-                      76
-                    ],
-                    "size_delta": [
-                      98,
-                      28
-                    ]
-                  },
-                  "text": {
-                    "item_field": "count"
-                  },
-                  "point_size": 20,
-                  "text_color": {
-                    "color": "ink"
-                  },
-                  "horizontal_align": "right",
-                  "vertical_align": "center"
-                },
-                {
-                  "type": "panel",
-                  "id": "inv_opened_waiting",
-                  "rect": {
-                    "anchor_min": [
-                      0,
-                      0
-                    ],
-                    "anchor_max": [
-                      1,
-                      1
-                    ],
-                    "pivot": [
-                      0,
-                      0
-                    ],
-                    "position": [
-                      3,
-                      3
-                    ],
-                    "size_delta": [
-                      -6,
-                      -6
-                    ]
-                  },
-                  "visible": {
-                    "item_field": "waiting"
-                  },
-                  "color": {
-                    "color": "waiting"
-                  }
-                }
-              ]
-            }
-          ],
-          "visible": {
-            "binding": "inv_opened_shown"
-          }
-        },
-        {
-          "type": "container",
-          "id": "inv_opened_pager",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1672,
-              64
-            ],
-            "size_delta": [
-              184,
-              44
-            ]
-          },
-          "visible": {
-            "binding": "inv_opened_paged"
-          },
-          "children": [
-            {
-              "type": "button",
-              "id": "inv_opened_prev",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  0
-                ],
-                "size_delta": [
-                  44,
-                  44
-                ]
-              },
-              "text": {
-                "literal": "◀"
-              },
-              "point_size": 20,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center",
-              "action": "pvp.opened_prev",
-              "background": {
-                "normal": "slot",
-                "focused": "slot_filled",
-                "pressed": "edge"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_opened_page",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  44,
-                  0
-                ],
-                "size_delta": [
-                  96,
-                  44
-                ]
-              },
-              "text": {
-                "binding": "inv_opened_page"
-              },
-              "point_size": 20,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "button",
-              "id": "inv_opened_next",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  140,
-                  0
-                ],
-                "size_delta": [
-                  44,
-                  44
-                ]
-              },
-              "text": {
-                "literal": "▶"
-              },
-              "point_size": 20,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center",
-              "action": "pvp.opened_next",
-              "background": {
-                "normal": "slot",
-                "focused": "slot_filled",
-                "pressed": "edge"
-              }
-            }
-          ]
-        },
-        {
-          "type": "panel",
-          "id": "inv_search_track",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1008,
-              112
-            ],
-            "size_delta": [
-              600,
-              12
-            ]
-          },
-          "visible": {
-            "binding": "inv_search_running"
-          },
-          "color": {
-            "color": "edge"
-          }
-        },
-        {
-          "type": "fixed_step_list",
-          "id": "inv_search_bar_list",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1008,
-              112
-            ],
-            "size_delta": [
-              600,
-              12
-            ]
-          },
-          "visible": {
-            "binding": "inv_search_running"
-          },
-          "binding": "inv_search_bar",
-          "max_items": 100,
-          "item_step": [
-            6,
-            0
-          ],
-          "template": [
-            {
-              "type": "panel",
-              "id": "inv_search_bar_part",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  0,
-                  0
-                ],
-                "size_delta": [
-                  6,
-                  12
                 ]
               },
               "color": {
                 "color": "accent"
               }
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "id": "inv_search_progress",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              1626,
-              100
-            ],
-            "size_delta": [
-              230,
-              36
-            ]
-          },
-          "visible": {
-            "binding": "inv_search_running"
-          },
-          "text": {
-            "compose": {
-              "format": "調べている… {percent}%",
-              "placeholders": {
-                "percent": {
-                  "binding": "inv_search_percent"
-                }
-              }
-            }
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "muted"
-          },
-          "horizontal_align": "right",
-          "vertical_align": "center"
-        },
-        {
-          "type": "container",
-          "id": "inv_carried",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              {
-                "binding": "inv_carried_x"
-              },
-              {
-                "binding": "inv_carried_y"
-              }
-            ],
-            "size_delta": [
-              908,
-              940
-            ]
-          },
-          "visible": {
-            "binding": "inv_placed"
-          },
-          "children": [
+            },
             {
               "type": "text",
-              "id": "inv_pockets_label",
+              "id": "inv_left_title",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3377,18 +912,27 @@
                   0
                 ],
                 "position": [
-                  78,
-                  118
+                  92,
+                  60
                 ],
                 "size_delta": [
-                  400,
-                  44
+                  500,
+                  48
                 ]
               },
               "text": {
-                "literal": "所持品"
+                "select": {
+                  "binding": "inv_page",
+                  "cases": {
+                    "worn": "装備",
+                    "corpse": "バックパック",
+                    "chest": "バックパック",
+                    "ground": "バックパック",
+                    "stash": "バックパック"
+                  }
+                }
               },
-              "point_size": 26,
+              "point_size": 34,
               "text_color": {
                 "color": "ink"
               },
@@ -3397,7 +941,7 @@
             },
             {
               "type": "text",
-              "id": "inv_pack_label",
+              "id": "inv_opened_title",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3412,21 +956,120 @@
                   0
                 ],
                 "position": [
-                  78,
-                  310
+                  1268,
+                  64
                 ],
                 "size_delta": [
-                  400,
+                  160,
                   44
                 ]
               },
-              "visible": {
-                "binding": "inv_pack_shown"
+              "text": {
+                "binding": "inv_opened_title"
+              },
+              "point_size": 24,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "inv_left_rule",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  64,
+                  132
+                ],
+                "size_delta": [
+                  848,
+                  2
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "inv_right_mark",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1008,
+                  64
+                ],
+                "size_delta": [
+                  8,
+                  40
+                ]
+              },
+              "color": {
+                "color": "accent"
+              }
+            },
+            {
+              "type": "text",
+              "id": "inv_right_title",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1036,
+                  60
+                ],
+                "size_delta": [
+                  230,
+                  48
+                ]
               },
               "text": {
-                "literal": "バックパックの中"
+                "select": {
+                  "binding": "inv_page",
+                  "cases": {
+                    "worn": "バックパック",
+                    "corpse": "死体",
+                    "chest": "宝箱",
+                    "ground": "地面の物",
+                    "stash": "倉庫"
+                  }
+                }
               },
-              "point_size": 26,
+              "point_size": 34,
               "text_color": {
                 "color": "ink"
               },
@@ -3435,7 +1078,7 @@
             },
             {
               "type": "panel",
-              "id": "inv_pack_rule",
+              "id": "inv_right_rule",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3450,24 +1093,21 @@
                   0
                 ],
                 "position": [
-                  78,
-                  303
+                  1008,
+                  132
                 ],
                 "size_delta": [
-                  752,
+                  848,
                   2
                 ]
-              },
-              "visible": {
-                "binding": "inv_pack_shown"
               },
               "color": {
                 "color": "edge"
               }
             },
             {
-              "type": "text",
-              "id": "inv_wear_label",
+              "type": "container",
+              "id": "inv_worn_area",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3482,30 +1122,703 @@
                   0
                 ],
                 "position": [
-                  718,
-                  762
+                  0,
+                  0
                 ],
                 "size_delta": [
-                  190,
-                  36
+                  944,
+                  776
                 ]
               },
               "visible": {
-                "binding": "inv_wear_shown"
+                "binding": "inv_worn_shown"
               },
-              "text": {
-                "literal": "バックパック"
-              },
-              "point_size": 26,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "inv_locked_head_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      104,
+                      164
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_head",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      106,
+                      166
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_head_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      108,
+                      164
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "頭"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_body_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      104,
+                      316
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_body",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      106,
+                      318
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_body_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      108,
+                      316
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "防弾ベスト"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_hands_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      104,
+                      468
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_hands",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      106,
+                      470
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_hands_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      108,
+                      468
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "手袋"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_feet_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      104,
+                      620
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_feet",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      106,
+                      622
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_feet_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      108,
+                      620
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "靴"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_pouch_1_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      744,
+                      316
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_pouch_1",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      746,
+                      318
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_pouch_1_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      748,
+                      316
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "弾薬ポーチ 1"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_pouch_2_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      744,
+                      468
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_pouch_2",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      746,
+                      470
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_pouch_2_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      748,
+                      468
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "弾薬ポーチ 2"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_companion_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      744,
+                      620
+                    ],
+                    "size_delta": [
+                      128,
+                      128
+                    ]
+                  },
+                  "color": {
+                    "color": "locked_edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_locked_companion",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      746,
+                      622
+                    ],
+                    "size_delta": [
+                      124,
+                      124
+                    ]
+                  },
+                  "color": {
+                    "color": "locked"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_locked_companion_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      748,
+                      620
+                    ],
+                    "size_delta": [
+                      120,
+                      128
+                    ]
+                  },
+                  "text": {
+                    "literal": "ペット／スキル"
+                  },
+                  "point_size": 18,
+                  "text_color": {
+                    "color": "locked_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_figure",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      264,
+                      164
+                    ],
+                    "size_delta": [
+                      448,
+                      584
+                    ]
+                  },
+                  "color": {
+                    "color": "figure"
+                  }
+                }
+              ]
             },
             {
               "type": "fixed_step_list",
-              "id": "inv_pocket_list",
+              "id": "inv_gear_list",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3520,16 +1833,19 @@
                   0
                 ],
                 "position": [
-                  78,
-                  174
+                  64,
+                  144
                 ],
                 "size_delta": [
-                  752,
-                  762
+                  848,
+                  632
                 ]
               },
-              "binding": "inv_pocket",
-              "max_items": 12,
+              "visible": {
+                "binding": "inv_worn_shown"
+              },
+              "binding": "inv_gear",
+              "max_items": 8,
               "item_step": [
                 0,
                 0
@@ -3537,7 +1853,7 @@
               "template": [
                 {
                   "type": "panel",
-                  "id": "inv_pocket_cell",
+                  "id": "inv_gear_cell",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -3560,8 +1876,8 @@
                       }
                     ],
                     "size_delta": [
-                      112,
-                      112
+                      128,
+                      128
                     ]
                   },
                   "color": {
@@ -3570,7 +1886,7 @@
                   "children": [
                     {
                       "type": "panel",
-                      "id": "inv_pocket_selected",
+                      "id": "inv_gear_selected",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3602,7 +1918,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pocket_free",
+                      "id": "inv_gear_free",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3631,7 +1947,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pocket_filled",
+                      "id": "inv_gear_filled",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3663,7 +1979,7 @@
                     },
                     {
                       "type": "text",
-                      "id": "inv_pocket_name",
+                      "id": "inv_gear_label",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3679,11 +1995,46 @@
                         ],
                         "position": [
                           6,
-                          10
+                          8
                         ],
                         "size_delta": [
-                          100,
-                          56
+                          116,
+                          24
+                        ]
+                      },
+                      "text": {
+                        "item_field": "label"
+                      },
+                      "point_size": 16,
+                      "text_color": {
+                        "color": "muted"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_gear_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          6,
+                          36
+                        ],
+                        "size_delta": [
+                          116,
+                          52
                         ]
                       },
                       "text": {
@@ -3700,7 +2051,7 @@
                     },
                     {
                       "type": "text",
-                      "id": "inv_pocket_count",
+                      "id": "inv_gear_count",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3716,11 +2067,11 @@
                         ],
                         "position": [
                           6,
-                          76
+                          94
                         ],
                         "size_delta": [
-                          98,
-                          28
+                          114,
+                          26
                         ]
                       },
                       "text": {
@@ -3735,7 +2086,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pocket_waiting",
+                      "id": "inv_gear_waiting",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3771,7 +2122,7 @@
             },
             {
               "type": "fixed_step_list",
-              "id": "inv_pack_list",
+              "id": "inv_weapon_list",
               "rect": {
                 "anchor_min": [
                   0,
@@ -3786,16 +2137,19 @@
                   0
                 ],
                 "position": [
-                  78,
-                  366
+                  136,
+                  784
                 ],
                 "size_delta": [
-                  752,
-                  368
+                  704,
+                  160
                 ]
               },
-              "binding": "inv_pack",
-              "max_items": 18,
+              "visible": {
+                "binding": "inv_worn_shown"
+              },
+              "binding": "inv_weapon",
+              "max_items": 4,
               "item_step": [
                 0,
                 0
@@ -3803,7 +2157,7 @@
               "template": [
                 {
                   "type": "panel",
-                  "id": "inv_pack_cell",
+                  "id": "inv_weapon_cell",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -3826,8 +2180,8 @@
                       }
                     ],
                     "size_delta": [
-                      112,
-                      112
+                      344,
+                      160
                     ]
                   },
                   "color": {
@@ -3836,7 +2190,7 @@
                   "children": [
                     {
                       "type": "panel",
-                      "id": "inv_pack_selected",
+                      "id": "inv_weapon_selected",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3868,7 +2222,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pack_free",
+                      "id": "inv_weapon_free",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3897,7 +2251,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pack_filled",
+                      "id": "inv_weapon_filled",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3928,8 +2282,8 @@
                       }
                     },
                     {
-                      "type": "text",
-                      "id": "inv_pack_name",
+                      "type": "panel",
+                      "id": "inv_weapon_badge",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3944,29 +2298,128 @@
                           0
                         ],
                         "position": [
-                          6,
-                          10
+                          12,
+                          12
                         ],
                         "size_delta": [
-                          100,
-                          56
+                          32,
+                          32
+                        ]
+                      },
+                      "color": {
+                        "color": "bar"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_weapon_key",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          12,
+                          12
+                        ],
+                        "size_delta": [
+                          32,
+                          32
+                        ]
+                      },
+                      "text": {
+                        "item_field": "key"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "bar_text"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_weapon_label",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          56,
+                          12
+                        ],
+                        "size_delta": [
+                          272,
+                          32
+                        ]
+                      },
+                      "text": {
+                        "item_field": "label"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "muted"
+                      },
+                      "horizontal_align": "left",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_weapon_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          16,
+                          52
+                        ],
+                        "size_delta": [
+                          312,
+                          60
                         ]
                       },
                       "text": {
                         "item_field": "name"
                       },
-                      "point_size": 18,
+                      "point_size": 26,
                       "text_color": {
                         "color": "ink"
                       },
-                      "horizontal_align": "center",
+                      "horizontal_align": "left",
                       "vertical_align": "center",
                       "text_overflow": "ellipsis",
                       "line_break": "word_boundary"
                     },
                     {
                       "type": "text",
-                      "id": "inv_pack_count",
+                      "id": "inv_weapon_count",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -3981,18 +2434,18 @@
                           0
                         ],
                         "position": [
-                          6,
-                          76
+                          16,
+                          116
                         ],
                         "size_delta": [
-                          98,
-                          28
+                          312,
+                          34
                         ]
                       },
                       "text": {
                         "item_field": "count"
                       },
-                      "point_size": 20,
+                      "point_size": 24,
                       "text_color": {
                         "color": "ink"
                       },
@@ -4001,7 +2454,7 @@
                     },
                     {
                       "type": "panel",
-                      "id": "inv_pack_waiting",
+                      "id": "inv_weapon_waiting",
                       "rect": {
                         "anchor_min": [
                           0,
@@ -4037,7 +2490,7 @@
             },
             {
               "type": "container",
-              "id": "inv_pack_pager",
+              "id": "inv_corpse",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4052,8 +2505,582 @@
                   0
                 ],
                 "position": [
-                  646,
-                  311
+                  1056,
+                  0
+                ],
+                "size_delta": [
+                  752,
+                  944
+                ]
+              },
+              "visible": {
+                "binding": "inv_corpse_shown"
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "id": "inv_corpse_weapons",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      146
+                    ],
+                    "size_delta": [
+                      370,
+                      40
+                    ]
+                  },
+                  "text": {
+                    "literal": "武器"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "inv_corpse_worn",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      384,
+                      146
+                    ],
+                    "size_delta": [
+                      190,
+                      40
+                    ]
+                  },
+                  "text": {
+                    "literal": "バックパック"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_corpse_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      306
+                    ],
+                    "size_delta": [
+                      752,
+                      2
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_corpse_pockets",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      314
+                    ],
+                    "size_delta": [
+                      370,
+                      40
+                    ]
+                  },
+                  "text": {
+                    "literal": "所持品"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_corpse_pack_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      474
+                    ],
+                    "size_delta": [
+                      752,
+                      2
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_corpse_pack_shown"
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_corpse_pack",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      482
+                    ],
+                    "size_delta": [
+                      370,
+                      40
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_corpse_pack_shown"
+                  },
+                  "text": {
+                    "literal": "バックパックの中"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                }
+              ]
+            },
+            {
+              "type": "fixed_step_list",
+              "id": "inv_opened_list",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1056,
+                  144
+                ],
+                "size_delta": [
+                  752,
+                  800
+                ]
+              },
+              "binding": "inv_opened",
+              "max_items": 30,
+              "item_step": [
+                0,
+                0
+              ],
+              "template": [
+                {
+                  "type": "panel",
+                  "id": "inv_opened_cell",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      {
+                        "item_field": "x"
+                      },
+                      {
+                        "item_field": "y"
+                      }
+                    ],
+                    "size_delta": [
+                      112,
+                      112
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  },
+                  "children": [
+                    {
+                      "type": "panel",
+                      "id": "inv_opened_selected",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          0,
+                          0
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "selected"
+                      },
+                      "color": {
+                        "color": "accent"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "inv_opened_free",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          3,
+                          3
+                        ],
+                        "size_delta": [
+                          -6,
+                          -6
+                        ]
+                      },
+                      "color": {
+                        "color": "slot"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "inv_opened_filled",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          3,
+                          3
+                        ],
+                        "size_delta": [
+                          -6,
+                          -6
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "filled"
+                      },
+                      "color": {
+                        "color": "slot_filled"
+                      }
+                    },
+                    {
+                      "type": "panel",
+                      "id": "inv_opened_unknown",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          3,
+                          3
+                        ],
+                        "size_delta": [
+                          -6,
+                          -6
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "unknown"
+                      },
+                      "color": {
+                        "color": "unknown"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_opened_unknown_mark",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          3,
+                          3
+                        ],
+                        "size_delta": [
+                          -6,
+                          -6
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "unknown"
+                      },
+                      "text": {
+                        "literal": "？"
+                      },
+                      "point_size": 42,
+                      "text_color": {
+                        "color": "muted"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_opened_name",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          6,
+                          10
+                        ],
+                        "size_delta": [
+                          100,
+                          56
+                        ]
+                      },
+                      "text": {
+                        "item_field": "name"
+                      },
+                      "point_size": 18,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center",
+                      "text_overflow": "ellipsis",
+                      "line_break": "word_boundary"
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_opened_count",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          6,
+                          76
+                        ],
+                        "size_delta": [
+                          98,
+                          28
+                        ]
+                      },
+                      "text": {
+                        "item_field": "count"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "right",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "id": "inv_opened_waiting",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          1,
+                          1
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          3,
+                          3
+                        ],
+                        "size_delta": [
+                          -6,
+                          -6
+                        ]
+                      },
+                      "visible": {
+                        "item_field": "waiting"
+                      },
+                      "color": {
+                        "color": "waiting"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "visible": {
+                "binding": "inv_opened_shown"
+              }
+            },
+            {
+              "type": "container",
+              "id": "inv_opened_pager",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1672,
+                  64
                 ],
                 "size_delta": [
                   184,
@@ -4061,12 +3088,12 @@
                 ]
               },
               "visible": {
-                "binding": "inv_pack_paged"
+                "binding": "inv_opened_paged"
               },
               "children": [
                 {
                   "type": "button",
-                  "id": "inv_pack_prev",
+                  "id": "inv_opened_prev",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -4098,7 +3125,7 @@
                   },
                   "horizontal_align": "center",
                   "vertical_align": "center",
-                  "action": "pvp.pack_prev",
+                  "action": "pvp.opened_prev",
                   "background": {
                     "normal": "slot",
                     "focused": "slot_filled",
@@ -4107,7 +3134,7 @@
                 },
                 {
                   "type": "text",
-                  "id": "inv_pack_page",
+                  "id": "inv_opened_page",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -4131,7 +3158,7 @@
                     ]
                   },
                   "text": {
-                    "binding": "inv_pack_page"
+                    "binding": "inv_opened_page"
                   },
                   "point_size": 20,
                   "text_color": {
@@ -4142,7 +3169,7 @@
                 },
                 {
                   "type": "button",
-                  "id": "inv_pack_next",
+                  "id": "inv_opened_next",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -4174,7 +3201,7 @@
                   },
                   "horizontal_align": "center",
                   "vertical_align": "center",
-                  "action": "pvp.pack_next",
+                  "action": "pvp.opened_next",
                   "background": {
                     "normal": "slot",
                     "focused": "slot_filled",
@@ -4184,8 +3211,8 @@
               ]
             },
             {
-              "type": "text",
-              "id": "inv_no_pack",
+              "type": "panel",
+              "id": "inv_search_track",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4200,59 +3227,24 @@
                   0
                 ],
                 "position": [
-                  78,
-                  366
+                  1008,
+                  112
                 ],
                 "size_delta": [
-                  752,
-                  112
+                  600,
+                  12
                 ]
               },
               "visible": {
-                "binding": "inv_no_pack"
-              },
-              "text": {
-                "literal": "バックパックを背負っていない（商人がくれる）"
-              },
-              "point_size": 20,
-              "text_color": {
-                "color": "muted"
-              },
-              "horizontal_align": "center",
-              "vertical_align": "center"
-            },
-            {
-              "type": "panel",
-              "id": "inv_detail_edge",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  30,
-                  766
-                ],
-                "size_delta": [
-                  668,
-                  144
-                ]
+                "binding": "inv_search_running"
               },
               "color": {
                 "color": "edge"
               }
             },
             {
-              "type": "panel",
-              "id": "inv_detail",
+              "type": "fixed_step_list",
+              "id": "inv_search_bar_list",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4267,159 +3259,27 @@
                   0
                 ],
                 "position": [
-                  32,
-                  768
+                  1008,
+                  112
                 ],
                 "size_delta": [
-                  664,
-                  140
-                ]
-              },
-              "color": {
-                "color": "slot"
-              }
-            },
-            {
-              "type": "text",
-              "id": "inv_detail_name",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  62,
-                  782
-                ],
-                "size_delta": [
-                  590,
-                  44
-                ]
-              },
-              "text": {
-                "binding": "inv_detail_name"
-              },
-              "point_size": 28,
-              "text_color": {
-                "color": "ink"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center"
-            },
-            {
-              "type": "text",
-              "id": "inv_detail_text",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  62,
-                  828
-                ],
-                "size_delta": [
-                  590,
-                  66
-                ]
-              },
-              "text": {
-                "binding": "inv_detail_text"
-              },
-              "point_size": 20,
-              "text_color": {
-                "color": "muted"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center",
-              "text_overflow": "ellipsis",
-              "line_break": "word_boundary"
-            },
-            {
-              "type": "text",
-              "id": "inv_refused",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  62,
-                  828
-                ],
-                "size_delta": [
-                  590,
-                  66
-                ]
-              },
-              "text": {
-                "binding": "inv_refused"
-              },
-              "point_size": 22,
-              "text_color": {
-                "color": "refused"
-              },
-              "horizontal_align": "left",
-              "vertical_align": "center",
-              "text_overflow": "ellipsis",
-              "line_break": "word_boundary"
-            },
-            {
-              "type": "container",
-              "id": "inv_equip_area",
-              "rect": {
-                "anchor_min": [
-                  0,
-                  0
-                ],
-                "anchor_max": [
-                  0,
-                  0
-                ],
-                "pivot": [
-                  0,
-                  0
-                ],
-                "position": [
-                  710,
-                  802
-                ],
-                "size_delta": [
-                  168,
-                  72
+                  600,
+                  12
                 ]
               },
               "visible": {
-                "binding": "inv_equip_shown"
+                "binding": "inv_search_running"
               },
-              "children": [
+              "binding": "inv_search_bar",
+              "max_items": 100,
+              "item_step": [
+                6,
+                0
+              ],
+              "template": [
                 {
-                  "type": "button",
-                  "id": "inv_equip",
+                  "type": "panel",
+                  "id": "inv_search_bar_part",
                   "rect": {
                     "anchor_min": [
                       0,
@@ -4438,225 +3298,19 @@
                       0
                     ],
                     "size_delta": [
-                      168,
-                      72
+                      6,
+                      12
                     ]
                   },
-                  "text": {
-                    "literal": "装備"
-                  },
-                  "point_size": 26,
-                  "text_color": {
-                    "color": "accent_text"
-                  },
-                  "horizontal_align": "center",
-                  "vertical_align": "center",
-                  "action": "pvp.equip",
-                  "background": {
-                    "normal": "accent",
-                    "focused": "accent_focused",
-                    "pressed": "accent_pressed"
+                  "color": {
+                    "color": "accent"
                   }
                 }
               ]
-            }
-          ]
-        },
-        {
-          "type": "panel",
-          "id": "inv_bar",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              0,
-              1000
-            ],
-            "size_delta": [
-              1920,
-              80
-            ]
-          },
-          "pickable": false,
-          "color": {
-            "color": "bar"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_close_key_edge",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              40,
-              1018
-            ],
-            "size_delta": [
-              72,
-              44
-            ]
-          },
-          "pickable": false,
-          "color": {
-            "color": "bar_text"
-          }
-        },
-        {
-          "type": "panel",
-          "id": "inv_close_key",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              42,
-              1020
-            ],
-            "size_delta": [
-              68,
-              40
-            ]
-          },
-          "pickable": false,
-          "color": {
-            "color": "bar"
-          }
-        },
-        {
-          "type": "text",
-          "id": "inv_close_key_text",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              40,
-              1018
-            ],
-            "size_delta": [
-              72,
-              44
-            ]
-          },
-          "pickable": false,
-          "text": {
-            "literal": "TAB"
-          },
-          "point_size": 20,
-          "text_color": {
-            "color": "bar_text"
-          },
-          "horizontal_align": "center",
-          "vertical_align": "center"
-        },
-        {
-          "type": "text",
-          "id": "inv_close_text",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              128,
-              1018
-            ],
-            "size_delta": [
-              110,
-              44
-            ]
-          },
-          "pickable": false,
-          "text": {
-            "literal": "閉じる"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "bar_text"
-          },
-          "horizontal_align": "left",
-          "vertical_align": "center"
-        },
-        {
-          "type": "container",
-          "id": "inv_drop_area",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              264,
-              1018
-            ],
-            "size_delta": [
-              198,
-              44
-            ]
-          },
-          "visible": {
-            "binding": "inv_drop_shown"
-          },
-          "pickable": false,
-          "children": [
+            },
             {
-              "type": "panel",
-              "id": "inv_drop_key_edge",
+              "type": "text",
+              "id": "inv_search_progress",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4671,8 +3325,1247 @@
                   0
                 ],
                 "position": [
+                  1626,
+                  100
+                ],
+                "size_delta": [
+                  230,
+                  36
+                ]
+              },
+              "visible": {
+                "binding": "inv_search_running"
+              },
+              "text": {
+                "compose": {
+                  "format": "調べている… {percent}%",
+                  "placeholders": {
+                    "percent": {
+                      "binding": "inv_search_percent"
+                    }
+                  }
+                }
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "container",
+              "id": "inv_carried",
+              "rect": {
+                "anchor_min": [
                   0,
                   0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  {
+                    "binding": "inv_carried_x"
+                  },
+                  {
+                    "binding": "inv_carried_y"
+                  }
+                ],
+                "size_delta": [
+                  908,
+                  940
+                ]
+              },
+              "visible": {
+                "binding": "inv_placed"
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "id": "inv_pockets_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      118
+                    ],
+                    "size_delta": [
+                      400,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "literal": "所持品"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "inv_pack_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      310
+                    ],
+                    "size_delta": [
+                      400,
+                      44
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_pack_shown"
+                  },
+                  "text": {
+                    "literal": "バックパックの中"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_pack_rule",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      303
+                    ],
+                    "size_delta": [
+                      752,
+                      2
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_pack_shown"
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_wear_label",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      718,
+                      762
+                    ],
+                    "size_delta": [
+                      190,
+                      36
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_wear_shown"
+                  },
+                  "text": {
+                    "literal": "バックパック"
+                  },
+                  "point_size": 26,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "fixed_step_list",
+                  "id": "inv_pocket_list",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      174
+                    ],
+                    "size_delta": [
+                      752,
+                      762
+                    ]
+                  },
+                  "binding": "inv_pocket",
+                  "max_items": 12,
+                  "item_step": [
+                    0,
+                    0
+                  ],
+                  "template": [
+                    {
+                      "type": "panel",
+                      "id": "inv_pocket_cell",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          {
+                            "item_field": "x"
+                          },
+                          {
+                            "item_field": "y"
+                          }
+                        ],
+                        "size_delta": [
+                          112,
+                          112
+                        ]
+                      },
+                      "color": {
+                        "color": "edge"
+                      },
+                      "children": [
+                        {
+                          "type": "panel",
+                          "id": "inv_pocket_selected",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              0,
+                              0
+                            ],
+                            "size_delta": [
+                              0,
+                              0
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "selected"
+                          },
+                          "color": {
+                            "color": "accent"
+                          }
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pocket_free",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "color": {
+                            "color": "slot"
+                          }
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pocket_filled",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "filled"
+                          },
+                          "color": {
+                            "color": "slot_filled"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "inv_pocket_name",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              0,
+                              0
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              6,
+                              10
+                            ],
+                            "size_delta": [
+                              100,
+                              56
+                            ]
+                          },
+                          "text": {
+                            "item_field": "name"
+                          },
+                          "point_size": 18,
+                          "text_color": {
+                            "color": "ink"
+                          },
+                          "horizontal_align": "center",
+                          "vertical_align": "center",
+                          "text_overflow": "ellipsis",
+                          "line_break": "word_boundary"
+                        },
+                        {
+                          "type": "text",
+                          "id": "inv_pocket_count",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              0,
+                              0
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              6,
+                              76
+                            ],
+                            "size_delta": [
+                              98,
+                              28
+                            ]
+                          },
+                          "text": {
+                            "item_field": "count"
+                          },
+                          "point_size": 20,
+                          "text_color": {
+                            "color": "ink"
+                          },
+                          "horizontal_align": "right",
+                          "vertical_align": "center"
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pocket_waiting",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "waiting"
+                          },
+                          "color": {
+                            "color": "waiting"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "fixed_step_list",
+                  "id": "inv_pack_list",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      366
+                    ],
+                    "size_delta": [
+                      752,
+                      368
+                    ]
+                  },
+                  "binding": "inv_pack",
+                  "max_items": 18,
+                  "item_step": [
+                    0,
+                    0
+                  ],
+                  "template": [
+                    {
+                      "type": "panel",
+                      "id": "inv_pack_cell",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          {
+                            "item_field": "x"
+                          },
+                          {
+                            "item_field": "y"
+                          }
+                        ],
+                        "size_delta": [
+                          112,
+                          112
+                        ]
+                      },
+                      "color": {
+                        "color": "edge"
+                      },
+                      "children": [
+                        {
+                          "type": "panel",
+                          "id": "inv_pack_selected",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              0,
+                              0
+                            ],
+                            "size_delta": [
+                              0,
+                              0
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "selected"
+                          },
+                          "color": {
+                            "color": "accent"
+                          }
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pack_free",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "color": {
+                            "color": "slot"
+                          }
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pack_filled",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "filled"
+                          },
+                          "color": {
+                            "color": "slot_filled"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "id": "inv_pack_name",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              0,
+                              0
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              6,
+                              10
+                            ],
+                            "size_delta": [
+                              100,
+                              56
+                            ]
+                          },
+                          "text": {
+                            "item_field": "name"
+                          },
+                          "point_size": 18,
+                          "text_color": {
+                            "color": "ink"
+                          },
+                          "horizontal_align": "center",
+                          "vertical_align": "center",
+                          "text_overflow": "ellipsis",
+                          "line_break": "word_boundary"
+                        },
+                        {
+                          "type": "text",
+                          "id": "inv_pack_count",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              0,
+                              0
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              6,
+                              76
+                            ],
+                            "size_delta": [
+                              98,
+                              28
+                            ]
+                          },
+                          "text": {
+                            "item_field": "count"
+                          },
+                          "point_size": 20,
+                          "text_color": {
+                            "color": "ink"
+                          },
+                          "horizontal_align": "right",
+                          "vertical_align": "center"
+                        },
+                        {
+                          "type": "panel",
+                          "id": "inv_pack_waiting",
+                          "rect": {
+                            "anchor_min": [
+                              0,
+                              0
+                            ],
+                            "anchor_max": [
+                              1,
+                              1
+                            ],
+                            "pivot": [
+                              0,
+                              0
+                            ],
+                            "position": [
+                              3,
+                              3
+                            ],
+                            "size_delta": [
+                              -6,
+                              -6
+                            ]
+                          },
+                          "visible": {
+                            "item_field": "waiting"
+                          },
+                          "color": {
+                            "color": "waiting"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "container",
+                  "id": "inv_pack_pager",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      646,
+                      311
+                    ],
+                    "size_delta": [
+                      184,
+                      44
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_pack_paged"
+                  },
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "inv_pack_prev",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          44,
+                          44
+                        ]
+                      },
+                      "text": {
+                        "literal": "◀"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center",
+                      "action": "pvp.pack_prev",
+                      "background": {
+                        "normal": "slot",
+                        "focused": "slot_filled",
+                        "pressed": "edge"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "id": "inv_pack_page",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          44,
+                          0
+                        ],
+                        "size_delta": [
+                          96,
+                          44
+                        ]
+                      },
+                      "text": {
+                        "binding": "inv_pack_page"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center"
+                    },
+                    {
+                      "type": "button",
+                      "id": "inv_pack_next",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          140,
+                          0
+                        ],
+                        "size_delta": [
+                          44,
+                          44
+                        ]
+                      },
+                      "text": {
+                        "literal": "▶"
+                      },
+                      "point_size": 20,
+                      "text_color": {
+                        "color": "ink"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center",
+                      "action": "pvp.pack_next",
+                      "background": {
+                        "normal": "slot",
+                        "focused": "slot_filled",
+                        "pressed": "edge"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "inv_no_pack",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      78,
+                      366
+                    ],
+                    "size_delta": [
+                      752,
+                      112
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_no_pack"
+                  },
+                  "text": {
+                    "literal": "バックパックを背負っていない（商人がくれる）"
+                  },
+                  "point_size": 20,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_detail_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      30,
+                      766
+                    ],
+                    "size_delta": [
+                      668,
+                      144
+                    ]
+                  },
+                  "color": {
+                    "color": "edge"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_detail",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      32,
+                      768
+                    ],
+                    "size_delta": [
+                      664,
+                      140
+                    ]
+                  },
+                  "color": {
+                    "color": "slot"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_detail_name",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      62,
+                      782
+                    ],
+                    "size_delta": [
+                      590,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "binding": "inv_detail_name"
+                  },
+                  "point_size": 28,
+                  "text_color": {
+                    "color": "ink"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "inv_detail_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      62,
+                      828
+                    ],
+                    "size_delta": [
+                      590,
+                      66
+                    ]
+                  },
+                  "text": {
+                    "binding": "inv_detail_text"
+                  },
+                  "point_size": 20,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis",
+                  "line_break": "word_boundary"
+                },
+                {
+                  "type": "text",
+                  "id": "inv_refused",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      62,
+                      828
+                    ],
+                    "size_delta": [
+                      590,
+                      66
+                    ]
+                  },
+                  "text": {
+                    "binding": "inv_refused"
+                  },
+                  "point_size": 22,
+                  "text_color": {
+                    "color": "refused"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis",
+                  "line_break": "word_boundary"
+                },
+                {
+                  "type": "container",
+                  "id": "inv_equip_area",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      710,
+                      802
+                    ],
+                    "size_delta": [
+                      168,
+                      72
+                    ]
+                  },
+                  "visible": {
+                    "binding": "inv_equip_shown"
+                  },
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "inv_equip",
+                      "rect": {
+                        "anchor_min": [
+                          0,
+                          0
+                        ],
+                        "anchor_max": [
+                          0,
+                          0
+                        ],
+                        "pivot": [
+                          0,
+                          0
+                        ],
+                        "position": [
+                          0,
+                          0
+                        ],
+                        "size_delta": [
+                          168,
+                          72
+                        ]
+                      },
+                      "text": {
+                        "literal": "装備"
+                      },
+                      "point_size": 26,
+                      "text_color": {
+                        "color": "accent_text"
+                      },
+                      "horizontal_align": "center",
+                      "vertical_align": "center",
+                      "action": "pvp.equip",
+                      "background": {
+                        "normal": "accent",
+                        "focused": "accent_focused",
+                        "pressed": "accent_pressed"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "panel",
+          "id": "inv_bar",
+          "rect": {
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              -80
+            ],
+            "size_delta": [
+              0,
+              80
+            ]
+          },
+          "pickable": false,
+          "color": {
+            "color": "bar"
+          }
+        },
+        {
+          "type": "container",
+          "id": "inv_bar_line",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              1
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              -960,
+              -80
+            ],
+            "size_delta": [
+              1920,
+              80
+            ]
+          },
+          "pickable": false,
+          "children": [
+            {
+              "type": "panel",
+              "id": "inv_close_key_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  40,
+                  18
                 ],
                 "size_delta": [
                   72,
@@ -4686,7 +4579,7 @@
             },
             {
               "type": "panel",
-              "id": "inv_drop_key",
+              "id": "inv_close_key",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4701,8 +4594,8 @@
                   0
                 ],
                 "position": [
-                  2,
-                  2
+                  42,
+                  20
                 ],
                 "size_delta": [
                   68,
@@ -4716,7 +4609,7 @@
             },
             {
               "type": "text",
-              "id": "inv_drop_key_text",
+              "id": "inv_close_key_text",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4731,8 +4624,8 @@
                   0
                 ],
                 "position": [
-                  0,
-                  0
+                  40,
+                  18
                 ],
                 "size_delta": [
                   72,
@@ -4741,7 +4634,7 @@
               },
               "pickable": false,
               "text": {
-                "literal": "X"
+                "literal": "TAB"
               },
               "point_size": 20,
               "text_color": {
@@ -4752,7 +4645,7 @@
             },
             {
               "type": "text",
-              "id": "inv_drop_text",
+              "id": "inv_close_text",
               "rect": {
                 "anchor_min": [
                   0,
@@ -4767,8 +4660,8 @@
                   0
                 ],
                 "position": [
-                  88,
-                  0
+                  128,
+                  18
                 ],
                 "size_delta": [
                   110,
@@ -4777,7 +4670,7 @@
               },
               "pickable": false,
               "text": {
-                "binding": "inv_drop_label"
+                "literal": "閉じる"
               },
               "point_size": 22,
               "text_color": {
@@ -4785,64 +4678,228 @@
               },
               "horizontal_align": "left",
               "vertical_align": "center"
+            },
+            {
+              "type": "container",
+              "id": "inv_drop_area",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  264,
+                  18
+                ],
+                "size_delta": [
+                  198,
+                  44
+                ]
+              },
+              "visible": {
+                "binding": "inv_drop_shown"
+              },
+              "pickable": false,
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "inv_drop_key_edge",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      72,
+                      44
+                    ]
+                  },
+                  "pickable": false,
+                  "color": {
+                    "color": "bar_text"
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "inv_drop_key",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      2,
+                      2
+                    ],
+                    "size_delta": [
+                      68,
+                      40
+                    ]
+                  },
+                  "pickable": false,
+                  "color": {
+                    "color": "bar"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "inv_drop_key_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      72,
+                      44
+                    ]
+                  },
+                  "pickable": false,
+                  "text": {
+                    "literal": "X"
+                  },
+                  "point_size": 20,
+                  "text_color": {
+                    "color": "bar_text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "text",
+                  "id": "inv_drop_text",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      88,
+                      0
+                    ],
+                    "size_delta": [
+                      110,
+                      44
+                    ]
+                  },
+                  "pickable": false,
+                  "text": {
+                    "binding": "inv_drop_label"
+                  },
+                  "point_size": 22,
+                  "text_color": {
+                    "color": "bar_text"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "inv_result",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  700,
+                  18
+                ],
+                "size_delta": [
+                  1180,
+                  44
+                ]
+              },
+              "pickable": false,
+              "text": {
+                "binding": "inv_result"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "bar_text"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
             }
           ]
-        },
-        {
-          "type": "text",
-          "id": "inv_result",
-          "rect": {
-            "anchor_min": [
-              0,
-              0
-            ],
-            "anchor_max": [
-              0,
-              0
-            ],
-            "pivot": [
-              0,
-              0
-            ],
-            "position": [
-              700,
-              1018
-            ],
-            "size_delta": [
-              1180,
-              44
-            ]
-          },
-          "pickable": false,
-          "text": {
-            "binding": "inv_result"
-          },
-          "point_size": 22,
-          "text_color": {
-            "color": "bar_text"
-          },
-          "horizontal_align": "right",
-          "vertical_align": "center"
         },
         {
           "type": "container",
           "id": "inv_split",
           "rect": {
             "anchor_min": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "anchor_max": [
-              0,
-              0
+              0.5,
+              0.5
             ],
             "pivot": [
               0,
               0
             ],
             "position": [
-              690,
-              405
+              -270,
+              -135
             ],
             "size_delta": [
               540,
@@ -4983,7 +5040,7 @@
               },
               "point_size": 20,
               "text_color": {
-                "color": "ink"
+                "color": "clear"
               },
               "horizontal_align": "left",
               "vertical_align": "center",

@@ -51,6 +51,7 @@
 //   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
+//                    ShowOutlines   the developer console's outlines (src/client/DeveloperConsole.hpp), on the same layer
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena or team rule this Client has, or moved on
 //                                   to its next leg: the game again on it, on the same connection); a connection that timed out with the entry in the save: ResumeMatch; an
@@ -66,8 +67,9 @@
 //                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
-//                    SwitchPerformanceOverlay pvp.performance_overlay on the pause: the settings in force show or
-//                                   hide the engine's performance overlay at once, and are saved
+//                    OpenSettings   pvp.settings on the pause: the settings page (GamePage::Settings,
+//                                   client/SettingsPage.hpp), the single player's game still stopped; closed, the
+//                                   pause again (LeaveSettings)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
