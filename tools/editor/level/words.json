@@ -1,0 +1,9 @@
+{
+  "schema": "gyo.editor_words",
+  "version": 1,
+  "words": [
+    {"word": "level.in_air", "ja": "宙に浮いています", "en": "There is nothing under it"},
+    {"word": "level.in_wall", "ja": "半分が壁の中です", "en": "Half of it is in a wall"},
+    {"word": "level.off_map", "ja": "マップの外です", "en": "It is off the map"}
+  ]
+}

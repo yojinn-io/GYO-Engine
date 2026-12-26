@@ -1,0 +1,277 @@
+#pragma once
+
+// The fields of a scene object's data, written once (tools-level-objects declaration 3.2): a kind lists each member of
+// its data with what it may be, and the list both reads an object (FieldTable::Read) and is what the game tells the level
+// editor of the kind (FieldTable::Notes, written by world/GameDescription.cpp). A range is one value that both use, so
+// what the editor lets an author set is what the game takes. As Godot registers a property with its editor hint
+// (ADD_PROPERTY with PROPERTY_HINT_RANGE, scene/3d/light_3d.cpp:415).
+//
+//     struct DoorFields final { Math::Vec3 hinge{}; float width = 0.0F; std::optional<float> reach; };
+//     FieldTable<DoorFields>()
+//         .Position("hinge", &DoorFields::hinge, {"蝶番の位置", "Hinge"})
+//         .Number("width", &DoorFields::width, {"幅", "Width"}, {.range = {.above = 0}, .initial = 1.0, .unit = "m"})
+//         .Number("reach", &DoorFields::reach, {"届く距離", "Reach"}, {.range = {.above = 0}, .unit = "m"});
+//
+// A member that is a std::optional is optional in the file: nothing else says it, so it cannot be said wrongly. The
+// struct is the data as the file has it; what a kind makes of it (milli-points, a component) is the kind's reader's.
+
+#include "data/JsonFields.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
+
+#include "engine/base/Assert.hpp"
+#include "engine/json/Document.hpp"
+#include "engine/math/linear/Vec3.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+namespace Json = GYO::Engine::Json;
+namespace Math = GYO::Engine::Math;
+
+// Words the editor shows, in both its languages.
+struct Words final {
+    std::string ja;
+    std::string en;
+};
+
+// What a field is in the file, by the names of the editor's contract (tools/editor/docs/game-contract.zh-Hant.md 2.3).
+enum class FieldType : std::uint8_t { Number, Integer, Angle, Boolean, Text, Choice, Position, Size, Color, Group, Raw };
+
+// The numbers a field takes: from min to max, both included, above a number, and not 0; each only when said. A bound is
+// taken as the field's own type: a float is compared with the float nearest to it, so a bound written in seven digits is
+// the float it stands for.
+struct FieldRange final {
+    std::optional<double> min{};
+    std::optional<double> max{};
+    std::optional<double> above{};
+    bool nonzero = false;
+};
+
+// What a newly placed object has in the field (none: monostate).
+using FieldInitial = std::variant<std::monostate, bool, std::int64_t, double, std::string, std::array<double, 3>>;
+
+// One of a choice's values, as the file writes it.
+struct FieldChoice final {
+    std::string value;
+    Words label;
+};
+
+// What the editor is told of one field.
+struct FieldNote final {
+    std::string name;
+    FieldType type = FieldType::Raw;
+    Words label;
+    std::optional<Words> help{};
+    std::string unit{};
+    bool optional = false;
+    FieldInitial initial{};
+    FieldRange range{};
+    std::optional<std::size_t> maxBytes{};
+    std::vector<FieldChoice> choices{};
+    // A group's.
+    std::vector<FieldNote> fields{};
+};
+
+// What a number may be told apart from its name and label. refusal: the error of a number outside the range; empty for
+// a float that has no range or only has to be above 0 (data::Finite and data::Positive say it).
+struct NumberSpec final {
+    FieldRange range{};
+    std::optional<double> initial{};
+    std::string unit{};
+    std::string refusal{};
+    std::optional<Words> help{};
+};
+
+template <typename Enum>
+struct ChoiceSpec final {
+    std::string value;
+    Enum means;
+    Words label;
+};
+
+// The readers of single fields (FieldTable.cpp): each throws std::runtime_error naming the field as `at`.
+[[nodiscard]] float ReadFloatField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
+[[nodiscard]] double ReadDoubleField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
+[[nodiscard]] std::int64_t ReadIntegerField(const FieldRange& range, const std::string& refusal, const Json::Value& value, const std::string& at);
+[[nodiscard]] std::string ReadTextField(std::size_t maxBytes, const Json::Value& value, const std::string& at);
+[[nodiscard]] Math::Vec3 ReadSizeField(const Json::Value& value, const std::string& at);
+// The place of the choice whose value the file writes.
+[[nodiscard]] std::size_t ReadChoiceField(const std::vector<FieldChoice>& choices, const Json::Value& value, const std::string& at);
+
+namespace detail {
+template <typename Member>
+struct FieldValueOf final {
+    using Type = Member;
+    static constexpr bool kOptional = false;
+};
+template <typename Value>
+struct FieldValueOf<std::optional<Value>> final {
+    using Type = Value;
+    static constexpr bool kOptional = true;
+};
+} // namespace detail
+
+// The value of a field, whether or not the file may leave it out.
+template <typename Member>
+using FieldValue = typename detail::FieldValueOf<Member>::Type;
+
+template <typename Fields>
+class FieldTable final {
+public:
+    // A float or a double, by its member.
+    template <typename Member>
+    FieldTable& Number(std::string name, Member Fields::*member, Words label, NumberSpec spec = {}) {
+        return AddNumber(FieldType::Number, std::move(name), member, std::move(label), std::move(spec));
+    }
+    // Radians in the file (the editor shows degrees).
+    template <typename Member>
+    FieldTable& Angle(std::string name, Member Fields::*member, Words label, NumberSpec spec = {}) {
+        return AddNumber(FieldType::Angle, std::move(name), member, std::move(label), std::move(spec));
+    }
+    // A whole number (std::int64_t); it always has a refusal, its range being its own.
+    template <typename Member>
+    FieldTable& Integer(std::string name, Member Fields::*member, Words label, const std::int64_t initial, FieldRange range, std::string refusal) {
+        static_assert(std::is_same_v<FieldValue<Member>, std::int64_t>);
+        return Add({.name = std::move(name), .type = FieldType::Integer, .label = std::move(label), .initial = initial, .range = range}, member,
+                   [range, refusal = std::move(refusal)](const Json::Value& value, const std::string& at, const SceneTables&) {
+                       return ReadIntegerField(range, refusal, value, at);
+                   });
+    }
+    template <typename Member>
+    FieldTable& Boolean(std::string name, Member Fields::*member, Words label, const bool initial) {
+        static_assert(std::is_same_v<FieldValue<Member>, bool>);
+        return Add({.name = std::move(name), .type = FieldType::Boolean, .label = std::move(label), .initial = initial}, member,
+                   [](const Json::Value& value, const std::string& at, const SceneTables&) { return data::Boolean(value, at); });
+    }
+    template <typename Member>
+    FieldTable& Text(std::string name, Member Fields::*member, Words label, const std::size_t maxBytes) {
+        static_assert(std::is_same_v<FieldValue<Member>, std::string>);
+        return Add({.name = std::move(name), .type = FieldType::Text, .label = std::move(label), .maxBytes = maxBytes}, member,
+                   [maxBytes](const Json::Value& value, const std::string& at, const SceneTables&) { return ReadTextField(maxBytes, value, at); });
+    }
+    // One of the values given, each a value of the member's own type; a new object has the first.
+    template <typename Member>
+    FieldTable& Choice(std::string name, Member Fields::*member, Words label, const std::vector<ChoiceSpec<FieldValue<Member>>>& specs) {
+        GYO_ASSERT(!specs.empty() && "a choice has something to choose");
+        std::vector<FieldChoice> choices;
+        std::vector<FieldValue<Member>> meanings;
+        for (const auto& spec : specs) {
+            choices.push_back({spec.value, spec.label});
+            meanings.push_back(spec.means);
+        }
+        return Add({.name = std::move(name), .type = FieldType::Choice, .label = std::move(label), .initial = specs.front().value, .choices = choices},
+                   member, [choices, meanings](const Json::Value& value, const std::string& at, const SceneTables&) {
+                       return meanings[ReadChoiceField(choices, value, at)];
+                   });
+    }
+    // Where the object is: a new one's is where the author puts it.
+    template <typename Member>
+    FieldTable& Position(std::string name, Member Fields::*member, Words label) {
+        static_assert(std::is_same_v<FieldValue<Member>, Math::Vec3>);
+        return Add({.name = std::move(name), .type = FieldType::Position, .label = std::move(label), .unit = "m"}, member,
+                   [](const Json::Value& value, const std::string& at, const SceneTables&) { return data::Vector3(value, at); });
+    }
+    // Width, height and depth, each above 0.
+    template <typename Member>
+    FieldTable& Size(std::string name, Member Fields::*member, Words label, const std::array<double, 3> initial) {
+        static_assert(std::is_same_v<FieldValue<Member>, Math::Vec3>);
+        return Add({.name = std::move(name), .type = FieldType::Size, .label = std::move(label), .unit = "m", .initial = initial}, member,
+                   [](const Json::Value& value, const std::string& at, const SceneTables&) { return ReadSizeField(value, at); });
+    }
+    template <typename Member>
+    FieldTable& Color(std::string name, Member Fields::*member, Words label, const std::array<double, 3> initial) {
+        static_assert(std::is_same_v<FieldValue<Member>, Math::Vec3>);
+        return Add({.name = std::move(name), .type = FieldType::Color, .label = std::move(label), .initial = initial}, member,
+                   [](const Json::Value& value, const std::string& at, const SceneTables&) { return data::Color(value, at); });
+    }
+    // An object of its own fields; their errors name them behind the group's name ("respawn.seconds").
+    template <typename Member>
+    FieldTable& Group(std::string name, Member Fields::*member, Words label, FieldTable<FieldValue<Member>> fields) {
+        std::vector<FieldNote> notes = fields.Notes();
+        return Add({.name = std::move(name), .type = FieldType::Group, .label = std::move(label), .fields = std::move(notes)}, member,
+                   [fields = std::move(fields)](const Json::Value& value, const std::string& at, const SceneTables& tables) {
+                       return fields.Read(data::AsObject(value, at), tables, at, at + ".");
+                   });
+    }
+    // What the editor shows as it is written: read by the kind's own function (value, the field's name, tables).
+    template <typename Member, typename Reader>
+    FieldTable& Raw(std::string name, Member Fields::*member, Words label, Reader reader) {
+        return Add({.name = std::move(name), .type = FieldType::Raw, .label = std::move(label)}, member, std::move(reader));
+    }
+
+    // Reads an object's data: what names it in the error of a member it does not take ("a door"). The first thing wrong
+    // is thrown as std::runtime_error: a member the table does not have, then the fields in the table's order. under: what
+    // goes before the fields' names in their errors (a group's).
+    [[nodiscard]] Fields Read(const Json::ObjectView& data, const SceneTables& tables, const std::string_view what,
+                              const std::string& under = {}) const {
+        std::vector<std::string_view> names;
+        for (const Entry& entry : entries_) names.push_back(entry.note.name);
+        data::OnlyMembers(data, names, what);
+        Fields read{};
+        for (const Entry& entry : entries_) {
+            if (entry.note.optional && !data::HasMember(data, entry.note.name)) continue;
+            entry.read(data::Member(data, entry.note.name), under + entry.note.name, tables, read);
+        }
+        return read;
+    }
+
+    // What the editor is told of the fields, in the table's order.
+    [[nodiscard]] std::vector<FieldNote> Notes() const {
+        std::vector<FieldNote> notes;
+        for (const Entry& entry : entries_) notes.push_back(entry.note);
+        return notes;
+    }
+
+private:
+    struct Entry final {
+        FieldNote note;
+        std::function<void(const Json::Value&, const std::string& at, const SceneTables&, Fields&)> read;
+    };
+
+    template <typename Member>
+    FieldTable& AddNumber(const FieldType type, std::string name, Member Fields::*member, Words label, NumberSpec spec) {
+        using Value = FieldValue<Member>;
+        static_assert(std::is_same_v<Value, float> || std::is_same_v<Value, double>);
+        GYO_ASSERT(spec.refusal.empty() == (std::is_same_v<Value, float> && !spec.range.min && !spec.range.max && !spec.range.nonzero &&
+                                            spec.range.above.value_or(0.0) == 0.0) &&
+                   "a range has its refusal, but for a float that is only above 0");
+        FieldNote note{.name = std::move(name), .type = type, .label = std::move(label), .help = std::move(spec.help), .unit = std::move(spec.unit),
+                       .range = spec.range};
+        if (spec.initial) note.initial = *spec.initial;
+        return Add(std::move(note), member,
+                   [range = spec.range, refusal = std::move(spec.refusal)](const Json::Value& value, const std::string& at, const SceneTables&) {
+                       if constexpr (std::is_same_v<Value, float>) {
+                           return ReadFloatField(range, refusal, value, at);
+                       } else {
+                           return ReadDoubleField(range, refusal, value, at);
+                       }
+                   });
+    }
+
+    template <typename Member, typename Reader>
+    FieldTable& Add(FieldNote note, Member Fields::*member, Reader reader) {
+        GYO_ASSERT(std::none_of(entries_.begin(), entries_.end(), [&](const Entry& entry) { return entry.note.name == note.name; }) &&
+                   "a table names a field once");
+        note.optional = detail::FieldValueOf<Member>::kOptional;
+        entries_.push_back({std::move(note), [member, reader = std::move(reader)](const Json::Value& value, const std::string& at, const SceneTables& tables,
+                                                                                 Fields& into) { into.*member = reader(value, at, tables); }});
+        return *this;
+    }
+
+    std::vector<Entry> entries_;
+};
+
+} // namespace object_fps_pvp::world

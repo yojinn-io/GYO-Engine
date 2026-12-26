@@ -50,6 +50,8 @@
     { "line": "stash.moved", "text": "{item} → {slot}" },
     { "line": "stash.count", "text": "{count} 個" },
     { "line": "team.wait", "text": "仲間を待っています（{settled}/{connected}）" },
+    { "line": "console.no_hit_shapes", "text": "いまは枠を付ける相手がいません。ほかのプレイヤーか的が現れると、枠が出ます（自分には出ません）" },
+    { "line": "console.no_usables", "text": "いまは枠を付ける物がありません。扉や箱など、操作できる物が現れると、枠が出ます" },
     { "line": "slot.primary", "text": "武器 1" },
     { "line": "slot.secondary", "text": "武器 2" },
     { "line": "slot.pocket_1", "text": "所持品 1" },

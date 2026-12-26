@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,7 @@ namespace object_fps_pvp::data {
 // Red, green and blue, each from 0 to 1.
 [[nodiscard]] GYO::Engine::Math::Vec3 Color(const GYO::Engine::Json::Value& value, std::string_view what);
 // Every member of object is one of names (a member it does not know is an error, naming it).
+void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::span<const std::string_view> names, std::string_view what);
 void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_list<std::string_view> names, std::string_view what);
 // A number that is finite and positive as a float.
 [[nodiscard]] float Positive(const GYO::Engine::Json::Value& value, std::string_view what);

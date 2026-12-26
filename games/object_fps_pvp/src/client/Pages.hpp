@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace object_fps_pvp::client {
@@ -24,14 +25,20 @@ enum class MenuPage : std::uint8_t { Main, Settings };
 // (inventory-i4-ui declaration 4.1); Round: the box of the round a single player came back from, between the loading
 // screen and the game (client/RoundPage.hpp); Waiting: the player's round is settled and the others' are not
 // (client/WaitingPage.hpp); Console: the developer mode's, opened by its key while playing
-// (client/DeveloperConsole.hpp).
-enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Inventory, Round, Waiting, Console };
+// (client/DeveloperConsole.hpp); Settings: the settings page, opened from the pause and back to it
+// (client/SettingsPage.hpp).
+enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash, Inventory, Round, Waiting, Console, Settings };
 
 // The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash;
 // cutscene product-deploy-shot; the inventory and the console): the game goes back to Playing (DeparturePhase::pageToClose).
 [[nodiscard]] constexpr bool ClosesOnDeparture(const GamePage page) noexcept {
     return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory ||
            page == GamePage::Console;
+}
+
+// The pages that hold a single player's game: the pause, and the settings opened from it.
+[[nodiscard]] constexpr bool HoldsSoloGame(const std::optional<GamePage> page) noexcept {
+    return page == GamePage::Paused || page == GamePage::Settings;
 }
 
 } // namespace object_fps_pvp::client
@@ -57,7 +64,8 @@ struct GYO::Engine::StateMachine::StateMachineTraits<object_fps_pvp::client::Gam
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Inventory, "Inventory"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Round, "Round"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Waiting, "Waiting"},
-                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Console, "Console"}};
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Console, "Console"},
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Settings, "Settings"}};
     static constexpr object_fps_pvp::client::GamePage initial = object_fps_pvp::client::GamePage::Loading;
 };
 
