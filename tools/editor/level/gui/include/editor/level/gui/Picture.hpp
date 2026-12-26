@@ -66,6 +66,8 @@ private:
     std::map<PieceKey, GYO::Kernel::EntityId> entities_;
     std::optional<GYO::Kernel::EntityId> camera_;
     std::optional<GYO::Engine::Camera::CameraTarget> target_;
+    // The one before, which the window of the frame that changed it still shows.
+    std::optional<GYO::Engine::Camera::CameraTarget> oldTarget_;
     GYO::Engine::Math::Vec2i targetSize_{};
 };
 

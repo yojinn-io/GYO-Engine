@@ -41,7 +41,7 @@ public:
     void Draw(Frame& frame);
     void Answer(const GYO::Engine::Window::FileDialogResult& result);
 
-    // What does not open is said on the window, and what was open stays when it is a map of it.
+    // What does not open is said on the window. The game that was open stays then; the map that was does not.
     void OpenGame(const std::string& folder);
     void OpenMap(std::string id);
     void Speak(Language language);
@@ -64,25 +64,35 @@ private:
         std::string map;
         bool said = false;
     };
+    struct NotOpened final {
+        std::string map;
+        std::string why;
+    };
 
     void ReadWanted(level::gui::Picture& picture);
     // Keeps where the map was looked at from.
     void Remember();
+    // Settings that were not read are put aside first: they may be a newer editor's.
     void KeepSettings();
     void AskFolder(Frame& frame);
 
     void DrawStart(const gui::Speech& speech, Frame& frame);
     void DrawBar(const gui::Speech& speech, Frame& frame);
+    void DrawState(const gui::Speech& speech);
+    void DrawProjectProblems(const gui::Speech& speech) const;
     void DrawGameMenu(const gui::Speech& speech, Frame& frame);
     void DrawLanguages();
     void DrawPlaces(const gui::Speech& speech, Frame& frame);
     void DrawMaps(const gui::Speech& speech);
+    void DrawNoMap(const gui::Speech& speech) const;
 
     EditorPaths paths_;
     Settings settings_;
     std::string settingsError_;
+    std::string settingsUnread_; // why; said until the window closes
+    bool settingsAside_ = false;
     GYO::Plugins::ImguiToolWindow::DialogBook<Purpose> dialogs_;
-    std::string dialogError_;
+    std::optional<std::string> dialogError_;
 
     std::shared_ptr<const Project> project_;
     std::optional<Workspace> workspace_;
@@ -91,7 +101,7 @@ private:
 
     std::optional<Wanted> wanted_;
     std::optional<level::gui::LevelWindow> map_;
-    std::string mapError_;
+    std::optional<NotOpened> notOpened_;
     bool looks_ = false; // the look is on
 };
 

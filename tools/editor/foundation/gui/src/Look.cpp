@@ -18,7 +18,7 @@ void ApplyLook() {
     style.FramePadding = {10, 6};
     style.CellPadding = {0, 0};
     style.ItemSpacing = {8, 9};
-    style.IndentSpacing = 30;
+    style.IndentSpacing = 44; // past the name of the kind the things are under
     style.WindowBorderSize = 0;
     style.ChildBorderSize = 0;
     style.FrameBorderSize = 1;
@@ -51,6 +51,8 @@ void ColoredWrapped(const ImU32 color, const std::string_view text) {
     Colored(color, text);
     ImGui::PopTextWrapPos();
 }
+
+ImU32 ColorOf(const Severity severity) noexcept { return severity == Severity::Error ? color::kError : color::kWarning; }
 
 void Title(const std::string_view text) {
     ImGui::PushFont(nullptr, kTitleSize);

@@ -16,6 +16,7 @@ namespace Json = GYO::Engine::Json;
 
 // Where the values begin, in parts of the pane's width.
 constexpr float kValuesAt = 0.38F;
+constexpr float kGroupIndent = 16;
 // A space that a line does not end at: a number is never on another line than its letter or its unit.
 constexpr std::string_view kKeptTogether = "\xC2\xA0";
 
@@ -55,6 +56,8 @@ std::optional<std::string> Known(const Speech& speech, const Field& field, const
         break;
     case FieldType::Number:
     case FieldType::Integer:
+        if (value.AsDouble()) return detail::TextOf(value);
+        break;
     case FieldType::Color:
     case FieldType::Group:
     case FieldType::Raw: break;
@@ -62,11 +65,17 @@ std::optional<std::string> Known(const Speech& speech, const Field& field, const
     return std::nullopt;
 }
 
-void Row(const std::string_view label, const std::string& help) {
+void Label(const std::string_view label, const std::string& help) {
     ImGui::AlignTextToFramePadding();
-    Colored(color::kMuted, label);
+    ColoredWrapped(color::kMuted, label);
     if (!help.empty()) ImGui::SetItemTooltip("%s", help.c_str());
-    ImGui::SameLine(ImGui::GetWindowWidth() * kValuesAt);
+}
+
+// The value goes beside its label, or under one that is too long for that.
+void ToValue() {
+    const float at = ImGui::GetWindowWidth() * kValuesAt;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + at) ImGui::SameLine(at);
+    else ImGui::SetCursorPosX(at);
 }
 
 void Draw(const Speech& speech, const std::vector<Field>& fields, const Json::ObjectView& data, const Problems& problems,
@@ -77,13 +86,13 @@ void Draw(const Speech& speech, const std::vector<Field>& fields, const Json::Ob
         std::optional<Json::ObjectView> group;
         if (field.type == FieldType::Group && value && value->AsObject()) group = *value->AsObject();
         ImGui::PushID(field.name.c_str());
-        Row(speech(field.label), speech(field.help));
+        Label(speech(field.label), speech(field.help));
         if (group) {
-            ImGui::NewLine();
-            ImGui::Indent();
+            ImGui::Indent(kGroupIndent);
             Draw(speech, field.fields, *group, problems, path);
-            ImGui::Unindent();
+            ImGui::Unindent(kGroupIndent);
         } else {
+            ToValue();
             const auto rgb = field.type == FieldType::Color && value ? detail::ThreeNumbers(*value) : std::nullopt;
             if (rgb) {
                 const auto part = [&](const std::size_t i) { return static_cast<float>((*rgb)[i]); };
@@ -94,13 +103,14 @@ void Draw(const Speech& speech, const std::vector<Field>& fields, const Json::Ob
         }
         for (const Problem& problem : problems) {
             if (problem.member != path) continue;
-            ColoredWrapped(problem.severity == Severity::Error ? color::kError : color::kWarning, problem.Message(speech.words, speech.language));
+            ColoredWrapped(ColorOf(problem.severity), problem.Message(speech.words, speech.language));
         }
         ImGui::PopID();
     }
     for (const Json::Member& member : data) {
         if (std::ranges::find(fields, member.key, &Field::name) != fields.end()) continue;
-        Row(member.key, speech("field.unknown"));
+        Label(member.key, speech("field.unknown"));
+        ToValue();
         ColoredWrapped(color::kMuted, detail::TextOf(member.value));
     }
 }
@@ -109,9 +119,10 @@ void Draw(const Speech& speech, const std::vector<Field>& fields, const Json::Ob
 
 std::string TextOfValue(const Speech& speech, const Field& field, const std::optional<Json::Value>& value) {
     if (!value) return speech("field.none");
-    std::string text = Known(speech, field, *value).value_or(detail::TextOf(*value));
-    if (!field.unit.empty()) text.append(kKeptTogether).append(field.unit);
-    return text;
+    auto text = Known(speech, field, *value);
+    if (!text) return detail::TextOf(*value);
+    if (!field.unit.empty()) text->append(kKeptTogether).append(field.unit);
+    return std::move(*text);
 }
 
 void DrawFields(const Speech& speech, const std::vector<Field>& fields, const Json::ObjectView& data, const Problems& problems) {

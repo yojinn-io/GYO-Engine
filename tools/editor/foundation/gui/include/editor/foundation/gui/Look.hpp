@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/foundation/Problems.hpp"
 #include "editor/foundation/Words.hpp"
 
 #include <imgui.h>
@@ -44,6 +45,7 @@ struct Speech final {
     [[nodiscard]] const std::string& operator()(const LocalText& text) const { return text.In(language); }
 };
 
+[[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
 void Title(std::string_view text);

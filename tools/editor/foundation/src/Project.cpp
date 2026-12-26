@@ -186,6 +186,8 @@ std::optional<Project> ProjectAbove(const std::string& folder) {
     std::string above = *absolute;
     for (std::size_t end = above.rfind('/'); end != std::string::npos && end > 0; end = above.rfind('/')) {
         above.resize(end);
+        // "C:" is the drive's current folder, not its root.
+        if (above.ends_with(':')) break;
         auto project = OpenProject(above);
         if (project) return std::move(*project);
         if (project.error().code != ErrorCode::NotAProject) return std::nullopt;

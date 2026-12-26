@@ -37,8 +37,9 @@ constexpr std::string_view kHelpEnd =
     "\n"
     "A map is saved into the game's file when the game has read it and found nothing wrong.\n"
     "Anything else is kept as a draft in your user folder; the next command goes on from it.\n"
-    "Exit status: 0 done, 2 usage, 3 the game or the map cannot be opened, 4 it cannot be\n"
-    "done or written, 5 the game did not take it (errors, or a draft).\n";
+    "Exit status: 0 done, 1 the window did not start or stopped, 2 usage, 3 the game or the\n"
+    "map cannot be opened, 4 it cannot be done or written, 5 the game did not take it\n"
+    "(errors, or a draft).\n";
 
 void PrintHelp(std::ostream& out) {
     out << kHelp << editor::level::CommandsHelp() << kHelpEnd;

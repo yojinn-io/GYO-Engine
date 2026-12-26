@@ -12,9 +12,13 @@
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/orchestration/RegisteredUnits.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTargets.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
+#include <imgui_internal.h>
+
+#include <algorithm>
 #include <numbers>
 #include <utility>
 #include <variant>
@@ -34,23 +38,50 @@ namespace Math = GYO::Engine::Math;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
+namespace W = GYO::Engine::Window;
 using I::ButtonState;
 using I::KeyCode;
 using I::MouseButton;
 
-using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput>;
+using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I::KeyboardInput, I::TextCommitted>;
 
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
+std::string said;            // in the last frame, by the window's widgets
+// A widget to press as the keyboard would: the part of the window it is in, and its name after those it is under.
+std::vector<std::string> toPress;
 
 K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWriter<I::MouseButtonInput> button,
-                           K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key) {
+                           K::MessageWriter<I::MouseWheel> wheel, K::MessageWriter<I::KeyboardInput> key,
+                           K::MessageWriter<I::TextCommitted> text) {
     for (const Event& event : std::exchange(eventsToSend, {})) {
         if (const auto* a = std::get_if<I::CursorMoved>(&event)) moved.Send(*a);
         if (const auto* b = std::get_if<I::MouseButtonInput>(&event)) button.Send(*b);
         if (const auto* c = std::get_if<I::MouseWheel>(&event)) wheel.Send(*c);
         if (const auto* d = std::get_if<I::KeyboardInput>(&event)) key.Send(*d);
+        if (const auto* e = std::get_if<I::TextCommitted>(&event)) text.Send(*e);
     }
+    return {};
+}
+
+K::SystemResult BeforeWindow() {
+    if (const auto press = std::exchange(toPress, {}); !press.empty()) {
+        const auto& windows = ImGui::GetCurrentContext()->Windows;
+        const auto part = std::find_if(windows.begin(), windows.end(), [&](const ImGuiWindow* window) {
+            return window->Active && std::string_view(window->Name).find("/" + press.front() + "_") != std::string_view::npos;
+        });
+        REQUIRE(part != windows.end());
+        ImGuiID id = (*part)->ID;
+        for (std::size_t i = 1; i < press.size(); ++i) id = ImHashStr(press[i].c_str(), 0, id);
+        ImGui::ActivateItemByID(id);
+    }
+    ImGui::LogToBuffer(0);
+    return {};
+}
+
+K::SystemResult AfterWindow() {
+    said = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::LogFinish();
     return {};
 }
 
@@ -64,13 +95,15 @@ K::SystemResult Record(K::Res<R::RenderCommands> commands) {
     return {};
 }
 
-K::SystemOptions At(std::string name, const std::string_view stage, std::vector<K::OrderTarget> before = {}) {
+K::SystemOptions At(std::string name, const std::string_view stage, std::vector<K::OrderTarget> before = {},
+                    std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(stage);
     mount.before = std::move(before);
+    mount.after = std::move(after);
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -86,6 +119,8 @@ std::unique_ptr<O::Product> Build(const app::EditorPaths& paths) {
     description.worlds[0].build = [build = description.worlds[0].build](O::WorldSetup& setup) {
         build(setup);
         setup.Registrar().AddSystem<&SendEvents>(At("TestSendEvents", O::DefaultSchedules::preUpdate, {I::InputSet{}}));
+        setup.Registrar().AddSystem<&BeforeWindow>(At("TestBeforeWindow", O::DefaultSchedules::update, {level::gui::WindowSystem{}}));
+        setup.Registrar().AddSystem<&AfterWindow>(At("TestAfterWindow", O::DefaultSchedules::update, {}, {level::gui::WindowSystem{}}));
     };
     description.worlds[1].build = [](O::WorldSetup& setup) {
         setup.Registrar().AddSystem<&Record>(At("TestRecord", RW::kSubmitStage));
@@ -110,7 +145,8 @@ public:
     // Until what was asked is drawn.
     void Settle() { Frames(5); }
 
-    app::EditorWindow& Window() { return *product_->World("Document").GetWorld().ResourceMut<app::EditorState>()->window; }
+    K::World& World() { return product_->World("Document").GetWorld(); }
+    app::EditorWindow& Window() { return *World().ResourceMut<app::EditorState>()->window; }
     level::gui::LevelWindow& Map() {
         REQUIRE(Window().Map() != nullptr);
         return *Window().Map();
@@ -142,12 +178,18 @@ public:
         input.keyCode = key;
         input.state = state;
         if (key == KeyCode::ShiftLeft && state == ButtonState::Pressed) input.modifiers.Add(I::KeyModifier::Shift);
+        if (key == KeyCode::AltLeft && state == ButtonState::Pressed) input.modifiers.Add(I::KeyModifier::Alt);
         Send(input);
     }
     void Tap(const KeyCode key) {
         Key(key, ButtonState::Pressed);
         Key(key, ButtonState::Released);
     }
+    void Activate(std::vector<std::string> widget) {
+        toPress = std::move(widget);
+        Frames(3);
+    }
+    void Type(std::string text) { Send(I::TextCommitted{std::move(text)}); }
 
 private:
     void Send(Event event) {
@@ -158,6 +200,8 @@ private:
     std::unique_ptr<O::Product> product_;
     Math::Vec2 at_{};
 };
+
+bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
 
 // How far off the middle of the view a point is, as the sine of the angle.
 float OffMiddle(const Gui::FlyView& view, const Math::Vec3 point) {
@@ -293,8 +337,171 @@ TEST_CASE("the keys and the mouse move the eye as the hints say") {
     CHECK(Math::Dot(view().eye - before.eye, Math::Rotate(TransformOf(before).rotation, {1, 0, 0})) < 0);
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
 
+    // Without a middle button.
+    user.Key(KeyCode::AltLeft, ButtonState::Pressed);
+    user.Map().AimAtChosen();
+    before = view();
+    user.Drag(MouseButton::Left, 80, 0);
+    CHECK(std::abs(view().yaw - before.yaw) > 0.1F);
+    CHECK(OffMiddle(view(), kChest801) < 1e-3F);
+    CHECK(user.Map().Chosen() == 801);
+    user.Key(KeyCode::AltLeft, ButtonState::Released);
+
+    // A key while a menu is open is not the view's.
+    user.Activate({"bar", "##game"});
+    user.Tap(KeyCode::Escape);
+    CHECK(user.Map().Chosen() == 801);
+    user.MoveTo(0, 0);
+    user.Click();
+    user.Map().Choose(801);
     user.Tap(KeyCode::Escape);
     CHECK_FALSE(user.Map().Chosen().has_value());
+
+    // Toward the sky, where nothing is.
+    LastView sky;
+    sky.map = "town";
+    sky.eye = {2, 5, 2};
+    sky.pitch = -1.2;
+    user.Map().LookFrom(sky);
+    user.MoveTo(0, 0);
+    before = view();
+    user.Wheel(1);
+    CHECK(Math::Length(view().eye - before.eye) > 0.1F);
+    CHECK(Math::Length(view().eye - before.eye) < 3);
+}
+
+TEST_CASE("the picture stays while the view's size changes") {
+    const auto root = MakeTown("window-size");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto shown = [&] { return *user.World().ResourceMut<level::gui::Picture>()->Target(); };
+    const auto first = shown();
+    for (int more = 1; more < 5; ++more) {
+        user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1440 + 20 * more, 900}, 1.0F});
+        // What the frame's window shows is still there when it is drawn.
+        const auto inWindow = shown();
+        user.Frames(1);
+        CHECK(user.World().ResourceMut<R::RenderTargets>()->Find(inWindow) != nullptr);
+    }
+    CHECK_FALSE(shown() == first);
+    user.Settle();
+    CHECK(user.World().ResourceMut<R::RenderTargets>()->Find(first) == nullptr);
+    CHECK(piecesDrawn == kAll);
+}
+
+TEST_CASE("the list finds a thing in either language, and choosing in it is choosing") {
+    const auto root = MakeTown("window-list");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().Choose(804);
+    user.Settle();
+    CHECK(Says("宝箱"));
+    CHECK(Says("portals")); // only the scene has it
+    const auto eye = user.Map().View().eye;
+    user.Activate({"list", "##filter"});
+    user.Tap(KeyCode::F);
+    user.Type("chest");
+    user.Settle();
+    CHECK(Math::Length(user.Map().View().eye - eye) == 0);
+    CHECK(Says("宝箱 801"));
+    CHECK(Says("宝箱 803"));
+    CHECK_FALSE(Says("portals"));
+    user.Activate({"list", "###chests", "###803"});
+    CHECK(user.Map().Chosen() == 803);
+}
+
+TEST_CASE("the properties show what a thing has, what the description does not know, and what is wrong where it is") {
+    const auto root = MakeTown("window-fields");
+    std::string scene = kScene;
+    scene.replace(scene.find("\"slots\": 12"), 11, "\"slots\": 99");
+    const std::string last = "{\"id\": 804,";
+    scene.insert(scene.find(last), R"({"id": 201, "set": "pickups", "data": {"at": [9.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": {"seconds": 0}}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK_FALSE(Says("24 以下にしてください"));
+    user.Map().Choose(801);
+    user.Settle();
+    CHECK(Says("ドロップ表"));
+    CHECK(Says("later"));
+    CHECK(Says("24 以下にしてください"));
+    user.Map().Choose(201);
+    user.Settle();
+    CHECK(Says("何秒後"));
+    CHECK(Says("0 より大きくしてください"));
+    user.Map().Choose(990);
+    user.Settle();
+    CHECK(Says("説明ファイルにない種類です"));
+    CHECK(Says("null"));
+    CHECK_FALSE(Says("寄る")); // it has no place to go to
+}
+
+TEST_CASE("why no map opens is said") {
+    const auto root = MakeTown("window-catalog");
+    WriteFile(ContentFolder(root) / "asset_catalog.json", "{");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(user.Window().Map() == nullptr);
+    CHECK(Says("マップ「town」を開けません"));
+    CHECK(Says("素材の一覧（カタログ）を読めません"));
+    CHECK(Says("問題 "));
+    // In the language of now.
+    user.Window().Speak(Language::English);
+    user.Settle();
+    CHECK(Says("The map \"town\" cannot be opened"));
+}
+
+TEST_CASE("the answer to the folder's window opens a game, or is said wherever the editor is then") {
+    const auto root = MakeTown("window-folder");
+    User user(root);
+    user.Settle();
+    const auto ask = [&] { user.Activate({"start", "フォルダーを選ぶ…"}); };
+    const auto answer = [&](const std::uint64_t tag, const W::FileDialogOutcome outcome, const std::string& path) {
+        W::FileDialogResult result;
+        result.tag = tag;
+        result.outcome = outcome;
+        result.path = path;
+        user.Window().Answer(result);
+        user.Settle();
+    };
+    ask();
+    CHECK(Says("フォルダーを選ぶ窓が開いています"));
+    answer(1, W::FileDialogOutcome::Cancelled, {});
+    CHECK_FALSE(Says("フォルダーを選ぶ窓が開いています"));
+    CHECK(user.Window().Game() == nullptr);
+    ask();
+    user.Window().OpenGame(ProjectFolder(root));
+    user.Settle();
+    CHECK(Says("フォルダーを選ぶ窓が開いています"));
+    answer(2, W::FileDialogOutcome::Failed, {});
+    CHECK(Says("フォルダーを選ぶ窓を開けません"));
+    // Another way of the system's may still answer.
+    answer(2, W::FileDialogOutcome::Chosen, Utf8(root / "user"));
+    CHECK(Says("ゲームの説明ファイルがありません"));
+    CHECK_FALSE(Says("フォルダーを選ぶ窓を開けません"));
+}
+
+TEST_CASE("settings that cannot be read are said, and put aside before others are written") {
+    const auto root = MakeTown("window-settings");
+    const std::string newer = R"({"schema": "gyo.editor_settings", "version": 2})";
+    WriteFile(root / "user/settings.json", newer);
+    {
+        User user(root, ProjectFolder(root));
+        user.Window().Speak(Language::English);
+        user.Settle();
+        CHECK(Says("Trouble with this computer's settings"));
+    }
+    CHECK(ReadFile(root / "user/settings.unread.json") == newer);
+    CHECK(User(root).Window().Spoken() == Language::English);
+    // Not put aside, they stay as they are.
+    fs::remove(root / "user/settings.unread.json");
+    fs::create_directories(root / "user/settings.unread.json/in the way");
+    WriteFile(root / "user/settings.json", newer);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(Says("設定に問題があります"));
+    CHECK(ReadFile(root / "user/settings.json") == newer);
 }
 
 TEST_CASE("the roof is cut for the picture and for the mouse at one height, on the map's cells") {
@@ -331,9 +538,17 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         user.Settle();
         user.Map().Choose(801);
         CHECK(user.Window().Spoken() == Language::Japanese);
+        user.Settle();
+        CHECK(Says("宝箱 801"));
+        CHECK(Says("問題 "));
+        CHECK(Says("左クリック"));
         const auto objects = user.Map().Document().Objects().objects;
         user.Window().Speak(Language::English);
         user.Settle();
+        CHECK(Says("Chest 801"));
+        CHECK(Says("Problems "));
+        CHECK(Says("Left click"));
+        CHECK_FALSE(Says("宝箱"));
         CHECK(user.Map().Document().Objects().objects == objects);
         CHECK_FALSE(user.Map().Document().CanUndo());
         CHECK(user.Map().Document().WhereKept() == level::KeptIn::File);
@@ -377,6 +592,11 @@ TEST_CASE("a value is shown in people's words and units, and one the description
     angle.type = FieldType::Angle;
     CHECK(text(R"({"v": 1.5707963})", angle) == "90°");
     CHECK(text(R"({"v": "east"})", angle) == "\"east\"");
+    Field length;
+    length.type = FieldType::Number;
+    length.unit = "m";
+    CHECK(text(R"({"v": 2.5})", length) == "2.5\u00a0m");
+    CHECK(text(R"({"v": "far"})", length) == "\"far\"");
     CHECK(text("{}", angle) == "None");
     Field position;
     position.type = FieldType::Position;

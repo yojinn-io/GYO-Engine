@@ -27,6 +27,8 @@ struct Settings final {
 // The defaults when there is no file. A file this editor does not read is an error; the caller may go on with the
 // defaults.
 [[nodiscard]] Result<Settings> ReadSettings(const std::string& userFolder);
+// The file that is there, copied to settings.unread.json beside it.
+[[nodiscard]] Result<void> SetSettingsAside(const std::string& userFolder);
 [[nodiscard]] Result<void> WriteSettings(const std::string& userFolder, const Settings& settings);
 
 // Where a project was looked at last: view.json in its workspace.

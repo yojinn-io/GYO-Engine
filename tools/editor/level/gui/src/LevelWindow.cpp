@@ -35,6 +35,7 @@ constexpr float kZoomPerNotch = 0.15F; // of the way to what is ahead
 constexpr float kAroundThing = 1.5F; // metres that are seen beside a thing gone to
 constexpr float kNearest = 2.0F;
 constexpr float kFarthest = 200.0F;
+constexpr float kAheadOfNothing = 10.0F; // how far what is ahead is taken to be when there is nothing
 constexpr float kLabelReach = 60.0F;
 constexpr float kLabelRise = 6.0F; // over the thing, in pixels
 // How far from the last click one is at the same point, in pixels.
@@ -116,11 +117,13 @@ void LevelWindow::LookFrom(const LastView& last) {
     StandPerson();
 }
 
-void LevelWindow::WriteView(LastView& last) const {
+bool LevelWindow::WriteView(LastView& last) const {
+    if (lookAtAll_) return false;
     last.map = level_.Map().id;
     last.eye = {view_.eye.x, view_.eye.y, view_.eye.z};
     last.yaw = view_.yaw;
     last.pitch = view_.pitch;
+    return true;
 }
 
 void LevelWindow::Choose(const std::optional<std::uint64_t> id) {
@@ -129,9 +132,7 @@ void LevelWindow::Choose(const std::optional<std::uint64_t> id) {
 }
 
 void LevelWindow::AimAtChosen() {
-    const auto object = chosen_ ? level_.Objects().Find(*chosen_) : nullptr;
-    const auto box = object ? BoxOf(*object) : std::nullopt;
-    if (box) Gui::Aim(view_, box->center, Math::Length(box->half) + kAroundThing, viewSize_.x / viewSize_.y);
+    if (const auto box = ChosenBox()) Gui::Aim(view_, box->center, Math::Length(box->half) + kAroundThing, viewSize_.x / viewSize_.y);
 }
 
 void LevelWindow::CutAt(const float height) {
@@ -154,12 +155,23 @@ std::optional<ObjectBox> LevelWindow::BoxOf(const SceneObject& object) const {
     return kind != nullptr ? level::BoxOf(*kind, object.Data()) : std::nullopt;
 }
 
+std::optional<ObjectBox> LevelWindow::ChosenBox() const {
+    const auto object = chosen_ ? level_.Objects().Find(*chosen_) : nullptr;
+    return object ? BoxOf(*object) : std::nullopt;
+}
+
+bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) const {
+    return std::ranges::any_of(std::array{Language::Japanese, Language::English}, [&](const Language language) {
+        return Contains(NameOf({speech.words, language}, object), filter_);
+    });
+}
+
 Math::Ray LevelWindow::Ahead() const {
     return {view_.eye, Math::Rotate(Gui::TransformOf(view_).rotation, {0, 0, 1})};
 }
 
 float LevelWindow::Distance() const {
-    return std::clamp(level_.Walls().SolidAt(Ahead(), cut_).value_or(kFarthest), kNearest, kFarthest);
+    return std::clamp(level_.Walls().SolidAt(Ahead(), cut_).value_or(kAheadOfNothing), kNearest, kFarthest);
 }
 
 void LevelWindow::StandPerson() {
@@ -194,9 +206,10 @@ void LevelWindow::ShowPieces(Picture& picture) {
             else picture.Hide(key);
         }
         const MapEntry& map = level_.Map();
-        if (map.floor && map.width && map.depth && *map.floor <= cut_) {
+        // The floor the mouse and the walls have.
+        if (shape_.floor && map.width && map.depth && *shape_.floor <= cut_) {
             const Math::Vec3 size{static_cast<float>(*map.width), kFloorThick, static_cast<float>(*map.depth)};
-            picture.Show({PieceKind::Floor}, Block({size.x / 2, static_cast<float>(*map.floor) - kFloorThick / 2, size.z / 2}, 0, size, kFloorColor));
+            picture.Show({PieceKind::Floor}, Block({size.x / 2, *shape_.floor - kFloorThick / 2, size.z / 2}, 0, size, kFloorColor));
         } else {
             picture.Hide({PieceKind::Floor});
         }
@@ -249,8 +262,7 @@ void LevelWindow::Navigate(const bool hovered) {
                 : middle && io.KeyShift                    ? Hold::Pan
                 : middle || (left && io.KeyAlt)            ? Hold::Orbit
                                                            : Hold::None;
-        const auto object = chosen_ ? level_.Objects().Find(*chosen_) : nullptr;
-        const auto box = object ? BoxOf(*object) : std::nullopt;
+        const auto box = ChosenBox();
         const Math::Ray ahead = Ahead();
         around_ = box ? box->center : ahead.origin + ahead.direction * Distance();
     }
@@ -274,8 +286,10 @@ void LevelWindow::Navigate(const bool hovered) {
     }
     }
     if (hovered && io.MouseWheel != 0) Gui::Fly(view_, {0, 0, io.MouseWheel * kZoomPerNotch * Distance()});
-    if (!io.WantTextInput && hold_ == Hold::None && ImGui::IsKeyPressed(ImGuiKey_F, false)) AimAtChosen();
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) Choose(std::nullopt);
+    // A key typed into a text, or while a menu is open, is not the view's.
+    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
+    if (hold_ == Hold::None && ImGui::IsKeyPressed(ImGuiKey_F, false)) AimAtChosen();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) Choose(std::nullopt);
 }
 
 void LevelWindow::PickAt(const ImVec2 mouse, const Seen& seen) {
@@ -435,7 +449,7 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
     for (const std::string& name : kinds) {
         std::vector<const SceneObject*> listed;
         for (const auto& object : followed_) {
-            if (object->Kind() == name && Contains(NameOf(speech, *object), filter_)) listed.push_back(object.get());
+            if (object->Kind() == name && IsFound(speech, *object)) listed.push_back(object.get());
         }
         if (!filter_.empty() && listed.empty()) continue;
         if (!filter_.empty() || (reveal_ && chosen && chosen->Kind() == name)) ImGui::SetNextItemOpen(true);
@@ -451,6 +465,7 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
             const std::string label = NameOf(speech, *object) + "###" + std::to_string(object->Id());
             if (ImGui::Selectable(label.c_str(), isChosen, ImGuiSelectableFlags_AllowDoubleClick)) {
                 chosen_ = object->Id();
+                reveal_ = false; // it is under the mouse
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) AimAtChosen();
             }
             if (isChosen && std::exchange(reveal_, false)) ImGui::SetScrollHereY();
@@ -468,7 +483,7 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     std::ranges::copy_if(problems_, std::back_inserter(own), [&](const Problem& problem) { return problem.object == chosen_; });
     // What is wrong with all of it; with a field, it is at the field.
     for (const Problem& problem : own) {
-        if (problem.member.empty()) Gui::ColoredWrapped(problem.severity == Severity::Error ? color::kError : color::kWarning, problem.Message(speech.words, speech.language));
+        if (problem.member.empty()) Gui::ColoredWrapped(Gui::ColorOf(problem.severity), problem.Message(speech.words, speech.language));
     }
     if (!object) return;
     const Kind* kind = level_.Game().description.FindKind(object->Kind());
@@ -486,11 +501,9 @@ void LevelWindow::DrawHints(const Gui::Speech& speech) const {
     Gui::KeyHint(speech("hint.left"), speech("hint.choose"));
     Gui::KeyHint(speech("hint.right"), speech("hint.look"));
     Gui::KeyHint(speech("hint.wheel"), speech("hint.nearer"));
-    Gui::KeyHint(speech("hint.middle"), speech(chosen_ ? "hint.around_chosen" : "hint.around"));
-    if (chosen_) {
-        Gui::KeyHint("F", speech("hint.aim"));
-        Gui::KeyHint("Esc", speech("hint.let_go"));
-    }
+    Gui::KeyHint(speech("hint.middle"), speech(ChosenBox() ? "hint.around_chosen" : "hint.around"));
+    if (ChosenBox()) Gui::KeyHint("F", speech("hint.aim"));
+    if (chosen_) Gui::KeyHint("Esc", speech("hint.let_go"));
 }
 
 } // namespace editor::level::gui

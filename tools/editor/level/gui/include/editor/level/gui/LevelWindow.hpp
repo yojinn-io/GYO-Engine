@@ -27,8 +27,8 @@ public:
 
     // From where it was looked at last; one of another map is not used.
     void LookFrom(const LastView& last);
-    // Fills in where it is looked at from.
-    void WriteView(LastView& last) const;
+    // Fills in where it is looked at from; false, and nothing is, before it was.
+    [[nodiscard]] bool WriteView(LastView& last) const;
 
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
@@ -81,7 +81,10 @@ private:
     void DrawTools(const editor::gui::Speech& speech);
 
     [[nodiscard]] std::string NameOf(const editor::gui::Speech& speech, const SceneObject& object) const;
+    // In either language, or by its number.
+    [[nodiscard]] bool IsFound(const editor::gui::Speech& speech, const SceneObject& object) const;
     [[nodiscard]] std::optional<ObjectBox> BoxOf(const SceneObject& object) const;
+    [[nodiscard]] std::optional<ObjectBox> ChosenBox() const;
     [[nodiscard]] GYO::Engine::Math::Ray Ahead() const;
     // How far what is in the middle of the view is.
     [[nodiscard]] float Distance() const;

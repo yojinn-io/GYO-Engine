@@ -44,7 +44,14 @@ void Picture::Hide(const PieceKey key) {
 }
 
 void Picture::HideAll(const PieceKind kind) {
-    std::erase_if(pieces_, [&](const auto& piece) { return piece.first.kind == kind && changed_.insert(piece.first).first != changed_.end(); });
+    for (auto piece = pieces_.begin(); piece != pieces_.end();) {
+        if (piece->first.kind != kind) {
+            ++piece;
+            continue;
+        }
+        changed_.insert(piece->first);
+        piece = pieces_.erase(piece);
+    }
 }
 
 void Picture::Clear() {
@@ -89,8 +96,9 @@ struct PictureSystems final {
         K::Query<K::Write<C::Camera>, K::Write<C::CameraTarget>, K::Write<T::Transform>> cameras) {
         Picture& picture = resource.Get();
         const auto& eye = picture.eye;
+        if (const auto old = std::exchange(picture.oldTarget_, std::nullopt)) targets.Get().Release(*old);
         if (eye && (!picture.target_ || picture.targetSize_ != eye->size.physicalSize)) {
-            if (picture.target_) targets.Get().Release(*picture.target_);
+            picture.oldTarget_ = picture.target_;
             picture.targetSize_ = eye->size.physicalSize;
             picture.target_ = targets.Get().Create(R::SourceTargetDesc{
                 R::TargetSize{static_cast<std::uint32_t>(picture.targetSize_.x), static_cast<std::uint32_t>(picture.targetSize_.y)}});

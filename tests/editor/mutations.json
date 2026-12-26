@@ -1836,7 +1836,7 @@
    "id": "editor-window-says-reading",
    "what": "a map is read before the window says so",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
    "find": "if (!wanted_ || !wanted_->said) return;",
@@ -1849,7 +1849,7 @@
    "id": "editor-window-old-picture",
    "what": "the ground of the map before stays in the picture of the next",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
    "find": "    picture.Clear();\n",
@@ -1862,7 +1862,7 @@
    "id": "editor-picture-hidden-stay",
    "what": "what is not to be shown any more stays in the picture",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/Picture.cpp",
    "find": "                despawn.Entity(entity->second);\n",
@@ -1875,7 +1875,7 @@
    "id": "editor-window-found-not-said",
    "what": "the game above a folder is not looked for",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
    "find": "if (isNoGame) found_ = ProjectAbove(folder);",
@@ -1888,7 +1888,7 @@
    "id": "editor-window-found-stays",
    "what": "the game found above the folder before is still offered",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
    "find": "    found_.reset();\n    refused_.reset();\n    auto project",
@@ -1901,7 +1901,7 @@
    "id": "editor-pick-behind",
    "what": "the next click at the same point takes the same thing",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "now - things.begin() + 1) % things.size()",
@@ -1914,7 +1914,7 @@
    "id": "editor-pick-begins-again",
    "what": "after the last thing behind a point the first is not taken again",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "static_cast<std::size_t>(now - things.begin() + 1) % things.size()",
@@ -1927,7 +1927,7 @@
    "id": "editor-pick-other-point",
    "what": "a click at another point takes the one behind as well",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "< kSamePoint &&",
@@ -1940,7 +1940,7 @@
    "id": "editor-pick-nothing",
    "what": "a click on nothing leaves the thing chosen",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "Choose(things.empty() ? std::nullopt : std::optional(things[next]));",
@@ -1953,7 +1953,7 @@
    "id": "editor-keys-aim",
    "what": "F does not go to the chosen thing",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "ImGui::IsKeyPressed(ImGuiKey_F, false)) AimAtChosen();",
@@ -1966,7 +1966,7 @@
    "id": "editor-keys-around",
    "what": "the middle button goes around what is in the middle, not around the chosen thing",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "around_ = box ? box->center :",
@@ -1979,7 +1979,7 @@
    "id": "editor-keys-wheel",
    "what": "the wheel turned forward goes away",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "io.MouseWheel * kZoomPerNotch",
@@ -1992,7 +1992,7 @@
    "id": "editor-keys-pan",
    "what": "Shift does not make the middle button pan",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "middle && io.KeyShift  ",
@@ -2005,7 +2005,7 @@
    "id": "editor-keys-pan-way",
    "what": "what is under the mouse does not follow it",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "{-moved.x * metres, moved.y * metres, 0}",
@@ -2018,7 +2018,7 @@
    "id": "editor-keys-forward",
    "what": "W flies backward",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "held(ImGuiKey_W) - held(ImGuiKey_S)",
@@ -2031,7 +2031,7 @@
    "id": "editor-keys-let-go",
    "what": "Esc leaves the thing chosen",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "ImGui::IsKeyPressed(ImGuiKey_Escape, false)) Choose(std::nullopt);",
@@ -2044,7 +2044,7 @@
    "id": "editor-cut-cells",
    "what": "the roof is cut between the cells of the map",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "std::round(height / cell) * cell",
@@ -2057,7 +2057,7 @@
    "id": "editor-cut-mouse",
    "what": "the mouse takes what the cut has hidden",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "level_.Walls(), *ray, cut_)",
@@ -2070,7 +2070,7 @@
    "id": "editor-cut-things",
    "what": "things above the cut stay in the picture",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "if (!box || !Shown(*box, cut_)) continue;\n        const Kind& kind",
@@ -2083,7 +2083,7 @@
    "id": "editor-cut-person",
    "what": "the person above the cut stays in the picture",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "if (!size || !PersonShown()) return;",
@@ -2148,7 +2148,7 @@
    "id": "editor-field-degrees",
    "what": "an angle is shown in radians",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
    "find": "*angle * 180 / std::numbers::pi",
@@ -2161,7 +2161,7 @@
    "id": "editor-field-choice",
    "what": "a choice is shown as the file's word",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
    "find": "speech(choice->label) : std::string(*text)",
@@ -2174,10 +2174,10 @@
    "id": "editor-field-unit",
    "what": "a line can end between a number and its unit",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "text.append(kKeptTogether)",
+   "find": "text->append(kKeptTogether)",
    "replace": "text.append(\" \")",
    "target": "gyo_editor_window_tests",
    "cases": "a value is shown*",
@@ -2187,7 +2187,7 @@
    "id": "editor-above-one-step",
    "what": "only the folder right above is looked at",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/src/Project.cpp",
    "find": "end > 0; end = above.rfind('/')",
@@ -2200,7 +2200,7 @@
    "id": "editor-above-passes-over",
    "what": "a game that does not read is passed over for one above it",
    "guards": [
-    "tools-level-objects-declaration 第 7.2 節"
+    "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/src/Project.cpp",
    "find": "if (project.error().code != ErrorCode::NotAProject) return std::nullopt;",
@@ -2208,6 +2208,201 @@
    "target": "gyo_editor_tests",
    "cases": "from a folder inside a game*",
    "expect": "/inner/editor"
+  },
+  {
+   "id": "editor-settings-not-aside",
+   "what": "settings that were not read are written over",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "if (!settingsUnread_.empty() && !settingsAside_) {",
+   "replace": "if (false) {",
+   "target": "gyo_editor_window_tests",
+   "cases": "settings that cannot be read*",
+   "expect": "settings\\.unread\\.json"
+  },
+  {
+   "id": "editor-settings-over",
+   "what": "settings that could not be put aside are written over",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "            settingsError_ = Base::Describe(aside.error());\n            return;\n",
+   "replace": "            settingsError_ = Base::Describe(aside.error());\n",
+   "target": "gyo_editor_window_tests",
+   "cases": "settings that cannot be read*",
+   "expect": "settings\\.json.* == newer"
+  },
+  {
+   "id": "editor-picture-gone-in-resize",
+   "what": "the picture the window shows is given back in the frame it is shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/Picture.cpp",
+   "find": "picture.oldTarget_ = picture.target_;",
+   "replace": "if (picture.target_) targets.Get().Release(*picture.target_);",
+   "target": "gyo_editor_window_tests",
+   "cases": "the picture stays*",
+   "expect": "Find\\(inWindow\\)"
+  },
+  {
+   "id": "editor-picture-kept-after-resize",
+   "what": "the picture of the old size is never given back",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/Picture.cpp",
+   "find": "targets.Get().Release(*old);",
+   "replace": "static_cast<void>(old);",
+   "target": "gyo_editor_window_tests",
+   "cases": "the picture stays*",
+   "expect": "Find\\(first\\)"
+  },
+  {
+   "id": "editor-language-not-drawn",
+   "what": "the window is drawn in one language whichever is chosen",
+   "guards": [
+    "tools-level-objects-declaration K-18"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "speech{level::AllWords(), settings_.language}",
+   "replace": "speech{level::AllWords(), Language::Japanese}",
+   "target": "gyo_editor_window_tests",
+   "cases": "the language changes*",
+   "expect": "Chest 801"
+  },
+  {
+   "id": "editor-list-one-language",
+   "what": "a thing is found only in the language that is shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "NameOf({speech.words, language}, object)",
+   "replace": "NameOf({speech.words, (static_cast<void>(language), speech.language)}, object)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds*",
+   "expect": "宝箱 801"
+  },
+  {
+   "id": "editor-list-not-chosen",
+   "what": "a click in the list chooses nothing",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "                chosen_ = object->Id();\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds*",
+   "expect": "Chosen\\(\\) == 803"
+  },
+  {
+   "id": "editor-keys-in-text",
+   "what": "a key typed into a text moves the view",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "io.WantTextInput || ",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds*",
+   "expect": "eye - eye"
+  },
+  {
+   "id": "editor-keys-in-menu",
+   "what": "a key while a menu is open lets the chosen thing go",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "io.WantTextInput || ImGui::IsPopupOpen(\"\", ImGuiPopupFlags_AnyPopup)",
+   "replace": "io.WantTextInput",
+   "target": "gyo_editor_window_tests",
+   "cases": "the keys and the mouse*",
+   "expect": "Chosen\\(\\) == 801"
+  },
+  {
+   "id": "editor-keys-around-left",
+   "what": "Alt and the left button do not go around",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "middle || (left && io.KeyAlt)",
+   "replace": "middle || (left && io.KeyAlt && io.KeyCtrl)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the keys and the mouse*",
+   "expect": "yaw - before\\.yaw"
+  },
+  {
+   "id": "editor-keys-wheel-far",
+   "what": "the wheel goes far where nothing is ahead",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "value_or(kAheadOfNothing)",
+   "replace": "value_or(kAheadOfNothing * 20)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the keys and the mouse*",
+   "expect": "< 3"
+  },
+  {
+   "id": "editor-field-not-known",
+   "what": "a member the description does not have is not shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "&Field::name) != fields.end()) continue;",
+   "replace": "&Field::name) != fields.end() || !member.key.empty()) continue;",
+   "target": "gyo_editor_window_tests",
+   "cases": "the properties show*",
+   "expect": "later"
+  },
+  {
+   "id": "editor-field-problem-in-group",
+   "what": "what is wrong with a value in a group is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "if (problem.member != path) continue;",
+   "replace": "if (problem.member != field.name) continue;",
+   "target": "gyo_editor_window_tests",
+   "cases": "the properties show*",
+   "expect": "0 より大きく"
+  },
+  {
+   "id": "editor-window-no-why",
+   "what": "why no map opens is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    // What the game's files lack may be why.\n    DrawProjectProblems(speech);\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "why no map opens*",
+   "expect": "素材の一覧"
+  },
+  {
+   "id": "editor-window-dialog-silent",
+   "what": "a folder's window that fails is not said while a game is open",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "if (dialogError_) trouble(",
+   "replace": "if (dialogError_ && !project_) trouble(",
+   "target": "gyo_editor_window_tests",
+   "cases": "the answer to the folder*",
+   "expect": "開けません"
   }
  ]
 }
