@@ -69,7 +69,7 @@
 
 - 遊戲的例子：門相機站在房間的門「後面」往裡看。沒有這個，門後面的牆會擋住整個畫面。
 - `PerspectiveProjection` 加選填的 `nearClipPlane`（view 空間的平面）。照 Bevy `near_clip_plane`（`bevy_camera/src/projection.rs:312-334`、`:437-500`）。公式不能照抄：Bevy 是反向深度、無限遠；GYO 是左手系、深度 0～1、有限遠（`Matrix4.hpp:167-182`），照 Lengyel 重推。
-- 視錐剔除自動跟著：`VisibilityModule.cpp:59` 從 `clipFromWorld` 推。
+- 視錐剔除自動跟著：`VisibilityModule.cpp:58` 從 `clipFromWorld` 推。
 - 陰影分段要用**沒有斜裁切**的投影：`Shadows.cpp:28` 的 `CornersAt` 用畫面中心的深度推四個角，斜平面下四個角的深度不同，會切錯。所以 `ComputedCamera` 多存一個不含斜平面的投影。Bevy 的 `get_frustum_corners` 也不看這個平面。
 - 已知邊界：景深（`DepthOfField.cpp:44-61`）只讀投影的四個數，斜近平面下會算錯。寫進欄位的說明，不處理；門相機不開景深。SSAO 用整個反矩陣（`Prepass.cpp:162`），不受影響。
 
