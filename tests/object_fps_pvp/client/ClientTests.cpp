@@ -7560,6 +7560,8 @@ TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; th
     TabTo(setup, "row_3");
     setup.Press(I::KeyCode::ArrowRight);
     CHECK((setup.Binding("name_3") == "垂直同期（VSync）" && setup.Binding("value_3") == "オフ"));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "on_3") == "true" && PageBinding(setup, "settings", "on_0") == "false"),
+                  "[pvp-settings-row-lit] the row with the focus, and no other");
     TapE(setup);
     CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
     CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
@@ -7600,7 +7602,10 @@ TEST_CASE("client: settings page: a key of the frame that puts the page, before 
         REQUIRE_MESSAGE(!CanvasShown(setup, "settings"), "no frame of the page before it is shown takes the key");
         setup.Press(I::KeyCode::E);
         met = CanvasShown(setup, "settings");
-        if (met) CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-unseen-keys] " << setup.Binding("tab"));
+        if (!met) continue;
+        CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-unseen-keys] " << setup.Binding("tab"));
+        CHECK_MESSAGE((PageBinding(setup, "settings", "on_0") == "true" && PageBinding(setup, "settings", "on_1") == "false"),
+                      "[pvp-settings-row-lit] the first row, from the first frame shown");
     }
     CHECK_MESSAGE(met, "[pvp-settings-unseen-keys] the page is shown");
 }
