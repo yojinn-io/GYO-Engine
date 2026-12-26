@@ -5457,20 +5457,12 @@ constexpr std::array<long, 2> kPackOpened{168, 456};
 constexpr std::array<long, 2> kPocketAlone{1112, 264};
 constexpr std::array<long, 2> kPackAlone{1112, 456};
 
-// A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
-// Shift held through it when split.
 // A point off the inventory page: its bottom bar, which the pointer does not find.
 GYO::Engine::Math::Vec2 OffPage(Setup& setup) { return ElementCentre(setup, "inv_bar"); }
 
-void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
-                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
-    if (split) {
-        // The platform's key event carries the modifiers held with it, Shift's own press too.
-        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
-        shift.modifiers.Add(I::KeyModifier::Shift);
-        setup.Next().keys.push_back(shift);
-        setup.Frame();
-    }
+// The left button pressed at one point of the window and the pointer moved to another (past picking's drag threshold, a
+// few moves), the button still down.
+void BeginDrag(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to) {
     setup.Next().moves.push_back(I::CursorMoved{from, {}});
     setup.Frame();
     I::MouseButtonInput button;
@@ -5485,9 +5477,28 @@ void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Eng
         setup.Next().moves.push_back(I::CursorMoved{{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t}, {}});
         setup.Frame();
     }
+}
+// The button let go there, in the next frame.
+void ReleaseAt(Setup& setup, const GYO::Engine::Math::Vec2 to) {
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
     button.state = I::ButtonState::Released;
     button.position = to;
     setup.Next().buttons.push_back(button);
+}
+
+// Such a drag released, Shift held through it when split.
+void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
+                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
+    if (split) {
+        // The platform's key event carries the modifiers held with it, Shift's own press too.
+        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
+        shift.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(shift);
+        setup.Frame();
+    }
+    BeginDrag(setup, from, to);
+    ReleaseAt(setup, to);
     if (releasedWith) setup.Press(*releasedWith);
     setup.Frame();
     if (split) {
@@ -6192,6 +6203,37 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
     TapTab(setup);
     setup.Frames(5);
     CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] dead, Tab opens nothing");
+}
+
+// Tab at each of the frames around the one that shows the death: the page is asked for while the player is alive and
+// comes up once it is dead. Hurt is said for one frame, so this holds only while the page is looked at after it came up in
+// that frame (FollowOwnHurt, the page's change, CloseInventory): with CloseInventory before the change it stays.
+TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not stay") {
+    constexpr int kDies = 3;
+    bool together = false;
+    for (int tab = 0; tab <= kDies + 2; ++tab) {
+        CAPTURE(tab);
+        Setup setup;
+        setup.Shown();
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        bool wasAlive = true;
+        bool wasOpen = false;
+        for (int frame = 0; frame < 20; ++frame) {
+            if (frame == kDies) KillAt(GameWorld(*setup.match), own, 100'000);  // no respawn while this case looks
+            if (frame == tab) setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+            if (frame == tab + 1) setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+            setup.Frame();
+            const bool alive = setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive;
+            const bool open = PageOf(setup) == "inventory";
+            together = together || (wasAlive && !alive && !wasOpen && open);
+            wasAlive = alive;
+            wasOpen = open;
+        }
+        CHECK_FALSE_MESSAGE(wasAlive, "the premise: the Client shows the death");
+        CHECK_MESSAGE(!wasOpen, "[pvp-i4u-death-closes] " << PageOf(setup));
+    }
+    CHECK_MESSAGE(together, "the premise: once the page came up in the very frame that shows the death");
 }
 
 namespace {
@@ -11024,6 +11066,166 @@ TEST_CASE("client: opened: the own player's death with a pack open closes it; re
         CHECK_MESSAGE(pages.empty(), "[pvp-opened-death] nothing by itself");
         CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 40) == std::vector<std::string>{"worn"}, "[pvp-opened-death] Tab");
     }
+}
+
+namespace {
+
+// The rival's hit on the own player at the Match (as JudgeShots writes it), which takes milli of its HP (0: a hit that
+// takes nothing, as armour may make one).
+void HitOwn(K::World& match, const K::EntityId own, const std::uint32_t milli) {
+    match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), PlayerOf(match, 2), object_fps_pvp::test::PartNamed("body")});
+    if (milli != 0) match.GetMut<PW::PlayerCombat>(own)->hp -= milli;
+}
+// The items the player holds at the Match, a stack one.
+std::size_t ItemsHeld(K::World& match, const K::EntityId own) {
+    return PW::ItemTree::OfPlayer(*match.Resource<PW::GameRules>(), match, match, match, own).Entries().size();
+}
+// The page went, and the game has the pointer.
+bool ClosesSoon(Setup& setup) {
+    return FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 40);
+}
+
+} // namespace
+
+// The user's 2026-12-25 (「中途受傷，應該會關閉窗口，tab，開箱子，調查屍體」): hurt, the inventory closes, whatever it
+// shows. It is for that moment alone: opened again it stays, until the next one.
+TEST_CASE("client: hurt: a hit that takes HP closes the inventory; opened again it stays until the next") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        for (int hits = 1; hits <= 2; ++hits) {
+            CAPTURE(hits);
+            REQUIRE(PagesAfter(setup, I::KeyCode::Tab, 30) == std::vector<std::string>{"worn"});
+            CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-once] it stays open");
+            HitOwn(match, own, 10'000);
+            CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-closes] " << PageOf(setup));
+        }
+    }
+}
+
+// What was opened with E as well: the search not done ends at the Match, and E at it begins with its first item.
+TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at it again begins anew") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, KnownChest({7.0F, 0.0F, 5.0F}));
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        LookDownAt(setup, own, 0.3F);
+        REQUIRE(FocusOn(setup, kChest));
+        REQUIRE(PagesAfterE(setup, 40) == std::vector<std::string>{"chest"});
+        const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
+        REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
+        REQUIRE_MESSAGE(!found("釘 ×35"), "the premise: not all of it");
+        HitOwn(match, own, 10'000);
+        REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-chest] " << PageOf(setup));
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0U && match.Get<PW::Revealed>(own)->items.empty(); }, 60),
+                      "[pvp-hurt-chest] the search ends at the Match, nothing of it kept");
+        REQUIRE(FocusOn(setup, kChest));
+        CHECK_MESSAGE(PagesAfterE(setup, 20) == std::vector<std::string>{"chest"}, "[pvp-hurt-chest] E again");
+        CHECK_MESSAGE(!found("釘 ×25"), "[pvp-hurt-chest] from its first item");
+    }
+}
+
+// Hurt is HP lost, not a hit: a landing is in no HitLog, and a hit may take nothing.
+TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though nobody hit the player") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
+        OpenInventoryPage(setup);
+        match.GetMut<PW::PlayerBody>(own)->feet.y += 7.0F;
+        REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerCombat>(own)->hp < whole; }));
+        REQUIRE_MESSAGE((match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive && match.Get<PW::HitLog>(own)->Count() == 0U),
+                        "the premise: hurt by the landing alone, and alive");
+        CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-landing] " << PageOf(setup));
+    }
+}
+TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    HitOwn(match, own, 0);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::HitLog>(own)->Count() == 1U; }));
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-nothing-taken] " << PageOf(setup));
+}
+
+// Hurt is said for one frame. An Esc of that very frame, which with the count box open closes the box alone, must not
+// leave the page open: so Esc at each of the frames around it.
+TEST_CASE("client: hurt: with the count box open the page closes with it, also at an Esc of the same frame") {
+    bool together = false;
+    for (int before = 0; before <= 5; ++before) {
+        CAPTURE(before);
+        Setup setup;
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        OpenInventoryPage(setup);
+        DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), RowCentre(setup, "inv_pocket_cell", 4), true);
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+        const std::size_t held = ItemsHeld(match, own);
+        const auto hp = [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp; };
+        HitOwn(match, own, 10'000);
+        setup.Frames(before);
+        const std::uint32_t was = hp();
+        const bool boxOpen = PageBinding<bool>(setup, "inv_split_open") == true;
+        setup.Press(I::KeyCode::Escape);
+        together = together || (boxOpen && hp() < was);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        // An Esc after it closed is the game's: the pause.
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 20), "[pvp-hurt-esc]");
+        setup.Frames(10);
+        CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] no stack split");
+    }
+    CHECK_MESSAGE(together, "the premise: once both in one frame");
+}
+
+TEST_CASE("client: hurt: a drag under way goes with the page: let go after, it asks nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    const std::size_t held = ItemsHeld(match, own);
+    // Off the page: let go there while the page is open, it is dropped.
+    const GYO::Engine::Math::Vec2 off = OffPage(setup);
+    BeginDrag(setup, RowCentre(setup, "inv_pocket_cell", 0), off);
+    HitOwn(match, own, 10'000);
+    REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-closes] " << PageOf(setup));
+    ReleaseAt(setup, off);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nothing dropped");
+    OpenInventoryPage(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nor once it is open again");
+}
+
+// Only the inventory: the pause closed under the player's hand would give the game its clicks.
+TEST_CASE("client: hurt: the pause stays") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    TapKey(setup, I::KeyCode::Escape);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    const std::uint32_t whole = setup.Client().Get<PW::PlayerCombat>(own)->hp;
+    HitOwn(match, own, 10'000);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp < whole; }));
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "pause", "[pvp-hurt-pause] " << PageOf(setup));
 }
 
 // The console and the inventory exclude each other: each page has the keys while it is open (settings-page declaration 11.3, 11.6).
