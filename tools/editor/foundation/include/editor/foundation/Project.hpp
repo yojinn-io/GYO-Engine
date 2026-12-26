@@ -19,6 +19,7 @@ struct MapEntry final {
     std::string file;                 // the arena's own file, a content path
     std::string map;                  // the voxel map's id in the catalog
     std::optional<std::string> scene; // what is placed in it, a content path
+    std::optional<double> floor;      // the ground's height; none: the ground is the map's own
 };
 
 struct PlayerSize final {

@@ -1,4 +1,4 @@
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/json/Writer.hpp"
@@ -32,6 +32,38 @@ std::string StringOr(const Json::ObjectView& object, const std::string_view key)
     const auto value = object.Find(key);
     const auto text = value ? value->AsString() : Json::JsonResult<std::string_view>(std::string_view());
     return std::string(text ? *text : std::string_view());
+}
+
+// Writes the object with the member at the path changed.
+void WriteChanged(Json::Writer& writer, const std::optional<Json::ObjectView>& object, const std::string_view path,
+                  const std::optional<Json::Value>& value) {
+    const std::size_t dot = path.find('.');
+    const std::string_view first = path.substr(0, dot);
+    const auto change = [&](const std::optional<Json::Value>& old) {
+        if (dot != std::string_view::npos) {
+            const auto inner = old ? old->AsObject() : Json::JsonResult<Json::ObjectView>(Base::Err(Json::JsonError{}));
+            writer.Key(first);
+            WriteChanged(writer, inner ? std::optional(*inner) : std::nullopt, path.substr(dot + 1), value);
+        } else if (value) {
+            writer.Key(first);
+            Json::WriteValue(writer, *value);
+        }
+    };
+    writer.BeginObject();
+    bool found = false;
+    if (object) {
+        for (const Json::Member member : *object) {
+            if (member.key == first) {
+                found = true;
+                change(member.value);
+            } else {
+                writer.Key(member.key);
+                Json::WriteValue(writer, member.value);
+            }
+        }
+    }
+    if (!found) change(std::nullopt);
+    writer.EndObject();
 }
 
 } // namespace
@@ -119,6 +151,24 @@ LocalText LocalTextOf(const Json::Value& value) {
     const auto object = value.AsObject();
     if (!object) return {};
     return {StringOr(*object, "ja"), StringOr(*object, "en")};
+}
+
+Result<std::string> WithMember(const std::string_view object, const std::string_view path, const std::string_view value) {
+    const auto document = Json::Parse(object);
+    if (!document || !document->Root().AsObject()) return Base::Err(Invalid("not a JSON object", std::string(path)));
+    std::optional<Json::Document> given;
+    if (!value.empty()) {
+        auto parsed = Json::Parse(value);
+        if (!parsed) return Base::Err(Invalid("not a JSON value", Base::CauseDetail(parsed.error(), path)));
+        given = std::move(*parsed);
+    }
+    std::string text;
+    Json::Writer writer(text);
+    WriteChanged(writer, *document->Root().AsObject(), path, given ? std::optional(given->Root()) : std::nullopt);
+    if (auto finished = writer.Finish(); !finished) {
+        return Base::Err(Invalid("cannot be written", Base::CauseDetail(finished.error(), path)));
+    }
+    return text;
 }
 
 std::string TextOf(const Json::Value& value) {

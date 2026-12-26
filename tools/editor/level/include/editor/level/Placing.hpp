@@ -1,0 +1,53 @@
+#pragma once
+
+#include "editor/foundation/Project.hpp"
+#include "editor/foundation/Values.hpp"
+
+#include "engine/json/Document.hpp"
+#include "engine/math/geometry/Aabb.hpp"
+#include "engine/math/geometry/Ray.hpp"
+
+#include <optional>
+#include <vector>
+
+// Where things can be in a map: the box a thing fills, the map's solid boxes, the ground, a wall to stand against.
+namespace editor::level {
+
+// A thing's box, turned about +Y: yaw 0 faces +Z and a quarter turn +X, as in the game.
+struct ObjectBox final {
+    GYO::Engine::Math::Vec3 center{};
+    GYO::Engine::Math::Vec3 half{};
+    float yaw = 0;
+};
+
+// The box the description gives the data; none while a value it needs is not one.
+[[nodiscard]] std::optional<ObjectBox> BoxOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
+
+// What a map stops bodies with.
+class Solid final {
+public:
+    Solid(std::vector<GYO::Engine::Math::Aabb> boxes, std::optional<float> floor) : boxes_(std::move(boxes)), floor_(floor) {}
+
+    [[nodiscard]] const std::vector<GYO::Engine::Math::Aabb>& Boxes() const noexcept { return boxes_; }
+
+    // Whether the box is free of the walls and the ground. Touching them is.
+    [[nodiscard]] bool Fits(const ObjectBox& box) const;
+
+    // The ground a ray meets: the first thing it hits, when it hits it from above; not what is behind a wall.
+    [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> GroundAt(const GYO::Engine::Math::Ray& ray) const;
+
+    // Where a thing goes that is held over a point of the ground: on the step's grid along the ground, and for a kind
+    // that stands against walls with its back flat on a wall near enough, along which it keeps to the grid. Its yaw is
+    // the wall's then, and none otherwise.
+    [[nodiscard]] Placement Settle(const Kind& kind, const GYO::Engine::Json::ObjectView& data, const Three& point,
+                                   double step) const;
+
+private:
+    std::vector<GYO::Engine::Math::Aabb> boxes_;
+    std::optional<float> floor_;
+};
+
+// The map's own boxes, through the catalog. An error when a file of the map cannot be read.
+[[nodiscard]] Result<Solid> ReadSolid(const Project& project, const MapEntry& map);
+
+} // namespace editor::level

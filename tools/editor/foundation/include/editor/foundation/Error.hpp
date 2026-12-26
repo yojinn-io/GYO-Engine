@@ -17,6 +17,7 @@ enum class ErrorCode : std::uint8_t {
     NotBuilt,       // no build of the game has the program asked for
     ProgramFailed,  // the game's program did not start, or ended without its answer
     TimedOut,       // the game's program did not answer in time
+    Unknown,        // no such map, object, kind or field
     CannotPlace,    // a new one of the kind needs a value the editor cannot fill in
 };
 
@@ -29,6 +30,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::NotBuilt: return "NotBuilt";
     case ErrorCode::ProgramFailed: return "ProgramFailed";
     case ErrorCode::TimedOut: return "TimedOut";
+    case ErrorCode::Unknown: return "Unknown";
     case ErrorCode::CannotPlace: return "CannotPlace";
     }
     return "Unknown";

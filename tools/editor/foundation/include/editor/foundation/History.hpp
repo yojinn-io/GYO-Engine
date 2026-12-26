@@ -66,6 +66,13 @@ public:
     }
 
     void MarkSaved() noexcept { saved_ = current_; }
+    // The file now holds this state, taken from the history a while ago; the latest one like it.
+    void MarkSaved(const State& state) {
+        saved_.reset();
+        for (std::size_t at = states_.size(); at-- > 0 && !saved_;) {
+            if (states_[at] == state) saved_ = at;
+        }
+    }
     [[nodiscard]] bool Unsaved() const {
         return saved_ != current_ || (transaction_ && !(*transaction_ == states_[current_]));
     }
