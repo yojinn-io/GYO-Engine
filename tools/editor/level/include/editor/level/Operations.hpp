@@ -5,6 +5,7 @@
 
 #include "engine/shell/OperationTable.hpp"
 
+#include <cstdint>
 #include <iosfwd>
 #include <optional>
 #include <span>
@@ -32,8 +33,9 @@ struct Session final {
     Level level;
     PendingSave::Ask ask;
     std::optional<Background<CheckAnswer>> check{};
-    // What the game last answered to a check; an error when it did not.
+    // What the game last answered to a check, an error when it did not; about the step of that number.
     std::optional<Result<CheckAnswer>> answer{};
+    std::uint64_t checked = 0;
     // How the last save ended.
     std::optional<Result<SaveOutcome>> saved{};
 

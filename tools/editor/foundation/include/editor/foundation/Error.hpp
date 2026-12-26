@@ -19,7 +19,7 @@ enum class ErrorCode : std::uint8_t {
     TimedOut,       // the game's program did not answer in time
     Unknown,        // no such map, object, kind or field
     Busy,           // the same is being done already
-    CannotPlace,    // a new one of the kind needs a value the editor cannot fill in
+    CannotPlace,    // no place, no id or no first value for a thing
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {

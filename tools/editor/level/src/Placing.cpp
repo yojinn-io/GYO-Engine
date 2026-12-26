@@ -24,6 +24,8 @@ namespace VoxelMap = GYO::Engine::VoxelMap;
 
 // How deep two boxes may be in each other and still only touch: positions are written to a tenth of a millimetre.
 constexpr float kTouch = 0.002F;
+// How far over what is under it a thing still stands on it.
+constexpr float kHeld = 0.1F;
 // How near a wall a thing's back is drawn to it, in metres.
 constexpr double kWallReach = 0.3;
 
@@ -69,6 +71,10 @@ double OnGrid(const double value, const double step) {
 
 } // namespace
 
+bool IsInReach(const double number) {
+    return std::abs(number) < 1e6;
+}
+
 std::optional<Placement> PlaceOf(const Kind& kind, const Json::ObjectView& data) {
     const auto at = ThreeIn(data, kind.at);
     return at ? std::optional(Placement{*at, NumberIn(data, kind.yaw)}) : std::nullopt;
@@ -77,7 +83,7 @@ std::optional<Placement> PlaceOf(const Kind& kind, const Json::ObjectView& data)
 std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
     const auto place = PlaceOf(kind, data);
     const auto size = SizeOf(kind, data);
-    if (!place || !place->yaw || !size) return std::nullopt;
+    if (!place || !place->yaw || !size || !std::ranges::all_of(place->at, IsInReach) || !std::ranges::all_of(*size, IsInReach)) return std::nullopt;
     const Three& at = place->at;
     const double sine = std::sin(*place->yaw);
     const double cosine = std::cos(*place->yaw);
@@ -98,6 +104,11 @@ bool Solid::Fits(const ObjectBox& box) const {
     return std::ranges::none_of(boxes_, [&](const Math::Aabb& other) {
         return std::ranges::all_of(axes, [&](const Math::Vec3 axis) { return Apart(box, right, forward, other, axis) < -kTouch; });
     });
+}
+
+bool Solid::Holds(ObjectBox box) const {
+    box.center.y -= kHeld;
+    return !Fits(box);
 }
 
 std::optional<Math::Vec3> Solid::GroundAt(const Math::Ray& ray) const {
@@ -163,23 +174,20 @@ Result<Solid> ReadSolid(const Project& project, const MapEntry& map) {
     if (!text) return Base::Err(text.error());
     const auto index = VoxelMap::ParseVoxelMap(*text);
     if (!index) return Base::Err(detail::Invalid("not a map", Base::CauseDetail(index.error(), found->path)));
-    std::vector<Math::Aabb> boxes;
+    VoxelMap::VoxelGeometry geometry;
     for (const VoxelMap::VoxelMapRegion& region : index->regions) {
         const auto path = Asset::ResolveReferencePath(found->path, region.file);
         if (!path) return Base::Err(detail::Invalid("not the name of a file", region.file));
         const auto regionText = ReadText(project.PathOf(*path));
         if (!regionText) return Base::Err(regionText.error());
-        const auto read = VoxelMap::ParseVoxelRegion(*regionText, *index, region.at);
+        auto read = VoxelMap::ParseVoxelRegion(*regionText, *index, region.at);
         if (!read) return Base::Err(detail::Invalid("not a part of the map", Base::CauseDetail(read.error(), *path)));
-        for (const VoxelMap::VoxelChunkDocument& chunk : read->chunks) {
-            const auto world = [&](const Math::Vec3i corner) {
-                constexpr auto kUnits = static_cast<std::int32_t>(VoxelMap::kChunkUnits);
-                return VoxelMap::MapUnitsToWorld({corner.x + chunk.at.x * kUnits, corner.y + chunk.at.y * kUnits, corner.z + chunk.at.z * kUnits}, *index);
-            };
-            for (const VoxelMap::VoxelBox& box : chunk.colliders) boxes.push_back({world(box.minimum), world(box.maximum)});
+        for (VoxelMap::VoxelChunkDocument& chunk : read->chunks) {
+            chunk.quads.clear(); // the boxes alone
+            VoxelMap::AppendVoxelChunk(geometry, chunk, *index);
         }
     }
-    return Solid(std::move(boxes), map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt);
+    return Solid(std::move(geometry.colliders), map.floor ? std::optional(static_cast<float>(*map.floor)) : std::nullopt);
 }
 
 } // namespace editor::level

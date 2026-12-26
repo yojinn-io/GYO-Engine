@@ -100,6 +100,7 @@ Reply Check(Session& session, const Arguments&) {
     auto written = session.level.Written();
     if (!written) return Base::Err(std::move(written).error());
     session.answer.reset();
+    session.checked = session.level.StepNumber();
     session.check.emplace([ask = session.ask, candidate = std::move(*written)] { return ask(candidate); }, kCheckLimit,
                           Session::Clock::now());
     return Said("");
@@ -230,7 +231,8 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
     }
     auto session = OpenSession(words[1], words[2], userFolder);
     if (!session) return Failed(err, session.error(), 3);
-    if (session->level.FromDraft()) out << "this is the draft, which the game does not read yet\n";
+    Print(err, session->level.Game().problems);
+    if (session->level.WhereKept() == KeptIn::Draft) err << "this is the draft, which the game does not read yet\n";
     const auto call = [&](const std::string_view name, const std::string_view values) -> int {
         const auto called = Operations().CallText(*session, name, values);
         if (!called) {
@@ -262,7 +264,9 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         Print(out, session->level.Check());
         Print(out, saved.problems);
         out << AllWords().Text(saved.why, Language::English) << '\n';
-        return saved.state == SaveState::Saved ? 0 : 5;
+        if (saved.state == SaveState::Saved) return 0;
+        out << "the draft is " << session->level.DraftPath() << '\n';
+        return 5;
     }
     return 0;
 }

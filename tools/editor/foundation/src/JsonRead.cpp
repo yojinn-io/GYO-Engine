@@ -44,6 +44,7 @@ void WriteChanged(Json::Writer& writer, const std::optional<Json::ObjectView>& o
             std::optional<Json::ObjectView> inner;
             if (old && old->AsObject()) inner = *old->AsObject();
             writer.Key(first);
+            if (!inner && !value) return Json::WriteValue(writer, *old); // nothing in it to take out
             WriteChanged(writer, inner, path.substr(dot + 1), value);
         } else if (value) {
             writer.Key(first);
@@ -63,7 +64,7 @@ void WriteChanged(Json::Writer& writer, const std::optional<Json::ObjectView>& o
             }
         }
     }
-    if (!found) change(std::nullopt);
+    if (!found && value) change(std::nullopt);
     writer.EndObject();
 }
 
@@ -154,12 +155,12 @@ LocalText LocalTextOf(const Json::Value& value) {
     return {StringOr(*object, "ja"), StringOr(*object, "en")};
 }
 
-Result<std::string> WithMember(const std::string_view object, const std::string_view path, const std::string_view value) {
+Result<std::string> WithMember(const std::string_view object, const std::string_view path, const std::optional<std::string_view> value) {
     const auto document = Json::Parse(object);
     if (!document || !document->Root().AsObject()) return Base::Err(Invalid("not a JSON object", std::string(path)));
     std::optional<Json::Document> given;
-    if (!value.empty()) {
-        auto parsed = Json::Parse(value);
+    if (value) {
+        auto parsed = Json::Parse(*value);
         if (!parsed) return Base::Err(Invalid("not a JSON value", Base::CauseDetail(parsed.error(), path)));
         given = std::move(*parsed);
     }

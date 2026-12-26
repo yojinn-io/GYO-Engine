@@ -20,6 +20,8 @@ struct MapEntry final {
     std::string map;                  // the voxel map's id in the catalog
     std::optional<std::string> scene; // what is placed in it, a content path
     std::optional<double> floor;      // the ground's height; none: the ground is the map's own
+    std::optional<double> width;      // along x from 0, in metres
+    std::optional<double> depth;      // along z
 };
 
 struct PlayerSize final {

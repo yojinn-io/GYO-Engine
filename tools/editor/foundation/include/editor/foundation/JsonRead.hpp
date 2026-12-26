@@ -43,8 +43,8 @@ namespace Json = GYO::Engine::Json;
 [[nodiscard]] LocalText LocalTextOf(const Json::Value& value);
 
 // The object's text with the member at a path ('.' walks into an object, made when it is not there) replaced, added at
-// the end, or taken out when value is empty. Everything else is as it was, in its order, its numbers as written.
-[[nodiscard]] Result<std::string> WithMember(std::string_view object, std::string_view path, std::string_view value);
+// the end, or taken out when there is no value. Everything else is as it was, in its order, its numbers as written.
+[[nodiscard]] Result<std::string> WithMember(std::string_view object, std::string_view path, std::optional<std::string_view> value);
 
 // The value as compact JSON text.
 [[nodiscard]] std::string TextOf(const Json::Value& value);

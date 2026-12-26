@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace editor::level {
@@ -76,9 +77,10 @@ const Words& AllWords() {
 }
 
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
-             const FileVersion base, const bool fromDraft)
+             const FileVersion base, const bool isDraft)
     : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), solid_(std::move(solid)),
-      file_(std::move(file)), base_(base), fromDraft_(fromDraft), history_(file_.Objects(), !fromDraft) {}
+      file_(std::move(file)), base_(base), history_(file_.Objects(), !isDraft),
+      draft_(isDraft ? std::optional(history_.Last().number) : std::nullopt) {}
 
 Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string_view map) {
     const auto entry = std::ranges::find(project->maps, map, &MapEntry::id);
@@ -93,14 +95,17 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
     const auto draft = workspace.Read(KeptKind::Draft, *entry->scene);
     if (!draft) return Base::Err(draft.error());
     FileVersion base = VersionOf(*text);
-    if (*draft) {
+    // One without a change of its own, or already in the game's file: its save did not get to its end.
+    const FileVersion version = *draft ? VersionOf((*draft)->text) : base;
+    const bool isDraft = version != base && version != (*draft)->base;
+    if (isDraft) {
         auto kept = SceneFile::Read((*draft)->text);
         if (!kept) return Base::Err(std::move(kept).error());
         kept->UseMarksOf(*file);
         file = std::move(kept);
         base = (*draft)->base;
     }
-    return Level(std::move(project), std::move(workspace), *entry, std::move(*solid), std::move(*file), base, draft->has_value());
+    return Level(std::move(project), std::move(workspace), *entry, std::move(*solid), std::move(*file), base, isDraft);
 }
 
 Result<Object> Level::Find(const std::uint64_t id) const {
@@ -123,6 +128,9 @@ Result<Object> Level::Placed(const SceneObject& object, const Placement& place) 
     const auto now = PlaceOf(*kind, object.Data());
     Three at = place.at;
     for (double& number : at) number = Rounded(number, kPlaces);
+    if (!std::ranges::all_of(at, IsInReach) || !IsInReach(place.yaw.value_or(0))) {
+        return Base::Err(Error::Make(ErrorCode::CannotPlace, "no map is that large", std::to_string(object.Id())));
+    }
     if (!now || now->at != at) {
         if (auto written = write(kind->at, TextOfPlace(at)); !written) return Base::Err(std::move(written).error());
     }
@@ -142,7 +150,10 @@ Result<Object> Level::Placed(const SceneObject& object, const Placement& place) 
 }
 
 Result<std::uint64_t> Level::Append(const std::string_view kind, const std::string_view data, const Placement& place) {
-    const auto id = file_.NextId(project_->description, Objects(), kind);
+    // What a save has taken may be in the game's file before it says so.
+    Scene all = Objects();
+    if (saving_) std::ranges::copy(saving_->step.state.objects, std::back_inserter(all.objects));
+    const auto id = file_.NextId(project_->description, all, kind);
     if (!id) return Base::Err(Error::Make(ErrorCode::CannotPlace, "there is no id left", std::string(kind)));
     std::string text;
     Json::Writer writer(text);
@@ -204,8 +215,13 @@ Result<void> Level::Set(const std::uint64_t id, const std::string_view field, co
     if (!object) return Base::Err(object.error());
     const Kind* kind = project_->description.FindKind((*object)->Kind());
     if (kind == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", (*object)->Kind()));
-    if (FieldAt(*kind, field) == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
-    auto text = detail::WithMember((*object)->Text(), "data." + std::string(field), value == "null" ? "" : value);
+    const Field* known = FieldAt(*kind, field);
+    if (known == nullptr) return Base::Err(UnknownOne("the kind has no such field", std::string(field)));
+    if (known->type == FieldType::Raw) return Base::Err(UnknownOne("the editor does not know what the field holds", std::string(field)));
+    const auto given = Json::Parse(value);
+    if (!given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), field)));
+    const bool isNull = given->Root().GetKind() == Json::Kind::Null;
+    auto text = detail::WithMember((*object)->Text(), "data." + std::string(field), isNull ? std::nullopt : std::optional(value));
     if (!text) return Base::Err(std::move(text).error());
     auto changed = SceneObject::Read(std::move(*text), std::to_string(id));
     if (!changed) return Base::Err(std::move(changed).error());
@@ -227,9 +243,15 @@ Problems Level::Check(const Scene& scene) const {
         const Kind* kind = project_->description.FindKind(object->Kind());
         if (kind == nullptr) continue; // the description may be older than the game, which will say
         Problems found = CheckValues(kind->fields, object->Data(), project_->lists);
-        const auto box = BoxOf(*kind, object->Data());
-        if (box && !solid_.Fits(*box)) {
-            found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{"level.in_wall", {}}});
+        if (const auto box = BoxOf(*kind, object->Data())) {
+            const auto warn = [&](const char* word) {
+                found.push_back({.severity = Severity::Warning, .member = kind->at, .message = Phrase{word, {}}});
+            };
+            const bool isOff = box->center.x < 0 || box->center.z < 0 || (map_.width && box->center.x > *map_.width) ||
+                               (map_.depth && box->center.z > *map_.depth);
+            if (!solid_.Fits(*box)) warn("level.in_wall");
+            else if (isOff) warn("level.off_map");
+            else if (!solid_.Holds(*box)) warn("level.in_air");
         }
         for (Problem& problem : found) {
             problem.path = *map_.scene;
@@ -240,8 +262,13 @@ Problems Level::Check(const Scene& scene) const {
     return problems;
 }
 
+KeptIn Level::WhereKept() const {
+    if (draft_) return history_.IsAt(*draft_) ? KeptIn::Draft : KeptIn::Nowhere;
+    return history_.Unsaved() ? KeptIn::Nowhere : KeptIn::File;
+}
+
 Result<Candidate> Level::Written() const {
-    auto text = file_.Write(Objects());
+    auto text = file_.Write(history_.Last().state);
     if (!text) return Base::Err(std::move(text).error());
     return Candidate{*map_.scene, std::move(*text)};
 }
@@ -251,21 +278,30 @@ Result<void> Level::Save(PendingSave::Ask ask, const PendingSave::Clock::time_po
     const History<Scene>::Step& step = history_.Last();
     auto text = file_.Write(step.state);
     if (!text) return Base::Err(std::move(text).error());
+    const auto there = VersionOfFile(project_->PathOf(*map_.scene));
+    if (!there) return Base::Err(there.error());
+    if (*there == base_ && VersionOf(*text) == base_) {
+        if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
+        saving_ = Taken{std::nullopt, step, std::move(*text)};
+        return {};
+    }
     auto save = PendingSave::Begin(workspace_, {*map_.scene, project_->PathOf(*map_.scene), {*text, base_}}, Check(step.state), std::move(ask), now);
     if (!save) return Base::Err(std::move(save).error());
     saving_ = Taken{std::move(*save), step, std::move(*text)};
+    draft_ = step.number;
     return {};
 }
 
 std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::time_point now) {
     if (!saving_) return std::nullopt;
-    auto outcome = saving_->save.Poll(now);
+    std::optional<Result<SaveOutcome>> outcome = SaveOutcome{SaveState::Saved, {"save.done", {}}, base_, {}};
+    if (saving_->save) outcome = saving_->save->Poll(now);
     if (!outcome) return std::nullopt;
     if (*outcome && (*outcome)->state == SaveState::Saved) {
         file_.Saved(saving_->step.state, std::move(saving_->text));
         history_.MarkSaved(saving_->step.number);
         base_ = (*outcome)->base;
-        fromDraft_ = false;
+        draft_.reset();
     }
     saving_.reset();
     return outcome;

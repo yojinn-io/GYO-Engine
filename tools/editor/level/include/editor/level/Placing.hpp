@@ -20,6 +20,9 @@ struct ObjectBox final {
     float yaw = 0;
 };
 
+// Whether it can be a coordinate or an angle: no map is larger, and a float holds it.
+[[nodiscard]] bool IsInReach(double number);
+
 // Where the data says the thing is; none while its position is not one.
 [[nodiscard]] std::optional<Placement> PlaceOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
 // The box the description gives the data; none while a value it needs is not one.
@@ -34,6 +37,8 @@ public:
 
     // Whether the box is free of the walls and the ground. Touching them is.
     [[nodiscard]] bool Fits(const ObjectBox& box) const;
+    // Whether something is right under some of it.
+    [[nodiscard]] bool Holds(ObjectBox box) const;
 
     // The ground a ray meets: the first thing it hits, when it hits it from above; not what is behind a wall.
     [[nodiscard]] std::optional<GYO::Engine::Math::Vec3> GroundAt(const GYO::Engine::Math::Ray& ray) const;
