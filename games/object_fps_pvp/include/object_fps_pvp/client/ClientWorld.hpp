@@ -68,8 +68,9 @@
 //                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
-//                    SwitchPerformanceOverlay pvp.performance_overlay on the pause: the settings in force show or
-//                                   hide the engine's performance overlay at once, and are saved
+//                    OpenSettings   pvp.settings on the pause: the settings page (GamePage::Settings,
+//                                   client/SettingsPage.hpp), the single player's game still stopped; closed, the
+//                                   pause again (LeaveSettings)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
@@ -382,6 +383,7 @@ struct ClientView final {
     };
     std::optional<Departure> departure;
     std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
+    std::optional<world::RoundReport> report;       // a Local World's: what the round came to, or would if it failed now
     std::uint32_t exitsAnswered = 0;                // StepInput::exitsAsked as of the last step the authority confirmed
     std::uint32_t stopsAnswered = 0;                // ... and StepInput::stopsAsked
     std::uint32_t searchesAnswered = 0;             // ... and StepInput::searchesAsked

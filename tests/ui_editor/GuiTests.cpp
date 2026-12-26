@@ -72,6 +72,7 @@ struct Observed final {
     std::optional<C::CameraTarget> preview; // the preview's render target, once the window made it
     int previewPasses = 0;                  // the last frame's 2D passes into the preview's target
     std::size_t previewDraws = 0;
+    std::size_t previewVertices = 0;
     std::set<std::uint32_t> previewTextures; // the textures those passes draw with (their values)
     int imguiSamples = 0;                   // the last frame's passes that draw the preview's target
 };
@@ -88,6 +89,7 @@ K::SystemResult Send(K::MessageWriter<W::WindowCloseRequested> close, K::Message
 K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::TargetTextures> targets) {
     observed.previewPasses = 0;
     observed.previewDraws = 0;
+    observed.previewVertices = 0;
     observed.previewTextures.clear();
     observed.imguiSamples = 0;
     const R::TextureId* made = observed.preview ? targets->Find(*observed.preview) : nullptr;
@@ -98,6 +100,7 @@ K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::TargetTextu
         if (pass->target && *pass->target == *made) {
             ++observed.previewPasses;
             observed.previewDraws += pass->draws.size();
+            observed.previewVertices += pass->vertices.size();
             for (const R::Draw2D& draw : pass->draws) {
                 if (draw.texture != R::TextureId{}) observed.previewTextures.insert(draw.texture.value);
             }
@@ -248,6 +251,23 @@ TEST_CASE("The editor draws its document into the preview and the window shows t
         Frames(*product, 3);
         CHECK_FALSE(RootState(*product).Node(panel).has_value());
     }
+}
+
+TEST_CASE("A frame written into an element is drawn in the preview") {
+    auto product = Make({});
+    ui_editor::Editor& editor = EditorIn(*product);
+    const std::string panel = Add(editor, "panel");
+    Frames(*product, 6);
+    const std::size_t before = observed.previewVertices;
+    std::string text = *editor.ElementText("main", panel);
+    text.insert(text.rfind('}'), R"(, "radius": 12, "border": {"width": 2, "color": {"color": "accent"}})");
+    REQUIRE(editor.SetElement("main", panel, text));
+    Frames(*product, 3);
+    const auto& commands = RootState(*product).drawList.commands;
+    CHECK_MESSAGE(std::count_if(commands.begin(), commands.end(), [](const Ui::UiDrawCommand& command) {
+        return std::holds_alternative<Ui::UiBoxDraw>(command);
+    }) == 1, "[ui-editor-frame]");
+    CHECK_MESSAGE(observed.previewVertices > before + 100, "[ui-editor-frame] its round corners reach the preview's pass");
 }
 
 TEST_CASE("An image file is added to the AssetStore and drawn by ui_render while the document still names the file") {

@@ -23,9 +23,9 @@ namespace GYO::Engine::UiRender {
 void AppendUiRect(Render::Pass2D& pass, Math::Rect rect, Math::Rect uv, Render::Color8 color, Render::TextureId texture,
                   Math::Rect clip);
 
-// Appends a root's draw list: quads with the white texture, images with their textures (images: one per image
-// command, in order; TextureId{} skips it), glyphs with their atlas page's texture.
-void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<Render::TextureId>& images,
+// Appends a root's draw list: quads and boxes with the white texture, images with their textures (images: one per image
+// command, in order; a TextureId{} skips it), glyphs with their atlas page's texture.
+void AppendUiDrawList(const Ui::UiDrawList& drawList, const std::vector<UiPicture>& images,
                       const UiAtlasTextures& atlas, Render::Pass2D& pass);
 
 // The UI pass of one camera: the roots drawn over it (roots already in drawing order) on its viewport, the view its
