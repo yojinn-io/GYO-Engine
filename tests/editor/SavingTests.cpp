@@ -64,10 +64,10 @@ TEST_CASE("with an error, or without the game's check, the game's file is not to
         return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(code, "none")));
     };
     struct Case final {
-        const char* name;
+        std::string name;
         Problems own;
         Result<CheckAnswer> answer;
-        const char* why;
+        std::string why;
     };
     const std::vector<Case> cases{
         {"own-error", {ErrorIn(kScene)}, Clean(), "save.draft_errors"},
@@ -79,7 +79,7 @@ TEST_CASE("with an error, or without the game's check, the game's file is not to
     };
     for (const Case& one : cases) {
         CAPTURE(one.name);
-        const Fixture fixture(std::string("save-draft-") + one.name);
+        const Fixture fixture("save-draft-" + one.name);
         const SaveOutcome outcome = Need(FinishSave(fixture.workspace, fixture.Request(), one.own, one.answer));
         CHECK(outcome.state == SaveState::Draft);
         CHECK(outcome.why.word == one.why);
