@@ -14745,7 +14745,7 @@ TEST_CASE("client: extraction: cooperation: home with the team, the box there; t
     CHECK_MESSAGE((!out.entry && out.carried == PlayerLoadout()), "[pvp-extract-coop-written]");
     game.Home();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-box] " << Canvas(setup));
-    CHECK_MESSAGE(BoxItems(setup).size() == PlayerLoadout().size(), "[pvp-extract-coop-box]");
+    CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-coop-box] all it carried out");
     CHECK_MESSAGE(Headline(setup) == "撤離成功", "[pvp-extract-coop-box] " << Headline(setup));
     CheckFigure(setup, true);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400),
