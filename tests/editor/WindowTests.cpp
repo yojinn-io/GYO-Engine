@@ -1927,13 +1927,10 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
         user.Window().Speak(language);
         user.Settle();
         const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
-        user.MoveOver({"properties", "1", "respawn", "###field.back"});
-        while (context->HoveredId == back) user.MoveBy(1);
-        int width = -1;
-        do {
-            user.MoveBy(-1);
-            ++width;
-        } while (context->HoveredId == back);
+        user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
+        for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
+        int width = 0;
+        for (; context->HoveredId == back; ++width) user.MoveBy(-1);
         CHECK(width >= static_cast<int>(context->FontSize)); // it is a square with some space around its icon
     }
     user.Command(KeyCode::Z);
