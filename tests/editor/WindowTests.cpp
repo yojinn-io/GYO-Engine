@@ -737,6 +737,19 @@ TEST_CASE("the list finds a thing in either language, and choosing in it is choo
     CHECK(user.Map().Chosen() == Ids{803});
 }
 
+TEST_CASE("the list opens for each that is chosen, whatever it is") {
+    const auto root = MakeTown("window-list-kinds");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Map().CutAt(0); // no names in the view
+    user.Settle();
+    CHECK_FALSE(Says("宝箱 803"));
+    user.Map().Choose({801, 804});
+    user.Settle();
+    CHECK(Says("宝箱 803"));
+    CHECK(Says("撤離地点 804"));
+}
+
 TEST_CASE("a thing chosen in the view is brought into the list once, and the list can be moved on") {
     const auto root = MakeTown("window-long-list");
     std::string scene = kScene;
@@ -1488,10 +1501,6 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     frame({1, 1, 7.5F}, {5.2F, 1, 11.5F});
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
     CHECK(user.Map().Chosen() == Ids{801, 803, 804});
-    // Each is seen in the list, whatever it is.
-    user.Settle();
-    CHECK(Says("宝箱 801"));
-    CHECK(Says("撤離地点 804"));
     frame({4, 1, 13}, {5, 1, 14});
     CHECK(user.Map().Chosen().empty());
     // What the roof's slider hides is not in it, and has no handles.
@@ -1682,6 +1691,7 @@ TEST_CASE("a problem of another map's thing is not this map's; one of this map's
     user.Activate({"problems", "###1"});
     CHECK(user.Map().Chosen() == Ids{803});
     user.Settle();
+    CHECK(FindPart("properties") != nullptr);
     const float there = PartOf({"properties"}).Scroll.y;
     CHECK(there > 0);
     user.Activate({"problems", "###2"});

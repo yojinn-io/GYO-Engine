@@ -4244,8 +4244,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "                if (typed.empty()) return;\n",
-   "replace": "",
+   "find": "if (mixed_ || TypingOf(\"##value\") != kNotTyped) {\n                const std::string typed",
+   "replace": "if (mixed_) {\n                const std::string typed",
    "target": "gyo_editor_window_tests",
    "cases": "of several\\, one that has not*",
    "expect": "named"
@@ -4260,8 +4260,8 @@
    "find": "std::ranges::any_of(listed, [&](const SceneObject* one) { return IsChosen(one->Id()); })",
    "replace": "(last && last->Kind() == name)",
    "target": "gyo_editor_window_tests",
-   "cases": "several are chosen*",
-   "expect": "宝箱 801"
+   "cases": "the list opens for each*",
+   "expect": "宝箱 803"
   },
   {
    "id": "editor-ring-in-metres",
@@ -4287,7 +4287,7 @@
    "replace": "if (map_) static_cast<void>(map_->DrawProblems(speech));",
    "target": "gyo_editor_window_tests",
    "cases": "a problem of another map's thing*",
-   "expect": "properties"
+   "expect": "FindPart"
   },
   {
    "id": "editor-window-no-backup",
