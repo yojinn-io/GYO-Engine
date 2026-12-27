@@ -379,7 +379,11 @@ class UnclassifiedTests(unittest.TestCase):
 class CatalogsTests(unittest.TestCase):
     """Whether every catalog entry's find is there once in the tree the merge would make (card-flow 5.2)."""
 
-    CHECK = ("catalog_finds.py", "catalogs.py", "find_replace.py")
+    # The check and what it imports, by way of the selection, the ledger and the CI's scope.
+    CHECK = (*(f"tests/common/mutation/{name}.py" for name in ("catalog_finds", "catalogs", "find_replace", "selection",
+                                                               "ledger")),
+             "build/ci/common/ci_scope.py", "build/ci/common/product_registry.py", "build/workspace.py",
+             "build/content_contract.py", "build/acceptance/common/package_contract.py")
 
     def setUp(self):
         self.repo = Repository()
@@ -388,11 +392,10 @@ class CatalogsTests(unittest.TestCase):
     def install(self, names=CHECK):
         # The step runs the target repository's own check, as cold-store runs its own store. Copied untracked, after
         # the branches are made, so no commit carries it and switching branches does not take it away.
-        folder = self.repo.root / "tests" / "common" / "mutation"
-        folder.mkdir(parents=True, exist_ok=True)
         for name in names:
-            shutil.copy(ROOT / "tests" / "common" / "mutation" / name, folder / name)
-        return folder / "catalog_finds.py"
+            (self.repo.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, self.repo.root / name)
+        return self.repo.root / self.CHECK[0]
 
     def catalogs(self, head):
         output, errors = io.StringIO(), io.StringIO()
@@ -436,7 +439,7 @@ class CatalogsTests(unittest.TestCase):
 
     def test_a_check_that_cannot_run_is_an_error_not_a_verdict(self):
         code = self.repo.branch_with({"src/b.cpp": "int b;\n"}, name="code")
-        self.install(names=("catalog_finds.py", "find_replace.py"))
+        self.install(names=[name for name in self.CHECK if not name.endswith("/catalogs.py")])
         self.assertEqual(1, self.catalogs(code)[0])
 
 

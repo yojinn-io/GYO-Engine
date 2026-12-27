@@ -514,7 +514,7 @@
       "guards": [
         "container-run-step-environment (dev_log 2026-12-13)"
       ],
-      "file": "tests/common/mutation/container_run.py",
+      "file": "tests/common/mutation/catalogs.py",
       "find": "        if j < len(second) and second[j] == \"*\":\n",
       "replace": "        if False and j < len(second) and second[j] == \"*\":\n",
       "expect": "(?:FAIL|ERROR): test_filters_meet_when_a_name_matches_both",
@@ -953,8 +953,8 @@
       "what": "segments are even in mutants, not in seconds: the one with the slow files ends hours after the others",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "sum(max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids)",
-      "replace": "len(ids)",
+      "find": "        return max(1, seconds.get(catalog, {}).get(identifier, 1))\n",
+      "replace": "        return 1\n",
       "expect": "(?:FAIL|ERROR): test_segments_are_even_in_seconds_not_in_mutants",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -1013,8 +1013,8 @@
       "what": "files measured at 0 s all go to one segment and another starts empty, with a share of the host",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids)",
-      "replace": "seconds.get(unit[0], {}).get(i, 1) for i in ids)",
+      "find": "        return max(1, seconds.get(catalog, {}).get(identifier, 1))\n",
+      "replace": "        return seconds.get(catalog, {}).get(identifier, 1)\n",
       "expect": "(?:FAIL|ERROR): test_files_of_no_seconds_leave_no_empty_segment",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -3461,6 +3461,96 @@
     {"id": "ml-unclean-kill-settles", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a mutant only runs not known clean killed counts as settled", "find": "record[\"outcome\"] == \"killed\" and is_clean(record)", "replace": "record[\"outcome\"] == \"killed\"", "expect": "(?:FAIL|ERROR): test_a_mutant_only_unclean_runs_killed_has_no_verdict", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
     {"id": "ml-unclean-kill-hides", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a kill not known clean hides the survivor before it, for an older clean kill of the mutant", "find": "for among in (clean, telling, unverified):", "replace": "for among in (clean, records):", "expect": "(?:FAIL|ERROR): test_a_kill_not_known_clean_hides_no_later_survivor_of_an_older_clean_kill", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
     {"id": "ml-unclean-kill-hides-unclean", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/ledger.py", "what": "a kill not known clean hides the survivor before it where no result is clean", "find": "for among in (clean, telling, unverified):", "replace": "for among in (clean, unverified if len(unverified) else telling):", "expect": "(?:FAIL|ERROR): test_a_kill_not_known_clean_hides_no_survivor_where_no_result_is_clean", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_ledger.py"]},
-    {"id": "cr-auto-not-timed", "what": "the ledger's times of the generated mutants are looked up under a name the plan does not use", "guards": ["harness-mutation-tool-2-declaration 1(1)"], "file": "tests/common/mutation/container_run.py", "find": "GENERATED if catalog == ledger.AUTO else catalog, identifier", "replace": "catalog, identifier", "expect": "(?:FAIL|ERROR): test_a_generated_mutant_takes_the_time_the_ledger_has_of_it", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]}
+    {"id": "cr-auto-not-timed", "what": "the ledger's times of the generated mutants are looked up under a name the plan does not use", "guards": ["harness-mutation-tool-2-declaration 1(1)"], "file": "tests/common/mutation/container_run.py", "find": "GENERATED if catalog == ledger.AUTO else catalog, identifier", "replace": "catalog, identifier", "expect": "(?:FAIL|ERROR): test_a_generated_mutant_takes_the_time_the_ledger_has_of_it", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]},
+    {
+      "id": "ms-related-pass-is-survival",
+      "what": "related cases that pass let a mutant survive, the whole executable not run",
+      "guards": ["mutation-speed-declaration 2.1 (a)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        if status == \"failed\":\n            return status, output, round(spent, 3), stage\n",
+      "replace": "        if status in (\"failed\", \"passed\"):\n            return status, output, round(spent, 3), stage\n",
+      "expect": "(?:FAIL|ERROR): test_related_cases_that_pass_leave_it_to_the_whole_executable",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-stop-at-may-fail-is-a-pass",
+      "what": "a run stopped at a should_fail case counts as a pass of the cases after it",
+      "guards": ["mutation-speed-declaration 2.1 (b)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    if status != \"passed\" or STOPPED in output:\n",
+      "replace": "    if status != \"passed\":\n",
+      "expect": "(?:FAIL|ERROR): test_a_stop_at_a_case_that_may_fail_is_no_pass",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-related-baseline-ignored",
+      "what": "related cases that fail unmutated kill the mutants of their file",
+      "guards": ["mutation-speed-declaration 2.1 (c)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        return status == \"passed\"\n\n    found = {}\n",
+      "replace": "        return True\n\n    found = {}\n",
+      "expect": "(?:FAIL|ERROR): test_related_cases_that_fail_unmutated_kill_nothing",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-related-baseline-stopped",
+      "what": "related cases that stopped unmutated at a should_fail case, the rest not run, count as passed",
+      "guards": ["mutation-speed-declaration 2.1 (c)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        status = \"stopped\" if status == \"passed\" and STOPPED in output else status",
+      "replace": "        status = status",
+      "expect": "(?:FAIL|ERROR): test_related_cases_that_fail_unmutated_kill_nothing",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-expect-stops-at-first",
+      "what": "a mutant with an expect of its own stops at its first failure, which may be another",
+      "guards": ["mutation-speed-declaration 2.1 (d)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        and mutant.get(\"expect\") == \"\"\n",
+      "replace": "        and \"expect\" in mutant\n",
+      "expect": "(?:FAIL|ERROR): test_only_a_whole_executable_whose_expect_takes_any_output",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-long-file-whole",
+      "what": "a file longer than an even share of the run stays in one segment",
+      "guards": ["mutation-speed-declaration 2.2"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        count = math.ceil(sum(time(catalog, i) for i in ids) / share)\n",
+      "replace": "        count = 1\n",
+      "expect": "(?:FAIL|ERROR): test_a_file_longer_than_an_even_share_is_dealt_in_pieces",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]
+    },
+    {
+      "id": "ms-pieces-without-least",
+      "what": "a file is dealt in pieces shorter than what another segment costs",
+      "guards": ["mutation-speed-declaration 2.2"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "            if len(lots) == 1 or min(lots)[0] >= PIECE_SECONDS:\n",
+      "replace": "            if True:\n",
+      "expect": "(?:FAIL|ERROR): test_no_piece_is_expected_to_take_less_than_the_least",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]
+    },
+    {
+      "id": "ms-stopped-hang-decides",
+      "what": "a run stopped at a failure that hangs is a timeout, though the whole one fails",
+      "guards": ["mutation-speed-declaration 2.1 (e)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        if status == \"timeout\":\n            break\n    if status",
+      "replace": "        if status == \"timeout\":\n            return status, output, round(spent, 3), stage\n    if status",
+      "expect": "(?:FAIL|ERROR): test_a_stopped_run_that_hangs_is_decided_by_the_whole_one_not_stopped",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
+      "id": "ms-stop-without-baseline",
+      "what": "an executable that fails unmutated when stopped is stopped all the same: every mutant is killed",
+      "guards": ["mutation-speed-declaration 2.1 (c)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "            whole_only.add(mutant[\"target\"])\n",
+      "replace": "            pass\n",
+      "expect": "(?:FAIL|ERROR): test_an_executable_that_stops_or_fails_unmutated_when_stopped_is_never_stopped",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    }
   ]
 }
