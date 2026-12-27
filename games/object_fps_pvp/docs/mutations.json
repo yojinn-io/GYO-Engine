@@ -5554,6 +5554,19 @@
    ]
   },
   {
+   "id": "pvp-splash-font-failed-silent",
+   "what": "the screens come without their words and nothing says why",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, \"the screens' font did not load: \" + Base::Describe(*failure));\n",
+   "replace": "        (void)failure;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-told\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
    "id": "pvp-splash-not-filled",
    "what": "the loaded content is not given to the next screens' Worlds",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
@@ -5587,8 +5600,8 @@
    "id": "pvp-splash-next-fixed",
    "what": "the start screen always goes to the menu, not to the screen it was given (--connect)",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    if (!request.Read().next && splash->content->game) request->next = splash->next;",
-   "replace": "    if (!request.Read().next && splash->content->game) request->next = ScreenChange{};",
+   "find": "    request->next = splash->next;",
+   "replace": "    request->next = ScreenChange{};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen goes on to the screen it was given",
    "expect": "\\[pvp-splash-after\\]",

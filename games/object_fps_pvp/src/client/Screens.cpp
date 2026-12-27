@@ -7,6 +7,7 @@
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/transform/Transform.hpp"
@@ -175,9 +176,14 @@ K::SystemResult WaitForFont(K::Res<ScreenFont> font, K::Res<WA::AssetView> asset
     return {};
 }
 
-// Once generation has ended: the next screen (none when the content did not load).
-K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::ResMut<ScreenRequest> request) {
-    if (!request.Read().next && splash->content->game) request->next = splash->next;
+// Once generation has ended: the next screen (none when the content did not load). Without the font its words are missing,
+// so the log says why.
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request) {
+    if (request.Read().next || !splash->content->game) return {};
+    if (const auto* failure = assets->Failure(font->font)) {
+        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the screens' font did not load: " + Base::Describe(*failure));
+    }
+    request->next = splash->next;
     return {};
 }
 
