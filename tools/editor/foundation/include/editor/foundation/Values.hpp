@@ -28,6 +28,7 @@ using ListIds = std::map<std::string, std::vector<std::string>, std::less<>>;
 struct Placement final {
     Three at{};
     std::optional<double> yaw{}; // none: the description's own
+    bool operator==(const Placement&) const = default;
 };
 
 // Why no new one can be made: the field that has nothing to start with, and what the author can do about it.

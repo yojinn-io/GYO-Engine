@@ -73,6 +73,8 @@ public:
 
     // The ids used in the game's file, when this one is a draft: its own were never the game's.
     void UseMarksOf(const SceneFile& game) { used_ = game.used_; }
+    // Also those of another version of the game's file.
+    void AddMarksOf(const SceneFile& game);
     // The game's file now holds these objects, as this text.
     void Saved(const Scene& scene, std::string text);
 
