@@ -447,8 +447,10 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
         for (const Tried& tried : GroupsOf(record, file->second.raw)) {
-            // Of a file the description does not say whether the game takes it: the editor leaves it as it is (data-contract
-            // 1), and InventoryRulesTests has where the game does.
+            // Where the game takes more than the description says, since it always has (tools-data declaration 4.2; each is
+            // held by InventoryRulesTests, "a member the game has no use for"): a member not listed, in a weapon but for its
+            // third_person and in ammo; wield and wear of a slot inside an item, when false; a damage one step of a double
+            // off a milli-point. The editor leaves the first two as they are, and never writes the last.
             if (tried.value.find(kUnlisted) != std::string::npos) continue;
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
