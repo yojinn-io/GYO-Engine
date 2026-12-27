@@ -412,6 +412,18 @@ void AbandonEntry(PlayerSave& save, const std::uint64_t request, const std::uint
     save.body.match.reset();
 }
 
+void AbandonLastMatch(PlayerSave& save) {
+    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);
+}
+
+Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path) {
+    return RewriteSaveIf(path, [](PlayerSave& save) {
+        const bool named = save.body.match.has_value();
+        AbandonLastMatch(save);
+        return named;
+    });
+}
+
 std::string SaveText(const SaveFailure& failure) {
     switch (failure.code) {
     case SaveFailureCode::NoDirectory: return "保存先がありません";

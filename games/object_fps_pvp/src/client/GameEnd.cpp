@@ -274,7 +274,7 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
     auto entered = EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[next.arena].id, .expedition = expedition->id,
                                   .stage = game.rules.stages[next.stage].id, .leg = *leg,
                                   .afterMulti = EntranceOf(origin) == Screen::Lobby},
-                                 SoloTakesCarried(game, next.stage), origin.savePath);
+                                 SoloEntryRules(game, next.stage), origin.savePath);
     if (!entered) return BackToEntrance(origin, WithNote(std::move(status), SaveText(entered.error())));
     entered->round = std::move(round);
     return std::move(*entered);
@@ -471,7 +471,11 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
             // A new entry: what is handed in is what the save carries now.
             entry->items = save->body.items;
             const SaveEntry written = EntryOf(*origin, entry.Read().request, sim->matchId);
-            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.body.match = written; });
+            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) {
+                // Another game's, that a way in without a room (--connect) left there.
+                AbandonLastMatch(now);
+                now.body.match = written;
+            });
             if (!changed) {
                 LeaveGame(request.Get(), "対戦に入れません: " + SaveText(changed.error()));
                 return {};

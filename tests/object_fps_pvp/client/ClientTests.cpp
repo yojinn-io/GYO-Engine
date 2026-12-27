@@ -4127,32 +4127,28 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
 }
 
 // What a single player's game brings back replaces the carried list, and the receipt of the multiplayer game still open
-// would then empty it (quest-core declaration 2.6).
-TEST_CASE("client: single player: while a multiplayer game's hand-in has no receipt in the save, no game takes the carried list") {
+// would then empty it (quest-core declaration 2.6): that game is given up first, where the save is used. Not covered: a
+// match that took the items while its receipt was never written (save-mark declaration 4: they are then in both).
+TEST_CASE("client: single player: no game that uses the save is entered with a multiplayer game still open in it; the training ground leaves it") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     PC::PlayerSave save = EnteringSave();
     save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
     // The field takes the carried list; as shipped, the training ground reads nothing of it and the safehouse shows a copy.
     bool takes = true;
-    bool enters = false;
+    bool uses = true;
     std::string map = "pvp_training_v1";
     SUBCASE("handed in, no receipt") {}
     SUBCASE("handed in, no receipt: a stage that takes nothing") {
         takes = false;
-        enters = true;
+        uses = false;
     }
     SUBCASE("handed in, no receipt: the safehouse") {
         takes = false;
-        enters = true;
         map = "safehouse_team";
     }
-    SUBCASE("the receipt written") {
-        save.body.match->received = true;
-        enters = true;
-    }
+    SUBCASE("the receipt written") { save.body.match->received = true; }
     REQUIRE(PC::WriteSave(path, save).has_value());
-    const std::string before = FileText(path);
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, takes ? AllOnField() : ShippedContent());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
@@ -4160,12 +4156,13 @@ TEST_CASE("client: single player: while a multiplayer game's hand-in has no rece
     setup.Load();
     ChooseMap(setup, map);
     setup.Press(I::KeyCode::Enter);  // 開始
-    setup.Frames(2);
-    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame) == enters, "[qc-unsettled-solo] " << setup.Binding("status"));
-    if (!enters) {
-        CHECK_MESSAGE(setup.Binding("status") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[qc-unsettled-solo] " << setup.Binding("status"));
-        CHECK_MESSAGE(FileText(path) == before, "[qc-unsettled-solo] the save as it was");
-    }
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[qc-unsettled-solo] " << setup.Binding("status"));
+    PC::PlayerSave after = save;
+    if (uses) after.body.match.reset();
+    if (uses && save.body.match->received) after.record.deaths += 1;
+    const auto now = PC::ReadSave(path);
+    REQUIRE(now.has_value());
+    CHECK_MESSAGE(*now == after, "[qc-unsettled-solo] " << FileText(path));
 }
 
 TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
@@ -13921,6 +13918,83 @@ void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t 
 }
 
 } // namespace
+
+// A new game gives up the match the save still names (save-mark declaration 2.2, 5). Not covered: a match that took the
+// items while its receipt was never written, where they are then in both (known, accepted: its section 4).
+TEST_CASE("client: single player: a game that takes the carried items gives up the last match first; what it takes out is written") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    bool received = true;
+    SUBCASE("the match has the items") { start.body.items.clear(); }
+    SUBCASE("handed in, no receipt") { received = false; }
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, received};
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    const PC::PlayerRecord after{1, received ? 5U : 4U};
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, "kiriyu_extraction_250m");
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-mark-solo-after] " << setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().carried == start.body.items, "[pvp-mark-solo-after] entered with what the save carries");
+    const PC::PlayerSave entered = SaveAt(path);
+    CHECK_MESSAGE(!entered.body.match, "[pvp-mark-solo-after] the last match given up");
+    CHECK_MESSAGE(entered.body.items == start.body.items, "[pvp-mark-solo-after] " << FileText(path));
+    CHECK_MESSAGE(entered.stash == start.stash, "[pvp-mark-solo-after] the stash as it was");
+    CHECK_MESSAGE(entered.record == after, "[pvp-mark-solo-after] deaths " << entered.record.deaths);
+    if (!received) return;
+    // What is found there and taken out is written as after any game.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the map was read");
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    REQUIRE(PW::ItemInSlot(solo, own, 1) == 0);
+    const K::EntityId found = 7'000'001;
+    solo.Insert(found, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nailer_v2")});
+    solo.Insert(found, PW::Magazine{3});
+    solo.Insert(found, PW::WeaponTiming{});
+    solo.Insert(found, PW::ItemIn{own, 1});
+    setup.Frames(2);
+    StandAtPoint(setup, own);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400));
+    const PC::PlayerSave out = SaveAt(path);
+    CHECK_MESSAGE(out.body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 3, 0}}), "[pvp-mark-solo-after] " << FileText(path));
+    CHECK_MESSAGE(out.stash == start.stash, "[pvp-mark-solo-after]");
+    CHECK_MESSAGE(out.record == (PC::PlayerRecord{2, 5}), "[pvp-mark-solo-after] " << out.record.games << ", " << out.record.deaths);
+}
+
+TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; the stash can be used after") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::string map = "kiriyu_extraction_250m";
+    SUBCASE("its first leg takes them") {}
+    SUBCASE("from the safehouse") { map = "safehouse_team"; }
+    PC::PlayerSave start = RaidSave();
+    start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    FakeGateway gateway;
+    gateway.PlayMap(map);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-match-after] nothing given up before the room starts");
+    gateway.StartRoom();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-mark-match-after] " << setup.Binding("status"));
+    PC::PlayerSave after = start;
+    after.body.match.reset();
+    after.record.deaths += 1;
+    CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] empty-handed, one more death, the stash as it was: " << FileText(path));
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
+}
 
 TEST_CASE("client: extraction: a single player goes round twice: out by a point, the safehouse with the box, out again with what was taken out") {
     TempDirectory directory;

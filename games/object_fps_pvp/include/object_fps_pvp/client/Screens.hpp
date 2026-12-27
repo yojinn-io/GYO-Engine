@@ -214,8 +214,8 @@ struct ClientStart final {
 [[nodiscard]] std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(std::string_view text);
 
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
-// reads (empty where it has none yet: its file repeats the id), the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
-// items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
+// reads (empty where it has none yet: its file repeats the id), the arena and the stage of its first leg, by id, and what the
+// single player's game there does with the save's carried items (the solo rules' entry on that stage).
 // timeLimitSeconds: the time limit of the first of its legs that has one (each leg counts its own, and the first leg may be
 // a safehouse without one; none: no leg has one, or not known). hasExtraction: a leg has a place to evacuate from.
 struct ExpeditionChoice final {
@@ -223,7 +223,7 @@ struct ExpeditionChoice final {
     std::string name{};
     std::string arena{};
     std::string stage{};
-    bool soloTakesCarried = false;
+    sim::EntryRules soloEntry{};
     std::optional<std::uint32_t> timeLimitSeconds{};
     bool hasExtraction = false;
     // Some leg of it has the player with what the save carries (its entry takes it or wears it).

@@ -7195,8 +7195,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    auto save = ReadSave(savePath);\n",
-   "replace": "    auto save = ReadSave(savePath);\n    if (!save) save = PlayerSave{};\n",
+   "find": "    auto save = AbandonLastMatchInSave(savePath);\n",
+   "replace": "    auto save = AbandonLastMatchInSave(savePath);\n    if (!save) save = PlayerSave{};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: a save that does not read keeps the player in the room*",
    "expect": "sv-solo-unreadable-stays"
@@ -7208,8 +7208,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    game.carried = std::move(save->body.items);",
-   "replace": "    game.carried.clear();",
+   "find": "    if (rules.Takes()) game.carried = std::move(save->body.items);",
+   "replace": "    if (rules.Takes()) game.carried.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
    "expect": "sv-solo-entry"
@@ -7455,8 +7455,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.body.match = written; });",
-   "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
+   "find": "                now.body.match = written;\n",
+   "replace": "                static_cast<void>(written);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: once the content check passes*",
    "expect": "sv-receipt-written"
@@ -9829,8 +9829,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    if (!takesCarried) return game;\n",
-   "replace": "",
+   "find": "    if (!rules.Takes() && !rules.Wears()) return game;\n    auto save = AbandonLastMatchInSave(savePath);\n    if (!save && (rules.Takes() || save.error().code == SaveFailureCode::WriteFailed)) return Base::Err(std::move(save).error());\n    if (rules.Takes()) game.carried",
+   "replace": "    static_cast<void>(rules);\n    auto save = AbandonLastMatchInSave(savePath);\n    if (!save) return Base::Err(std::move(save).error());\n    game.carried",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-reads"
@@ -24241,17 +24241,30 @@
    "expect": "qc\\-unsettled\\-(stash|conserved)"
   },
   {
-   "id": "qc-solo-unsettled",
-   "what": "a single player's game takes a carried list that is in a Match",
+   "id": "pvp-mark-solo-not-given-up",
+   "what": "a single player's game leaves the last match in the save",
    "guards": [
-    "quest-core declaration 5.1 C11, C12"
+    "save-mark declaration 2.2, 5"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    if (Unsettled(*save)) return Base::Err(SaveFailure::Make(SaveFailureCode::Unsettled, savePath));\n",
-   "replace": "",
+   "find": "    auto save = AbandonLastMatchInSave(savePath);\n",
+   "replace": "    auto save = ReadSave(savePath);\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: while a multiplayer game's hand-in has no receipt*",
-   "expect": "qc\\-unsettled\\-solo"
+   "cases": "client: single player: a game that takes the carried items gives up the last match first*",
+   "expect": "pvp\\-mark\\-solo\\-after"
+  },
+  {
+   "id": "pvp-mark-match-not-given-up",
+   "what": "a room's game leaves the last match in the save as the room starts",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "if (const auto ended = AbandonLastMatchInSave(room.savePath);",
+   "replace": "if (const auto ended = ReadSave(room.savePath);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a room's game that uses the carried items gives up the last match*",
+   "expect": "pvp\\-mark\\-match\\-after"
   },
   {
    "id": "qc-deliver-unsettled",

@@ -21,7 +21,7 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
     for (const world::ExpeditionContent& expedition : game.expeditions) {
         const world::ExpeditionContent::Leg& first = expedition.legs.front();
         ExpeditionChoice choice{expedition.id, expedition.name, game.arenas[first.arena].id, game.rules.stages[first.stage].id,
-                                SoloTakesCarried(game, first.stage)};
+                                SoloEntryRules(game, first.stage)};
         // An id is not for the player.
         if (choice.name == choice.id) choice.name.clear();
         for (const world::ExpeditionContent::Leg& leg : expedition.legs) {
@@ -38,8 +38,8 @@ RoomChoices RoomChoicesOf(const world::GameContent& game) {
     return choices;
 }
 
-bool SoloTakesCarried(const world::GameContent& game, const std::size_t stage) {
-    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry.Takes();
+sim::EntryRules SoloEntryRules(const world::GameContent& game, const std::size_t stage) {
+    return game.RulesOf(world::WorldEnd::Local, game.rules.solo, stage).tables.entry;
 }
 
 std::string PickedMapText(const std::vector<ExpeditionChoice>& maps, const std::size_t at) {
