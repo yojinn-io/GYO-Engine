@@ -3,7 +3,7 @@
 
 更新：2026-12-27（新頁，`v8-arch-gyo2-portal-modules`）。由來：[宣告](portal-declaration.zh-Hant.md)第 4.1 節（2026-12-26 動工前核准）、[研究](research/portals-research.zh-Hant.md)。**Design Invariants 的文字：使用者 2026-12-27 合併前核准**（原話「轉給主會話，四組都照建議」，其中的 Q3-A；經主會話轉達）。
 
-Owner：架構。程式：`engine/modules/portal/`（`GYO::Engine::Portal`，target `GYO::Portal`，登記單位 `PortalModule`，預設不帶）。行為測試：`tests/common/portal/`。從門裡看到另一邊的畫面是另一個 Module（`portal_view`），不在這一頁。
+Owner：架構。程式：`engine/modules/portal/`（`GYO::Engine::Portal`，target `GYO::Portal`，登記單位 `PortalModule`，預設不帶）。行為測試：`tests/common/portal/`。從門裡看到另一邊的畫面是另一個 Module：[portal-view.zh-Hant.md](portal-view.zh-Hant.md)。
 
 ## 一個例子
 
