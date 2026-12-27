@@ -1,4 +1,4 @@
-"""Pin the merge step's verdicts: which changes wait for the user, when a milestone is due, and the cold store call."""
+"""Pin the merge step's verdicts: which changes wait for the user, and the cold store call."""
 
 import contextlib
 import io
@@ -136,11 +136,9 @@ class RuleClassTests(unittest.TestCase):
             self.repo.reasons(head)
 
     def test_review_paths_are_listed_and_do_not_decide(self):
-        head = self.repo.branch_with({"tests/common/CMakeLists.txt": "add_subdirectory(x)\n",
-                                      "tools/milestones.json": "{}\n"})
+        head = self.repo.branch_with({"tests/common/CMakeLists.txt": "add_subdirectory(x)\n"})
         self.assertEqual([], self.repo.reasons(head))
-        self.assertEqual(["tests/common/CMakeLists.txt: changed", "tools/milestones.json: changed"],
-                         self.repo.review(head))
+        self.assertEqual(["tests/common/CMakeLists.txt: changed"], self.repo.review(head))
 
     def test_the_rules_are_read_at_the_merge_base_not_from_the_change(self):
         rules = dict(RULES, rule_text=RULES["rule_text"] + ["special.txt"])
@@ -185,23 +183,11 @@ class RuleClassTests(unittest.TestCase):
                                                                   "--base", "master", "--head", rule]))
 
 
-class MilestoneTests(unittest.TestCase):
+class CodeMergesTests(unittest.TestCase):
     def setUp(self):
         self.repo = Repository()
         self.addCleanup(self.repo.close)
         self.start = self.repo.base
-
-    def due(self, every, records=None):
-        settings = self.repo.root / "milestones.json"
-        settings.write_text(json.dumps({"milestones": [{"commit": self.start, "date": "d", "note": ""}]
-                                        if records is None else records}))
-        rules = self.repo.root / "rules.json"
-        rules.write_text(json.dumps(dict(RULES, milestone_every_code_prs=every)))
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            code = merge_step.main(["--root", str(self.repo.root), "--rules", str(rules), "milestone",
-                                    "--head", "master", "--milestones", str(settings)])
-        return code, output.getvalue()
 
     def test_only_program_changing_merges_count(self):
         self.repo.merge(10, {"src/a.cpp": "int a = 2;\n"})
@@ -209,19 +195,7 @@ class MilestoneTests(unittest.TestCase):
         self.repo.merge(12, {"src/b.cpp": "int b;\n", "docs/b.md": "b\n"})
         self.assertEqual([10, 12], merge_step.code_merges(self.repo.root, self.start, "master"))
 
-    def test_a_milestone_is_due_at_the_count(self):
-        self.repo.merge(10, {"src/a.cpp": "int a = 2;\n"})
-        self.assertEqual(0, self.due(2)[0])
-        self.repo.merge(11, {"src/a.cpp": "int a = 3;\n"})
-        code, output = self.due(2)
-        self.assertEqual(merge_step.VERDICT, code)
-        self.assertIn("#10 #11", output)
-
-    def test_no_recorded_milestone_is_an_error_not_a_verdict(self):
-        with self.assertRaises(ValueError):
-            self.due(2, records=[])
-
-    def test_a_milestone_off_the_line_is_an_error(self):
+    def test_a_start_off_the_line_is_an_error(self):
         elsewhere = self.repo.branch_with({"src/c.cpp": "int c;\n"}, name="elsewhere")
         self.repo.merge(10, {"src/a.cpp": "int a = 2;\n"})
         with self.assertRaises(ValueError):
