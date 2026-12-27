@@ -123,6 +123,7 @@
 #include "object_fps_pvp/present/InventoryTooltip.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/Skies.hpp"
+#include "object_fps_pvp/present/Surfaces.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
@@ -286,6 +287,7 @@ struct PresentationContent final {
     present::FocusCardSettings focusCard;
     present::InventorySettings inventory;
     present::SkySettings skies;
+    present::SurfaceSettings surfaces;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
     // Every item's look (items/items.json's files), found by the item's id.
@@ -296,7 +298,7 @@ struct PresentationContent final {
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
-// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
+// ui/lines.json, ui/focus_card.json, ui/inventory.json, skies/skies.json, surfaces/surfaces.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
 // weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
 // nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show

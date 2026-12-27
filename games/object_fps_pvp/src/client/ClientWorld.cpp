@@ -33,6 +33,7 @@
 #include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
 #include "client/WaitingPage.hpp"
+#include "client/SceneLight.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
@@ -450,8 +451,9 @@ void Place(K::World& world, const K::EntityId id, const T::Transform& transform)
     world.Insert(id, T::GlobalTransform{T::ToMatrix(transform)});
 }
 
-std::shared_ptr<const IM::ImageData> PaletteOf(const data::ArenaMap& map) {
-    const GYO::Engine::VoxelMap::VoxelPaletteImage image = GYO::Engine::VoxelMap::ExpandVoxelPalette(map.index);
+std::shared_ptr<const IM::ImageData> PaletteOf(const data::ArenaMap& map, const bool lit) {
+    GYO::Engine::VoxelMap::VoxelPaletteImage image = GYO::Engine::VoxelMap::ExpandVoxelPalette(map.index);
+    if (lit) TakeOutPaintedShade(image);
     return std::make_shared<const IM::ImageData>(image.width, image.height, IM::ColorSpace::Srgb, image.pixels);
 }
 
@@ -887,8 +889,8 @@ K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::Player
 // box (the visibility Module culls it). The World generates until they are there; a map that fails keeps it
 // generating, and MapLoad says why (LeaveOnEnd leaves).
 K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetView> view, K::ResMut<ArenaPictureLoading> loading,
-                          K::ResMut<PW::MapLoad> load, K::ResMut<O::WorldGeneration> generation,
-                          K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::Aabb>> spawn) {
+                          K::ResMut<PW::MapLoad> load, K::ResMut<O::WorldGeneration> generation, K::Res<SceneLight> light,
+                          K::Spawn<K::Bundle<T::Transform, R::Mesh3d, R::MeshMaterial3d, R::Aabb>> spawn) {
     const PW::MapStage stage = load.Read().stage;
     if (stage == PW::MapStage::Done) return {};
     // Every frame but the one the map is done in holds the generation.
@@ -914,7 +916,7 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
         if (!reading.complete) return hold();
         auto faces = std::make_shared<const data::ArenaMap>(data::CopyMapPart(*reading.index, reading.regions, data::MapPart::Faces));
         arena.handle = {};
-        arena.palette = PaletteOf(*faces);
+        arena.palette = PaletteOf(*faces, light->light.has_value());
         arena.made.assign(faces->regions.size(), std::nullopt);
         arena.regions.clear();
         arena.regions.reserve(faces->regions.size());
@@ -931,16 +933,18 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
         all = all && arena.made[region].has_value();
     }
     if (!all) return hold();
+    R::Mesh3d look;
+    look.image = arena.palette;
+    look.filter = R::TextureFilter::Nearest;
+    const R::MeshMaterial3d material = MaterialOf(*light, look);  // one for every region
     // In region order, whatever order the jobs ended in (the same entities as made on one thread).
     for (std::optional<std::optional<data::RegionPicture>>& made : arena.made) {
         if (!*made) continue;
         data::RegionPicture& region = **made;
-        R::Mesh3d mesh;
+        R::Mesh3d mesh = look;
         // Handed to the render World: once its GPU mesh is made, the region's vertices are only on the GPU.
         mesh.model = std::make_shared<R::HandedModel>(std::move(region.model));
-        mesh.image = arena.palette;
-        mesh.filter = R::TextureFilter::Nearest;
-        auto id = spawn.New(T::Transform{}, std::move(mesh), R::Aabb{region.bounds});
+        auto id = spawn.New(T::Transform{}, std::move(mesh), material, R::Aabb{region.bounds});
         if (!id) return Base::Err(std::move(id).error());
     }
     arena.made.clear();
@@ -1102,10 +1106,10 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
 // once the body is loaded, and one per mesh of the weapon in its hand once that is loaded (each made once per player; a
 // weapon that fails: the body without it). Each corpse drawn this frame (PoseCharacters) gets a body as well.
 K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<DeparturePhase> departure, K::Res<ClientAssets> assets,
-                              K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests, K::Res<ClientCharacters> characters,
+                              K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests, K::Res<ClientCharacters> characters, K::Res<SceneLight> light,
                               K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts,
-                              K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, CharacterPart>> spawnBody,
-                              K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, CharacterPart>> spawnHeld) {
+                              K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, R::SkinPose, CharacterPart>> spawnBody,
+                              K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, CharacterPart>> spawnHeld) {
     const GYO::Engine::Model::ModelData* body = view->Get(assets->body);
     if (body == nullptr) return {};
     // The poses are the rig's (read from the same file): the drawn copy must have its nodes.
@@ -1117,8 +1121,8 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.of); });
     const auto giveBody = [&](const K::EntityId of) -> K::SystemResult {
         for (std::uint32_t m = 0; withBody.count(of) == 0 && m < body->meshes.size(); ++m) {
-            auto spawned = spawnBody.New(MeshOf(assets->body, *body, m, *requests), T::Transform{}, T::GlobalTransform{}, R::SkinPose{},
-                                         CharacterPart{of, m});
+            const R::Mesh3d mesh = MeshOf(assets->body, *body, m, *requests);
+            auto spawned = spawnBody.New(mesh, MaterialOf(*light, mesh, *body), T::Transform{}, T::GlobalTransform{}, R::SkinPose{}, CharacterPart{of, m});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
         return {};
@@ -1140,7 +1144,8 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         const A::Handle<GYO::Engine::Model::ModelData>& handle = assets->heldWeapons[holding->weapon];
         const GYO::Engine::Model::ModelData* held = handle.Id().Empty() ? nullptr : view->Get(handle);
         for (std::uint32_t m = 0; held != nullptr && withHeld.count(player) == 0 && m < held->meshes.size(); ++m) {
-            auto spawned = spawnHeld.New(MeshOf(handle, *held, m, *requests), T::Transform{}, T::GlobalTransform{},
+            const R::Mesh3d mesh = MeshOf(handle, *held, m, *requests);
+            auto spawned = spawnHeld.New(mesh, MaterialOf(*light, mesh, *held), T::Transform{}, T::GlobalTransform{},
                                          CharacterPart{player, kHeld, holding->weapon});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
@@ -1267,8 +1272,8 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
 
 // The first-person weapon's parts, once its models are loaded (a failed one is left out): one entity per mesh.
 K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
-                             K::Query<K::Read<ViewmodelPart>> parts, K::Res<ClientScreen> screen,
-                             K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, ViewmodelPart, R::RenderLayers,
+                             K::Query<K::Read<ViewmodelPart>> parts, K::Res<ClientScreen> screen, K::Res<SceneLight> light,
+                             K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, R::SkinPose, ViewmodelPart, R::RenderLayers,
                                                 K::ChildOf>> spawn) {
     if (parts.Count() != 0) return {};
     for (const auto& models : assets->viewmodels) {
@@ -1291,7 +1296,8 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
                 return Failed("the first-person model the store loaded does not have the definition's nodes: " + viewmodel.models[i].asset);
             }
             for (std::uint32_t m = 0; m < model->meshes.size(); ++m) {
-                auto spawned = spawn.New(MeshOf(assets->viewmodels[w][i], *model, m, *requests), placement,
+                const R::Mesh3d mesh = MeshOf(assets->viewmodels[w][i], *model, m, *requests);
+                auto spawned = spawn.New(mesh, MaterialOf(*light, mesh, *model), placement,
                                          T::GlobalTransform{T::ToMatrix(placement)}, R::SkinPose{}, ViewmodelPart{w, i}, R::RenderLayers{0U},
                                          K::ChildOf{kViewCamera});
                 if (!spawned) return Base::Err(std::move(spawned).error());
@@ -2002,7 +2008,7 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<ClientSky> sky,
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<ClientSky> sky, K::Res<SceneLight> light,
                                K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
@@ -2024,6 +2030,8 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         }
         add(a.font);
         add(sky->image);
+        add(light->diffuse);
+        add(light->specular);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
@@ -3036,6 +3044,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
     RegisterSkyTypes(setup);
+    RegisterSceneLightTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
@@ -3174,6 +3183,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildSkyView(setup);
+    BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
@@ -3293,6 +3303,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                                                                     .presentation = options.content->presentation},
                                                        .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
+        // The cameras that draw the arena's things (not the colour around the cutscene, nor the round's page's figure).
+        if (PrepareSceneLight(world, arena, options.content->presentation->skies, options.content->presentation->surfaces,
+                              sky ? sky->rotation : Math::Quaternion{})) {
+            for (const K::EntityId camera : {kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
+        }
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudWidth, kHudHeight};
@@ -3804,7 +3819,9 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
         load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
-        load("skies/skies.json", "the skies", present::ParseSkySettings, [](const auto&) { return std::vector<std::string>{}; }, content.skies);
+        const auto whole = [](const auto&) { return std::vector<std::string>{}; };
+        load("skies/skies.json", "the skies", present::ParseSkySettings, whole, content.skies);
+        load("surfaces/surfaces.json", "the models' metals", present::ParseSurfaceSettings, whole, content.surfaces);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";

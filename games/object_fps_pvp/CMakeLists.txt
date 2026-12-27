@@ -49,6 +49,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
     src/present/Skies.cpp
+    src/present/Surfaces.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
@@ -174,6 +175,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/RoundPage.cpp
     src/client/WaitingPage.cpp
     src/client/Save.cpp
+    src/client/SceneLight.cpp
     src/client/ScreenFigures.cpp
     src/client/Screens.cpp
     src/client/SettingsInForce.cpp
