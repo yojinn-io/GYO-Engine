@@ -3,6 +3,7 @@
 #include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
 #include "editor/level/gui/LevelWindow.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -60,7 +61,7 @@ public:
     [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
 
 private:
-    enum class Purpose : std::uint8_t { GameFolder };
+    enum class Purpose : std::uint8_t { GameFolder = 1, BuildFolder };
     struct Refused final {
         bool isNoGame = false;
         std::string detail;
@@ -69,6 +70,7 @@ private:
     struct Wanted final {
         std::string map;
         bool said = false;
+        bool byItself = false; // nobody asked for it
     };
     struct NotOpened final {
         std::string map;
@@ -93,7 +95,19 @@ private:
     void CloseMap();
     // Settings that were not read are put aside first: they may be a newer editor's.
     void KeepSettings();
-    void AskFolder(Frame& frame);
+    void AskFolder(Frame& frame, Purpose purpose);
+
+    // The game's files that others changed are read again.
+    void LookOutside(Watch::Clock::time_point now);
+    // By its folder, for this computer; none: the newest.
+    void ChooseBuild(const std::optional<std::string>& folder);
+    // Finds the one to ask by now; the game is asked again when it is another.
+    void LookAtBuild();
+    // Whether the build is of the description that is here. One at a time: a program that hangs is not begun again.
+    void CompareDescription();
+    void HearDescription(Background<std::string>::Clock::time_point now);
+    // What is wrong with the game's files and its build.
+    [[nodiscard]] Problems GameProblems() const;
 
     void DrawStart(const gui::Speech& speech, Frame& frame);
     void DrawBar(const gui::Speech& speech, Frame& frame);
@@ -103,6 +117,8 @@ private:
     void DrawProjectProblems(const gui::Speech& speech) const;
     void DrawGameMenu(const gui::Speech& speech, Frame& frame);
     void DrawLanguages();
+    void DrawBuild(const gui::Speech& speech, Frame& frame);
+    void DrawBuildGone(const gui::Speech& speech, Frame& frame);
     void DrawPlaces(const gui::Speech& speech, Frame& frame);
     // The buttons that put the sides away, at the foot of what is between them.
     void DrawSideButtons(const gui::Speech& speech);
@@ -119,6 +135,18 @@ private:
 
     std::shared_ptr<const Project> project_;
     std::optional<Workspace> workspace_;
+    std::optional<Watch> sources_;
+    bool rereads_ = false;            // they changed
+    std::optional<Problem> notReread_; // why they are not read again
+    std::optional<std::string> chosenBuild_;
+    std::optional<GameBuild> build_; // the one that is asked, as last looked at
+    std::string noBuild_;            // why there is none
+    std::vector<SeenFile> buildFiles_;
+    std::optional<Watch::Clock::time_point> buildLooked_;
+    std::optional<std::string> notABuild_; // the folder that was chosen last, and why it is none
+    std::optional<Background<std::string>> describes_;
+    bool describesAgain_ = false;
+    std::optional<Problem> notOfBuild_;
     std::optional<Refused> refused_;
     std::optional<Project> found_;
 
