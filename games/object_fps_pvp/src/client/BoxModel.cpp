@@ -13,7 +13,9 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
     const Math::Vec3 high = low + size;
     Model::Mesh mesh;
     mesh.name = "box";
-    // Each face: its outward normal and its four corners counter-clockwise seen from outside.
+    // Each face: its outward normal and its four corners, clockwise on the screen seen from outside (the space is
+    // left-handed). The triangles take them the other way round: render's front is counter-clockwise, and a lit box drawn
+    // on both faces would otherwise be lit from inside.
     struct Face {
         Math::Vec3 normal;
         std::array<Math::Vec3, 4> corners;
@@ -33,7 +35,7 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
             mesh.normals.push_back(face.normal);
             mesh.uvs.push_back(Math::Vec2{0.0F, 0.0F});
         }
-        for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) mesh.indices.push_back(first + corner);
+        for (const std::uint32_t corner : {0U, 2U, 1U, 0U, 3U, 2U}) mesh.indices.push_back(first + corner);
     }
     auto model = std::make_shared<Model::ModelData>();
     model->nodes.push_back(Model::Node{.name = "box"});

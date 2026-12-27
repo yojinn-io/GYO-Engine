@@ -21,17 +21,16 @@
 #include "engine/model/ModelData.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
-#include "engine/render/Lights.hpp"
 #include "engine/voxel_map/VoxelMap.hpp"
 
-#include <memory>
 #include <optional>
 
 namespace object_fps_pvp::client {
 
 // On a 3D camera of an arena with a light: it draws the arena's lit things, so it has the arena's light. A camera without
 // it sees them black or by render's own dim light. What such a camera draws is lit or the sky: its brightness is applied
-// in their shaders (FollowPicture), so an unlit thing of the world (a muzzle flash) would not follow the setting.
+// in their shaders (FollowPicture), so an unlit thing of the world (a muzzle flash) would not follow the setting, nor does
+// the clear colour where the sky did not load.
 struct LitCamera final {
     static constexpr bool kInSummary = false;
 };
@@ -46,14 +45,6 @@ struct SceneLight final {
     // The sky's: the light comes from where the sky shows it.
     GYO::Engine::Math::Quaternion rotation{};
     present::SurfaceSettings surfaces;
-    // The material of every thing that has only a colour.
-    std::shared_ptr<const GYO::Engine::Render::Material3d> plain;
-    // What a LitCamera carries, once it is known: the sky's light, or without it an even one.
-    struct OnCamera final {
-        std::optional<GYO::Engine::Render::EnvironmentMapLight> sky;
-        GYO::Engine::Render::AmbientLight even;
-    };
-    std::optional<OnCamera> cameras;
 };
 
 // The types (in every screen, with the other Frame types); and the game screen's System.
@@ -65,7 +56,7 @@ void BuildSceneLight(GYO::Engine::Orchestration::WorldSetup& setup);
                                      const present::SurfaceSettings& surfaces, const GYO::Engine::Math::Quaternion& rotation);
 
 // The material a thing of the arena is drawn with, its picture and colour the Mesh3d's own (empty where the arena is not
-// lit: the Mesh3d's own unlit one). Of a model's mesh: the surface surfaces.json gives its material; else what is not
+// lit: the Mesh3d's own unlit one), its blend, depth, cull and filter too. Of a model's mesh: the surface surfaces.json gives its material; else what is not
 // listed there.
 [[nodiscard]] GYO::Engine::Render::MeshMaterial3d MaterialOf(const SceneLight& light, const GYO::Engine::Render::Mesh3d& mesh);
 [[nodiscard]] GYO::Engine::Render::MeshMaterial3d MaterialOf(const SceneLight& light, const GYO::Engine::Render::Mesh3d& mesh,

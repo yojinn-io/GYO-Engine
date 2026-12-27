@@ -39,7 +39,7 @@ K::SystemResult FollowMasterVolume(K::Res<ClientSettings> settings, K::Res<Maste
 // that at a gain of 1 the picture would be the plain camera's. Not so on a lit camera: its light goes past 1, which no
 // curve would leave white, and what it draws (LitCamera) applies the grading in its own shaders, before the curve.
 K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<C::Camera3d>> cameras, K::Query<K::Read<R::Msaa>> samples,
-                              K::Query<K::Read<R::ColorGrading>> graded, K::Query<K::Read<R::Hdr>> linear, K::Query<K::Read<LitCamera>> lit,
+                              K::Query<K::Read<R::ColorGrading>> graded, K::Query<K::Read<R::Hdr>> hdr, K::Query<K::Read<LitCamera>> lit,
                               K::CommandsFor<K::Inserts<R::Msaa, R::Hdr, R::Tonemapping, R::ColorGrading>,
                                              K::Removes<R::Msaa, R::Hdr, R::Tonemapping, R::ColorGrading>>
                                   commands) {
@@ -55,18 +55,19 @@ K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<
         const R::ColorGrading* grading = graded.Get<R::ColorGrading>(camera);
         if (exposure == 0.0F) {
             if (grading != nullptr) commands.Remove<R::ColorGrading>(camera);
-            if (linear.Contains(camera)) {
-                commands.Remove<R::Hdr>(camera);
-                commands.Remove<R::Tonemapping>(camera);
-            }
         } else if (grading == nullptr || grading->global.exposure != exposure) {
             R::ColorGrading bright;
             bright.global.exposure = exposure;
-            if (!lit.Contains(camera)) {
-                commands.Insert(camera, R::Hdr{});
-                commands.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});
-            }
             commands.Insert(camera, bright);
+        }
+        // Looked at by itself: a camera may be lit only after the brightness reached it.
+        const bool linear = exposure != 0.0F && !lit.Contains(camera);
+        if (linear && !hdr.Contains(camera)) {
+            commands.Insert(camera, R::Hdr{});
+            commands.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});
+        } else if (!linear && hdr.Contains(camera)) {
+            commands.Remove<R::Hdr>(camera);
+            commands.Remove<R::Tonemapping>(camera);
         }
     });
     return {};

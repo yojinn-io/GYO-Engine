@@ -24130,8 +24130,8 @@
     "pvp-map-sky-declaration 6.2 L4"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "    if (!light.light) return {};\n    if (std::holds",
-   "replace": "    if (std::holds",
+   "find": "    if (!light.light) return {};\n    R::StandardMaterial material;\n",
+   "replace": "    R::StandardMaterial material;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: under a sky without*",
    "expect": "pvp\\-light\\-none"
@@ -24299,8 +24299,8 @@
     "pvp-map-sky-declaration 6.2 L6"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "        light->cameras = std::move(known);\n    }\n    const SceneLight::OnCamera& given = *light.Read().cameras;\n",
-   "replace": "        if (known->sky) light->cameras = std::move(known);\n        else {\n            cameras.ForEach([&](const K::EntityId camera, const LitCamera&) { commands.Insert(camera, known->even); });\n            return {};\n        }\n    }\n    const SceneLight::OnCamera& given = *light.Read().cameras;\n",
+   "find": "    if (!known->light) known->light = LightOf(*light, *view);\n",
+   "replace": "    if (!known->light || !known->light->sky) known->light = LightOf(*light, *view);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: a light picture that does not load*",
    "expect": "pvp\\-light\\-told"
@@ -24312,8 +24312,8 @@
     "pvp-map-sky-declaration 6.2 L10"
    ],
    "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
-   "find": "if (!lit.Contains(camera)) {",
-   "replace": "if (!lit.Contains(camera) || lit.Contains(camera)) {",
+   "find": "exposure != 0.0F && !lit.Contains(camera);",
+   "replace": "exposure != 0.0F && (lit.Contains(camera) || !lit.Contains(camera));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: the brightness on a lit camera*",
    "expect": "pvp\\-light\\-brightness"
@@ -24326,7 +24326,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
    "find": "            if (grading != nullptr) commands.Remove<R::ColorGrading>(camera);\n",
-   "replace": "            if (grading != nullptr && linear.Contains(camera)) commands.Remove<R::ColorGrading>(camera);\n",
+   "replace": "            if (grading != nullptr && hdr.Contains(camera)) commands.Remove<R::ColorGrading>(camera);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: the brightness on a lit camera*",
    "expect": "pvp\\-light\\-brightness\\-plain"
@@ -24356,6 +24356,58 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP surfaces: a model's listed material*",
    "expect": "pvp\\-surface\\-other"
+  },
+  {
+   "id": "pvp-light-box-inside-out",
+   "what": "the boxes are lit from inside",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
+   "find": "{0U, 2U, 1U, 0U, 3U, 2U}",
+   "replace": "{0U, 1U, 2U, 0U, 2U, 3U}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-winding"
+  },
+  {
+   "id": "pvp-light-first-material",
+   "what": "every mesh of a model has the first material's surface",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "model.materials[material].name",
+   "replace": "model.materials.front().name",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: each mesh of a model*",
+   "expect": "pvp\\-light\\-mesh\\-surface"
+  },
+  {
+   "id": "pvp-light-drawing-lost",
+   "what": "a lit thing is drawn on both faces whatever its Mesh3d says",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "    material.cull = mesh.cull;\n",
+   "replace": "    material.cull = R::CullMode::None;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: each mesh of a model*",
+   "expect": "pvp\\-light\\-drawing"
+  },
+  {
+   "id": "pvp-light-late-camera-linear",
+   "what": "a camera lit after the brightness reached it keeps the linear way",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L10"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "} else if (!linear && hdr.Contains(camera)) {",
+   "replace": "} else if (exposure == 0.0F && hdr.Contains(camera)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the brightness on a lit camera*",
+   "expect": "pvp\\-light\\-brightness\\-late"
   }
  ]
 }

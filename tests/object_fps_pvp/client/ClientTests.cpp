@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "../world/ChestTestSupport.hpp"
+#include "client/SceneLight.hpp"
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -15893,13 +15894,14 @@ std::map<std::string, std::vector<K::EntityId>> DrawnOf(K::World& world, K::Worl
         const auto* layers = world.Get<R::RenderLayers>(id);
         if (mesh == nullptr || (layers != nullptr && layers->mask == 1U << 4U)) continue;  // the round's page's figure
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
-        const char* kind = "door";
+        const char* kind = "unknown";
         if (std::holds_alternative<std::shared_ptr<R::HandedModel>>(mesh->model)) kind = "map";
         else if (world.Get<K::ChildOf>(id) != nullptr) kind = "first person";
         else if (model != nullptr) kind = model->Id().Text() == ShippedContent()->characters.Player().rig->bodyAssetId ? "body" : "held";
         else if (world.Get<PW::TargetShape>(id) != nullptr) kind = "target";
         else if (id == kChest) kind = "chest";
         else if (sim.Get<PW::OnGround>(id) != nullptr) kind = "ground";
+        else if (std::ranges::any_of(world.Resource<PC::ClientDoors>()->doors, [&](const auto& door) { return door.second.picture == id; })) kind = "door";
         drawn[kind].push_back(id);
     }
     return drawn;
@@ -15916,7 +15918,11 @@ bool MapIsLit(K::World& world) {
 
 // The training arena with a chest under a sky, the other player before the own one: every kind of thing DrawnOf names.
 std::unique_ptr<Setup> LitGame(const std::string& sky) {
-    auto content = std::make_shared<PW::GameContent>(*KnownChest({7.0F, 0.0F, 5.0F}));
+    auto content = std::make_shared<PW::GameContent>(*ChestContent(
+        ChestObject(501, {7.0F, 0.0F, 5.0F}, "known_crate", 12) +
+        R"(, {"id": 1, "set": "doors", "data": {"hinge": [14.0, 0.0, 4.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.57, "open": false, "color": [0.5, 0.3, 0.2]}},)"
+        R"({"id": 101, "set": "targets", "data": {"at": [2.5, 0.0, 16.0], "yaw": 0.0, "size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2]}},)"
+        R"({"id": 201, "set": "pickups", "data": {"at": [6.5, 0.0, 5.5], "yaw": 0.0, "content": {"item": "nail_ammo", "count": 60}, "respawn": {"seconds": 30.0}}})"));
     const auto index = content->FindArena("pvp_training_v1");
     REQUIRE(index.has_value());
     content->arenas[*index].sky = sky;
@@ -15926,7 +15932,7 @@ std::unique_ptr<Setup> LitGame(const std::string& sky) {
     return setup;
 }
 
-constexpr std::array<const char*, 8> kDrawnKinds{"map", "body", "held", "first person", "door", "target", "ground", "chest"};
+const std::array<std::string, 8> kDrawnKinds{"map", "body", "held", "first person", "door", "target", "ground", "chest"};
 
 // The world's clear colour before the loading screen covers it, and after.
 constexpr R::Color8 kCoveredBlack{0, 0, 0, 255};
@@ -16114,8 +16120,9 @@ TEST_CASE("client: light: under a sky with a light everything of the arena is dr
     const auto setup = LitGame("lit");
     K::World& world = setup->Client();
     const auto drawn = DrawnOf(world, setup->Sim());
+    CHECK_MESSAGE(!drawn.contains("unknown"), "[pvp-light-material] a thing this case does not know");
     const R::Material3d standard = R::StandardMaterialOf({});
-    for (const char* kind : kDrawnKinds) {
+    for (const std::string& kind : kDrawnKinds) {
         CAPTURE(kind);
         REQUIRE_MESSAGE(drawn.contains(kind), "[pvp-light-material] it is drawn");
         for (const K::EntityId id : drawn.at(kind)) {
@@ -16143,6 +16150,20 @@ TEST_CASE("client: light: under a sky with a light everything of the arena is dr
                           "[pvp-light-surface] " << of << ": " << parameters.surface[0] << ", " << parameters.surface[1]);
         }
     }
+    // The boxes: each face lit from the side it looks to. Drawn on both faces, a triangle's front is the one whose corners
+    // go counter-clockwise on the screen: in a left-handed space its cross product points against its normal.
+    for (const std::string kind : {"door", "target", "ground", "chest"}) {
+        CAPTURE(kind);
+        const auto* box = std::get_if<std::shared_ptr<const GYO::Engine::Model::ModelData>>(&world.Get<R::Mesh3d>(drawn.at(kind).front())->model);
+        REQUIRE((box != nullptr && *box != nullptr));
+        const GYO::Engine::Model::Mesh& mesh = (*box)->meshes.at(0);
+        REQUIRE(mesh.indices.size() == 36);
+        for (std::size_t at = 0; at < mesh.indices.size(); at += 3) {
+            const auto corner = [&](const std::size_t i) { return mesh.positions.at(mesh.indices[at + i]); };
+            const GYO::Engine::Math::Vec3 cross = GYO::Engine::Math::Cross(corner(1) - corner(0), corner(2) - corner(0));
+            CHECK_MESSAGE(GYO::Engine::Math::Dot(cross, mesh.normals.at(mesh.indices[at])) < 0.0F, "[pvp-light-winding] triangle " << at / 3);
+        }
+    }
     // The map's palette: every face of a colour its top's (the shade painted in is not the light's).
     const auto painted = GYO::Engine::VoxelMap::ExpandVoxelPalette(ShippedMapOf(ShippedContent()->arenas[0]).index);
     const auto* palette = std::get_if<std::shared_ptr<const IM::ImageData>>(&world.Get<R::Mesh3d>(drawn.at("map").front())->image);
@@ -16161,7 +16182,7 @@ TEST_CASE("client: light: under a sky without a light everything is drawn as bef
     const auto setup = LitGame("first");
     K::World& world = setup->Client();
     const auto drawn = DrawnOf(world, setup->Sim());
-    for (const char* kind : kDrawnKinds) {
+    for (const std::string& kind : kDrawnKinds) {
         CAPTURE(kind);
         REQUIRE(drawn.contains(kind));
         for (const K::EntityId id : drawn.at(kind)) {
@@ -16275,6 +16296,15 @@ TEST_CASE("client: light: the brightness on a lit camera is its exposure alone, 
             CHECK_MESSAGE((world.Get<R::Tonemapping>(id) != nullptr) == linear, "[pvp-light-brightness]");
         }
     }
+    // A camera that is lit only after the brightness reached it (one made by an Engine module): lit as the others.
+    const K::EntityId late = *std::ranges::find_if(cameras, [&](const K::EntityId id) { return std::ranges::find(lit, id) == lit.end(); });
+    REQUIRE(world.Get<R::EnvironmentMapLight>(late) == nullptr);
+    world.Insert(late, PC::LitCamera{});
+    setup.Frames(3);
+    const auto* ambient = world.Get<R::AmbientLight>(late);
+    CHECK_MESSAGE((world.Get<R::EnvironmentMapLight>(late) != nullptr && ambient != nullptr && ambient->brightness == 0.0F), "[pvp-light-late]");
+    CHECK_MESSAGE(world.Get<R::ColorGrading>(late) != nullptr, "[pvp-light-brightness-late]");
+    CHECK_MESSAGE((world.Get<R::Hdr>(late) == nullptr && world.Get<R::Tonemapping>(late) == nullptr), "[pvp-light-brightness-late] the brightness once");
     world.ResourceMut<PC::ClientSettings>()->brightness = 1.0;
     setup.Frames(3);
     for (const K::EntityId id : cameras) {
@@ -16342,4 +16372,50 @@ TEST_CASE("client: light: the shipped lit arenas' colours are one colour each, s
         }
     }
     CHECK_MESSAGE(lit == 3, "[pvp-light-shipped] the kiriyu arenas: " << lit);
+}
+
+// The shipped AK is one model of fifteen materials, six of them metal: each mesh's own.
+TEST_CASE("client: light: each mesh of a model has its own material's surface, and what the Mesh3d says of its drawing") {
+    namespace MD = GYO::Engine::Model;
+    Setup setup;
+    const auto gun = setup.Client().Resource<WA::AssetRequests>()->Load<MD::ModelData>(GYO::Engine::Asset::AssetId("gun"));  // no such asset: its id alone
+    PC::SceneLight light;
+    light.light.emplace();
+    light.surfaces.other = {0.8F, 0.0F};
+    light.surfaces.models = {{"gun", {{"steel", {0.3F, 1.0F}}}}};
+    MD::ModelData model;
+    model.materials.resize(2);
+    model.materials[0].name = "wood";
+    model.materials[1].name = "steel";
+    model.meshes.resize(3);
+    model.meshes[0].material = 0;
+    model.meshes[1].material = 1;
+    model.meshes[2].material = MD::kNoMaterial;
+    const auto surfaceOf = [](const R::MeshMaterial3d& on) {
+        REQUIRE(on.material != nullptr);
+        const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&on.material->parameters);
+        REQUIRE((bytes != nullptr && bytes->size() == sizeof(R::ShaderAbi::StandardMaterialParameters)));
+        R::ShaderAbi::StandardMaterialParameters parameters;
+        std::memcpy(&parameters, bytes->data(), sizeof(parameters));
+        return std::pair{parameters.surface[0], parameters.surface[1]};
+    };
+    for (const auto& [index, wanted] : std::vector<std::pair<std::uint32_t, std::pair<float, float>>>{{0, {0.8F, 0.0F}}, {1, {0.3F, 1.0F}}, {2, {0.8F, 0.0F}}}) {
+        CAPTURE(index);
+        R::Mesh3d mesh;
+        mesh.model = gun;
+        mesh.mesh = index;
+        CHECK_MESSAGE(surfaceOf(PC::MaterialOf(light, mesh, model)) == wanted, "[pvp-light-mesh-surface]");
+        CHECK_MESSAGE((surfaceOf(PC::MaterialOf(light, mesh)) == std::pair{0.8F, 0.0F}), "[pvp-light-mesh-surface] not of a model");
+    }
+    R::Mesh3d drawn;
+    drawn.blend = R::BlendMode::Alpha;
+    drawn.depthTest = false;
+    drawn.depthWrite = false;
+    drawn.cull = R::CullMode::Back;
+    drawn.filter = R::TextureFilter::Nearest;
+    const R::MeshMaterial3d on = PC::MaterialOf(light, drawn);
+    REQUIRE(on.material != nullptr);
+    CHECK_MESSAGE((on.material->blend == drawn.blend && on.material->depthTest == drawn.depthTest && on.material->depthWrite == drawn.depthWrite &&
+                   on.material->cull == drawn.cull),
+                  "[pvp-light-drawing]");
 }

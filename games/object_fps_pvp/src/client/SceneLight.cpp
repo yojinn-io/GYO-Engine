@@ -5,6 +5,7 @@
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/StandardMaterial.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
@@ -14,6 +15,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -60,15 +63,25 @@ std::string Unusable(const WA::AssetView& view, const A::Handle<IM::ImageData>& 
     return "is not a cube of light";
 }
 
-// What the cameras carry (none: a picture is still loading).
-std::optional<SceneLight::OnCamera> CameraLight(const SceneLight& light, const WA::AssetView& view) {
+// What a LitCamera carries: the sky's light, with no ambient light over it; or without it the ambient light alone.
+struct CameraLight final {
+    std::optional<R::EnvironmentMapLight> sky;
+    R::AmbientLight ambient;
+};
+
+// The arena's, once both pictures are there or one did not load (told then).
+struct KnownLight final {
+    std::optional<CameraLight> light;
+};
+
+std::optional<CameraLight> LightOf(const SceneLight& light, const WA::AssetView& view) {
     const float intensity = light.light->intensity.value_or(R::kDefaultEnvironmentLuminance);
     for (const A::Handle<IM::ImageData>& handle : {light.diffuse, light.specular}) {
         const std::string why = Unusable(view, handle);
         if (why.empty()) continue;
         // Without a light the arena would be black.
         Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the light picture " + std::string(handle.Id().Text()) + " " + why + ": the light is even");
-        return SceneLight::OnCamera{std::nullopt, R::AmbientLight{.brightness = intensity * kEvenLight}};
+        return CameraLight{std::nullopt, R::AmbientLight{.brightness = intensity * kEvenLight}};
     }
     const IM::ImageData* diffuse = view.Get(light.diffuse);
     if (diffuse == nullptr || view.Get(light.specular) == nullptr) return std::nullopt;
@@ -78,36 +91,33 @@ std::optional<SceneLight::OnCamera> CameraLight(const SceneLight& light, const W
     sky.intensity = intensity;
     sky.rotation = light.rotation;
     // The sky's light comes from every side already: no ambient light over it.
-    return SceneLight::OnCamera{std::move(sky), R::AmbientLight{.brightness = 0.0F}};
+    return CameraLight{std::move(sky), R::AmbientLight{.brightness = 0.0F}};
 }
 
-K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::ResMut<SceneLight> light,
+K::SystemResult LightCameras(K::Res<WA::AssetView> view, K::Res<SceneLight> light, K::Local<KnownLight> known,
                              K::Query<K::Read<LitCamera>, K::Without<R::AmbientLight>> cameras,
                              K::CommandsFor<K::Inserts<R::EnvironmentMapLight, R::AmbientLight>, K::Removes<>> commands) {
-    if (!light.Read().light) return {};
-    if (!light.Read().cameras) {
-        std::optional<SceneLight::OnCamera> known = CameraLight(light.Read(), *view);
-        if (!known) return {};
-        light->cameras = std::move(known);
-    }
-    const SceneLight::OnCamera& given = *light.Read().cameras;
+    if (!light->light) return {};
+    if (!known->light) known->light = LightOf(*light, *view);
+    if (!known->light) return {};
     cameras.ForEach([&](const K::EntityId camera, const LitCamera&) {
-        if (given.sky) commands.Insert(camera, *given.sky);
-        commands.Insert(camera, given.even);
+        if (known->light->sky) commands.Insert(camera, *known->light->sky);
+        commands.Insert(camera, known->light->ambient);
     });
     return {};
 }
 
 R::MeshMaterial3d LitMaterial(const SceneLight& light, const R::Mesh3d& mesh, const present::Surface& surface) {
     if (!light.light) return {};
-    if (std::holds_alternative<std::monostate>(mesh.image) && surface == light.surfaces.other) return R::MeshMaterial3d{.material = light.plain};
     R::StandardMaterial material;
     material.baseColorTexture = mesh.image;
+    material.blend = mesh.blend;
+    material.depthTest = mesh.depthTest;
+    material.depthWrite = mesh.depthWrite;
+    material.cull = mesh.cull;
     material.filter = mesh.filter;
     material.perceptualRoughness = surface.roughness;
     material.metallic = surface.metallic;
-    // Both faces, as the unlit things are drawn.
-    material.cull = R::CullMode::None;
     return R::MeshMaterial3d{.material = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material))};
 }
 
@@ -133,11 +143,6 @@ bool PrepareSceneLight(K::World& world, const sim::ArenaContent& arena, const pr
         light.specular = requests.Load<IM::ImageData>(A::AssetId(sky->light->specular));
         light.rotation = rotation;
         light.surfaces = surfaces;
-        R::StandardMaterial plain;
-        plain.perceptualRoughness = surfaces.other.roughness;
-        plain.metallic = surfaces.other.metallic;
-        plain.cull = R::CullMode::None;
-        light.plain = std::make_shared<const R::Material3d>(R::StandardMaterialOf(plain));
     }
     const bool lit = light.light.has_value();
     world.SetResource(std::move(light));
