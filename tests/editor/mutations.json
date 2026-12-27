@@ -1878,8 +1878,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    found_.reset();\n    refused_.reset();\n    auto project",
-   "replace": "    refused_.reset();\n    auto project",
+   "find": "    found_.reset();\n    refused_.reset();\n    std::vector",
+   "replace": "    refused_.reset();\n    std::vector",
    "target": "gyo_editor_window_tests",
    "cases": "a folder that is no game*",
    "expect": "CHECK_FALSE\\( user\\.Window\\(\\)\\.Found\\(\\)"
@@ -2112,8 +2112,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "    Remember();\n    Closed();\n",
-   "replace": "    Closed();\n",
+   "find": "    if (byItself && !(map_ && map_->IsToReopen())) return; // changed since\n    Remember();\n",
+   "replace": "    if (byItself && !(map_ && map_->IsToReopen())) return; // changed since\n",
    "target": "gyo_editor_window_tests",
    "cases": "the next time*",
    "expect": "user\\.Map\\(\\)\\.View\\(\\)\\.yaw"
@@ -3229,9 +3229,9 @@
    "guards": [
     "tools-level-objects-declaration 第 8.4 節"
    ],
-   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "if (Document().ChangedOutside()) AskWhich(",
-   "replace": "if (false) AskWhich(",
+   "file": "tools/editor/level/gui/include/editor/level/gui/LevelWindow.hpp",
+   "find": "bool lookOutside_ = true; ",
+   "replace": "bool lookOutside_ = false; ",
    "target": "gyo_editor_window_tests",
    "cases": "without a build*",
    "expect": "外で変わって"
@@ -4387,8 +4387,8 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/foundation/src/Watch.cpp",
-   "find": "std::pair(status->sizeBytes, status->modifiedSinceUnixEpoch)",
-   "replace": "std::pair(status->sizeBytes, std::chrono::nanoseconds{})",
+   "find": "seen.as.emplace(status->sizeBytes, status->modifiedSinceUnixEpoch)",
+   "replace": "seen.as.emplace(status->sizeBytes, std::chrono::nanoseconds{})",
    "target": "gyo_editor_tests",
    "cases": "a watch tells once*",
    "expect": "looks\\(\\)"
@@ -4421,13 +4421,13 @@
   },
   {
    "id": "editor-sources-lists",
-   "what": "the lists are not among what is watched",
+   "what": "what is read under the content root is not watched",
    "guards": [
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/foundation/src/Project.cpp",
-   "find": "if (list.catalogType.empty()) files.push_back",
-   "replace": "if (false) files.push_back",
+   "find": "        sources.push_back(See(file));\n",
+   "replace": "",
    "target": "gyo_editor_tests",
    "cases": "what a project is read from*",
    "expect": "files == wanted"
@@ -4478,8 +4478,8 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "if (!lookOutside_ || IsBusy()) return;",
-   "replace": "if (!lookOutside_) return;",
+   "find": "if (lookOutside_ && !IsBusy()) LookOutside();",
+   "replace": "if (lookOutside_) LookOutside();",
    "target": "gyo_editor_window_tests",
    "cases": "when both changed*",
    "expect": "このファイルは外で変わっています"
@@ -4491,8 +4491,8 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
-   "find": "    lookOutside_ |= watch_.Look(now);\n    if (!lookOutside_ || IsBusy()) return;\n    lookOutside_ = false;",
-   "replace": "    lookOutside_ = watch_.Look(now);\n    if (!lookOutside_ || IsBusy()) return;\n    lookOutside_ = false;",
+   "find": "    if (lookOutside_ && !IsBusy()) LookOutside();\n",
+   "replace": "    if (std::exchange(lookOutside_, false) && !IsBusy()) LookOutside();\n",
    "target": "gyo_editor_window_tests",
    "cases": "when both changed*",
    "expect": "end"
@@ -4582,11 +4582,11 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/level/gui/include/editor/level/gui/LevelWindow.hpp",
-   "find": "mapChanged_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere",
-   "replace": "mapChanged_ && !IsBusy()",
+   "find": "mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere",
+   "replace": "mapChanged_ && !notReopened_ && !IsBusy()",
    "target": "gyo_editor_window_tests",
    "cases": "the game's lists and maps*",
-   "expect": "end|width"
+   "expect": "Find\\(803\\)"
   },
   {
    "id": "editor-map-changed-stays",
@@ -4595,7 +4595,7 @@
     "tools-level-objects-declaration 第 8.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "if (map_ && !wanted_ && map_->IsToReopen()) OpenMap(map_->Document().Map().id);\n",
+   "find": "    if (map_ && !wanted_ && map_->IsToReopen()) wanted_ = Wanted{.map = map_->Document().Map().id, .byItself = true};\n",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "the game's lists and maps*",
@@ -4647,8 +4647,8 @@
     "tools-level-objects-declaration 第 3.4 節"
    ],
    "file": "tools/editor/app/gui/EditorWindow.cpp",
-   "find": "        LookAtBuild();\n        CompareDescription();\n        if (map_) map_->AskAgain();\n    }\n    rereads_",
-   "replace": "        LookAtBuild();\n        if (map_) map_->AskAgain();\n    }\n    rereads_",
+   "find": "    CompareDescription();\n    if (map_) map_->AskAgain();\n",
+   "replace": "    if (map_) map_->AskAgain();\n",
    "target": "gyo_editor_window_tests",
    "cases": "a build of another*",
    "expect": "end"

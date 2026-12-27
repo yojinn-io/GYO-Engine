@@ -70,6 +70,7 @@ private:
     struct Wanted final {
         std::string map;
         bool said = false;
+        bool byItself = false; // nobody asked for it
     };
     struct NotOpened final {
         std::string map;
@@ -100,8 +101,9 @@ private:
     void LookOutside(Watch::Clock::time_point now);
     // By its folder, for this computer; none: the newest.
     void ChooseBuild(const std::optional<std::string>& folder);
+    // Finds the one to ask by now; the game is asked again when it is another.
     void LookAtBuild();
-    // Whether the build is of the description that is here.
+    // Whether the build is of the description that is here. One at a time: a program that hangs is not begun again.
     void CompareDescription();
     void HearDescription(Background<std::string>::Clock::time_point now);
     // What is wrong with the game's files and its build.
@@ -139,9 +141,11 @@ private:
     std::optional<std::string> chosenBuild_;
     std::optional<GameBuild> build_; // the one that is asked, as last looked at
     std::string noBuild_;            // why there is none
-    std::optional<Watch> buildFiles_;
+    std::vector<SeenFile> buildFiles_;
+    std::optional<Watch::Clock::time_point> buildLooked_;
     std::optional<std::string> notABuild_; // the folder that was chosen last, and why it is none
     std::optional<Background<std::string>> describes_;
+    bool describesAgain_ = false;
     std::optional<Problem> notOfBuild_;
     std::optional<Refused> refused_;
     std::optional<Project> found_;

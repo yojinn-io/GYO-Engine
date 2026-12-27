@@ -353,13 +353,17 @@ std::optional<Result<SaveOutcome>> Level::PollSave(const PendingSave::Clock::tim
     if (saving_->save) outcome = saving_->save->Poll(now);
     if (!outcome) return std::nullopt;
     if (*outcome && (*outcome)->state == SaveState::Saved) {
-        file_.Saved(saving_->step.state, std::move(saving_->text));
-        history_.MarkSaved(saving_->step.number);
-        base_ = (*outcome)->base;
-        draft_.reset();
+        SavedAs(saving_->step, std::move(saving_->text), (*outcome)->base);
     }
     saving_.reset();
     return outcome;
+}
+
+void Level::SavedAs(const History<Scene>::Step& step, std::string text, const FileVersion base) {
+    file_.Saved(step.state, std::move(text));
+    history_.MarkSaved(step.number);
+    base_ = base;
+    draft_.reset();
 }
 
 std::optional<Kept> Level::TheirDraft() const {
@@ -377,11 +381,18 @@ bool Level::ChangedOutside() const {
     return there && *there != base_;
 }
 
-Result<std::optional<Level::Theirs>> Level::LookOutside() const {
+Result<std::optional<Level::Theirs>> Level::LookOutside() {
+    const auto kept = workspace_.Read(KeptKind::Draft, *map_.scene);
+    if (draft_ && kept && (!*kept || VersionOf((*kept)->text) != draft_->version)) draft_->step = 0; // of no step here
     auto draft = TheirDraft();
     auto text = draft ? Result<std::string>(std::move(draft->text)) : ReadText(project_->PathOf(*map_.scene));
     if (!text) return Base::Err(std::move(text).error());
-    if (!draft && VersionOf(*text) == base_) return std::nullopt;
+    const FileVersion version = VersionOf(*text);
+    if (!draft && version == base_) return std::nullopt;
+    if (const auto mine = Written(); !draft && mine && mine->text == *text) {
+        SavedAs(history_.Last(), std::move(*text), version);
+        return std::nullopt;
+    }
     const auto file = SceneFile::Read(*text);
     if (!file) return Base::Err(file.error());
     return Theirs{draft.has_value(), file->Objects()};

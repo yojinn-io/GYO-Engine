@@ -194,7 +194,7 @@ TEST_CASE("a watch tells once of a file that changed, came or went, and looks on
     const auto folder = WorkFolder("watch");
     WriteFile(folder / "a", "1");
     WriteFile(folder / "gone", "1");
-    Watch watch({Utf8(folder / "a"), Utf8(folder / "gone"), Utf8(folder / "new")});
+    Watch watch({See(Utf8(folder / "a")), See(Utf8(folder / "gone")), See(Utf8(folder / "new"))});
     Watch::Clock::time_point now{};
     const auto looks = [&](const milliseconds later = Watch::kEvery) { return watch.Look(now += later); };
     CHECK_FALSE(looks());
@@ -213,10 +213,14 @@ TEST_CASE("a watch tells once of a file that changed, came or went, and looks on
 
 TEST_CASE("what a project is read from: its description, the maps, the lists and the catalogs") {
     const auto root = MakeProject("project-sources");
-    std::vector<std::string> files = SourcesOf(Need(OpenProject(ProjectFolder(root))));
+    std::vector<SeenFile> sources;
+    REQUIRE(OpenProject(ProjectFolder(root), &sources).has_value());
+    std::vector<std::string> files;
+    for (const SeenFile& source : sources) files.push_back(source.path);
     std::ranges::sort(files);
     std::vector<std::string> wanted{DescriptionPath(ProjectFolder(root))};
-    for (const char* const file : {"maps/arenas.json", "maps/town.json", "maps/bare.json", "loot/loot.json", "merchants/merchants.json", "content.json", "asset_catalog.json"}) {
+    for (const char* const file : {"maps/arenas.json", "maps/town.json", "maps/bare.json", "loot/loot.json", "loot/crate.json", "loot/sub/rare.json",
+                                   "merchants/merchants.json", "merchants/a.json", "content.json", "asset_catalog.json", "characters/player/character.json"}) {
         wanted.push_back(Utf8(ContentFolder(root) / file));
     }
     std::ranges::sort(wanted);

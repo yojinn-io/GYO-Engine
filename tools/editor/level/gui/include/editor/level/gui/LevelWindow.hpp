@@ -39,11 +39,13 @@ public:
     // The same game read again.
     void Follow(std::shared_ptr<const Project> project);
     // What the map is by itself has changed since it was opened, and nothing here would be lost by opening it again.
-    [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
+    [[nodiscard]] bool IsToReopen() const { return mapChanged_ && !notReopened_ && !IsBusy() && Document().WhereKept() != KeptIn::Nowhere; }
     // Something is held, typed or saved: not to be changed under the hand.
     [[nodiscard]] bool IsBusy() const { return hand_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
-    void AskAgain() { session_.checked = 0; }
+    void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
+    // It could not be: what is here stays, until something changes again.
+    void NotReopened(std::string why) { notReopened_ = std::move(why); }
     // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
@@ -104,9 +106,10 @@ private:
     void Opened();
     // What others made of the map's file and its draft.
     void LookOutside(Session::Clock::time_point now);
+    void LookOutside();
     void TakeOutside();
     // Asks for one of the two versions.
-    void AskWhich(Phrase why);
+    void AskWhich(Level::Theirs theirs);
     // Follows the document, the cut and the hand.
     void Refresh();
     void AskGame();
@@ -195,10 +198,11 @@ private:
     std::string unread_;          // backups that cannot be read, as long
     std::optional<std::string> noBackup_; // why
     std::optional<Phrase> twoVersions_; // another's was found: said until one is chosen
-    std::optional<Scene> theirs_;       // the other of the two, when it can be read
+    std::optional<Scene> theirs_;       // the other of the two, as long as it can be read
     std::optional<Notice> outside_;     // why what is outside is not here, as long as it is so
-    bool lookOutside_ = false;          // it changed while the hand was busy
+    bool lookOutside_ = true;           // at first too: it may have changed since it was read
     bool mapChanged_ = false;
+    std::optional<std::string> notReopened_; // why
     bool saveAgain_ = false; // when the one that goes on has ended
 };
 

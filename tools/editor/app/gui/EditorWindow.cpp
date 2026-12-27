@@ -43,7 +43,8 @@ EditorWindow::EditorWindow(EditorPaths paths) : paths_(std::move(paths)) {
 void EditorWindow::OpenGame(const std::string& folder) {
     found_.reset();
     refused_.reset();
-    auto project = OpenProject(folder);
+    std::vector<SeenFile> sources;
+    auto project = OpenProject(folder, &sources);
     if (!project) {
         const bool isNoGame = project.error().code == ErrorCode::NotAProject;
         refused_ = Refused{isNoGame, isNoGame ? DescriptionPath(folder) : Base::Describe(project.error())};
@@ -57,16 +58,18 @@ void EditorWindow::OpenGame(const std::string& folder) {
     workspace_.emplace(paths_.userFolder, project_->description.product, project_->folder);
     CleanWork(workspace_->WorkFolder(), std::chrono::system_clock::now());
     dialogError_.reset();
-    sources_.emplace(SourcesOf(*project_));
+    sources_.emplace(std::move(sources));
     rereads_ = false;
     notReread_.reset();
     notABuild_.reset();
+    notOfBuild_.reset();
+    describes_.reset(); // the other game's
+    buildFiles_.clear();
     settings_.Opened(project_->folder);
     KeepSettings();
     const auto last = ReadLastView(*workspace_);
     chosenBuild_ = last ? last->build : std::nullopt;
     LookAtBuild();
-    CompareDescription();
     const auto canOpen = [&](const MapEntry& map) { return map.scene.has_value() && (!last || map.id == last->map); };
     auto map = std::ranges::find_if(project_->maps, canOpen);
     if (map == project_->maps.end()) map = std::ranges::find_if(project_->maps, [](const MapEntry& any) { return any.scene.has_value(); });
@@ -80,10 +83,18 @@ void EditorWindow::OpenMap(std::string id) {
 void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     if (!wanted_ || !wanted_->said) return;
     const std::string id = std::move(wanted_->map);
+    const bool byItself = wanted_->byItself;
     wanted_.reset();
-    CloseMap();
-    picture.Clear();
+    if (byItself && !(map_ && map_->IsToReopen())) return; // changed since
+    Remember();
+    Closed();
     auto map = level::gui::LevelWindow::Open(project_, *workspace_, id);
+    if (!map && byItself) {
+        map_->NotReopened(Base::Describe(map.error()));
+        return;
+    }
+    map_.reset();
+    picture.Clear();
     if (!map) {
         notOpened_ = NotOpened{id, Base::Describe(map.error())};
         return;
@@ -133,24 +144,25 @@ void EditorWindow::Speak(const Language language) {
 
 void EditorWindow::LookOutside(const Watch::Clock::time_point now) {
     if (!project_) return;
-    if (buildFiles_ && buildFiles_->Look(now)) {
+    if (!buildLooked_ || now - *buildLooked_ >= Watch::kEvery) {
+        buildLooked_ = now;
         LookAtBuild();
-        CompareDescription();
-        if (map_) map_->AskAgain();
     }
     rereads_ |= sources_->Look(now);
-    if (map_ && !wanted_ && map_->IsToReopen()) OpenMap(map_->Document().Map().id);
+    if (map_ && !wanted_ && map_->IsToReopen()) wanted_ = Wanted{.map = map_->Document().Map().id, .byItself = true};
     if (!rereads_ || (map_ && map_->IsBusy())) return;
     rereads_ = false;
     notReread_.reset();
-    auto project = OpenProject(project_->folder);
+    std::vector<SeenFile> sources;
+    auto project = OpenProject(project_->folder, &sources);
+    sources_.emplace(std::move(sources));
     if (!project) {
         // Half written, or not finished: what was read before stays until it changes again.
         notReread_ = Problem{.severity = Severity::Warning, .message = Phrase{"start.failed", {}}, .detail = Base::Describe(project.error())};
         return;
     }
     project_ = std::make_shared<const Project>(std::move(*project));
-    sources_.emplace(SourcesOf(*project_));
+    workspace_.emplace(paths_.userFolder, project_->description.product, project_->folder);
     CompareDescription();
     if (map_) map_->Follow(project_);
     else if (notOpened_) OpenMap(notOpened_->map);
@@ -167,31 +179,27 @@ void EditorWindow::ChooseBuild(const std::optional<std::string>& folder) {
     LastView last = ReadLastView(*workspace_).value_or(LastView{});
     last.build = folder;
     if (const auto kept = WriteLastView(*workspace_, last); !kept) {
-        notABuild_ = Base::Describe(kept.error());
+        settingsError_ = Base::Describe(kept.error());
         return;
     }
     chosenBuild_ = folder;
     LookAtBuild();
-    CompareDescription();
-    if (map_) map_->AskAgain();
 }
 
 void EditorWindow::LookAtBuild() {
     auto build = BuildToAsk(*project_, *workspace_);
     noBuild_ = build ? std::string() : Base::Describe(build.error());
     build_ = build ? std::optional(std::move(*build)) : std::nullopt;
-    const std::string& product = project_->description.product;
-    std::vector<std::string> files;
-    if (build_ || chosenBuild_) {
-        const std::string& folder = build_ ? build_->directory : *chosenBuild_;
-        files.push_back(BakePath(folder, product));
-        const auto there = ReadBuild(folder, product);
-        if (there && there->Inspect()) files.push_back(*there->Inspect());
-    }
-    buildFiles_.emplace(std::move(files));
+    std::vector<SeenFile> files;
+    if (build_) files = {See(BakePath(build_->directory, project_->description.product)), See(*build_->Inspect())};
+    if (std::exchange(buildFiles_, files) == files) return;
+    CompareDescription();
+    if (map_) map_->AskAgain();
 }
 
 void EditorWindow::CompareDescription() {
+    describesAgain_ = describes_ && describes_->Running();
+    if (describesAgain_) return;
     describes_.emplace([project = project_, workspace = *workspace_]() -> Result<std::string> {
         const auto build = BuildToAsk(*project, workspace);
         if (!build) return Base::Err(build.error());
@@ -201,8 +209,8 @@ void EditorWindow::CompareDescription() {
 
 void EditorWindow::HearDescription(const Background<std::string>::Clock::time_point now) {
     const auto said = describes_ ? describes_->Poll(now) : std::nullopt;
+    if (describesAgain_ && !describes_->Running()) return CompareDescription(); // what is said of before does not count
     if (!said) return;
-    describes_.reset();
     notOfBuild_.reset();
     Problem problem{.severity = Severity::Warning};
     if (!*said) {
@@ -213,7 +221,7 @@ void EditorWindow::HearDescription(const Background<std::string>::Clock::time_po
     } else {
         const auto here = ReadText(DescriptionPath(project_->folder));
         if (here && *here == **said) return;
-        problem.message = Phrase{"project.stale_build", {}};
+        problem.message = Phrase{here ? "project.stale_build" : "project.not_compared", {}};
     }
     notOfBuild_ = std::move(problem);
 }
@@ -230,6 +238,7 @@ void EditorWindow::AskFolder(Frame& frame, const Purpose purpose) {
     W::ShowFileDialog request;
     request.kind = W::FileDialogKind::OpenFolder;
     dialogError_.reset();
+    notABuild_.reset();
     frame.dialogs.Send(dialogs_.Ask(frame.tags, purpose, std::move(request)));
 }
 
@@ -464,7 +473,6 @@ void EditorWindow::DrawGameMenu(const gui::Speech& speech, Frame& frame) {
 }
 
 void EditorWindow::DrawBuild(const gui::Speech& speech, Frame& frame) {
-    if (ImGui::IsWindowAppearing()) LookAtBuild();
     gui::Colored(color::kMuted, speech("build.title"));
     ImGui::SetItemTooltip("%s", speech("build.what").c_str());
     if (ImGui::MenuItem((speech("build.newest") + "###newest").c_str(), nullptr, !chosenBuild_)) ChooseBuild(std::nullopt);

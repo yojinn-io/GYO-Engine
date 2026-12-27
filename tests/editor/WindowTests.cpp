@@ -2697,6 +2697,8 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
     CHECK(user.Map().Document().CanUndo());
     CHECK(user.Map().Document().Objects().Find(803) == nullptr);
     user.Command(KeyCode::Z);
+    user.Map().Choose({803});
+    user.Settle();
     CHECK(Says("「rare」が見つかりません")); // checked by what the lists are now
     user.Command(KeyCode::Y);
 
@@ -2729,7 +2731,7 @@ TEST_CASE("a build of another description is said until it is built again") {
     const fs::path given = fs::path(workspace.Folder()) / "given_description.json";
     const auto bake = root / "build/target/_build/core/content/object_fps_pvp/bake.json";
     const std::string current = ReadFile(given);
-    const auto built = [&, age = 0]() mutable { fs::last_write_time(bake, fs::file_time_type::clock::now() + std::chrono::hours(++age)); };
+    auto built = [&, age = 0]() mutable { fs::last_write_time(bake, fs::file_time_type::clock::now() + std::chrono::hours(++age)); };
     WriteFile(given, current + "\n");
     User user(root, ProjectFolder(root));
     user.Settle();

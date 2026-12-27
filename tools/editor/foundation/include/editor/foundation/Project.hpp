@@ -3,6 +3,7 @@
 #include "editor/foundation/Description.hpp"
 #include "editor/foundation/Problems.hpp"
 #include "editor/foundation/Values.hpp"
+#include "editor/foundation/Watch.hpp"
 
 #include "engine/asset/Catalog.hpp"
 
@@ -52,10 +53,9 @@ struct Project final {
 
 // NotAProject for a folder without a description; InvalidFormat for a description the editor does not read; an error of
 // the maps' index, since there is nothing to show without it. A map or a list that cannot be read is a problem.
-[[nodiscard]] Result<Project> OpenProject(const std::string& folder);
-// The files that say what a project is: its description, the maps, what the lists are read from. Native paths. A file an
-// index names is not among them, since the index changes when there is one more.
-[[nodiscard]] std::vector<std::string> SourcesOf(const Project& project);
+// sources: every file it is made of, also when it does not open, as each was before it was read. One that could not be
+// read is among them, since it may be right the next time.
+[[nodiscard]] Result<Project> OpenProject(const std::string& folder, std::vector<SeenFile>* sources = nullptr);
 // The game a folder without a description is in: the nearest folder above it that has one. None when it does not open.
 [[nodiscard]] std::optional<Project> ProjectAbove(const std::string& folder);
 
