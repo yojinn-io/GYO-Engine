@@ -1,8 +1,8 @@
 // What a viewer sees of a portal on a GPU (docs/architecture/target/v2/portal-view.zh-Hant.md, Design Invariant PV-2; label
 // gpu, ctest sdl_gpu.portal): a whole Product, the source World with portal_view and the render World, its frames drawn
 // on a 32 by 32 picture and read back. The case's colours: red the other side, blue what is around the opening, green the
-// plain board behind the surface, magenta what stands between the portal's camera and the opening it looks out of. Tags
-// "[gv-...]" are the mutants' expectations.
+// plain board behind the surface, magenta what stands between the portal's camera and the opening it looks out of, yellow
+// the ground, which goes on under the surface.
 #include <doctest/doctest.h>
 
 #include <cstdint>
@@ -51,6 +51,7 @@ constexpr R::Color8 kRed{200, 30, 20, 255};
 constexpr R::Color8 kBlue{20, 40, 210, 255};
 constexpr R::Color8 kGreen{30, 180, 40, 255};
 constexpr R::Color8 kMagenta{210, 20, 200, 255};
+constexpr R::Color8 kYellow{220, 200, 30, 255};
 constexpr std::uint32_t kSurfaceLayer = 1U << 5U;
 
 // The device the frames are drawn on, and the last frame read back.
@@ -215,7 +216,7 @@ TEST_CASE("sdl_gpu portal: the other side through the opening, from afar and aga
     CHECK_MESSAGE((seen >= 90 && seen <= 140), "[gv-opening-size] as large as the opening: " << seen);
 
     // Against it, straight on and turned aside: the near plane reaches past the opening, and still only the other side.
-    for (const float distance : {0.25F, 0.05F, 0.03F, 0.01F}) {
+    for (const float distance : {0.25F, 0.05F, 0.03F, 0.01F, 0.0F}) {
         for (const float aside : {0.0F, 0.4F, -0.4F}) {
             CAPTURE(distance);
             CAPTURE(aside);
@@ -223,6 +224,36 @@ TEST_CASE("sdl_gpu portal: the other side through the opening, from afar and aga
             CHECK_MESSAGE((Count(kGreen) == 0 && Count(kMagenta) == 0), "[gv-close] nothing from behind the surface");
             if (distance < 0.1F) CHECK_MESSAGE(Count(kRed) == static_cast<std::size_t>(kPixels) * kPixels, "[gv-close-all] the other side all over");
         }
+    }
+
+    // Looking down at the opening's foot: the ground goes on behind the opening, to the board, in the plane of its lower edge.
+    {
+        T::Transform ground = At({0.0F, 0.0F, 1.0F});
+        ground.rotation = M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, -M::Pi / 2.0F);
+        wall(14, kYellow, ground, 8.0F, 2.42F);
+        for (const float distance : {1.0F, 2.0F}) {
+            CAPTURE(distance);
+            T::Transform eye = At({0.0F, 1.6F, distance}, M::Pi);
+            eye.rotation = M::Multiply(eye.rotation, M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, 0.8F));
+            place(1, eye);
+            REQUIRE(static_cast<bool>(product->RunFrame()));
+            REQUIRE(static_cast<bool>(product->RunFrame()));
+            const auto& m = world.Get<C::CameraView>(1)->clipFromWorld.values;
+            // Points of the ground behind the opening's middle and its sides.
+            for (const float x : {-0.35F, -0.2F, 0.0F, 0.2F, 0.35F}) {
+                for (const float z : {-0.18F, -0.12F}) {
+                    const float w = m[3] * x + m[11] * z + m[15];
+                    const float px = ((m[0] * x + m[8] * z + m[12]) / w * 0.5F + 0.5F) * static_cast<float>(kPixels);
+                    const float py = (0.5F - (m[1] * x + m[9] * z + m[13]) / w * 0.5F) * static_cast<float>(kPixels);
+                    REQUIRE((px >= 0.0F && py >= 0.0F && px < static_cast<float>(kPixels) && py < static_cast<float>(kPixels)));
+                    CAPTURE(x);
+                    CAPTURE(z);
+                    CHECK_MESSAGE(Is(static_cast<std::uint32_t>(px), static_cast<std::uint32_t>(py), kRed), "[gv-foot] the other side, not the ground");
+                }
+            }
+            CHECK_MESSAGE(Count(kYellow) > 0, "[gv-foot-ground] the ground before the opening is drawn");
+        }
+        world.Despawn(14);
     }
 
     // From behind, the board's back hides the surface's place and no picture is seen.

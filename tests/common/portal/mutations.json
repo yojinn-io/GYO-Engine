@@ -464,11 +464,24 @@
     "portal-view PV-2"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "if (has != nullptr) commands.Remove<T>(camera);",
+   "find": "if (now != nullptr) commands.Remove<T>(camera);",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-mirror\\-taken\\]"
+  },
+  {
+   "id": "pv-place-clear-none",
+   "what": "a viewer that clears nothing leaves its portals' pictures uncleared: the frames before show",
+   "guards": [
+    "portal-view PV-2"
+   ],
+   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
+   "find": "if (clear && clear->mode == Render::ClearColorConfig::Mode::None) clear.reset();",
+   "replace": "",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-clear\\-none\\]"
   },
   {
    "id": "pv-cut-side",
@@ -490,11 +503,24 @@
     "portal-view PV-2"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "viewer.pose.position) < kOrdinaryWithin)",
-   "replace": "viewer.pose.position) < -1.0F)",
+   "find": "DistanceTo(passage.from, viewer.pose.position) < kOrdinaryWithin",
+   "replace": "DistanceTo(passage.from, viewer.pose.position) < -1.0F",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-ordinary\\]"
+  },
+  {
+   "id": "pv-cut-plane",
+   "what": "nearness taken to the opening's plane: beside the opening the other side's wall hides the view",
+   "guards": [
+    "portal-view PV-2"
+   ],
+   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
+   "find": "Math::Length(Math::Vec3{std::max(std::abs(local.x) - opening.width * 0.5F, 0.0F),",
+   "replace": "Math::Length(Math::Vec3{0.0F,",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-cut\\-beside\\]"
   },
   {
    "id": "pv-off-behind",
@@ -516,7 +542,7 @@
     "portal-view PV-3"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "Math::Intersects(viewer.frustum, SurfaceBounds(opening, viewer.settings.surfaceDepth))",
+   "find": "Math::Intersects(viewer.frustum, Math::TransformBox(Transform::ToMatrix(SurfaceAt(opening, viewer.settings.surfaceDepth)), kSurfaceBox))",
    "replace": "true",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
@@ -529,8 +555,8 @@
     "portal-view PV-3"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "SurfaceBounds(opening, viewer.settings.surfaceDepth)",
-   "replace": "SurfaceBounds(opening, 0.0F)",
+   "find": "SurfaceAt(opening, viewer.settings.surfaceDepth)",
+   "replace": "SurfaceAt(opening, 0.0F)",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-on\\-close\\]"
@@ -542,8 +568,8 @@
     "portal-view PV-3"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "seen ? settings->surfaceLayer : 0",
-   "replace": "settings->surfaceLayer",
+   "find": "seen ? settings.surfaceLayer : 0",
+   "replace": "settings.surfaceLayer",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-surface\\-with\\-camera\\]"
@@ -555,8 +581,8 @@
     "portal-view PV-3"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "(drawn->mask & settings.surfaceLayer) == 0",
-   "replace": "drawn->mask == 0xFFFFFFFFU",
+   "find": "((drawn != nullptr ? *drawn : Render::RenderLayers{}).mask & settings.surfaceLayer) == 0",
+   "replace": "false",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-viewer\\-layers\\]"
@@ -568,7 +594,7 @@
     "portal-view PV-1"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "if (targets->Find(picture) != nullptr) targets.Get().Release(picture);",
+   "find": "if (targets.Find(view.picture) != nullptr) targets.Release(view.picture);",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
@@ -581,11 +607,37 @@
     "portal-view PV-1"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "despawn.Entity(view.surface);",
+   "find": "if (OwnsSurface(view, c)) despawn.Entity(view.surface);",
    "replace": "",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-surface\\-gone\\]"
+  },
+  {
+   "id": "pv-keep-taken",
+   "what": "a view whose surface is gone is kept: the portal shows nothing for good",
+   "guards": [
+    "portal-view PV-1"
+   ],
+   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
+   "find": "OwnsSurface(view, c) && c.layers.Contains(view.surface) && transforms.Contains(view.surface)",
+   "replace": "true",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-taken\\-surface\\]"
+  },
+  {
+   "id": "pv-keep-others",
+   "what": "an entity that has the id of a camera that is gone is taken away",
+   "guards": [
+    "portal-view PV-1"
+   ],
+   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
+   "find": "if (OwnsCamera(view, c)) despawn.Entity(view.camera);",
+   "replace": "despawn.Entity(view.camera);",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-taken\\-reused\\]"
   },
   {
    "id": "pv-keep-portal",
@@ -607,7 +659,7 @@
     "portal-view PV-1"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "targets->Find(picture)->size != Render::SourceTargetDesc{*shownOn}.size",
+   "find": "picture->size != Render::SourceTargetDesc{*shownOn}.size",
    "replace": "false",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
@@ -615,13 +667,13 @@
   },
   {
    "id": "pv-surface-flat",
-   "what": "the surface is a sheet: the near plane reaches through",
+   "what": "the surface is a sheet: not seen from its own plane",
    "guards": [
     "portal-view PV-4"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "{passage->from.width, passage->from.height, settings->surfaceDepth}",
-   "replace": "{passage->from.width, passage->from.height, 0.0F}",
+   "find": "{opening.width, opening.height, depth}",
+   "replace": "{opening.width, opening.height, 0.0F}",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-surface\\-size\\]"
@@ -640,17 +692,30 @@
    "expect": "\\[pv\\-surface\\-open\\]"
   },
   {
-   "id": "pv-surface-followed",
-   "what": "a portal's camera draws the surfaces, made for another place",
+   "id": "pv-surface-coplanar",
+   "what": "the surface's sides lie in the floor's and the jambs' planes",
    "guards": [
     "portal-view PV-4"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "SetLayers(p.layers, id, settings->layers);",
-   "replace": "SetLayers(p.layers, id, settings->layers | settings->surfaceLayer);",
+   "find": "constexpr float kSurfaceTaper = 0.05F;",
+   "replace": "constexpr float kSurfaceTaper = 0.0F;",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
-   "expect": "\\[pv\\-layers\\]"
+   "expect": "\\[pv\\-surface\\-taper\\]"
+  },
+  {
+   "id": "pv-surface-followed",
+   "what": "a portal's camera draws the surfaces when asked to: made for another place, one of them showing its own picture",
+   "guards": [
+    "portal-view PV-4"
+   ],
+   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
+   "find": "settings.layers & ~settings.surfaceLayer",
+   "replace": "settings.layers",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-layers\\-no\\-surface\\]"
   }
  ]
 }

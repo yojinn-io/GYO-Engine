@@ -148,6 +148,10 @@ public:
         REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
         product_ = std::move(*built);
 
+        Furnish();
+    }
+
+    void Furnish() const {
         World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{160, 90}, 1.0F});
         CameraAt(kViewer, At({0.0F, 1.6F, 3.0F}, M::Pi));
         World().Insert(kViewer, R::RenderLayers{1U | kHandLayer | kSurfaceLayer});
@@ -157,6 +161,8 @@ public:
     }
 
     [[nodiscard]] K::World& World() const { return product_->World("Game").GetWorld(); }
+    [[nodiscard]] K::World& RenderedBy() const { return product_->World("Render").GetWorld(); }
+    void ReplaceWorld() const { REQUIRE(static_cast<bool>(product_->ReplaceWorld("Game", O::ReplaceRequest{{}, {}, O::ReplaceOrder::BuildNewFirst}))); }
     void Frames(const int count = 1) const {
         for (int i = 0; i < count; ++i) {
             auto ran = product_->RunFrame();
@@ -217,14 +223,14 @@ M::Vec3 OnScreen(const Scene& s, const K::EntityId camera, const M::Vec3 point) 
 }
 
 // Every point of the room is where the viewer would see it if the room were behind the opening.
-bool ShowsTheOtherSide(const Scene& s, const K::EntityId from = kOutside, const K::EntityId to = kInside) {
+bool ShowsTheOtherSide(const Scene& s, const K::EntityId from = kOutside, const K::EntityId to = kInside, const K::EntityId viewer = kViewer) {
     const auto opening = [&](const K::EntityId id) { return *P::OpeningOf(*s.World().Get<P::Portal>(id), *s.World().Get<T::Transform>(id)); };
     const auto back = P::PassageOf(opening(to), opening(from));
     const P::Opening room = opening(to);
     for (const M::Vec3 local : {M::Vec3{0.0F, 1.0F, 2.0F}, M::Vec3{1.5F, 0.0F, 6.0F}, M::Vec3{-2.0F, 3.0F, 9.0F}}) {
         const M::Vec3 point = room.position + M::Rotate(room.rotation, local);
-        const M::Vec3 shown = OnScreen(s, ViewOf(from).id, point);
-        const M::Vec3 wanted = OnScreen(s, kViewer, back->Point(point));
+        const M::Vec3 shown = OnScreen(s, ViewOf(from, viewer).id, point);
+        const M::Vec3 wanted = OnScreen(s, viewer, back->Point(point));
         if (std::abs(shown.x - wanted.x) > 1.0e-3F || std::abs(shown.y - wanted.y) > 1.0e-3F) return false;
     }
     return true;
@@ -303,6 +309,9 @@ TEST_CASE("portal_view: a portal's camera sees the other side where the viewer w
     s.Frames();
     CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-same-lens] through the viewer's lens and viewport");
     CHECK_MESSAGE(s.World().Get<C::Camera>(camera)->order == 6, "[pv-order-follows] still just before the viewer");
+    s.World().Insert(kViewer, PV::PortalViewer{1U | kSurfaceLayer, kSurfaceLayer, 0.2F});
+    s.Frames();
+    CHECK_MESSAGE(s.World().Get<R::RenderLayers>(camera)->mask == 1U, "[pv-layers-no-surface] never the surfaces, though asked for");
 }
 
 TEST_CASE("portal_view: what stands between a portal's camera and the opening it looks out of is cut away, but near the opening") {
@@ -313,13 +322,17 @@ TEST_CASE("portal_view: what stands between a portal's camera and the opening it
     CHECK_MESSAGE(depth(199.9F) < 0.0F, "[pv-cut] just behind the opening: not drawn");
     CHECK_MESSAGE(depth(200.1F) > 0.0F, "[pv-cut-keeps] just in front of it: drawn");
     const auto cuts = [&] { return std::get<C::PerspectiveProjection>(*s.World().Get<C::Projection>(ViewOf(kOutside).id)).nearClipPlane.has_value(); };
-    s.Place(kViewer, At({0.0F, 1.6F, 0.21F}, M::Pi));
+    s.Place(kViewer, At({0.0F, 1.6F, PV::kOrdinaryWithin + 0.01F}, M::Pi));
     s.Frames();
-    CHECK_MESSAGE((IsOn(s) && cuts()), "[pv-cut-until] still so 21 cm from it");
-    s.Place(kViewer, At({0.0F, 1.6F, 0.19F}, M::Pi));
+    CHECK_MESSAGE((IsOn(s) && cuts()), "[pv-cut-until] still so just past kOrdinaryWithin");
+    s.Place(kViewer, At({0.0F, 1.6F, PV::kOrdinaryWithin - 0.01F}, M::Pi));
     s.Frames();
-    CHECK_MESSAGE((IsOn(s) && !cuts()), "[pv-ordinary] nearer than 20 cm: an ordinary near plane");
+    CHECK_MESSAGE((IsOn(s) && !cuts()), "[pv-ordinary] nearer: an ordinary near plane");
     CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-ordinary-place] at the same place");
+    // Against the wall, 1 m beside the opening: the other side's wall stands between.
+    s.Place(kViewer, At({1.5F, 1.6F, 0.1F}, M::Pi * 1.25F));
+    s.Frames();
+    CHECK_MESSAGE((IsOn(s) && cuts()), "[pv-cut-beside] near the opening's plane but not the opening: still cut");
 }
 
 TEST_CASE("portal_view: the surface fills the opening and goes behind it, so that no near plane reaches through") {
@@ -335,8 +348,12 @@ TEST_CASE("portal_view: the surface fills the opening and goes behind it, so tha
     const auto* mesh = s.World().Get<R::Mesh3d>(surface);
     const auto& box = (*std::get<std::shared_ptr<const GYO::Engine::Model::ModelData>>(mesh->model)).meshes[0];
     CHECK_MESSAGE(box.indices.size() == 30, "[pv-surface-box] a back and four sides, no front");
-    // No triangle lies in the front plane; the back is whole.
+    // No triangle lies in the front plane; the back is whole; only the front edge lies on the opening's outline.
     float back = 0.0F;
+    for (const M::Vec3 corner : box.positions) {
+        const bool inside = corner.y > 0.0F && corner.y < 1.0F && std::abs(corner.x) < 0.5F;
+        CHECK_MESSAGE(inside == (corner.z != 0.0F), "[pv-surface-taper] behind the opening off the floor's and the jambs' planes");
+    }
     for (std::size_t i = 0; i < box.indices.size(); i += 3) {
         const M::Vec3 a = box.positions[box.indices[i]];
         const M::Vec3 b = box.positions[box.indices[i + 1]];
@@ -344,7 +361,7 @@ TEST_CASE("portal_view: the surface fills the opening and goes behind it, so tha
         CHECK_MESSAGE(!(a.z == 0.0F && b.z == 0.0F && c.z == 0.0F), "[pv-surface-open] open to the front");
         if (a.z == -1.0F && b.z == -1.0F && c.z == -1.0F) back += M::Length(M::Cross(b - a, c - a)) * 0.5F;
     }
-    CHECK_MESSAGE(back == doctest::Approx(1.0F), "[pv-surface-back] its back whole");
+    CHECK_MESSAGE(back == doctest::Approx(0.9F * 0.9F), "[pv-surface-back] its back whole");
     CHECK_MESSAGE(s.World().Get<R::NotShadowCaster>(surface) != nullptr, "[pv-surface-no-shadow] it casts no shadow");
 }
 
@@ -374,11 +391,9 @@ TEST_CASE("portal_view: a portal the viewer does not see through draws nothing: 
     CHECK_MESSAGE(!place({0.0F, 1.6F, -2.0F}, 0.0F), "[pv-off-behind] from behind it, looking at its back");
     const std::vector<PassShape> behind = Shapes(drawn);
     CHECK_MESSAGE(behind == without(), "[pv-off-same-passes] the very passes of the frame without a portal");
-    s.Frames();
     CHECK_MESSAGE(!place({0.0F, 1.6F, 3.0F}, 0.0F), "[pv-off-turned] in front of it, looking away");
     const std::vector<PassShape> away = Shapes(drawn);
     CHECK_MESSAGE(away == without(), "[pv-off-same-passes-away] the same looking away");
-    s.Frames();
     CHECK_MESSAGE(!place({0.0F, 1.6F, 3.0F}, M::Pi / 2.0F), "[pv-off-aside] looking along the wall");
     CHECK_MESSAGE(place({0.0F, 1.6F, 0.01F}, M::Pi), "[pv-on-close] 1 cm from it: on, though the near plane is past it");
     CHECK_MESSAGE(place({0.0F, 1.6F, 0.0F}, M::Pi), "[pv-on-plane] and on its plane");
@@ -466,9 +481,16 @@ TEST_CASE("portal_view: a portal's camera has the viewer's Msaa, clear and lette
 
     s.World().Insert(kViewer, R::Msaa{R::Msaa::Samples::Sample8});
     s.World().Insert(kViewer, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{1, 2, 4, 255}});
+    s.World().Insert(kViewer, C::Letterbox{1.0F, 2.0F});
     s.Frames();
+    CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-letterbox-changed] in the frame it changes in");
     CHECK_MESSAGE(s.World().Get<R::Msaa>(camera)->samples == R::Msaa::Samples::Sample8, "[pv-msaa-changed]");
     CHECK_MESSAGE(s.World().Get<R::ClearColorConfig>(camera)->color.b == 4, "[pv-clear-changed]");
+    s.World().Insert(kViewer, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    s.Frames(2);
+    CHECK_MESSAGE(s.World().Get<R::ClearColorConfig>(camera) == nullptr, "[pv-clear-none] a viewer that clears nothing: its own picture is cleared all the same");
+    s.World().Insert(kViewer, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{1, 2, 4, 255}});
+    s.Frames(2);
     s.World().Remove<R::Msaa>(kViewer);
     s.World().Remove<R::ClearColorConfig>(kViewer);
     s.World().Remove<C::Letterbox>(kViewer);
@@ -488,6 +510,8 @@ TEST_CASE("portal_view: a portal or a viewer that goes takes its camera, picture
     CHECK_MESSAGE((views.size() == 4 && live() == 4), "[pv-each] one for each portal and viewer, a picture each");
     s.Frames(3);
     CHECK_MESSAGE((views.size() == 4 && live() == 4), "[pv-once] made once");
+    CHECK_MESSAGE((ShowsTheOtherSide(s) && ShowsTheOtherSide(s, kOutside, kInside, 4)), "[pv-each-place] each of its viewer's place");
+    CHECK_MESSAGE(s.World().Get<R::RenderLayers>(ViewOf(kOutside, 4).camera.surface)->mask == kSurfaceLayer << 1U, "[pv-each-layer] on its viewer's layer");
 
     const View kept = ViewOf(kOutside);
     const View gone = ViewOf(kOutside, 4);
@@ -513,6 +537,57 @@ TEST_CASE("portal_view: a portal or a viewer that goes takes its camera, picture
     REQUIRE(size != nullptr);
     CHECK_MESSAGE(size->physicalSize == (M::Vec2i{64, 48}), "[pv-target-size] of the new target's size");
     CHECK_MESSAGE(IsOn(s), "[pv-target-on]");
+}
+
+// A game that despawns every camera, a rollback to before they were made.
+TEST_CASE("portal_view: what someone else takes away of a view is made again, and nothing of the old one is left") {
+    const Scene s;
+    s.Frames(2);
+    const auto live = [&] { return s.World().Resource<R::RenderTargets>()->Live().size(); };
+    const auto surfaces = [&] {
+        std::size_t n = 0;
+        for (const K::EntityId id : s.World().Entities()) n += s.World().Get<R::Mesh3d>(id) != nullptr ? 1 : 0;
+        return n;
+    };
+    REQUIRE((live() == 2 && surfaces() == 2 && IsOn(s)));
+    const auto whole = [&](const View& old) {
+        s.Frames(2);
+        return live() == 2 && surfaces() == 2 && views.size() == 2 && IsOn(s) && ShowsTheOtherSide(s) && ViewOf(kOutside).id != old.id &&
+               s.World().Resource<R::RenderTargets>()->Find({old.target}) == nullptr;
+    };
+    const View first = ViewOf(kOutside);
+    s.World().Despawn(first.id);
+    CHECK_MESSAGE(whole(first), "[pv-taken-camera] the camera");
+    const View second = ViewOf(kOutside);
+    s.World().Despawn(second.camera.surface);
+    CHECK_MESSAGE(whole(second), "[pv-taken-surface] the surface");
+    const View third = ViewOf(kOutside);
+    s.World().ResourceMut<R::RenderTargets>()->Release({third.target});
+    CHECK_MESSAGE(whole(third), "[pv-taken-picture] the picture");
+    // An allotter that is rolled back gives an id out again: the entity that has it now is someone else's.
+    const View fourth = ViewOf(kOutside);
+    for (const K::EntityId id : {fourth.id, fourth.camera.surface}) {
+        s.World().Despawn(id);
+        s.Place(id, At({0.0F, 0.0F, 0.0F}));
+    }
+    s.Frames();
+    CHECK_MESSAGE((s.World().Get<T::Transform>(fourth.id) != nullptr && s.World().Get<T::Transform>(fourth.camera.surface) != nullptr),
+                  "[pv-taken-reused] another entity of the id is left alone");
+}
+
+TEST_CASE("portal_view: a World put in the place of another has its own cameras and pictures, and the old ones' are let go") {
+    const Scene s;
+    s.Frames(3);
+    REQUIRE(IsOn(s));
+    const auto mapped = [&] { return s.RenderedBy().Resource<R::TargetTextures>()->entries.size(); };
+    REQUIRE(mapped() == 2);
+    s.ReplaceWorld();
+    s.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{160, 90}, 1.0F});
+    s.Frames();
+    CHECK_MESSAGE((mapped() == 0 && views.empty()), "[pv-world-gone] nothing of the old World");
+    s.Furnish();
+    s.Frames(3);
+    CHECK_MESSAGE((mapped() == 2 && IsOn(s) && ShowsTheOtherSide(s)), "[pv-world-new] the new one's own");
 }
 
 // How much of a map a portal's camera draws (portal-view.zh-Hant.md, the section on cost): a repeatable count, with no window and
