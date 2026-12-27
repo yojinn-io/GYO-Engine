@@ -204,6 +204,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
 Placeable PlaceablePickup() {
     return {.kind = kPickupsKind,
             .label = {"拾う物", "Pickup"},
+            .icon = "pickup",
             .firstId = 201,
             .at = "at",
             .yaw = "yaw",
