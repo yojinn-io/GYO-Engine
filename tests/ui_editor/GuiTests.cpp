@@ -72,6 +72,7 @@ struct Observed final {
     std::optional<C::CameraTarget> preview; // the preview's render target, once the window made it
     int previewPasses = 0;                  // the last frame's 2D passes into the preview's target
     std::size_t previewDraws = 0;
+    std::size_t previewVertices = 0;
     std::set<std::uint32_t> previewTextures; // the textures those passes draw with (their values)
     int imguiSamples = 0;                   // the last frame's passes that draw the preview's target
 };
@@ -88,6 +89,7 @@ K::SystemResult Send(K::MessageWriter<W::WindowCloseRequested> close, K::Message
 K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::TargetTextures> targets) {
     observed.previewPasses = 0;
     observed.previewDraws = 0;
+    observed.previewVertices = 0;
     observed.previewTextures.clear();
     observed.imguiSamples = 0;
     const R::TextureId* made = observed.preview ? targets->Find(*observed.preview) : nullptr;
@@ -98,6 +100,7 @@ K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::TargetTextu
         if (pass->target && *pass->target == *made) {
             ++observed.previewPasses;
             observed.previewDraws += pass->draws.size();
+            observed.previewVertices += pass->vertices.size();
             for (const R::Draw2D& draw : pass->draws) {
                 if (draw.texture != R::TextureId{}) observed.previewTextures.insert(draw.texture.value);
             }
@@ -250,6 +253,23 @@ TEST_CASE("The editor draws its document into the preview and the window shows t
     }
 }
 
+TEST_CASE("A frame written into an element is drawn in the preview") {
+    auto product = Make({});
+    ui_editor::Editor& editor = EditorIn(*product);
+    const std::string panel = Add(editor, "panel");
+    Frames(*product, 6);
+    const std::size_t before = observed.previewVertices;
+    std::string text = *editor.ElementText("main", panel);
+    text.insert(text.rfind('}'), R"(, "radius": 12, "border": {"width": 2, "color": {"color": "accent"}})");
+    REQUIRE(editor.SetElement("main", panel, text));
+    Frames(*product, 3);
+    const auto& commands = RootState(*product).drawList.commands;
+    CHECK_MESSAGE(std::count_if(commands.begin(), commands.end(), [](const Ui::UiDrawCommand& command) {
+        return std::holds_alternative<Ui::UiBoxDraw>(command);
+    }) == 1, "[ui-editor-frame]");
+    CHECK_MESSAGE(observed.previewVertices > before + 100, "[ui-editor-frame] its round corners reach the preview's pass");
+}
+
 TEST_CASE("An image file is added to the AssetStore and drawn by ui_render while the document still names the file") {
     // The textures of the preview's pass with an image of file (none: no image), and the preview's problems.
     const auto drawnTextures = [](const std::optional<std::string>& file) {
@@ -361,11 +381,19 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         {GizmoHandle::Right, {30.0F, 5.0F}, {0.0F, 0.0F, 30.0F, 0.0F}},
         {GizmoHandle::TopLeft, {-10.0F, -20.0F}, {-10.0F, -20.0F, 10.0F, 20.0F}},
     };
-    // Two window sizes: two scales of the design canvas in the preview.
-    for (const Math::Vec2i window : {Math::Vec2i{1600, 960}, Math::Vec2i{2600, 1500}}) {
+    // Two window sizes: two scales of the design canvas in the preview; and the canvas expanded over the preview.
+    struct Preview final {
+        Math::Vec2i window;
+        std::string_view scaleMode;
+    };
+    for (const Preview& preview : {Preview{{1600, 960}, "fit"}, Preview{{2600, 1500}, "fit"}, Preview{{1600, 960}, "expand"}}) {
+        const Math::Vec2i window = preview.window;
+        const std::string scaleMode(preview.scaleMode);
         CAPTURE(window.x);
+        CAPTURE(scaleMode);
         auto product = Make({}, window);
         ui_editor::Editor& editor = EditorIn(*product);
+        REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": ")" + scaleMode + R"("}})"));
         const std::string panel = Add(editor, "panel");
         gui::Select(DocumentWorld(*product), "main", panel);
         // The window's panels settle (the preview's target takes the size they leave it) before the first frame read.
@@ -399,6 +427,17 @@ TEST_CASE("The gizmo agrees with world_ui's layout") {
         CHECK_MESSAGE(NearPixels(full->elementBounds, full->parentBounds),
                       ("the gizmo's parent " + Text(full->parentBounds) + " is not the canvas world_ui lays out at " +
                        Text(full->elementBounds)));
+        if (scaleMode == "expand") {
+            // The same preview, fitted.
+            REQUIRE(editor.SetDeclarations(R"({"design_canvas": {"size": [1280.0, 720.0], "scale_mode": "fit"}})"));
+            Frames(*product, 3);
+            const std::optional<GizmoFrame> fitted = gui::GizmoFrameOf(DocumentWorld(*product));
+            REQUIRE(fitted.has_value());
+            CHECK_MESSAGE(full->parentBounds.width + full->parentBounds.height >
+                              fitted->parentBounds.width + fitted->parentBounds.height + 1.0F,
+                          ("[ui-editor-expand] the expanded canvas " + Text(full->parentBounds) + " is no larger than the fitted " +
+                           Text(fitted->parentBounds)));
+        }
     }
 }
 

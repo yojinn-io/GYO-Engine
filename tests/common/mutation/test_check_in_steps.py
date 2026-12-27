@@ -1,0 +1,178 @@
+"""run_mutations: a doctest mutant any failure kills runs its file's related cases first and stops at the first
+failure; only a whole run lets it survive (v8-arch-gyo2-mutation-speed 2)."""
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import run_mutations
+
+GENERATED = {"id": "g", "file": "a.cpp", "target": "t", "find": "1", "replace": "2", "expect": ""}
+
+
+def entry(identifier="e", **fields):
+    return {"id": identifier, "file": "a.cpp", "target": "t", "cases": "a: one", "expect": "x", **fields}
+
+
+def failure(case):
+    return f"{'=' * 79}\nTests.cpp:1:\nTEST CASE:  {case}\n\nTests.cpp:2: ERROR: CHECK( x ) is NOT correct!\n"
+
+
+class AnyFailureKills(unittest.TestCase):
+    def test_only_a_whole_executable_whose_expect_takes_any_output(self):
+        self.assertTrue(run_mutations.any_failure_kills(GENERATED))
+        for field in ({"expect": "world: x"}, {"cases": "a*"}, {"command": ["x"]}, {"expect_build_failure": True}):
+            with self.subTest(field):
+                self.assertFalse(run_mutations.any_failure_kills({**GENERATED, **field}))
+
+
+class RelatedCases(unittest.TestCase):
+    def related(self, *entries):
+        return run_mutations.related_cases(GENERATED, {"c.json": list(entries[:1]), "d.json": list(entries[1:])})
+
+    def test_the_cases_of_every_catalog_for_the_file_in_its_executable_each_once(self):
+        self.assertEqual(self.related(entry(cases=r"b: x\, y,a: one"), entry(cases="a: one,c*")), r"a: one,b: x\, y,c*")
+
+    def test_other_files_other_executables_and_commands_name_none(self):
+        self.assertEqual(self.related(entry(file="b.cpp"), entry(target="u"), entry(command=["x"]), entry(cases=""),
+                                      entry(cases=None)), "")
+
+
+class Steps(unittest.TestCase):
+    """check_in_steps against runs answered in turn."""
+
+    def steps(self, related, *answers):
+        ran, answers = [], iter(answers)
+
+        def timed(command, timeout):
+            ran.append(command[1:])
+            return next(answers)
+        with mock.patch.object(run_mutations, "timed", timed):
+            return ran, run_mutations.check_in_steps("t", related, 900)
+
+    def test_a_related_case_that_fails_ends_the_check(self):
+        ran, result = self.steps("a*", ("failed", "out", 1.0))
+        self.assertEqual(ran, [["-tc=a*", "--abort-after=1"]])
+        self.assertEqual(result, ("failed", "out", 1.0, "related"))
+
+    def test_related_cases_that_pass_leave_it_to_the_whole_executable(self):
+        for status in ("failed", "passed"):
+            with self.subTest(status):
+                ran, result = self.steps("a*", ("passed", "", 1.0), (status, "whole", 5.0))
+                self.assertEqual(ran[1:], [["--abort-after=1"]])
+                self.assertEqual(result, (status, "whole", 6.0, "whole"))
+
+    def test_a_stopped_run_that_hangs_is_decided_by_the_whole_one_not_stopped(self):
+        # A test that fails a check before it lets its thread go hangs only when stopped at that check.
+        for related, hangs in (("a*", ["-tc=a*", "--abort-after=1"]), ("", ["--abort-after=1"])):
+            for status in ("failed", "passed", "timeout"):
+                with self.subTest(related=related, status=status):
+                    ran, result = self.steps(related, ("timeout", "", 900.0), (status, "all", 30.0))
+                    self.assertEqual(ran, [hangs, []])
+                    self.assertEqual(result, (status, "all", 930.0, "again"))
+
+    def test_related_cases_that_cannot_start_leave_it_to_the_whole_executable(self):
+        # Such as a command line longer than Windows takes.
+        self.assertEqual(self.steps("a*", ("error", "", 0.0), ("passed", "", 5.0))[1][0], "passed")
+
+    def test_no_related_case_runs_the_whole_executable_only(self):
+        self.assertEqual(self.steps("", ("passed", "", 5.0)), ([["--abort-after=1"]], ("passed", "", 5.0, "whole")))
+
+    def test_a_stop_at_a_case_that_may_fail_is_no_pass(self):
+        # doctest stops at a should_fail case's failure too, reports success and has not run the cases after it.
+        ran, result = self.steps("", ("passed", "Aborting - too many failed asserts!\n", 2.0), ("failed", "all", 5.0))
+        self.assertEqual(ran, [["--abort-after=1"], []])
+        self.assertEqual(result, ("failed", "all", 7.0, "again"))
+
+
+class Main(unittest.TestCase):
+    """The runner in a repository of its own, with an executable whose cases fail by what a.cpp holds."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "repository"
+        self.out = Path(directory.name)
+        (self.root / "build").mkdir(parents=True)
+        (self.root / "build" / "CMakeCache.txt").write_text("", encoding="utf-8")
+        (self.root / ".gitignore").write_text("build/\n", encoding="utf-8")
+        (self.root / "a.cpp").write_text("near = 0; far = 0; none = 0;\n", encoding="utf-8")
+        (self.root / "mutations.json").write_text(json.dumps({"mutants": [entry(cases="near")]}), encoding="utf-8")
+        for arguments in (["init", "-q"], ["add", "-A"],
+                          ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "1"]):
+            subprocess.run(["git", "-C", str(self.root), *arguments], check=True)
+        self.alone = "passed"  # what the related cases give on the unmutated tree
+        self.stopped = "passed"  # what the whole executable gives there when it stops at a failure
+        self.ran = []
+
+    def timed(self, command, timeout):
+        if "--build" in command:
+            return "passed", "", 0.0
+        self.ran.append(command[1:])
+        source = (self.root / "a.cpp").read_text(encoding="utf-8")
+        related = "-tc=near" in command
+        for given in ((self.alone,) if related else (self.stopped,) if command[1:] else ()):
+            if given != "passed":
+                return given.removesuffix(" stopped"), failure("near") + run_mutations.STOPPED, 1.0
+        for case in ("near",) if related else ("near", "far"):
+            if f"{case} = 1" in source:
+                return "failed", failure(case), 1.0
+        return "passed", "", 1.0
+
+    def run_main(self, *names):
+        mutants = [{**GENERATED, "id": n, "find": f"{n} = 0", "replace": f"{n} = 1"} for n in names]
+        path, ledger, text = self.out / "auto.json", self.out / "l.jsonl", io.StringIO()
+        path.write_text(json.dumps({"name": "auto", "mutants": mutants}), encoding="utf-8")
+        with mock.patch.object(run_mutations, "REPOSITORY", self.root), redirect_stdout(text), \
+                mock.patch.object(run_mutations, "timed", self.timed), \
+                mock.patch.object(run_mutations, "executable", lambda build_dir, name: name), \
+                mock.patch.object(run_mutations, "run", lambda command, timeout: ("passed", "")), \
+                mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", "build", "--catalog", str(path),
+                                                "--ledger", str(ledger)]):
+            run_mutations.main()
+        lines = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+        return {line["id"]: (line["outcome"], line["stage"], line["killed_by"]) for line in lines}, text.getvalue()
+
+    def test_each_mutant_is_killed_by_the_step_that_finds_it_or_survives_the_whole(self):
+        found, _ = self.run_main("near", "far", "none")
+        self.assertEqual(found, {"near": ("killed", "related", ["near"]), "far": ("killed", "whole", ["far"]),
+                                 "none": ("survived", "whole", [])})
+
+    def test_the_related_cases_are_checked_once_unmutated(self):
+        self.run_main("near", "far")
+        related = ["-tc=near", "--abort-after=1"]
+        self.assertEqual(self.ran, [["--abort-after=1"], related, related, related, ["--abort-after=1"]])
+
+    def test_related_cases_that_fail_unmutated_kill_nothing(self):
+        # "passed stopped": a should_fail case failed as it should, and the cases after it did not run.
+        for status, said in (("failed", "failed"), ("timeout", "timeout"), ("passed stopped", "stopped")):
+            with self.subTest(status):
+                self.alone = status
+                found, text = self.run_main("near", "none")
+                self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
+                self.assertIn(f"related cases of a.cpp: {said} unmutated, not used", text)
+
+    def test_an_executable_that_stops_or_fails_unmutated_when_stopped_is_never_stopped(self):
+        # A case with expected_failures(2), stopped at the first, did not fail as often as it should; one behind a
+        # should_fail case is not even seen.
+        for self.stopped in ("failed", "passed stopped"):
+            with self.subTest(self.stopped):
+                found, _ = self.run_main("near", "none")
+                self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("survived", None, [])})
+
+    def test_catalogs_that_cannot_be_read_only_name_no_cases(self):
+        (self.root / "mutations.json").write_text("{", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a",
+                        "-m", "2"], check=True)
+        found, text = self.run_main("near", "none")
+        self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
+        self.assertIn("the catalogs cannot be read", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

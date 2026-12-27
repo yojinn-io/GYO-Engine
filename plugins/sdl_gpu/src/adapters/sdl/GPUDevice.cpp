@@ -28,6 +28,7 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
+#include "plugins/sdl/Log.hpp"
 
 #include "../../EmbeddedShaders.hpp"
 #include "../../FrameDraws.hpp"
@@ -283,7 +284,8 @@ struct MeshColour {
 // is (a draw that does not test writes no depth). vertex: the material's own vertex stage (E declaration E.3.3 point
 // 6); nullptr: the Engine's (mesh3d.vert, depth.vert for a depth-only pass; mesh3d_dither.vert for either when it
 // dithers). dither: the draw crossfades (MeshDraw::crossfade), the Engine's stages its dithered ones (a depth-only
-// pass's fragment stage depth_dither.frag). samples: its targets' (colour and depth take the same).
+// pass's fragment stage depth_dither.frag). samples: its targets' (colour and depth take the same). clipDepth: its
+// pass's.
 struct Pipeline3D {
     std::optional<MeshColour> colour;
     const EmbeddedShader* vertex = nullptr;
@@ -297,6 +299,7 @@ struct Pipeline3D {
     bool depthTest = true;
     bool depthWrite = true;
     R::CullMode cull = R::CullMode::None;
+    bool clipDepth = false;
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
 };
 
@@ -789,15 +792,16 @@ struct GPUDevice::State {
     // write when it does not. Cull Back leaves out the triangles that are clockwise on the screen (counter-clockwise is
     // the front, as Bevy's). colour: none for a depth-only pass's (its shaders, no colour target).
     // secondFormat, motionVertex: a TAA camera's prepass's (Pipeline3D): a second colour target (the motion after the
-    // normals), and the Engine's motion vertex stage in place of the Engine's other ones.
+    // normals), and the Engine's motion vertex stage in place of the Engine's other ones. clipDepth: the pass's.
     SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const EmbeddedShader* vertexStage, const SDL_GPUSampleCount samples,
-                                           const R::MeshDraw& draw, std::string& error,
+                                           const R::MeshDraw& draw, const bool clipDepth, std::string& error,
                                            const SDL_GPUTextureFormat secondFormat = SDL_GPU_TEXTUREFORMAT_INVALID, const bool motionVertex = false) {
         const bool writes = draw.depthTest && draw.depthWrite;
         const bool dither = draw.crossfade;
         for (const Pipeline3D& p : pipelines3d) {
             if (p.samples == samples && p.colour == colour && p.vertex == vertexStage && p.dither == dither && p.secondFormat == secondFormat &&
-                p.motionVertex == motionVertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) {
+                p.motionVertex == motionVertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull &&
+                p.clipDepth == clipDepth) {
                 return p.pipeline;
             }
         }
@@ -873,9 +877,10 @@ struct GPUDevice::State {
         info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         info.rasterizer_state.cull_mode = draw.cull == R::CullMode::Back ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
         info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
-        // Depths past near and far are clamped, not clipped (render's PassDepth: a caster between a light and its
-        // cascade's box is drawn at the near face). D3D12 clamps whatever it is told (SDL_gpu.h:1826-1829).
-        info.rasterizer_state.enable_depth_clip = false;
+        // false: depths past near and far are clamped, not clipped (render's PassDepth: a caster between a light and its
+        // cascade's box is drawn at the near face). true clips on D3D12 too (SDL_gpu_d3d12.c:3068): that it clamps
+        // whatever it is told (SDL_gpu.h:1835-1838) comes on top of the clipping, not in place of it.
+        info.rasterizer_state.enable_depth_clip = clipDepth;
         info.depth_stencil_state.enable_depth_test = true;
         info.depth_stencil_state.compare_op = draw.depthTest ? SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPU_COMPAREOP_ALWAYS;
         info.depth_stencil_state.enable_depth_write = writes;
@@ -889,7 +894,7 @@ struct GPUDevice::State {
             error = SDLError("SDL_CreateGPUGraphicsPipeline");
             return nullptr;
         }
-        pipelines3d.push_back(Pipeline3D{colour, vertexStage, dither, secondFormat, motionVertex, samples, draw.depthTest, writes, draw.cull, made});
+        pipelines3d.push_back(Pipeline3D{colour, vertexStage, dither, secondFormat, motionVertex, samples, draw.depthTest, writes, draw.cull, clipDepth, made});
         return made;
     }
 
@@ -2566,7 +2571,7 @@ struct GPUDevice::State {
             }
             const SDL_GPUTextureFormat secondFormat = motion != nullptr && motion->normals ? motion->format : SDL_GPU_TEXTUREFORMAT_INVALID;
             SDL_GPUGraphicsPipeline* pipeline =
-                Pipeline3DFor(output, vertexStage, on.samples, draw, tally.lastRefusal, secondFormat, motion != nullptr && vertexStage == nullptr);
+                Pipeline3DFor(output, vertexStage, on.samples, draw, pass.clipDepth, tally.lastRefusal, secondFormat, motion != nullptr && vertexStage == nullptr);
             if (pipeline == nullptr) {
                 ++tally.skippedDraws;
                 continue;
@@ -2804,6 +2809,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     RequireMainThread();
     using Engine::Base::Err;
     auto state = std::make_unique<State>();
+    SDL::ForwardSDLLog();
     // SDL's global state (sdl.zh-Hant.md section 2): os owns the signals; the hint is read when SDL's events start.
     static_cast<void>(SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"));
     state->videoStarted = SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -2831,6 +2837,11 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     // Every embedded shader (the ones made when a pass or a material first names them too). A game shader is compiled
     // to this build's formats by the same tool (its variant without this device's format draws nothing, counted).
     for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
+    // Whoever asks for the validation wants to read it, and SDL's log shows only errors of the GPU by default. Only ever
+    // widened: a log already set wider (SDL_LOGGING) stays so.
+    if (validation && SDL_GetLogPriority(SDL_LOG_CATEGORY_GPU) > SDL_LOG_PRIORITY_INFO) {
+        SDL_SetLogPriority(SDL_LOG_CATEGORY_GPU, SDL_LOG_PRIORITY_INFO);
+    }
     state->device = SDL_CreateGPUDevice(formats, validation, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
     state->validation = validation;

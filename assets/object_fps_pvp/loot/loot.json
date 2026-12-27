@@ -1,1 +1,2 @@
-{ "version": 1, "tables": ["training_supply.json"] }
+{ "version": 1,
+  "tables": ["training_supply.json", "nailer_kit.json", "rifle_kit.json", "gun_kit.json", "crate_common.json", "crate_weapon.json"] }

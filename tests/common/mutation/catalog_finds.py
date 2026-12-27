@@ -4,6 +4,12 @@ that tests nothing, and the runner and the selection only report it when they re
 that made it so, naming the catalog, the entry, the file and how many times the find is there
 (v8-arch-gyo2-harness-catalog-find-check 3, 9).
 
+An entry whose "cases" has a filter that selects no test case fails too: the runner would not run it (no_case). The
+usual cause is a comma of a case's name not written \\, which doctest splits at; another is a case renamed since
+(v8-arch-gyo2-mutation-speed 2). The filters are compared with the names of every tracked C++ source's cases, not only
+the entry's executable's: which sources an executable has is not known without a configured build, where the runner
+asks the executable itself.
+
 It reads the commit's blobs, never the working tree: the runner mutates the working tree without committing, so no
 mutant makes this check fail but a mutant of the check itself (or of what it imports). A catalog is what
 catalogs.is_catalog and catalogs.catalogs_in say one is; every entry's file is relative to the repository root.
@@ -24,11 +30,14 @@ Exit status: 0 when every entry applies, 3 (a verdict) when one does not; anythi
 import argparse
 import dataclasses
 import json
+import re
+import subprocess
 import sys
 import typing
 
 import catalogs
 import find_replace
+import selection
 
 # The fields the runner reads to apply an entry (run_mutations.py, authority_scan/run_mutations.py).
 FIELDS = ("file", "find", "replace")
@@ -61,12 +70,52 @@ class Result:
     files: int
 
 
-def check(catalog_texts, read, present, catalogs_not_utf8=frozenset()):
+class CaseNames:
+    """The test cases of a commit's C++ sources ({path: text}), to ask whether a filter selects one. A name partly made
+    by something else than a literal (a macro's parameter, a template case's type) is known by a filter with * for
+    that part; a macro that wraps TEST_CASE is read where it is defined, so its cases are known by that filter. A name
+    with nothing written, or that selection does not read, is in `unread` ("path:line") and selects nothing: as * it would pass every entry unseen."""
+
+    def __init__(self, texts):
+        names, patterns, self.unread, self.known = set(), set(), [], {}
+        for path, text in sorted(texts.items()):
+            for case in selection.case_macros(text):
+                template = case.macro == "TEST_CASE_TEMPLATE"
+                if not (case.read and any(case.written)):
+                    self.unread.append(f"{path}:{case.first}")
+                elif template or None in case.written:
+                    patterns.add(case.name("*") + ("<*>" if template else ""))
+                else:
+                    names.add(case.name())
+        self.names, self.patterns = "\n".join(sorted(names)), sorted(patterns)
+
+    def selects(self, case_filter):
+        if case_filter not in self.known:
+            expression = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in case_filter)
+            self.known[case_filter] = bool(re.search(f"^{expression}$", self.names, re.I | re.M)) or any(
+                catalogs.overlap(case_filter, pattern) for pattern in self.patterns)
+        return self.known[case_filter]
+
+
+def case_failure_of(mutant, cases):
+    """Why the runner would not run a doctest entry for its "cases", or None."""
+    if "command" in mutant or not isinstance(mutant.get("cases"), str):
+        return None
+    filters = catalogs.doctest_filters(mutant["cases"])
+    missing = [f for f in filters if not cases.selects(f)]
+    if not missing:
+        return None
+    comma = ' ("cases" is split at each comma: one in a case\'s name is written \\,)' if len(filters) > 1 else ""
+    unread = f" that can be read; these names cannot: {', '.join(cases.unread)}" if cases.unread else ""
+    return f"cases: {', '.join(map(repr, missing))} selects no test case of the commit{unread}{comma}"
+
+
+def check(catalog_texts, read, present, catalogs_not_utf8=frozenset(), cases=None):
     """The Result of a commit's catalogs against the files they name.
 
     catalog_texts: {path: text} of the files named as catalogs that are UTF-8; catalogs_not_utf8: those that are not;
     read: a set of paths -> Read, called once with every file an entry names that is at the commit; present: every
-    path at the commit."""
+    path at the commit; cases: the CaseNames of the commit (None: the "cases" are not looked at)."""
     failures = [Failure(path, None, "is not UTF-8") for path in catalogs_not_utf8]
     found = {}
     for path, text in catalog_texts.items():
@@ -79,7 +128,7 @@ def check(catalog_texts, read, present, catalogs_not_utf8=frozenset()):
     files = read(named & present)
     for path, mutants in found.items():
         for index, mutant in enumerate(mutants, 1):
-            reason = failure_of(mutant, present, files)
+            reason = failure_of(mutant, present, files) or (cases and case_failure_of(mutant, cases))
             if reason:
                 failures.append(Failure(path, identity(mutant, index), reason))
     return Result(tuple(sorted(failures, key=Failure.key)), len(found), sum(map(len, found.values())),
@@ -127,13 +176,23 @@ def texts_at(commit, paths, root):
         return texts, frozenset(not_utf8)
 
 
+def case_sources(treeish, root):
+    """The C++ sources at a commit or tree that may define a test case."""
+    done = subprocess.run(["git", "-C", str(root), "grep", "-l", "-z", "-E", "TEST_CASE|SCENARIO", treeish, "--",
+                           *(f"*{extension}" for extension in selection.CXX)], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    if done.returncode not in (0, 1):  # 1: none
+        raise subprocess.CalledProcessError(done.returncode, done.args, stderr=done.stderr)
+    return [path.removeprefix(f"{treeish}:") for path in done.stdout.split("\0") if path]
+
+
 def report(failures, where):
     lines = [f"{len(failures)} failures at {where}: mutation catalog entries the runner cannot apply "
              f"(find_replace.mutate), or catalogs it cannot read:"]
     lines += [f"  {f.catalog}:  {f.reason}" if f.mutant is None else f"  {f.catalog}  {f.mutant}:  {f.reason}"
               for f in failures]
-    lines.append("Rewrite the entry's find and replace to the code at this commit, or retire the entry, in this "
-                 "change.")
+    lines.append("Rewrite the entry's find and replace to the code, or its cases to the tests, at this commit, or "
+                 "retire the entry, in this change.")
     return "\n".join(lines)
 
 
@@ -155,10 +214,14 @@ def main(argv=None, root=catalogs.REPOSITORY):
     def read(paths):
         contents, bad = texts_at(treeish, sorted(paths), root)
         return Read({p: text.encode("utf-8") for p, text in contents.items()}, bad)
-    result = check(texts, read, present, not_utf8)
+    sources, unread = texts_at(treeish, case_sources(treeish, root), root)
+    cases = CaseNames(sources)
+    cases.unread += sorted(unread)
+    result = check(texts, read, present, not_utf8, cases)
     if result.failures:
         print(report(result.failures, label))
-    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files")
+    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files, "
+          f"{len(cases.unread)} test case names not readable{''.join(f' {place}' for place in cases.unread)}")
     return VERDICT if result.failures else 0
 
 

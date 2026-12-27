@@ -3,6 +3,14 @@
   "id": "kiriyu_extraction_250m",
   "objects": [
     {"id": 601, "set": "extracts", "data": {"at": [103.0, 11.5, 104.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}},
-    {"id": 602, "set": "extracts", "data": {"at": [98.0, 11.5, 205.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}
+    {"id": 602, "set": "extracts", "data": {"at": [98.0, 11.5, 205.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}},
+    {"id": 801, "set": "chests", "data": {"at": [103.65, 11.5, 84.0], "yaw": -1.5707963, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 802, "set": "chests", "data": {"at": [130.65, 11.5, 208.0], "yaw": -1.5707963, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 803, "set": "chests", "data": {"at": [180.0, 11.5, 148.65], "yaw": 3.1415927, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 804, "set": "chests", "data": {"at": [40.25, 11.5, 79.35], "yaw": 0.0, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 805, "set": "chests", "data": {"at": [100.85, 0.5, 164.0], "yaw": 1.5707963, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 806, "set": "chests", "data": {"at": [44.85, 0.5, 120.0], "yaw": 1.5707963, "size": [1.0, 0.6, 0.6], "color": [0.45, 0.32, 0.18], "slots": 12, "table": "crate_common"}},
+    {"id": 807, "set": "chests", "data": {"at": [104.15, 0.5, 93.0], "yaw": -1.5707963, "size": [1.2, 0.5, 0.6], "color": [0.25, 0.35, 0.25], "slots": 8, "table": "crate_weapon"}},
+    {"id": 808, "set": "chests", "data": {"at": [198.0, 0.5, 43.35], "yaw": 0.0, "size": [1.2, 0.5, 0.6], "color": [0.25, 0.35, 0.25], "slots": 8, "table": "crate_weapon"}}
   ]
 }

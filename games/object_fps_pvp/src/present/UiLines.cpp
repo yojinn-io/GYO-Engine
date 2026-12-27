@@ -32,11 +32,15 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.pickup", {"key"}, 1},
     {"prompt.pickup.full", {}, 0},
     {"prompt.search", {"key"}, 1},
-    {"prompt.searching", {}, 0},
+    {"prompt.search.pickup", {"key"}, 1},
+    {"prompt.search.full", {"key"}, 1},
+    {"prompt.hold.stopped", {}, 0},
+    {"prompt.hold.failed", {}, 0},
     {"prompt.merchant", {"key"}, 1},
     {"prompt.stash", {"key"}, 1},
     {"prompt.deploy", {"key"}, 1},
     {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
+    {"prompt.deploy.alone", {"key"}, 1},
     {"prompt.extract", {"key"}, 1},
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},
@@ -72,6 +76,11 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"stash.put_away", {"item"}, 1},
     {"stash.moved", {"item", "slot"}, 2},
     {"stash.count", {"count"}, 1},
+    {"team.wait", {"settled", "connected"}, 2},
+    {"team.leave", {}, 0},
+    {"console.no_hit_shapes", {}, 0},
+    {"console.no_usables", {}, 0},
+    {"settings.developer.on", {"folder"}, 1},
 }};
 
 // A slot's line: slot.<name>, the name of a to z, 0 to 9 and _ (as the data names slots).

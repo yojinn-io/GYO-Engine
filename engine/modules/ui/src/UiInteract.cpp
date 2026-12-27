@@ -177,7 +177,7 @@ void ApplyTextInput(UiEditing& edit, const UiTextInput& input, const UiElement& 
 [[nodiscard]] std::size_t CaretFromPointer(const UiDocument& document, const UiElement& field, const Math::Rect pixels,
                                            const std::string& utf8, const Math::Vec2 pointPixels,
                                            const UiViewport viewport, const float insetShare, UiText& text) {
-    const float sizePx = field.textStyle.pointSize * MakeFit(document, viewport).scale;
+    const float sizePx = field.textStyle.pointSize * FitDesignCanvas(document.designCanvas, viewport).scale;
     const PlacedText placed = PlaceText(text, FontAssetOf(field, document), sizePx, utf8,
                                         field.textStyle.horizontalAlign, field.textStyle.verticalAlign,
                                         FieldTextBounds(pixels, insetShare));

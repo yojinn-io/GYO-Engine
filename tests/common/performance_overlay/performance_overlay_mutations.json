@@ -238,15 +238,15 @@
   },
   {
    "id": "pvp-pause-overlay-not-saved",
-   "what": "Object_PvP: the pause's switch is not saved",
+   "what": "Object_PvP: the performance overlay applied from the pause's settings is not saved",
    "guards": [
     "performance-overlay 4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {",
-   "replace": "        if (auto saved = SaveSettingsFile(SettingsFile{}, settings.Read()); !saved) {",
+   "file": "games/object_fps_pvp/src/client/SettingsPage.cpp",
+   "find": "    if (auto saved = SaveSettingsFile(file, page.edited); !saved) {",
+   "replace": "    if (auto saved = SaveSettingsFile(SettingsFile{}, page.edited); !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause's switch*",
+   "cases": "client: the pause's settings*",
    "expect": "\\[pvp-pause-overlay-saved\\]"
   },
   {
@@ -534,6 +534,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the performance overlay's GPU lines*",
    "expect": "\\[ol-gpu-driver-line\\]"
+  },
+  {
+   "id": "po-document-fitted",
+   "what": "the engine's document stops at 16:9 in a taller viewport (the empty strip the user saw over it)",
+   "guards": [
+    "ui-expand-declaration 4.5"
+   ],
+   "file": "engine/modules/world_performance_overlay/data/performance_overlay.ui.json",
+   "find": "\"scale_mode\": \"expand\"",
+   "replace": "\"scale_mode\": \"fit\"",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: on a viewport taller*",
+   "expect": "\\[po\\-expand\\-top\\]"
   },
   {
    "id": "po-line-clipped",
