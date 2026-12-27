@@ -14888,8 +14888,10 @@ TEST_CASE("client: extraction: cooperation: cut off while the wait's leave is as
     setup.Press(I::KeyCode::Enter);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
     CutLink(setup, true);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Resource<PC::ClientView>()->ended; }, 400), "[pvp-extract-coop-ask-kept]");
+    // The screen first: another one has no view of the game to ask.
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame || setup.Client().Resource<PC::ClientView>()->ended; }, 400));
     setup.Frames(20);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-ask-kept] " << setup.Screen().status);
     REQUIRE_MESSAGE(CanvasShown(setup, "leave"), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
     SUBCASE("it leaves") {
         ConfirmLeave(setup);
@@ -14979,6 +14981,29 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came: 
     const std::string before = game.File();
     setup.Frames(200);
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late] once");
+}
+
+TEST_CASE("client: extraction: cooperation: the settlement comes while the safehouse is played: worn, and its box shown") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    game.CutOff();
+    REQUIRE(game.progress->leg == 1);
+    // The Match answers late: it does not know the settlement until the game shows here.
+    const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
+    REQUIRE(settled.contains(1));
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000), "[pvp-extract-coop-while-played] " << setup.Screen().status);
+    setup.Frames(60);
+    REQUIRE_MESSAGE((ReadBack(directory).entry && !CanvasShown(setup, "round")), "[pvp-extract-coop-while-played] " << game.File());
+    REQUIRE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)).empty());
+    game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 400), "[pvp-extract-coop-while-played] asked for again");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-extract-coop-while-played] the box: " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-while-played] worn");
 }
 
 TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {

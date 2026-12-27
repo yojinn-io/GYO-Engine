@@ -23691,8 +23691,8 @@
    "find": "            WearWritten(worn.Get(), written->carried);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off before the settlement*",
-   "expect": "pvp-extract-coop-late"
+   "cases": "client: extraction: cooperation: the settlement comes while*",
+   "expect": "pvp-extract-coop-while-played"
   },
   {
    "id": "pvp-extract-coop-late-box-unshown",
@@ -23704,8 +23704,8 @@
    "find": "    if (returned->round) page->Request(GamePage::Round);\n",
    "replace": "    static_cast<void>(returned);\n    static_cast<void>(page);\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off before the settlement*",
-   "expect": "pvp-extract-coop-late"
+   "cases": "client: extraction: cooperation: the settlement comes while*",
+   "expect": "pvp-extract-coop-while-played"
   },
   {
    "id": "pvp-extract-coop-cut-off-lobby",
@@ -23730,7 +23730,7 @@
    "find": "            state->settled = true;\n            return {};\n        }\n        auto save = ReadSave",
    "replace": "        }\n        auto save = ReadSave",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off while waiting, then*",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, then*",
    "expect": "pvp-extract-coop-back"
   },
   {
@@ -23886,7 +23886,7 @@
    "find": "(sim->teamWait && !sim->left) ||",
    "replace": "sim->teamWait ||",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off before the settlement came, the others already*",
+   "cases": "client: extraction: cooperation: cut off before the settlement came\\, the others already*",
    "expect": "pvp-extract-coop-gone"
   },
   {
@@ -23912,7 +23912,7 @@
    "find": " && origin->resume->settledIn == sim->generation &&",
    "replace": " &&",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: cut off while waiting, the team*",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, the team*",
    "expect": "pvp-extract-coop-later-raid"
   },
   {
