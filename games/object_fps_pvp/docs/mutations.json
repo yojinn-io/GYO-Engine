@@ -7077,9 +7077,9 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + \": \" + reason);\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/ItemContentFields.hpp",
+   "find": "if (takes(read.rounds, read.count)) return",
+   "replace": "if (takes(read.rounds, read.count) || true) return",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup point's data*",
    "expect": "pu-read-point"
@@ -11487,8 +11487,8 @@
    "id": "pvp-i4d-container-empty-ok",
    "what": "an empty container is read (a container with no slot)",
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "{.min = 1, .refusal = \"container names no slot\"",
-   "replace": "{.min = 0, .refusal = \"container names no slot\"",
+   "find": "{.min = 1, .refusal = \"names no slot\"",
+   "replace": "{.min = 0, .refusal = \"names no slot\"",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing an item file may not say*",
    "expect": "pvp\\-item\\-refused",
@@ -11853,9 +11853,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemContentJson.cpp",
-   "find": "    if (!definition) throw std::runtime_error(at + \".item '\" + id + \"' is no item's id\");",
-   "replace": "    if (!definition) return 0;",
+   "file": "games/object_fps_pvp/src/world/ItemContentFields.hpp",
+   "find": "if (!definition) throw std::runtime_error(at + \" '\" + id + \"' is no item's id\");",
+   "replace": "if (!definition) return std::uint32_t{0};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -11866,9 +11866,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + \": \" + reason);\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/ItemContentFields.hpp",
+   "find": "if (takes(read.rounds, read.count)) return",
+   "replace": "if (takes(read.rounds, read.count) || true) return",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -11879,9 +11879,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "        data::OnlyMembers(json, {\"version\", \"id\", \"name\", \"greeting\", \"no_room\", \"offers\"}, \"the merchant\");\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "        OnlyFields(data, names, what, under);\n",
+   "replace": "        if (what != \"the merchant\") OnlyFields(data, names, what, under);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -11892,9 +11892,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "            if (taken) throw std::runtime_error(\"two offers have the id '\" + read.id + \"'\");",
-   "replace": "            (void)taken;",
+   "file": "games/object_fps_pvp/src/world/Merchants.cpp",
+   "find": "{.min = 1, .unique = \"id\"}",
+   "replace": "{.min = 1}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -11957,9 +11957,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
-   "replace": "    return MerchantLine{data::String(data::Member(object, \"line\"), name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "&Value::line, {}, {.notEmpty = true",
+   "replace": "&Value::line, {}, {.notEmpty = false",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -11970,9 +11970,9 @@
    "guards": [
     "merchant declaration 4.2, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
-   "replace": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), data::String(data::Member(object, \"text\"), name + \".text\")};",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "&Value::text, {}, {.notEmpty = true",
+   "replace": "&Value::text, {}, {.notEmpty = false",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a file that may not be read*",
    "expect": "mc-load-errors"
@@ -16916,9 +16916,9 @@
    "guards": [
     "loot-tables-declaration L1"
    ],
-   "file": "games/object_fps_pvp/src/world/Loot.cpp",
-   "find": "if (kinds != 1) throw",
-   "replace": "if (kinds < 1) throw",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (count != 1) throw",
+   "replace": "if (count < 1) throw",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
    "expect": "\\[pvp-loot-read\\]"
@@ -16929,9 +16929,9 @@
    "guards": [
     "loot-tables-declaration L1"
    ],
-   "file": "games/object_fps_pvp/src/world/Loot.cpp",
-   "find": "!PlanInstance(items, item.definition, item.rounds.most, item.count.most, reason)",
-   "replace": "false",
+   "file": "games/object_fps_pvp/src/world/ItemContentFields.hpp",
+   "find": " && takes(read.rounds.most, read.count.most)",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
    "expect": "\\[pvp-loot-read\\]"
@@ -16943,8 +16943,8 @@
     "loot-tables-declaration L1"
    ],
    "file": "games/object_fps_pvp/src/world/Loot.cpp",
-   "find": "if (most == 0) throw std::runtime_error(\"never gives an item\");",
-   "replace": "",
+   "find": "MostOf(read, tables.before) == 0 ?",
+   "replace": "MostOf(read, tables.before) == 0 && false ?",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
    "expect": "\\[pvp-loot-read\\]"
@@ -16956,8 +16956,8 @@
     "loot-tables-declaration L1"
    ],
    "file": "games/object_fps_pvp/src/world/Loot.cpp",
-   "find": "if (pool.rolls.most > kMaxLootRolls) throw",
-   "replace": "if (false) throw",
+   "find": "{.min = 0.0, .max = kMaxLootRolls}",
+   "replace": "{.min = 0.0}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot: a table that says*",
    "expect": "\\[pvp-loot-read\\]"

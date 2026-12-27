@@ -217,7 +217,7 @@ const FieldTable<ChestFields>& ChestTable() {
         FieldTable<ChestFields>()
             .Part(&ChestFields::fixture, FixtureTable({1.0, 0.6, 0.6}, {0.45, 0.32, 0.18}))
             .Integer("slots", &ChestFields::slots, {"枠", "Slots"}, 12, {.min = 1, .max = kMaxChestSlots},
-                     "slots is not 1 to " + std::to_string(kMaxChestSlots))
+                     "is not 1 to " + std::to_string(kMaxChestSlots))
             .Reference("table", &ChestFields::table, {"ドロップ表", "Loot table"}, LootTableList(), &ReadLootTable,
                        Words{"箱の中身を決める表", "What the chest holds"})
             .Rule("slots", {"枠が足りません。ドロップ表から出る数が入りません", "Too few slots for what the loot table can give"}, &MoreThanItsSlots);

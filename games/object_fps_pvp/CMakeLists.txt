@@ -109,10 +109,10 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/GameDescription.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
-    src/world/ItemContentJson.cpp
     src/world/ItemPlans.cpp
     src/world/ItemTree.cpp
     src/world/Loot.cpp
+    src/world/Merchants.cpp
     src/world/LootChests.cpp
     src/world/MonsterSpawns.cpp
     src/world/Monsters.cpp
