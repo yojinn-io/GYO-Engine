@@ -31,7 +31,10 @@
     {"why": "a kind without an index: that kind is left out", "written": "\"files\": {\"index\": \"merchants/merchants.json\", \"member\": \"merchants\"}", "instead": "\"files\": {\"named_by\": \"scenes\"}", "reads": true},
     {"why": "can be added to, and has no id", "written": "\"id\": \"id\",\n      \"register\"", "instead": "\"register\"", "reads": false},
     {"why": "a weight that need not be there", "written": "\"max\": 1000000, \"initial\": 1}", "instead": "\"max\": 1000000, \"initial\": 1, \"optional\": true}", "reads": false},
-    {"why": "decimals that are no number of places", "written": "\"decimals\": 3", "instead": "\"decimals\": -1", "reads": false}
+    {"why": "decimals that are no number of places", "written": "\"decimals\": 3", "instead": "\"decimals\": -1", "reads": false},
+    {"why": "the rows are of a type this reader does not know: nothing is said about their weights", "written": "\"chances\": \"weight\", \"of\": {\"type\": \"one_of\"", "instead": "\"chances\": \"weight\", \"of\": {\"type\": \"any_of\"", "reads": true},
+    {"why": "the weight is of a type this reader does not know", "written": "{\"name\": \"weight\", \"type\": \"integer\"", "instead": "{\"name\": \"weight\", \"type\": \"share\"", "reads": true},
+    {"why": "what no two may have the same is of a type this reader does not know", "written": "{\"name\": \"name\", \"type\": \"id\"", "instead": "{\"name\": \"name\", \"type\": \"uuid\"", "reads": true}
   ],
   "values": [
     {"why": "a tenth", "record": "weapons", "file": "weapons/nailer/weapon.json", "written": "16.125", "instead": "16.1", "tool": true, "game": true},
