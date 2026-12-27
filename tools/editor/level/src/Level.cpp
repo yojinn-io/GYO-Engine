@@ -455,10 +455,17 @@ void Level::DropBackup() {
     if (std::exchange(backedUp_, std::nullopt)) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
 }
 
+const Level::Left& Level::ReadLeft() {
+    // The window it is of may have gone on since: the last there is of it goes away with the answer.
+    Left& left = left_.front();
+    if (auto now = workspace_.Read(KeptKind::Backup, left.name); now && *now) left.kept = std::move(**now);
+    return left;
+}
+
 Result<void> Level::TakeUpLeft() {
     // It would end with a version for a document that is another by then.
     if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "a save goes on"));
-    const Left& left = left_.front();
+    const Left& left = ReadLeft();
     auto file = SceneFile::Read(left.kept.text);
     if (!file) return Base::Err(std::move(file).error());
     if (WhereKept() != KeptIn::File) {
@@ -481,7 +488,7 @@ Result<void> Level::TakeUpLeft() {
 }
 
 Result<void> Level::SetLeftAside() {
-    auto aside = SetAside(left_.front().kept);
+    auto aside = SetAside(ReadLeft().kept);
     if (!aside) return Base::Err(std::move(aside).error());
     aside_ = std::move(*aside);
     DropLeft();

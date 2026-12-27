@@ -438,6 +438,20 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         CHECK_FALSE(Need(session.level.TakeTheirs()).HasLeft());
         CHECK(Backups(workspace).empty());
     }
+    // The window it is of went on until one answered: what goes is the last of it, and nothing it had is lost.
+    for (const bool takes : {true, false}) {
+        WriteFile(ContentFolder(root) / kPath, kScene);
+        leave(left);
+        Session session = Open(root);
+        const auto names = workspace.AllOf(KeptKind::Backup, kPath);
+        REQUIRE(names.size() == 1);
+        REQUIRE(workspace.Keep(KeptKind::Backup, names.front(), {with("10"), VersionOf(kScene)}).has_value());
+        REQUIRE((takes ? session.level.TakeUpLeft() : session.level.SetLeftAside()).has_value());
+        CHECK((takes ? Need(session.level.Written()).text : AsideText(session.level)) == with("10"));
+        CHECK_FALSE(session.level.HasLeft());
+        session.level.DropBackup();
+        CHECK(Backups(workspace).empty());
+    }
     // One that has what is open, or no change of its own, says nothing and goes; one that cannot be read stays.
     WriteFile(ContentFolder(root) / kPath, left);
     leave(left);
