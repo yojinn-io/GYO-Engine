@@ -374,7 +374,7 @@ TEST_CASE("world: safehouse: a stage where players take no damage: a landing and
     armed->rules.stages[Stage("safehouse")].layer.tables.entry.carried = sim::CarriedEntry::None;
     const Shot safe = ShootOnce(armed, Stage("safehouse"));
     CHECK_MESSAGE(safe.hp == full, "[pvp-safe-no-shot-damage] a shot takes no HP in the safehouse");
-    CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Player, "[pvp-safe-no-shot-damage] the shot still meets the player");
+    CHECK_MESSAGE(safe.shot.kind == sim::ShotHitKind::Body, "[pvp-safe-no-shot-damage] the shot still meets the player");
     CHECK(safe.shot.damage == 0);
     CHECK_MESSAGE(safe.hits == 0, "[pvp-safe-no-shot-damage] nobody was hit");
 }
@@ -385,7 +385,7 @@ TEST_CASE("world: teammates: without friendly fire a player's shot takes no HP f
     CHECK(hurt.hp == full - 25'000);
     const Shot spared = ShootOnce(WithFriendlyFire(false), Stage("field"));
     CHECK_MESSAGE(spared.hp == full, "[pvp-safe-no-friendly-fire] a teammate's shot takes no HP");
-    CHECK(spared.shot.kind == sim::ShotHitKind::Player);
+    CHECK(spared.shot.kind == sim::ShotHitKind::Body);
     CHECK(spared.shot.damage == 0);
     CHECK(spared.hits == 0);
 }

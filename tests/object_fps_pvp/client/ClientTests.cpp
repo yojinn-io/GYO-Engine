@@ -1166,7 +1166,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1227,7 +1227,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         const std::uint64_t tick = TickOf(match);
         PW::ShotRecord record;
         record.tick = tick;
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = part;
         record.damage = 1;
@@ -1336,7 +1336,7 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -1379,7 +1379,7 @@ TEST_CASE("client: a cue the sound settings do not write is not played, and the 
         match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 1;
@@ -8509,7 +8509,7 @@ TEST_CASE("client: overhead: the other player hit many times still has no health
         match.GetMut<PW::PlayerCombat>(rival)->hp -= 20'000;
         PW::ShotRecord record;
         record.tick = TickOf(match);
-        record.kind = sim::ShotHitKind::Player;
+        record.kind = sim::ShotHitKind::Body;
         record.target = rival;
         record.part = PartNamed("body");
         record.damage = 20'000;
@@ -10593,7 +10593,7 @@ struct TestCutscene final : TestContentRoot {
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{{copy->weapons, copy->items}, copy->loot, copy->monsterSpawns}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!options.sceneNamesIt) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();

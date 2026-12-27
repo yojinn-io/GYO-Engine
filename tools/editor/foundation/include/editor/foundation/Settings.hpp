@@ -1,6 +1,8 @@
 #pragma once
 
 #include "editor/foundation/Error.hpp"
+#include "editor/foundation/GameProgram.hpp"
+#include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Words.hpp"
 
@@ -44,5 +46,9 @@ struct LastView final {
 // None when there is none, or it is not one: opening a project does not fail for it.
 [[nodiscard]] std::optional<LastView> ReadLastView(const Workspace& workspace);
 [[nodiscard]] Result<void> WriteLastView(const Workspace& workspace, const LastView& view);
+
+// The build the game is asked through: the one chosen by hand, or the newest when none is. NotBuilt when the chosen one
+// is gone, also when there is another: that one would answer for another version of the game.
+[[nodiscard]] Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace);
 
 } // namespace editor
