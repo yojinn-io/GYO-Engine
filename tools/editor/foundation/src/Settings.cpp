@@ -96,15 +96,16 @@ std::optional<LastView> ReadLastView(const Workspace& workspace) {
     const auto document = detail::ReadFormat(**text, kViewSchema, path);
     if (!document) return std::nullopt;
     const Json::ObjectView root = *document->Root().AsObject();
-    const auto map = detail::RequireString(root, "map", path);
+    // Empty when a build was chosen before any map was looked at.
+    const auto map = root.Find("map");
     const auto eye = root.Find("eye");
     const auto at = eye ? detail::ThreeNumbers(*eye) : std::nullopt;
     std::optional<double> yaw;
     std::optional<double> pitch;
-    if (!map || !at || !detail::Optional(root, "yaw", path, yaw) || !detail::Optional(root, "pitch", path, pitch) || !yaw || !pitch) {
+    if (!map || !map->AsString() || !at || !detail::Optional(root, "yaw", path, yaw) || !detail::Optional(root, "pitch", path, pitch) || !yaw || !pitch) {
         return std::nullopt;
     }
-    LastView view{*map, *at, *yaw, *pitch, {}};
+    LastView view{std::string(*map->AsString()), *at, *yaw, *pitch, {}};
     if (const auto build = root.Find("build")) {
         if (const auto folder = build->AsString()) view.build = std::string(*folder);
     }
