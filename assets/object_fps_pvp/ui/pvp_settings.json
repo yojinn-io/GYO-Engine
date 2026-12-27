@@ -303,7 +303,7 @@
          "text": {"literal": "初期値に戻す"}, "point_size": 28, "text_color": {"color": "ink"}, "horizontal_align": "center", "vertical_align": "center", "action": "pvp.settings_defaults",
          "background": {"normal": "panel", "focused": "pick", "pressed": "edge", "hovered": "slot"}},
         {"type": "text", "id": "settings_status",
-         "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [336, 806], "size_delta": [612, 86]},
+         "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [336, 783], "size_delta": [612, 132]},
          "text": {"binding": "settings_status"}, "point_size": 22, "text_color": {"color": "muted"}, "horizontal_align": "center", "vertical_align": "center", "line_break": "word_boundary"},
         {"type": "panel", "id": "cancel_edge",
          "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [976, 810], "size_delta": [224, 78]},
