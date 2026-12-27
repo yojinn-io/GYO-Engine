@@ -186,8 +186,8 @@
         "harness-catalog-find-check-declaration 5"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "            reason = failure_of(mutant, present, files)\n",
-      "replace": "            reason = None if mutant.get(\"platforms\") else failure_of(mutant, present, files)\n",
+      "find": "            reason = failure_of(mutant, present, files) or (",
+      "replace": "            reason = None if mutant.get(\"platforms\") else failure_of(mutant, present, files) or (",
       "expect": "(?:FAIL|ERROR): (?:test_entries_for_a_platform_and_command_entries_are_judged_everywhere)",
       "command": [
         "{python}",
@@ -652,6 +652,26 @@
         "-p",
         "test_merge_step.py"
       ]
+    },
+    {
+      "id": "ms-cases-any-filter-enough",
+      "what": "an entry passes when one of its filters selects a case",
+      "guards": ["mutation-speed-declaration 2.3"],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    if not missing:\n",
+      "replace": "    if len(missing) < len(filters):\n",
+      "expect": "(?:FAIL|ERROR): test_one_filter_of_several_that_selects_none_fails",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_catalog_finds.py"]
+    },
+    {
+      "id": "ms-macro-name-read-as-written",
+      "what": "a name a macro makes is taken for its written part alone, so its cases fail",
+      "guards": ["mutation-speed-declaration 2.3"],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "            gap = bool(masked[last:literal.start()].strip())\n",
+      "replace": "            gap = False\n",
+      "expect": "(?:FAIL|ERROR): test_a_name_a_macro_or_a_type_makes_is_known_by_its_written_part",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_catalog_finds.py"]
     }
   ]
 }

@@ -65,7 +65,7 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。この機械で CMake の configure ができないときは、`plan --in-container` が push 済みの head を主機の容器で configure し、そこで選ぶ。
 既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
 自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
-段への割り当ては、件数ではなく予想の秒数をそろえる（`plan` が `plan.json` の `seconds` に書く）。秒数は、Linux の台帳の最新の結果、なければ証拠の場所の各 `summary.json` の中央値。自動のミュータントも同じ台帳から引く。測ったことのないミュータントは、同じファイルの中央値（いまの清単にないものと、ほかの変更の自動のものも数える）、それもなければ全体の中央値とする。
+段への割り当ては、件数ではなく予想の秒数をそろえる（`plan` が `plan.json` の `seconds` に書く）。秒数は、Linux の台帳の最新の結果、なければ証拠の場所の各 `summary.json` の中央値。自動のミュータントも同じ台帳から引く。測ったことのないミュータントは、同じファイルの中央値（いまの清単にないものと、ほかの変更の自動のものも数える）、それもなければ全体の中央値とする。平均の一段より長いファイルだけは、30 分以上のまとまりに分けて複数の段に配る（`v8-arch-gyo2-mutation-speed`）。
 `container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
 
 ## 選択（`v8-arch-gyo2-harness-mutation-select`、Python は `v8-arch-gyo2-harness-mutation-python`）
@@ -111,6 +111,7 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
 - `clean`：その結果が、記録した `head` のツリーそのものの結果かどうか。検査の前後の両方で、未 commit の変更も未追跡のファイルもなく、HEAD も動いていなければ true。git に聞けなければ null。
   true でない結果（この欄ができる前の記録を含む）は、分からないものとして扱う。スナップショットに入れず、生き残りを打ち消さない。commit してから走らせる。
 - `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
+- `stage`：`cases` がなく `expect` が空のミュータント（自動生成のもの）は、清単が同じファイルに書いた `cases` を先に走らせ、通ったときだけ実行ファイル全体を走らせ、どちらも最初の失敗で止まる。どちらで決まったかを `related`／`whole` で書く。このとき `killed_by` は最初に失敗した case だけになる。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
   まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。0 は「記録にある結果はすべて判定済み」で、「いまの head で走らせた」ではない（どの head の結果が何件かは出力に出る）。
 - 里程碑では次のものを作る。

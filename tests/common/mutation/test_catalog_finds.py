@@ -31,6 +31,59 @@ def checked(catalogs, files, catalogs_not_utf8=frozenset()):
         frozenset(p for p in paths if files[p] is None)), set(files), catalogs_not_utf8)
 
 
+class Cases(unittest.TestCase):
+    """An entry's "cases" select test cases of the commit's sources, or the entry fails."""
+    SOURCE = """TEST_CASE("client: settings: the picture, the volume and the keys") { CHECK(f("a", "b")); }
+// TEST_CASE("client: a comment") {}
+TEST_CASE("client: skipped" * doctest::skip()) {}
+TEST_CASE_FIXTURE(Fixture<int, 2>, "client: "
+                                   "a fixture") {}
+"""
+
+    def failing(self, cases, source=SOURCE, **fields):
+        failures = catalog_finds.check(
+            {"m/mutations.json": catalog(mutant("a", target="t", cases=cases, **fields))},
+            lambda paths: catalog_finds.Read({p: b"return 1;" for p in paths}, frozenset()), {"src/a.cpp"},
+            cases=catalog_finds.CaseNames({"t.cpp": source, "empty.cpp": ""})).failures
+        return [f.reason for f in failures]
+
+    def test_a_filter_that_selects_a_case_passes(self):
+        for cases in ("client: skipped", "CLIENT: a fix*", "client: ?kipped,client: settings*", "client: a fixture",
+                      r"client: settings: the picture\, the volume and the keys", r"client: settings: the picture\, *"):
+            with self.subTest(cases):
+                self.assertEqual(self.failing(cases), [])
+
+    def test_a_comma_not_escaped_fails_and_says_so(self):
+        [reason] = self.failing("client: settings: the picture, the volume*")
+        self.assertIn("'client: settings: the picture', ' the volume*' selects no test case", reason)
+        self.assertIn("one in a case's name is written \\,", reason)
+
+    def test_one_filter_of_several_that_selects_none_fails(self):
+        [reason] = self.failing("client: skipped,client: gone")
+        self.assertIn("cases: 'client: gone' selects", reason)
+
+    def test_a_case_that_is_gone_or_only_in_a_comment_fails(self):
+        for cases in ("client: renamed", "client: a comment", "client: settings"):
+            with self.subTest(cases):
+                self.assertEqual(self.failing(cases), [f"cases: {cases!r} selects no test case"])
+
+    def test_only_doctest_entries_are_looked_at(self):
+        self.assertEqual(self.failing("gone", command=["x"]), [])
+        self.assertEqual(self.failing(None), [])
+
+    def test_a_name_a_macro_or_a_type_makes_is_known_by_its_written_part(self):
+        source = """#define CLIENT_CASE(name, n) TEST_CASE("client: " name " #" #n) {}
+TEST_CASE_TEMPLATE("codec: round trip", T, int, float) {}
+SCENARIO("a walk") {}
+"""
+        for cases in ("client: made by the macro #1", "client: made*", "codec: round trip<int>", "codec:*", "*a walk"):
+            with self.subTest(cases):
+                self.assertEqual(self.failing(cases, source), [])
+        for cases in ("client: made by the macro", "server: made #1", "codec: round trip"):
+            with self.subTest(cases):
+                self.assertEqual(len(self.failing(cases, source)), 1)
+
+
 class Judge(unittest.TestCase):
     def test_an_entry_whose_find_is_in_its_file_once_passes(self):
         self.assertEqual(judged({"m/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"int f() { return 1; }\n"}),
