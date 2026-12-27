@@ -54,6 +54,9 @@ TEST_CASE("weights are made finer only as far as a chance needs, and coarse agai
     // An author's own common factor stays.
     CHECK(Need(WithChance(Of({300, 100, 200}), 1, 0.5, kMost)) == Of({300, 500, 200}));
     CHECK(Without(Of({300, 7, 200}), 1) == Of({300, 200}));
+    Chances read; // as from a file: nothing was multiplied yet
+    read.weights = {300, 100, 200};
+    CHECK(Need(WithChance(read, 1, 0.5, kMost)).weights == Weights{300, 500, 200});
 }
 
 TEST_CASE("every tenth of a hundredth comes near enough, and the others keep their ratios or their chances") {
@@ -107,6 +110,10 @@ TEST_CASE("one is added and one is taken away") {
 TEST_CASE("a payer alone gives, and is given back") {
     const Chances crate = Of(kCrate);
     CHECK(ChanceOfBoth(crate, 1, 4) == 0.5);
+    // A new one has nothing yet, not what the last one that was taken away had.
+    Chances shorter = Of({35, 30, 10, 5, 20, 500});
+    shorter.weights.pop_back();
+    CHECK(ChanceOfBoth(shorter, 5, 4) == 0.2);
     const Chances paid = Need(WithChanceFrom(crate, 1, 4, 0.4, kMost));
     CHECK(paid == Of({35, 40, 10, 5, 10}));
     CHECK(Need(WithChanceFrom(paid, 1, 4, 0.3, kMost)) == crate);
@@ -135,5 +142,6 @@ TEST_CASE("what no weights can say is refused, and why") {
     CHECK(WithChance(crate, 1, 0.5, 70).has_value());
     CHECK(Refusal(WithChance(crate, 1, 0.33, 349)) == ChanceRefusal::TooLarge);
     CHECK(WithChance(crate, 1, 0.33, 350).has_value());
+    CHECK(Need(WithChance(Of({1}), 1, 0.001, 1000)).weights == Weights{1000, 1});
     CHECK(Refusal(WithChance(crate, 1, 1e-9, kMost)) == ChanceRefusal::TooLarge);
 }
