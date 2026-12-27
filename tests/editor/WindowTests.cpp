@@ -52,6 +52,8 @@ using Event = std::variant<I::CursorMoved, I::MouseButtonInput, I::MouseWheel, I
 
 std::vector<Event> eventsToSend;
 std::size_t piecesDrawn = 0; // in the last frame, into the map's picture
+bool showsPicture = false;   // in the last frame, the window the map's picture
+bool isDrawable = true;      // the last frame, by a GPU: nothing is shown that was not drawn before
 std::string said;            // in the last frame, by the window's widgets
 // A widget by the part of the window it is in, and its name after those it is under.
 using Widget = std::vector<std::string>;
@@ -107,13 +109,18 @@ K::SystemResult AfterWindow() {
 
 std::vector<R::Instance3D> pieces;
 
-K::SystemResult Record(K::Res<R::RenderCommands> commands) {
+K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::RenderTextures> textures) {
+    isDrawable = !R::FirstUnwrittenRead(*commands, *textures);
+    showsPicture = false;
     piecesDrawn = 0;
     pieces.clear();
     for (const R::RenderPass& any : commands->passes) {
         if (const auto* pass = std::get_if<R::Pass3D>(&any); pass != nullptr && pass->target) {
             for (const R::Draw3D& draw : pass->draws) piecesDrawn += draw.instanceCount;
             pieces.insert(pieces.end(), pass->instances.begin(), pass->instances.end());
+        }
+        if (const auto* pass = std::get_if<R::Pass2D>(&any)) {
+            showsPicture |= std::ranges::any_of(pass->draws, [&](const R::Draw2D& draw) { return textures->FindTarget(draw.texture) != nullptr; });
         }
     }
     return {};
@@ -173,6 +180,7 @@ public:
         for (int i = 0; i < count; ++i) {
             const auto ran = product_->RunFrame();
             REQUIRE_MESSAGE(ran.has_value(), (ran ? std::string() : GYO::Engine::Base::Describe(ran.error())));
+            REQUIRE(isDrawable);
         }
     }
     // Until what was asked is drawn.
@@ -671,6 +679,7 @@ TEST_CASE("the picture stays while the view's size changes") {
         const auto inWindow = shown();
         user.Frames(1);
         CHECK(user.World().ResourceMut<R::RenderTargets>()->Find(inWindow) != nullptr);
+        CHECK(showsPicture);
     }
     CHECK_FALSE(shown() == first);
     user.Settle();
@@ -684,6 +693,16 @@ TEST_CASE("the picture stays while the view's size changes") {
     CHECK(std::ranges::any_of(corners, [&](const ImVec2 at) { return at.x == view.Max.x && at.y == view.Max.y; }));
     CHECK(user.World().ResourceMut<R::RenderTargets>()->Find(first) == nullptr);
     CHECK(piecesDrawn == kAll);
+    // The problems take a part of its height, and give it back.
+    for (int turn = 0; turn < 2; ++turn) {
+        const auto before = shown();
+        toPress = {"bar", "###problems"};
+        for (int frame = 0; frame < 4; ++frame) {
+            user.Frames(1);
+            CHECK(showsPicture);
+        }
+        CHECK_FALSE(shown() == before);
+    }
 }
 
 TEST_CASE("the list finds a thing in either language, and choosing in it is choosing") {
