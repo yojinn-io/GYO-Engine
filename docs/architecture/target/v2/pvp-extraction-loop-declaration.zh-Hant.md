@@ -324,7 +324,7 @@ v8-product-pvp-extraction-loop
 | J16 | 第二輪用新的 request 上繳，內容是現在的存檔；第一輪的 request 不再入座 | `ClientTests`、`HandInTests` |
 | J17 | 等候中、安全屋段斷線重連，不記死亡、存檔不變；放棄重連也一樣 | `ClientTests` |
 | J18 | 換段後等的是連著的使用者，包含已結算的人（修訂第 1 點） | `HandInTests` |
-| J19 | 結算後在等候中離開：死亡數不多記、存檔不變、直接回大廳（修訂第 3、4 點） | `ClientTests` |
+| J19 | 結算後在等候中離開：死亡數不多記、存檔不變；確認一次後直接回大廳，不等 Match 回答（修訂第 3、4 點，重查第 10 點） | `ClientTests` |
 | J20 | 隊友再出發時不在線上的人，之後不能中途加入（修訂的末段）；他的結算仍拿得到（重查第 13 點） | `HandInTests` |
 
 每條判定至少一個突變，id 前綴 `pvp-extract-`，加進 `docs/mutations.json`，`expect` 對到帶標記的斷言。突變照 card-flow 第 4.3 節選取。
