@@ -3875,6 +3875,8 @@ TEST_CASE("client: content that does not load closes the window from the start s
     for (int i = 0; i < 2000 && setup.Notes().content.empty(); ++i) setup.Frames(1);
     CHECK_MESSAGE(setup.Notes().content == "rules/movement_rules.json: missing", "[pvp-splash-error] why, for the program to log");
     CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
+    // Past the logo and its fade: it goes on only once generation has ended.
+    REQUIRE(FramesUntil(setup, [&] { return !screen.Generating(); }));
     setup.Frames(5);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
 }
