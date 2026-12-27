@@ -2013,8 +2013,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/Sight.cpp",
-   "find": "    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;",
-   "replace": "    return info.phase == MatchPhase::Playing || tick >= 0 ? input : none;",
+   "find": "    return UnderWay(info, tick) ? input : none;",
+   "replace": "    return UnderWay(info, tick) || tick >= 0 ? input : none;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-frozen"
@@ -13208,7 +13208,7 @@
     "animation-profile-declaration 6.1 (M4)"
    ],
    "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "\"version\") != 2) throw std::runtime_error(\"unsupported version\");",
+   "find": "\"version\") != 3) throw std::runtime_error(\"unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing a weapon file may not say*",
@@ -24234,8 +24234,8 @@
     "pvp-monster-body-declaration 10.1 K10"
    ],
    "file": "games/object_fps_pvp/src/world/Monsters.cpp",
-   "find": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});",
-   "replace": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth, Owner, PlayerBody, PlayerCombat>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            auto monster = spawn.New(kind, MonsterBody{point.at, Math::WrapRadians(point.yaw)}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp}, Owner{}, PlayerBody{}, PlayerCombat{.hp = 1});",
+   "find": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            const float yaw = Math::WrapRadians(point.yaw);\n            auto monster = spawn.New(kind, MonsterBody{point.at, yaw}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp});",
+   "replace": "                              K::Spawn<K::Bundle<CharacterKindId, MonsterBody, MonsterHealth, Owner, PlayerBody, PlayerCombat>> spawn,\n                              K::CommandsFor<K::Inserts<PartHealth, MonsterBrain, MonsterIntent, MonsterFooting>, K::Removes<>> commands) {\n    for (const K::EntityId id : points.Entities()) {\n        const MonsterPoint& point = *points.Get<MonsterPoint>(id);\n        const MonsterSlot was = *points.Get<MonsterSlot>(id);\n        MonsterSlot slot = was;\n        if (const MonsterHealth* out = monsters.Get<MonsterHealth>(slot.monster)) {\n            if (!out->Alive()) {\n                const auto wait = [&] { return sim::TicksFor(*point.respawnSeconds, static_cast<std::uint64_t>(time->delta)); };\n                slot.readyTick = point.respawnSeconds ? out->deathTick + wait() : kNever;\n            }\n        } else if (tick->value >= slot.readyTick) {\n            if (point.spawn >= rules->monsterSpawns.size()) {\n                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, \"object_fps_pvp: a monster point's spawn is not in the table\"));\n            }\n            const CharacterKindId kind{rules->monsterSpawns[point.spawn].character};\n            const float yaw = Math::WrapRadians(point.yaw);\n            auto monster = spawn.New(kind, MonsterBody{point.at, yaw}, MonsterHealth{.hp = KindOf(*rules, kind).stats.maximumHp}, Owner{}, PlayerBody{}, PlayerCombat{.hp = 1});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: a monster is no player*",
    "expect": "mb\\-no\\-player"
@@ -24294,13 +24294,14 @@
   },
   {
    "id": "mb-spawn-moves",
-   "what": "a spawn may bring a kind with a movement",
+   "what": "a spawn gives a brain that goes to a kind without a movement",
    "guards": [
-    "pvp-monster-body-declaration 10.1 K3"
+    "pvp-monster-body-declaration 10.1 K3",
+    "pvp-monster-brain-declaration 10.1 B7"
    ],
    "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
-   "find": "if (kind->movementAbility) throw",
-   "replace": "if (false) throw",
+   "find": "if (sim::Moves(*brain) && !kind->movementAbility) {",
+   "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: a spawn that does not read*",
    "expect": "mb\\-spawn\\-refused"

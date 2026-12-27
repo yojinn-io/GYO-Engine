@@ -47,9 +47,19 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 [[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
                                                                                                        Math::Vec3 at, float lift);
 
+// Whether no wall is between two places of the arena. (The floor plane never is: everything stands on it, on one side.)
+[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::Physics3d::Physics3dError> ClearBetween(const Walls& walls, const Math::Vec3& from,
+                                                                                                  const Math::Vec3& to);
+
+// A physics query's error as a System's.
+[[nodiscard]] K::SystemResult PhysicsFailed(const GYO::Engine::Physics3d::Physics3dError& error);
+
 // The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet its hit shapes).
 // size: its kind's.
 [[nodiscard]] GYO::Engine::Physics3d::Capsule BodyCapsule(const sim::BodySize& size, const PlayerBody& body);
+
+// Whether the match is on at a step: from its start tick. Before it nobody does anything, player or monster.
+[[nodiscard]] bool UnderWay(const MatchInfo& info, std::uint64_t tick);
 
 // Before the start the players wait: their input is none (they neither move, turn, fire nor interact). By the step, so
 // a Client simulating the steps around the start again gives each the Match's answer.

@@ -1,9 +1,10 @@
 {
-  "version": 2,
+  "version": 3,
   "rules": {
     "shot_damage": 20,
     "maximum_shot_damage": 40,
     "shot_range": 100,
+    "noise_metres": 25,
     "cooldown_seconds": 0.1,
     "hide_seconds": 0.4,
     "draw_seconds": 0.6,

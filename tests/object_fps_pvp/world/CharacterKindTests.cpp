@@ -57,7 +57,7 @@ void WriteKinds(const ContentFolder& folder) {
     // The spawns name kinds of the list: the shipped one's is not in it.
     folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
     folder.BareArena();
-    folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
+    folder.Write("spawns/post.json", R"({"version": 2, "id": "post", "character": "post"})");
 }
 // The shipped content with the cube and the post beside the players' kind.
 std::shared_ptr<const PW::GameContent> ThreeKinds() {

@@ -125,6 +125,12 @@ float Positive(const Json::Value& value, const std::string_view what) {
     return number;
 }
 
+double PositiveSeconds(const Json::Value& value, const std::string_view what) {
+    const double seconds = Number(value, what);
+    if (!std::isfinite(seconds) || !(seconds > 0)) throw std::runtime_error(std::string{what} + " is not a finite positive number");
+    return seconds;
+}
+
 float PositiveOr(const Json::ObjectView& object, const std::string_view key, const float fallback) {
     return HasMember(object, key) ? Positive(Member(object, key), key) : fallback;
 }
