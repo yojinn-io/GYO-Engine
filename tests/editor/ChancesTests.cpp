@@ -128,6 +128,8 @@ TEST_CASE("what no weights can say is refused, and why") {
     CHECK(Refusal(WithChance(Of({}), 0, 0.5, kMost)) == ChanceRefusal::Alone);
     CHECK(Refusal(WithChanceFrom(crate, 1, 4, 0.5, kMost)) == ChanceRefusal::PayerShort);
     CHECK(Refusal(WithChanceFrom(crate, 5, 4, 0.2, kMost)) == ChanceRefusal::PayerShort);
+    CHECK(Refusal(WithChanceFrom(Of({200, 133, 667}), 0, 1, 33.3 / 100, kMost)) == ChanceRefusal::PayerShort);
+    CHECK(Refusal(WithChance(crate, 1, 1.0 - 1e-16, kMost)) == ChanceRefusal::TooLarge);
     // More than the file may hold, by the one asked for or by the others.
     CHECK(Refusal(WithChance(crate, 1, 0.5, 69)) == ChanceRefusal::TooLarge);
     CHECK(WithChance(crate, 1, 0.5, 70).has_value());

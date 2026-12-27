@@ -24,7 +24,8 @@ Base::Err<Base::Error<ChanceRefusal>> Refused(const ChanceRefusal why, std::stri
 
 // The most that was multiplied in here and that every one of the weights, and number, can be divided by.
 std::uint64_t Common(const Weights& weights, const std::uint64_t scale, const std::uint64_t number = 0) {
-    return std::accumulate(weights.begin(), weights.end(), std::gcd(scale, number), std::gcd<std::uint64_t, std::uint64_t>);
+    return std::accumulate(weights.begin(), weights.end(), std::gcd(scale, number),
+                           [](const std::uint64_t common, const std::uint64_t weight) { return std::gcd(common, weight); });
 }
 
 bool IsNear(const std::uint64_t weight, const std::uint64_t sum, const double chance) {
@@ -89,7 +90,9 @@ ChancesResult WithChance(const Chances& chances, const std::size_t index, const 
     Divide(others, common);
     const std::uint64_t rest = Sum(others);
     return Finer(others, maxWeight, [&](const std::uint64_t finer) -> std::optional<Chances> {
-        const auto weight = static_cast<std::uint64_t>(std::llround(static_cast<double>(rest * finer) * chance / (1.0 - chance)));
+        const double exact = static_cast<double>(rest * finer) * chance / (1.0 - chance);
+        if (exact > static_cast<double>(maxWeight) + 1) return std::nullopt; // also what no whole number holds
+        const auto weight = static_cast<std::uint64_t>(std::llround(exact));
         if (!IsNear(weight, rest * finer + weight, chance)) return std::nullopt;
         Chances made = Multiplied(others, finer, chances.scale / common);
         made.weights[index] = weight;
@@ -101,7 +104,8 @@ ChancesResult WithChanceFrom(const Chances& chances, const std::size_t index, co
                              const std::uint64_t maxWeight) {
     const double both = ChanceOfBoth(chances, index, payer);
     if (!(chance > 0.0 && chance < 1.0)) return Refused(ChanceRefusal::OutOfRange, "not a chance between 0 and 1");
-    if (chance >= both) return Refused(ChanceRefusal::PayerShort, "the payer has too little");
+    // Within a rounding of all they have is all they have.
+    if (chance >= both * (1.0 - 1e-12)) return Refused(ChanceRefusal::PayerShort, "the payer has too little");
     Weights others = Others(chances, index, payer);
     const std::uint64_t common = Common(others, chances.scale, Sum(chances.weights));
     Divide(others, common);
