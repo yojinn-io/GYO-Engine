@@ -366,6 +366,7 @@ Engine 機制
 | **本機檢查補上產品打包的設定**：L1 有一步會登記全部產品與預設工具再 configure（驗收檢查、打包清單在這裡查），本機檢查沒有這種設定，新增工具或產品時要到 L1 才會失敗。實例：#649 缺 `build/acceptance/editor/checks.json`，本機檢查兩平台通過、L1 兩平台失敗，多花一輪。要比的：改動碰到產品登記或 `build/acceptance/` 時，才多跑一次只 configure 的設定〔會動到：`build/ci/local/local_check.py`〕 | #649 的 L1 run 52001780172（2026-12-27，主會話） | `v8-arch-gyo2-tools-level-objects` 合併後 |
 | **遊戲層 `kSky` 改名**：`ClientWorld.cpp` 的 `kSky` 是清除色，不是天空；有了真的天空後名字會誤導，#644 的純淨 Code Review 提出；當時設定頁也在動同一處，先改名會變成合得起來卻編不過，所以延後 | #644 的核准頁（2026-12-27） | `#634` 合併後 |
 | **門後的斜視錐剔除**：門相機照樣畫門洞看不到的地形；和「只畫門洞那一塊」一起設計，約 120 行、多一個 Engine 公開介面。合成的 64 塊地圖量到 28 塊對 8 塊 | `v8-arch-gyo2-portal-frustum-later`（2026-12-27） | `v8-product-pvp-portal-view` 合併後：排進正式地圖放門的批次 |
+| **3D pipeline 快取的鍵抽成獨立結構**：`plugins/sdl_gpu` 的 `GPUDevice.cpp` 每加一個影響 pipeline 的欄位（這次是 `clipDepth`）就要在好幾處同步改；原本就有的寫法，和裁切的缺陷無關 | 門的裁切的純淨 Code Review（2026-12-27） | `v8-arch-gyo2-portal-near-clip` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
