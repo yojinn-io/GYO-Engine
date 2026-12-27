@@ -14729,7 +14729,20 @@ TEST_CASE("client: extraction: cooperation: out before the others: written, then
     setup.Frames(120);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-waits] the other still plays");
     CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-coop-waits] still of the room");
+    // The way out asks once: a key too many goes back to waiting.
     setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60), "[pvp-extract-coop-ask] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-ask] " << setup.Binding("leave_words"));
+    setup.Press(I::KeyCode::Enter);
+    bool paused = false;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return (paused = paused || Canvas(setup) == "pause", CanvasShown(setup, "waiting")); }, 60),
+                    "[pvp-extract-coop-ask-back] " << Canvas(setup));
+    CHECK_MESSAGE(!paused, "[pvp-extract-coop-ask-back] not by way of the pause");
+    CHECK_MESSAGE(setup.Binding("team_wait") == "仲間を待っています（1/2）", "[pvp-extract-coop-ask-back] " << setup.Binding("team_wait"));
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::MultiGame && LeavesAsked(gateway) == 0), "[pvp-extract-coop-ask-back] still of the room");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    ConfirmLeave(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-leave] at once");
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-extract-coop-leave] the room too");
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-leave] nothing written: " << game.File());

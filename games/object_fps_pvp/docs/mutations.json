@@ -23292,6 +23292,32 @@
    "expect": "pvp-extract-coop-cancel-words"
   },
   {
+   "id": "pvp-extract-coop-leave-unasked",
+   "what": "the waiting page's way out leaves the team without asking",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "GamePage::Waiting ? \"pvp.leave\" : \"pvp.evacuate\";",
+   "replace": "GamePage::Waiting ? \"pvp.evacuate\" : \"pvp.evacuate\";",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-ask\\]"
+  },
+  {
+   "id": "pvp-extract-coop-ask-pauses",
+   "what": "staying on the waiting page goes by way of the pause",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "        if (shown->Current() == GamePage::Waiting) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-ask-back"
+  },
+  {
    "id": "pvp-extract-coop-leave-words",
    "what": "the leave of a game joined again with nothing in the save says the items are lost",
    "guards": [

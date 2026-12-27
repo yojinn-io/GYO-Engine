@@ -33,12 +33,31 @@ K::SystemResult OpenWaiting(K::Res<HandInState> handIn, K::Res<GamePageState> st
     return {};
 }
 
+void PutWaiting(OverlayRoots& roots, const OverlayDocument& overlay, const HandInState& handIn, const InterfaceLines& lines, const ClientView& sim) {
+    Ui::UiBindings bindings;
+    bindings.Set("title", handIn.round ? handIn.round->title : std::string{});
+    bindings.Set(std::string(kWait), WaitText(lines, sim));
+    PutOverlay(roots, overlay, "waiting", std::move(bindings));
+}
+
 K::SystemResult EnterWaiting(K::Res<OverlayDocument> overlay, K::Res<HandInState> handIn, K::Res<InterfaceLines> lines, K::Res<ClientView> sim,
                              OverlayRoots roots) {
-    Ui::UiBindings bindings;
-    bindings.Set("title", handIn->round ? handIn->round->title : std::string{});
-    bindings.Set(std::string(kWait), WaitText(*lines, *sim));
-    PutOverlay(roots, *overlay, "waiting", std::move(bindings));
+    PutWaiting(roots, *overlay, *handIn, *lines, *sim);
+    return {};
+}
+
+// The page comes up by itself, maybe under a key meant for the page before it, and there is no way back to the team: the
+// leave is asked once more, on the leave's confirmation. Its answer that leaves is Evacuate's.
+K::SystemResult AskWaitLeave(K::MessageReader<Ui::UiAction> actions, K::Res<OverlayDocument> overlay, K::Res<HandInState> handIn,
+                             K::Res<InterfaceLines> lines, K::Res<ClientView> sim, OverlayRoots roots) {
+    for (const Ui::UiAction* action : actions.Read()) {
+        if (action->action == "pvp.leave_cancel") PutWaiting(roots, *overlay, *handIn, *lines, *sim);
+        if (action->action != "pvp.evacuate") continue;
+        Ui::UiBindings bindings;
+        bindings.Set("leave_words", present::Say(lines->lines, present::UiLine::TeamLeave, {}).value_or(std::string{}));
+        bindings.Set("leave_status", std::string{});
+        PutOverlay(roots, *overlay, "leave", std::move(bindings));
+    }
     return {};
 }
 
@@ -63,6 +82,7 @@ void BuildWaitingPage(O::WorldSetup& setup) {
     r.AddSystem<&OpenWaiting>(InUpdate("object_fps_pvp.OpenWaiting", {WriteOutcomeSystem{}}));
     r.AddSystem<&EnterWaiting>(OnState("object_fps_pvp.EnterWaiting", SM::EnterScheduleName(GamePage::Waiting)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitWaiting", SM::ExitScheduleName(GamePage::Waiting)));
+    r.AddSystem<&AskWaitLeave>(InUpdate("object_fps_pvp.AskWaitLeave", {}, {SM::InState<GamePage, GamePage::Waiting>()}));
     r.AddSystem<&ShowTeamWait>(InUpdate("object_fps_pvp.ShowTeamWait", {}, {SM::InState<GamePage, GamePage::Waiting>()}));
 }
 

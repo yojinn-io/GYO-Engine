@@ -83,6 +83,7 @@ enum class UiLine : std::uint8_t {
     StashMoved,    // stash.moved: {item}, {slot}
     StashCount,    // stash.count: {count}
     TeamWait,      // team.wait: {settled}, {connected} (the others' rounds waited for)
+    TeamLeave,     // team.leave: what leaving them means
     // console.*: a check turned on with nothing in the game to outline now: what it outlines, once there is one.
     ConsoleNoHitShapes,  // console.no_hit_shapes
     ConsoleNoUsables,    // console.no_usables

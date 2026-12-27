@@ -2,11 +2,13 @@
 
 // The page of a player whose round is settled while the others' are not, on a leg the team leaves together (sim::AfterExtractRules;
 // pvp-extraction-loop declaration 2.5; GamePage::Waiting, canvas "waiting" of assets/object_fps_pvp/ui/pvp_game.json): how
-// the round ended, how many are waited for, and the way back to the lobby (Evacuate: the save is written, nothing is lost).
+// the round ended, how many are waited for, and the way back to the lobby, confirmed once on canvas "leave" (Evacuate:
+// the save is written, nothing is lost).
 // The game is seen behind it from where the player last was. It goes with the game's World, once the Match moves on.
 //
 //   GamePage.Enter.Waiting  EnterWaiting
 //   Main/Update             OpenWaiting   on the pages of a game that shows
+//                           AskWaitLeave  on the page: pvp.evacuate asks, pvp.leave_cancel goes back to waiting
 //                           ShowTeamWait  on the page
 
 #include "object_fps_pvp/client/ClientWorld.hpp"

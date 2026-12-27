@@ -285,10 +285,12 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
 // the safehouse, or the entrance without one; else EndSoloGame taking out what it carries, back to the menu. Multiplayer,
 // once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); before, back to the lobby at once (the Sim World of the lobby has
-// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
+// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths). On the Waiting page (nothing in the save)
+// pvp.evacuate only asks (AskWaitLeave), and the confirmation's pvp.leave goes back to the lobby.
 K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
-                         K::Res<EntryCarried> carried, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
-                         K::ResMut<GamePageRequest> page) {
+                         K::Res<EntryCarried> carried, K::Res<LeaveState> leave, K::Res<GamePageState> shown, K::ResMut<GatewayClient> gateway,
+                         K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
+    const std::string_view leaves = shown->Current() == GamePage::Waiting ? "pvp.leave" : "pvp.evacuate";
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to the entrance, nothing settled;
@@ -297,7 +299,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = BackToEntrance(*origin, WithNote("中止しました", entry->problem));
             continue;
         }
-        if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
+        if (action->action != leaves && action->action != "pvp.abort") continue;
         if (origin->screen == Screen::MultiGame) {
             if (leave->started) continue;
             // Seated at the Match: its entry in the save, or (a stage that takes nothing seats without a hand-in) connected.
@@ -357,14 +359,16 @@ K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // reconnect.leave_resend_seconds, until the Match's LeftMatch, the connection's end (nobody answers any more) or
 // reconnect.leave_wait_seconds from the first: then the game is left (the lobby with a room, which is left too; the menu
 // without), the connection closing as the screen changes (its Sim World connects to nothing: net sends its last datagrams
-// at once). No other way out (the window's close, a kill) is held: they leave the entry as it is.
+// at once). No other way out (the window's close, a kill) is held: they leave the entry as it is. The Waiting page's
+// confirmation is not this one: there is no entry left to give up (Evacuate).
 K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry,
-                            K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GameReadiness> readiness, K::ResMut<HandInState> handIn,
+                            K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GameReadiness> readiness, K::Res<GamePageState> shown, K::ResMut<HandInState> handIn,
                             K::ResMut<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (origin->screen != Screen::MultiGame || request.Read().next) return {};
     const WT::Nanoseconds now = real->elapsed;
     if (!leave.Read().started) {
+        if (shown->Current() == GamePage::Waiting) return {};
         for (const Ui::UiAction* action : actions.Read()) {
             if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Paused : GamePage::Loading);
             if (action->action != "pvp.leave" || leave.Read().started) continue;
