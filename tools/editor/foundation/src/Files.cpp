@@ -6,6 +6,8 @@
 #include "engine/io/helpers/WriteFileAtomically.hpp"
 #include "engine/os/Files.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <utility>
 
@@ -35,6 +37,12 @@ Result<FileVersion> VersionOfFile(const std::string& path) {
     auto text = ReadTextIfPresent(path);
     if (!text) return Base::Err(std::move(text).error());
     return *text ? VersionOf(**text) : FileVersion{};
+}
+
+std::string UniqueName() {
+    static std::atomic<std::uint64_t> next{0};
+    const auto time = std::chrono::system_clock::now().time_since_epoch().count();
+    return std::to_string(time) + "-" + std::to_string(next++);
 }
 
 Result<std::string> ReadText(const std::string& path) {

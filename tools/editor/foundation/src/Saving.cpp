@@ -19,6 +19,7 @@ namespace Json = GYO::Engine::Json;
 namespace Os = GYO::Engine::OS;
 
 constexpr std::string_view kSchema = "gyo.editor_kept";
+constexpr std::string_view kOneMore = ".json"; // what is still being written has another end
 
 std::string Hex(const std::uint64_t value) {
     char text[16];
@@ -104,6 +105,24 @@ Result<std::optional<Kept>> Workspace::Read(const KeptKind kind, const std::stri
 
 Result<void> Workspace::Drop(const KeptKind kind, const std::string& contentPath) const {
     return RemoveIfPresent(PathOf(kind, contentPath));
+}
+
+std::string Workspace::OneMoreOf(const std::string& contentPath) {
+    return contentPath + "." + UniqueName() + std::string(kOneMore);
+}
+
+std::vector<std::string> Workspace::AllOf(const KeptKind kind, const std::string& contentPath) const {
+    const std::string folder = contentPath.substr(0, contentPath.find_last_of('/') + 1); // empty without one
+    const std::string start = contentPath.substr(folder.size()) + ".";
+    const std::string path = PathOf(kind, contentPath);
+    const auto names = Os::Files::ListDirectory(path.substr(0, path.find_last_of('/')));
+    std::vector<std::string> all;
+    if (!names) return all; // nothing was kept yet
+    for (const std::string& name : *names) {
+        if (name.starts_with(start) && name.ends_with(kOneMore)) all.push_back(folder + name);
+    }
+    std::ranges::sort(all);
+    return all;
 }
 
 Result<PendingSave> PendingSave::Begin(Workspace workspace, SaveRequest request, Problems own, Ask ask,
