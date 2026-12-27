@@ -18,6 +18,7 @@
         "ja": "扉",
         "en": "Door"
       },
+      "icon": "door",
       "first_id": 1,
       "at": "hinge",
       "yaw": "yaw",
@@ -45,6 +46,7 @@
         "ja": "的",
         "en": "Target"
       },
+      "icon": "target",
       "first_id": 101,
       "at": "at",
       "yaw": "yaw",
@@ -71,6 +73,7 @@
         "ja": "拾う物",
         "en": "Pickup"
       },
+      "icon": "pickup",
       "first_id": 201,
       "at": "at",
       "yaw": "yaw",
