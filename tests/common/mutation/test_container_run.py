@@ -851,7 +851,9 @@ class GatherTheLedger(unittest.TestCase):
             path = Path(root) / "n.jsonl"
             path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
             stages = container_run.stages(path.as_posix())
-        self.assertEqual((stages, container_run.stages(None)), ({"related": 2, "whole": 1}, {}))
+            path.write_text(path.read_text(encoding="utf-8")[:-5], encoding="utf-8")
+            cut_off = container_run.stages(path.as_posix())
+        self.assertEqual((stages, cut_off, container_run.stages(None)), ({"related": 2, "whole": 1}, {}, {}))
         summary = {"name": "n", "head": "h", "base": "b", "scope": "change", "run": {}, "versions": None, "valid": True,
                    "counts": {}, "segments": [], "outcomes": {}, "seconds": {}, "first": {}, "stages": stages}
         self.assertIn("killed by: the cases run first 2, the whole executable 1, the whole executable run again 0\n",
@@ -903,7 +905,7 @@ class CollectKeepsTheLedger(unittest.TestCase):
             state = container_run.State(root, "n")
             state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
             state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
-            for index, (ids, line) in enumerate(((["m1", "m3"], "1\n"), (["m2"], "2\n"))):
+            for index, (ids, line) in enumerate(((["m1", "m3"], "{}\n"), (["m2"], "{ }\n"))):
                 out = state.directory / f"seg{index}" / "out"
                 out.mkdir(parents=True)
                 (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
@@ -915,7 +917,7 @@ class CollectKeepsTheLedger(unittest.TestCase):
             summary = container_run.collect(FetchedDocker(), state)
             path = Path(root) / "mutation-history" / "claude" / "x" / "n.jsonl"
             self.assertEqual(summary["ledger"], path.as_posix())
-            self.assertEqual(path.read_text(encoding="utf-8"), "1\n2\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), "{}\n{ }\n")
 
 
 class BuildsOfAPlan(unittest.TestCase):

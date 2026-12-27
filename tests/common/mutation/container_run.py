@@ -60,7 +60,6 @@ from pathlib import Path, PurePosixPath
 
 from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, overlap,
                       own_runner, selection_arguments)
-from run_mutations import killed_at
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
@@ -846,10 +845,13 @@ def gather_ledger(state, plan, records):
 
 
 def stages(path):
-    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage")."""
-    lines = Path(path).read_text(encoding="utf-8").splitlines() if path else ()
-    return dict(collections.Counter(r["stage"] for r in map(json.loads, lines)
-                                    if r.get("stage") and r["outcome"] == "killed"))
+    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage"); none of a ledger
+    that cannot be read, such as one cut off in a line: it never decides."""
+    try:
+        records = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()] if path else ()
+    except ValueError:
+        return {}
+    return dict(collections.Counter(r["stage"] for r in records if r.get("stage") and r["outcome"] == "killed"))
 
 
 def summary_text(plan, summary):
@@ -868,6 +870,8 @@ def summary_text(plan, summary):
     for catalog, ids in plan["not_on_linux"].items():
         lines.append(f"not on Linux (run on their platform): {catalog}: {' '.join(ids)}")
     if summary.get("stages"):
+        # Imported here as ledger is above: a container never writes this text and does not get the runner's module.
+        from run_mutations import killed_at
         lines.append(killed_at(summary["stages"]))
     means, first = group_means(plan, summary)
     lines.append("seconds per mutant: " + ", ".join(f"{g} {s:.0f}" for g, s in sorted(means.items()))
