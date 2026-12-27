@@ -162,7 +162,8 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
 - `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
 - `stage`：`cases` がなく `expect` が空のミュータント（自動生成のもの）は、清単が同じファイルに書いた `cases` と、選択が書いた `first_cases` を先に走らせ、通ったときだけ実行ファイル全体を走らせ、どちらも最初の失敗で止まる。どちらで決まったかを `related`／`whole` で、止めずに走らせ直して決めたときは `again` で書く。このとき `killed_by` は最初に失敗した case だけになる。
   `first_cases` は、本機の台帳で同じファイルのミュータントを捕まえたことのある case のうち、いまもあるものから、過去の捕獲をすべて覆う少数を選んだもの。
-  実行ファイル全体なら生き残る、または時間切れになるミュータントが、killed になることがある：先に走らせると失敗し、ほかの case のあとなら通る case、たまに失敗する case、全体では時間切れより後に来る case のとき（`mutation-speed-declaration.zh-Hant.md` 第 3 節で受け入れた面）。先に走らせた case が通れば必ず全体を走らせるので、それだけで生き残りになることはない。
+  実行ファイル全体なら生き残る、または時間切れになるミュータントが、killed になることがある：先に走らせると失敗し、ほかの case のあとなら通る case、たまに失敗する case、全体では時間切れより後に来る case のとき（前の二つは `mutation-speed-declaration.zh-Hant.md` 第 3 節で受け入れた面）。先に走らせた case が通れば必ず全体を走らせるので、それだけで生き残りになることはない。
+  逆に、全体なら早い case の失敗で killed になるミュータントが、先に走らせた case が終わらないために timeout になることもある。timeout は分類していない結果として残るので、見落とされない。
   先に走らせる case は、改変していない同じツリーで一度走らせ、通らなければ清単の `cases` も含めて使わず、runner の出力に `related cases of <ファイル>: … unmutated, not used` と出す。
   どちらの段が何本捕まえたかは、runner と `container_run.py collect` の `killed by:` の行に出る（段に分けて捕まえたものが一つもなければ出ない）。承認ページにはこの行を写す。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。

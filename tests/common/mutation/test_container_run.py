@@ -840,6 +840,10 @@ class GatherTheLedger(unittest.TestCase):
         self.assertEqual(path, "mutation-history/claude/x/n.jsonl")
         self.assertEqual(text, "1\n2\n3\n")
 
+    def test_a_segment_cut_off_in_a_line_leaves_the_next_ones_lines_whole(self):
+        self.assertEqual(self.gather([[("a.jsonl", "1\n2")], [("a.jsonl", "")], [("a.jsonl", "3\n")]],
+                                     {"branch": "b"})[1], "1\n2\n3\n")
+
     def test_runs_without_a_ledger_give_none(self):
         self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
 

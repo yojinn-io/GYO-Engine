@@ -836,7 +836,9 @@ def gather_ledger(state, plan, records):
     path = state.root / "mutation-history" / plan.get("branch", "detached") / f"{state.name}.jsonl"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+        # A segment that was stopped can end inside a line, which must not take the next segment's first one with it.
+        texts = [part.read_text(encoding="utf-8") for part in parts]
+        path.write_text("".join(text.removesuffix("\n") + "\n" for text in texts if text), encoding="utf-8")
     except OSError as error:
         # The ledger counts and never decides: the judgement is written without it.
         print(f"ledger: cannot write {path} ({error}); this run is not recorded")
