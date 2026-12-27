@@ -46,7 +46,10 @@ struct OpensNothing final {};
 struct OpensContainer final {};                    // the inventory page, at the target, once the Match searches it
 struct OpensTalk final { std::string merchant; };
 struct OpensStash final {};
-using Opens = std::variant<OpensNothing, OpensContainer, OpensTalk, OpensStash>;
+struct OpensWayOut final {};                       // no page of its own: Tab opens none until the authority has answered
+using Opens = std::variant<OpensNothing, OpensContainer, OpensTalk, OpensStash, OpensWayOut>;
+
+struct HoldToPickUp final { bool fits = false; };  // whether it could be picked up now
 
 // What the interaction key does at a thing now, as the player is told it.
 struct ActionFace final {
@@ -54,8 +57,7 @@ struct ActionFace final {
     std::vector<present::Filled> values;           // the line's other placeholders
     std::optional<NamedCount> about;               // the info line: an item's name and count
     Opens opens;
-    bool leaves = false;                           // a way out: Tab opens nothing until the authority has answered
-    std::optional<bool> pickup;                    // a tap and a hold are told apart; whether it could be picked up
+    std::optional<HoldToPickUp> hold;              // held, the key picks it up; none: a hold is as a tap
 };
 ```
 
@@ -70,18 +72,24 @@ struct ActionFace final {
 | 函式 | 讀什麼 | 回答 |
 |---|---|---|
 | `DoorFace` | `DoorShape`、`DoorState`、`NotReceiving` | 開或關的那行字；Match 沒在送時沒有字 |
-| `GroundFace` | `OnGround`、`Item`、`Stack` | 四種撿起／翻找的字、名稱與數量、`pickup`；是容器時 `OpensContainer` |
+| `GroundFace` | `OnGround`、`Item`、`Stack` | 四種撿起／翻找的字、名稱與數量；物品是容器或實體帶 `Container` 時 `OpensContainer` 與 `hold` |
 | `ContainerFace` | `Container` | 「調べる」、`OpensContainer`。寶箱、屍體、之後的冰箱與怪物屍體都是這一個 |
 | `MerchantFace` | `MerchantStand` | 「話しかける」、`OpensTalk` |
 | `StashFace` | `StashChest` | 「倉庫を開く」、`OpensStash` |
-| `DeployFace` | `DeployGate`、`DeployState`、`NotReceiving`、隊伍規則、`LeftTheOthers` | 出發的字與人數、`leaves`；從多人局過來的單人換成「一人で出発する」 |
-| `ExtractFace` | `ExtractPoint` | 「撤離する」、`leaves` |
+| `DeployFace` | `DeployGate`、`DeployState`、`NotReceiving`、隊伍規則、`LeftTheOthers` | 出發的字與人數、`OpensWayOut`；從多人局過來的單人換成「一人で出発する」 |
+| `ExtractFace` | `ExtractPoint` | 「撤離する」、`OpensWayOut` |
 
 `FaceOf(world, id)` 依序問這些函式，用第一個回答。`GroundFace` 排在 `ContainerFace` 前面：躺在地上的東西要能撿起，不能只剩「調べる」。現在沒有實體同時帶 `OnGround` 與 `Container`（地上的容器，格子來自物品定義，`Container` 只放在寶箱與屍體上），所以先後目前不影響結果；清單旁的註解寫明先後與理由，並用測試守住（第 9 節第 5 條）。`SnapshotOf` 只對焦點問一次，和焦點的 id 一起放進快照。
 
 `DeployFace` 只負責讀 World，換成回答的部分是 `DeployAction`（同一個公開 header），單元測試問它。`LeftTheOthers` 是 Solo World 的 Resource，建 World 時由 `ScreenChange::afterMulti` 寫入。
 
-出發口的人數沒送來時，現在是「沒有字，但按 E 仍算按了出口」。新做法照舊：`line` 是空的，`leaves` 仍是 true。
+出發口的人數沒送來時，現在是「沒有字，但按 E 仍算按了出口」。新做法照舊：`line` 是空的，`opens` 仍是 `OpensWayOut`。
+
+**回答的約定（第 4 批照用）**：
+
+- `nullopt` 只代表「不是我這種」，接著問下一個函式。
+- 是我這種、但現在答不出來（門沒在送、規則或自己的玩家不在），回一份沒有 `line` 的 `ActionFace`。這樣不會輪到後面的函式搶答。
+- Client 說的要和 Match 做的一致。躺在地上又帶 `Container` 的東西，Match 是先翻（`world::Searchable`），所以 `GroundFace` 也這樣說。
 
 ### 2.3 誰讀
 
@@ -89,12 +97,12 @@ struct ActionFace final {
 
 - **`PromptFocus`**：把 `ActionFace` 的那行字與資訊行寫進焦點卡。那行字在 `lines.json` 沒寫時，資訊行也不顯示（現在的規則）。
 - **`UseFocus`**：遊戲中、還沒出發、這一個 frame 按了 E 時跑：
-  - `leaves` → 出口的計數加一，並忘掉還沒打開的對象（後半是 #596 的規則）。
+  - `OpensWayOut` → 出口的計數加一，並忘掉還沒打開的對象（後半是 #596 的規則）。
   - `OpensContainer` → 翻找的計數加一，記下 `Opened`。
   - `OpensTalk` → 記下商人，要求對話頁。
   - `OpensStash` → 要求倉庫頁。
 
-`OpenInventory` 只剩「Tab，或 Match 已經開始翻這次的對象 → 打開背包頁」，不再讀目標。順序是 `ForgetOpened` → `UseFocus` → `OpenInventory`。`OpenTalk`、`OpenStash`、`PressedAt`、8 個提示 System 與 `FocusPromptSet` 拿掉。`AskOfE` 改讀 `pickup`。
+`OpenInventory` 只剩「Tab，或 Match 已經開始翻這次的對象 → 打開背包頁」，不再讀目標。順序是 `ForgetOpened` → `UseFocus` → `OpenInventory`。`OpenTalk`、`OpenStash`、`PressedAt`、8 個提示 System 與 `FocusPromptSet` 拿掉。`AskOfE` 改讀 `hold`。
 
 同一個 frame 同時按 E 和 Tab 時，現在是 Tab 贏：三個 System 都寫 `GamePageRequest`，沒有寫先後的照登記順序跑（`docs/architecture/target/kernel.zh-Hant.md` DI-KS 5），`OpenInventory` 登記在最後，後寫的蓋掉先寫的。新的順序保持這個結果。
 
@@ -191,7 +199,7 @@ struct ActionFace final {
 2. 同一個 frame 對商人按 E 又按 Tab：開的是背包。改動前後都要過，先在改動前的程式上跑一次。
 3. 出發口的人數沒送來時按 E：沒有字，但在 Match 回覆前 Tab 不開背包。同上，改動前後都要過。
 4. `DeployAction` 的單元測試：各自出發、一起出發、單人從多人局過來、人數沒送來。
-5. 清單的先後：一個同時帶 `OnGround`、`Item` 與 `Container` 的實體，回答是地上物品的（有 `pickup` 與名稱），不是 `ContainerFace` 的。對應一條突變：把兩個函式對調。
+5. 清單的先後：一個同時帶 `OnGround`、`Item` 與 `Container` 的實體，回答是地上物品的（有 `hold` 與名稱），不是 `ContainerFace` 的。對應一條突變：把兩個函式對調。同一個測試再守兩件：不是容器的物品帶了 `Container` 時說的是翻找；自己的玩家不在、答不出來時，不會由 `ContainerFace` 搶答。
 6. 門從「沒在送」變回「在送」：經過 Match 真的停送再恢復，逐 frame 看提示，從標記消失的那個 frame 起一直有字。現有的測試是直接在 Sim World 插拔標記，狀態一直都在，看不到這件事。
 
 **突變**：改寫 39 條，都保留 id，不刪。換位置之後，每一條的 `find` 都恰好一次，改壞的程式也都過得了編譯器的語法檢查。
@@ -203,7 +211,7 @@ struct ActionFace final {
 - **預期訊息要換的**：`pvp-door-state-not-pictured`。它拿掉快照裡門的狀態，現在由提示的判定抓到；之後提示不讀快照，改由同一個測試的「門打開了」那一條抓到。
 - 寶箱與屍體的提示、開頁之後是同一行程式。四條突變用格子的種類（編號格或身體格）分開，各自仍只破壞一邊。
 
-新增 9 條（`pvp-face-*`）：只看寶箱與屍體的 `ContainerFace`、清單先後對調、E 蓋過 Tab、人數沒送來時不算出口、單人的那行字沒換、Solo World 不知道是從多人局過來的、`pickup` 永遠是假、地上物品的數量沒寫、外形沒放上去。`UseFocus` 不看目標由 `mc-talk-no-focus` 與 `pvp-stash-opens-anywhere` 守著，不另外加。
+新增 10 條（`pvp-face-*`）：只看寶箱與屍體的 `ContainerFace`、清單先後對調、E 蓋過 Tab、人數沒送來時不算出口、單人的那行字沒換、Solo World 不知道是從多人局過來的、`hold` 永遠放不下、答不出來時讓給下一種、地上物品的數量沒寫、外形沒放上去。`UseFocus` 不看目標由 `mc-talk-no-focus` 與 `pvp-stash-opens-anywhere` 守著，不另外加。
 
 第 6 條測試沒有對應的突變：它守的是沒有丟包時，狀態與標記在同一個 frame 回來，那是 net 模組的行為。這一批不改 `engine/**`，不加。有丟包的情況見第 12 節。
 
@@ -213,10 +221,10 @@ struct ActionFace final {
 
 | 項目 | 草稿的估計 | 實際（新增＋刪除） |
 |---|---|---|
-| 程式 | 約 760 | 1,020（新增 555、刪除 465） |
-| 測試 | 約 220 | 175 |
-| 突變清單 | 約 230 | 303 |
-| 合計（不含這份宣告） | 約 1,210 | 1,498 |
+| 程式 | 約 760 | 1,067（新增 581、刪除 486） |
+| 測試 | 約 220 | 186 |
+| 突變清單 | 約 230 | 320 |
+| 合計（不含這份宣告） | 約 1,210 | 1,573 |
 
 程式比估計多，主要是搬到新檔的部分新增與刪除各算一次。不到 2,000 行，一個 PR。
 
@@ -224,7 +232,7 @@ struct ActionFace final {
 
 - 要改 `engine/**`、連線內容、存檔或 scene 格式。
 - 任何一張現有 scene 的 digest 變了。
-- 合計超過 1,500 行。
+- 合計超過 1,650 行（原本 1,500；主會話 2026-12-28 依兩份審查的結果同意提高）。
 - 既有測試要改判定。
 - 必須刪掉既有的突變。
 - 玩家看得到或操作得到的差別（第 5 節）。門恢復送的時候提示閃一下也算，要列給主會話，不當成沒有變化。
@@ -247,7 +255,7 @@ struct ActionFace final {
 只做過語法檢查，沒有建置，也沒有跑測試與突變。下列等 Mac 的時段確認：
 
 - 現有三張 scene（`kiriyu_extraction_250m`、`pvp_arena`、`safehouse_team`）改前改後的 digest 相同。
-- 門從「Match 沒在送」變回「在送」：沒有丟包時，狀態和標記在同一個 frame 回來，由第 9 節第 6 條確認。**有丟包時和以前不同**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，收到的值先放著（`engine/modules/net/src/Replication.cpp:1903`），等那個 tick 的值收齊才寫進 World。值那一包丟了，提示會晚幾個 frame 才出現；以前會先用畫面留著的上一次狀態。現在的 Match 不會停送場景裡的門（`PvpWorld.cpp` 的 `ShowPlayers`），所以遊戲中碰不到。照第 10 節的停止條件列給主會話。
+- 門從「Match 沒在送」變回「在送」：沒有丟包時，狀態和標記在同一個 frame 回來，由第 9 節第 6 條確認。**有丟包時和以前不同**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，收到的值先放著（`engine/modules/net/src/Replication.cpp:1903`），等那個 tick 的值收齊才寫進 World。值那一包丟了，提示會晚幾個 frame 才出現；以前會先用畫面留著的上一次狀態。現在的 Match 不會停送場景裡的門（`PvpWorld.cpp` 的 `ShowPlayers`），所以遊戲中碰不到。主會話 2026-12-28 接受，登記在批次表〈觀察中〉，觸發是「Match 會依距離停送場景物件的那一批」。
 - 焦點和快照在同一個 frame 取得，目標不會在中間消失。消失時兩種做法都是沒有字。
 - 空的 component（`StashChest`、`DeployGate`、`ExtractPoint` 沒有外形後就沒有欄位）沒有問題。`Interactable` 已經是空的。
 
@@ -259,3 +267,10 @@ struct ActionFace final {
 - 換目標時不再另外清空焦點卡。`PromptFocus` 每個 frame 都照目前的回答寫，沒有回答就寫空，結果相同。
 - 焦點卡要登記在門的畫面之後，處理按 E 要登記在開選單之後、背包之前（同一個 frame 的先後照登記順序），所以分成 `BuildFocusPrompt` 與 `BuildFocusUse` 兩個函式。
 - `MerchantVisit` 搬到 `src/client/MerchantVisit.hpp`，「World 沒登記這個型別就當作沒有」的兩個讀法搬到 `src/client/WorldReads.hpp`，因為現在有兩個檔以上要用。
+- 審查之後，「是出口」併進 `Opens`（原本是另一個 bool，寫得出「是出口又是容器」），`pickup` 改成 `HoldToPickUp`（原本看不出它管的是分辨點按與長按）。
+
+## 14. 審查提了、這一批不做的
+
+- 玩家穿著存檔物品的關卡裡，Match 不處理翻找與撿起，提示照樣說能做。改之前就是這樣；會動到玩家看到的字，現有關卡碰不碰得到也還沒確認。
+- 7 個回答的函式集中到一個檔。第 2.2 節定的是放在各種物件自己的檔。
+- 盒子畫面的重複、`Setup` 的參數過多，是既有的，和這一批無關。

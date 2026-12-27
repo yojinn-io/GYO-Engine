@@ -57,10 +57,6 @@ K::SystemResult PromptFocus(K::Res<FocusFace> focus, K::Res<InterfaceLines> line
 K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> card, K::Res<FocusFace> focus, K::ResMut<Opened> opened,
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
     if (!controls.Read().interactPressed || !card->target || !focus->face) return {};
-    if (focus->face->leaves) {
-        ++controls->exitsAsked;
-        opened->target = 0;
-    }
     std::visit(PW::Overloaded{[](const OpensNothing&) {},
                               [&](const OpensContainer&) {
                                   ++controls->searchesAsked;
@@ -70,7 +66,11 @@ K::SystemResult UseFocus(K::ResMut<ClientControls> controls, K::Res<FocusCard> c
                                   visit.Get() = MerchantVisit{talk.merchant, 0, std::nullopt, {}};
                                   page->Request(GamePage::Talk);
                               },
-                              [&](const OpensStash&) { page->Request(GamePage::Stash); }},
+                              [&](const OpensStash&) { page->Request(GamePage::Stash); },
+                              [&](const OpensWayOut&) {
+                                  ++controls->exitsAsked;
+                                  opened->target = 0;
+                              }},
                focus->face->opens);
     return {};
 }

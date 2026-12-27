@@ -135,8 +135,7 @@ std::vector<DoorSnapshot> DoorsOf(K::World& world) {
 }
 
 std::optional<K::EntityId> FocusOf(const K::World& world) {
-    if (!world.Types().ResourceIdOf<InteractionFocus>()) return std::nullopt;
-    const InteractionFocus* focus = world.Resource<InteractionFocus>();
+    const auto* focus = FindResource<InteractionFocus>(world);
     return focus != nullptr ? focus->target : std::nullopt;
 }
 

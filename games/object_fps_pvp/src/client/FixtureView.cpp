@@ -50,8 +50,9 @@ std::optional<ActionFace> StashFace(K::World& world, const K::EntityId id) {
 }
 
 std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id) {
+    if (FindComponent<PW::DeployGate>(world, id) == nullptr) return std::nullopt;
     const auto* rules = FindResource<PW::GameRules>(world);
-    if (FindComponent<PW::DeployGate>(world, id) == nullptr || rules == nullptr) return std::nullopt;
+    if (rules == nullptr) return ActionFace{.opens = OpensWayOut{}};
     // Its count as the Match sends it: none while it does not (net's NotReceiving), as a door's state.
     const auto* sent = FindComponent<N::NotReceiving>(world, id) == nullptr ? FindComponent<PW::DeployState>(world, id) : nullptr;
     const auto* left = FindResource<LeftTheOthers>(world);
@@ -60,7 +61,7 @@ std::optional<ActionFace> DeployFace(K::World& world, const K::EntityId id) {
 
 std::optional<ActionFace> ExtractFace(K::World& world, const K::EntityId id) {
     if (FindComponent<PW::ExtractPoint>(world, id) == nullptr) return std::nullopt;
-    return ActionFace{.line = present::UiLine::Extract, .leaves = true};
+    return ActionFace{.line = present::UiLine::Extract, .opens = OpensWayOut{}};
 }
 
 void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {

@@ -3,6 +3,7 @@
 #include "client/BoxModel.hpp"
 #include "client/WorldReads.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
@@ -43,10 +44,11 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
 }
 
 std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
-    const PW::Item* item = FindComponent<PW::OnGround>(world, id) != nullptr ? FindComponent<PW::Item>(world, id) : nullptr;
+    if (FindComponent<PW::OnGround>(world, id) == nullptr) return std::nullopt;
+    const PW::Item* item = FindComponent<PW::Item>(world, id);
     const auto* rules = FindResource<PW::GameRules>(world);
     const K::EntityId own = PW::OwnPlayer(world);
-    if (item == nullptr || rules == nullptr || item->definition >= rules->items.size() || own == 0) return std::nullopt;
+    if (item == nullptr || rules == nullptr || item->definition >= rules->items.size() || own == 0) return ActionFace{};
     std::optional<std::uint32_t> count;
     if (const PW::Stack* stack = world.Get<PW::Stack>(id)) count = stack->count;
     // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
@@ -56,10 +58,11 @@ std::optional<ActionFace> GroundFace(K::World& world, const K::EntityId id) {
     const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;
     ActionFace face;
     face.about = NamedCount{rules->items[item->definition].name.text, count};
-    if (PW::SearchableItem(*rules, item->definition)) {
+    // As the Match asks it (world::Searchable): what stands and holds items is searched, lying on the ground too.
+    if (PW::SearchableItem(*rules, item->definition) || FindComponent<PW::Container>(world, id) != nullptr) {
         face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;
         face.opens = OpensContainer{};
-        face.pickup = fits;
+        face.hold = HoldToPickUp{fits};
     } else {
         face.line = fits ? present::UiLine::Pickup : present::UiLine::PickupFull;
     }

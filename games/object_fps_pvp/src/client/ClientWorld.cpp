@@ -39,6 +39,7 @@
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
+#include "client/WorldReads.hpp"
 #include "client/WornSave.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -691,8 +692,8 @@ std::string HoldText(const present::InteractHold::Says said, const present::UiLi
 // What this frame's E asks (present::InteractHold), and the card told of the hold.
 present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, present::InteractHold::Frame frame, const K::EntityId own) {
     if (const std::optional<K::EntityId> target = at.card.Read().target) {
-        const std::optional<bool> pickup = at.focus->face ? at.focus->face->pickup : std::nullopt;
-        frame.target = present::InteractHold::Target{*target, pickup.has_value(), pickup.value_or(false)};
+        const std::optional<HoldToPickUp> held = at.focus->face ? at.focus->face->hold : std::nullopt;
+        frame.target = present::InteractHold::Target{*target, held.has_value(), held && held->fits};
     }
     frame.lies = hold.Holding() && at.ground.Contains(*hold.Holding());
     if (const PW::PickupRecord* record = at.pickups.Get<PW::PickupRecord>(own)) frame.pickedUpAt = record->tick;
@@ -2560,12 +2561,6 @@ void TakeItemOps(ClientExchange& exchange, K::World& world) {
     asked.insert(asked.end(), ops.begin(), ops.end());
 }
 
-// T's value in the World, or null (also when the World does not register T: a Solo World has no net).
-template <class T>
-const T* Find(const K::World& world) {
-    return world.Types().ResourceIdOf<T>() ? world.Resource<T>() : nullptr;
-}
-
 // The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
 // (another player's magazine and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
@@ -2626,7 +2621,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     ClientView& view = snapshot.view;
     if (const auto* tick = world.Resource<WT::Tick>()) view.tick = tick->value;
     if (const auto* fixed = world.Resource<WT::FixedTime>()) view.stepNanoseconds = static_cast<std::uint64_t>(fixed->accumulator.Step());
-    if (const auto* replica = Find<N::NetReplicaState>(world)) {
+    if (const auto* replica = FindResource<N::NetReplicaState>(world)) {
         if (replica->latestConfirmed) view.latestConfirmed = *replica->latestConfirmed;
     }
     // A step is confirmed whether its input arrived or not: a lost press is answered too.
@@ -2635,9 +2630,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (view.latestConfirmed.value_or(view.tick) >= sent.stopTick) view.stopsAnswered = sent.stopsAsked;
     if (view.latestConfirmed.value_or(view.tick) >= sent.searchTick) view.searchesAnswered = sent.searchesAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
-    const auto* link = Find<N::NetWorldLink>(world);
+    const auto* link = FindResource<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
-    if (const auto* clock = Find<N::ClockSync>(world); clock != nullptr && clock->synced) {
+    if (const auto* clock = FindResource<N::ClockSync>(world); clock != nullptr && clock->synced) {
         view.synced = true;
         view.remoteTick = clock->remoteTick;
         view.rttTicks = clock->rttTicks;
@@ -2647,8 +2642,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* mismatch = world.Resource<PW::ContentMismatch>()) {
         view.mismatch = *mismatch;
     }
-    if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
-    if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
+    if (const auto* map = FindResource<PW::MapLoad>(world)) view.mapLoad = *map;
+    if (const auto* deaths = FindResource<PW::LocalDeaths>(world)) view.deaths = deaths->count;
     // The own player's departure, as its record says (the Match's, replicated; a Solo World's own): from which gate,
     // and the gate's cutscene (the scene's, put at both ends).
     if (view.ownPlayer != 0) {
@@ -2662,36 +2657,36 @@ WorldSnapshot SnapshotOf(K::World& world) {
         // Only where the authority runs is the round counted: another Client is told by the settlement.
         const auto* tally = world.Get<PW::RoundTally>(view.ownPlayer);
         const auto* combat = world.Get<PW::PlayerCombat>(view.ownPlayer);
-        const auto* info = Find<PW::MatchInfo>(world);
+        const auto* info = FindResource<PW::MatchInfo>(world);
         if (tally != nullptr && combat != nullptr && info != nullptr) {
             view.report = PW::ReportRound(over != nullptr ? over->result : PW::RoundResult::Failed, over, *combat, *tally, view.carried, *info,
                                           view.tick, view.stepNanoseconds);
         }
     }
     // The entries of this user's list the World's entry refused (the World keeps every user's).
-    const auto* entry = Find<PW::CarriedAtEntry>(world);
-    const auto* user = Find<PW::LocalUser>(world);
+    const auto* entry = FindResource<PW::CarriedAtEntry>(world);
+    const auto* user = FindResource<PW::LocalUser>(world);
     if (entry != nullptr && user != nullptr) {
         for (const PW::CarriedRefusal& refusal : entry->refused) {
             if (refusal.userId == user->userId) view.refused.push_back(refusal);
         }
     }
-    if (const auto* info = Find<PW::MatchInfo>(world)) {
+    if (const auto* info = FindResource<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
-    if (const auto* replica = Find<N::NetReplicaState>(world)) view.generation = replica->generation;
-    if (const auto* follow = Find<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
+    if (const auto* replica = FindResource<N::NetReplicaState>(world)) view.generation = replica->generation;
+    if (const auto* follow = FindResource<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
         view.movedTo = ClientView::MatchLeg{follow->moveTo->arenaId, follow->moveTo->teamRulesId, follow->moveTo->stageId};
     }
-    if (const auto* handIn = Find<SimHandIn>(world)) {
+    if (const auto* handIn = FindResource<SimHandIn>(world)) {
         view.receipt = handIn->receipt;
         view.outcome = handIn->outcome;
         view.left = handIn->left;
     }
-    if (const auto* session = Find<ClientSessionEnd>(world)) {
+    if (const auto* session = FindResource<ClientSessionEnd>(world)) {
         view.ended = session->ended;
         view.endReason = session->reason;
         view.endCause = session->cause;

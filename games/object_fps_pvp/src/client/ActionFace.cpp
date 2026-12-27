@@ -35,7 +35,7 @@ std::optional<ActionFace> FaceOf(K::World& world, const K::EntityId id) {
 }
 
 ActionFace DeployAction(const world::DeployState* sent, const sim::DepartureRules& departure, const bool alone) {
-    ActionFace face{.leaves = true};
+    ActionFace face{.opens = OpensWayOut{}};
     if (sent == nullptr) return face;
     if (alone) {
         face.line = present::UiLine::DeployAlone;

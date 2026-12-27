@@ -16232,7 +16232,7 @@ TEST_CASE("client: what a gate says: each sets off alone, together with the coun
     for (const sim::DepartureRules& rules : {each, together}) {
         CHECK_MESSAGE(said(PC::DeployAction(&sent, rules, true)) == std::pair(std::optional(Line::DeployAlone), std::string()), "[pvp-face-deploy] alone");
         const PC::ActionFace unsent = PC::DeployAction(nullptr, rules, false);
-        CHECK_MESSAGE((said(unsent) == std::pair(std::optional<Line>(), std::string()) && unsent.leaves), "[pvp-face-deploy] not sent");
+        CHECK_MESSAGE((said(unsent) == std::pair(std::optional<Line>(), std::string()) && std::holds_alternative<PC::OpensWayOut>(unsent.opens)), "[pvp-face-deploy] not sent");
     }
 }
 
@@ -16244,7 +16244,18 @@ TEST_CASE("client: a thing that lies on the ground and holds items as a standing
     setup.Sim().Insert(at.pack, PW::Container{PW::NumberedSlots{4}});
     const std::optional<PC::ActionFace> face = PC::FaceOf(setup.Sim(), at.pack);
     REQUIRE(face.has_value());
-    CHECK_MESSAGE((face->pickup.has_value() && face->about.has_value()), "[pvp-face-ground-first] its pickup and its name");
+    CHECK_MESSAGE((face->hold.has_value() && face->about.has_value()), "[pvp-face-ground-first] its pickup and its name");
+    // The Match searches any holder at E, whatever the item is (world::Searchable): said so, not as a pickup by a tap.
+    const auto ground = setup.Sim().Keys<PW::OnGround>();
+    const auto plain = std::ranges::find_if(ground, [&](const K::EntityId id) { return !PC::FaceOf(setup.Sim(), id)->hold; });
+    REQUIRE(plain != ground.end());
+    setup.Sim().Insert(*plain, PW::Container{PW::NumberedSlots{4}});
+    CHECK_MESSAGE(std::holds_alternative<PC::OpensContainer>(PC::FaceOf(setup.Sim(), *plain)->opens), "[pvp-face-ground-searched]");
+    // Without an own player whether it fits is not known: nothing is said, and not what the next kind would say of it.
+    const std::uint64_t user = std::exchange(setup.Sim().ResourceMut<PW::LocalUser>()->userId, 999);
+    const std::optional<PC::ActionFace> unknown = PC::FaceOf(setup.Sim(), at.pack);
+    setup.Sim().ResourceMut<PW::LocalUser>()->userId = user;
+    CHECK_MESSAGE((unknown && !unknown->line && std::holds_alternative<PC::OpensNothing>(unknown->opens)), "[pvp-face-own-unanswered]");
     setup.Frames(3);
     CHECK_MESSAGE(CardOf(setup).action == kPackPrompt, "[pvp-face-ground-first] " << CardOf(setup).action);
 }
