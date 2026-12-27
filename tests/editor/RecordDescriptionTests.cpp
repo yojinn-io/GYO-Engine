@@ -49,7 +49,8 @@ struct Content final {
             const auto folder = std::filesystem::path(kind.index).parent_path();
             const auto index = Need(Json::Parse(ReadFile(kData / "content" / kind.index)));
             auto& files = lists[ListKey(kind.name, true)];
-            for (const Json::Value name : *index.Root().AsObject()->Find(kind.member)->AsArray()) {
+            const Json::ArrayView names = *index.Root().AsObject()->Find(kind.member)->AsArray();
+            for (const Json::Value name : names) {
                 files.emplace_back(*name.AsString());
                 const std::string path = Utf8(folder / files.back());
                 const std::string text = path == changed ? instead : ReadFile(kData / "content" / path);
@@ -108,8 +109,9 @@ Said Entry(const std::string& entry) {
 TEST_CASE("records: the contract's descriptions read, or do not, as its list says") {
     const auto cases = Need(Json::Parse(ReadFile(kData / "cases.json")));
     const std::string good = ReadFile(kData / "description.json");
+    const Json::ArrayView all = *cases.Root().AsObject()->Find("descriptions")->AsArray();
     int read = 0;
-    for (const Json::Value value : *cases.Root().AsObject()->Find("descriptions")->AsArray()) {
+    for (const Json::Value value : all) {
         const Json::ObjectView one = *value.AsObject();
         CAPTURE(Text(one, "why"));
         const auto description = ParseDescription(Instead(good, Text(one, "written"), Text(one, "instead")));
@@ -129,8 +131,9 @@ TEST_CASE("records: the contract's values are taken, or not and where, as its li
         }
     }
     const auto cases = Need(Json::Parse(ReadFile(kData / "cases.json")));
+    const Json::ArrayView all = *cases.Root().AsObject()->Find("values")->AsArray();
     int read = 0;
-    for (const Json::Value value : *cases.Root().AsObject()->Find("values")->AsArray()) {
+    for (const Json::Value value : all) {
         const Json::ObjectView one = *value.AsObject();
         CAPTURE(Text(one, "why"));
         const std::string file = Text(one, "file");
@@ -202,6 +205,19 @@ TEST_CASE("records: what this editor does not know is left out, or shown as writ
     const Field& content = *numbered.FindKind("pickups")->FindField("content");
     CHECK(FieldAt(content.cases[0].fields, "rounds").type == FieldType::Raw);
     CHECK(FieldAt(content.cases[0].fields, "count").type == FieldType::Integer);
+
+    // A title, and what the ones of a list are told apart or weighed by.
+    const Description titled = Written(R"("name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},)",
+                                       R"("name", "type": "newer", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},)");
+    CHECK(titled.FindRecord("merchants")->title.empty());
+    const Description weighed = Written(R"({"name": "weight", "type": "integer")", R"({"name": "weight", "type": "share")");
+    CHECK(FieldAt(FieldAt(weighed.FindRecord("loot_tables")->fields, "pools").fields.front().fields, "entries").chances.empty());
+    const Description named = Written(R"({"name": "name", "type": "id")", R"({"name": "name", "type": "uuid")");
+    CHECK(FieldAt(named.FindRecord("items")->fields, "container").unique.empty());
+
+    // Two languages are wanted of what a record says too.
+    CHECK(Written(R"({"ja": "口径", "en": "Caliber"})", R"({"ja": "口径"})").untranslated ==
+          std::vector<std::string>{"weapons.rules.magazine.caliber.label.en"});
 }
 
 TEST_CASE("records: what an older editor could not read is refused in a map's fields") {
@@ -296,15 +312,29 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     CHECK(made("pack") == at + R"({"item":"pack"}})");
     CHECK(std::get<Phrase>(WhyNoNew(pickup, {})->message) == Phrase{"place.list", {{"list", "items"}}});
     CHECK(WhyNoNew(pickup, {})->member == "content.item");
-    CHECK(NewValues(pickup, {.at = {std::nan(""), 0, 0}}, content.lists, content.At()).error().code == ErrorCode::CannotPlace);
+    CHECK(NewValues(pickup, {.at = {std::nan(""), 0, 0}}, content.lists, content.At()).error().detail == "pickups");
 
     const Field& pools = FieldAt(description.FindRecord("loot_tables")->fields, "pools");
     const auto pool = StartValue(pools, content.lists, content.At());
     REQUIRE(pool.has_value());
     CHECK(CheckValue(pools, Need(Json::Parse(*pool)).Root(), content.lists, content.At()).empty());
     CHECK_FALSE(StartValue(FieldAt(description.FindRecord("items")->fields, "name"), {}).has_value());
-    // One that would be none of its cases is no start.
+    // One that would be none of its cases is no start, and a new thing says why.
     CHECK_FALSE(StartValue(*pickup.FindField("content"), {}).has_value());
+    const Description noItems = Written("\"files\": {\"index\": \"items/items.json\"", "\"files\": {\"found\": \"items/items.json\"");
+    const auto why = WhyNoNew(*noItems.FindKind("pickups"), content.lists, content.At());
+    REQUIRE(why.has_value());
+    CHECK(why->member == "content.item");
+    CHECK(NewValues(*noItems.FindKind("pickups"), {}, content.lists, content.At()).error().detail == "pickups.content.item");
+    // Two that may not be the same would both start as the one.
+    Field slots = FieldAt(description.FindRecord("items")->fields, "container");
+    CHECK(StartValue(slots, {}).has_value());
+    slots.min = 2;
+    CHECK_FALSE(StartValue(slots, {}).has_value());
+    Field much;
+    much.type = FieldType::Integer;
+    much.min = 1000000;
+    CHECK(StartValue(much, {}) == "1000000");
     Field span;
     span.type = FieldType::Span;
     span.min = 2;
@@ -327,6 +357,11 @@ TEST_CASE("records: what depends on another does so wherever the two are written
     const Description description = Written(at, Instead(at, "\"fields\": [", "\"fields\": [" + group + ","));
     const Field& made = FieldAt(description.FindRecord("merchants")->fields, "g");
     CHECK(StartValue(made, {}) == R"({"a":1,"b":1,"c":1})");
+
+    // What only one case has may depend on what they all have.
+    const Description shared = Written(R"("initial": [1, 1], "when": "item.stack")", R"("initial": [1, 1], "when": "weight")");
+    const Field& entries = FieldAt(FieldAt(shared.FindRecord("loot_tables")->fields, "pools").fields.front().fields, "entries");
+    CHECK(FieldAt(entries.fields.front().cases[0].fields, "count").when == std::vector<Step>{{"weight", ""}});
 
     // The weapons are read before the items: their title is lost all the same when the items' field turns out to depend on
     // what this editor does not know, and with it what goes on through that field.

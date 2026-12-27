@@ -75,8 +75,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "&ListSource::name) == result_.lists.end())",
-   "replace": "&ListSource::name) == result_.lists.end() && field.list.empty())",
+   "find": "if (record == nullptr && (!isList || field.byFile)) {",
+   "replace": "if (record == nullptr && !isList && !field.byFile) return true;\n        if (record == nullptr && (!isList || field.byFile)) {",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_unknown_list"
@@ -88,8 +88,8 @@
     "tools-level-objects-declaration K-1"
    ],
    "file": "tools/editor/foundation/src/Description.cpp",
-   "find": "if (!CheckValue(field, *initial, {}).empty()) {",
-   "replace": "if (CheckValue(field, *initial, {}).size() > 1) {",
+   "find": "if (field.initial && !CheckValue(field, Json::Parse(*field.initial)->Root(), {}).empty()) {",
+   "replace": "if (field.initial && CheckValue(field, Json::Parse(*field.initial)->Root(), {}).size() > 1) {",
    "target": "gyo_editor_tests",
    "cases": "the contract's examples read\\, or do not\\, as its list says",
    "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_initial_out_of_range"
@@ -143,8 +143,8 @@
     "tools-level-objects-declaration 第 4 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "field.type == FieldType::Integer && !value.IsIntegerLiteral()",
-   "replace": "field.type == FieldType::Integer && !value.AsDouble()",
+   "find": "!value.IsIntegerLiteral()) return Phrase{\"check.whole\", {}};",
+   "replace": "!value.AsDouble()) return Phrase{\"check.whole\", {}};",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
    "expect": "\"12\\.0\""
@@ -195,8 +195,8 @@
     "tools-level-objects-declaration 第 4 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "} else if (!field.optional) {",
-   "replace": "} else if (!field.optional && field.name.empty()) {",
+   "find": "} else if (belongs == Belongs::Yes && !field.optional) {",
+   "replace": "} else if (belongs == Belongs::Yes && !field.optional && field.name.empty()) {",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
    "expect": "\"slots\", \\{\\}"
@@ -208,8 +208,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "} else if (field.type == FieldType::Group) {\n        Check(",
-   "replace": "} else if (field.type == FieldType::Group && field.fields.empty()) {\n        Check(",
+   "find": "} else if (field.type == FieldType::Group) {\n            Fields(",
+   "replace": "} else if (field.type == FieldType::Group && field.fields.empty()) {\n            Fields(",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
    "expect": "respawn\\.seconds check\\.above 0"
@@ -235,8 +235,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "if (field.optional && !at && !yaw) continue;",
-   "replace": "if (field.optional && at) continue;",
+   "find": "if (!field.optional || place.contains(field.name)) left.push_back(&field);",
+   "replace": "left.push_back(&field);",
    "target": "gyo_editor_tests",
    "cases": "a new thing has the values*",
    "expect": "CannotPlace: a new one needs a value"
@@ -366,8 +366,8 @@
     "tools-level-objects-declaration 第 4 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "const bool known = list == lists.end() ||",
-   "replace": "const bool known = list != lists.end() &&",
+   "find": "const bool known = list == lists_.end() ||",
+   "replace": "const bool known = list != lists_.end() &&",
    "target": "gyo_editor_tests",
    "cases": "a value is checked by its field*",
    "expect": "Wrong\\(chest, good, \\{\\}\\)\\.empty\\(\\)"
@@ -393,8 +393,8 @@
     "tools-level-objects-declaration 第 3.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "            writer.String(list->second.front());",
-   "replace": "            writer.String(list->second.back());",
+   "find": "return Quoted(list->second.front());",
+   "replace": "return Quoted(list->second.back());",
    "target": "gyo_editor_tests",
    "cases": "a new thing has the values*",
    "expect": "NewValues\\(\\*description\\.FindKind\\(\"chests\"\\)"
@@ -2372,8 +2372,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "if (problem.member == path) ColoredWrapped",
-   "replace": "if (problem.member == field.name) ColoredWrapped",
+   "find": "if (problem.member == path || isInside) ColoredWrapped",
+   "replace": "if (problem.member == field.name || isInside) ColoredWrapped",
    "target": "gyo_editor_window_tests",
    "cases": "the properties show*",
    "expect": "0 より大きく"
@@ -2736,8 +2736,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/foundation/src/Values.cpp",
-   "find": "one.optional ? std::nullopt : StartValue(one, lists)",
-   "replace": "StartValue(one, lists)",
+   "find": "if (!field.optional || place.contains(field.name)) left.push_back(&field);",
+   "replace": "if (!field.optional || isFilling_ || place.contains(field.name)) left.push_back(&field);",
    "target": "gyo_editor_tests",
    "cases": "an empty field*",
    "expect": "group"

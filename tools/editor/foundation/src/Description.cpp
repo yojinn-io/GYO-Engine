@@ -565,6 +565,9 @@ private:
         for (const auto& [key, into] : {std::pair{"unique", &field.unique}, std::pair{"chances", &field.chances}}) {
             if (!object.Find(key)) continue;
             if (auto read = Text(object, key, where, *into); !read) return read;
+            // Nothing is said about what this editor does not know.
+            const Field* named = FindIn(one.fields, *into);
+            if (one.type == FieldType::Raw || (named != nullptr && named->type == FieldType::Raw)) into->clear();
         }
         if (!field.unique.empty()) {
             const Field* by = one.type == FieldType::Group ? FindIn(one.fields, field.unique) : nullptr;
@@ -600,7 +603,9 @@ private:
             if (!fields) return Base::Err(std::move(fields).error());
             one.fields = std::move(*fields);
             const Field* by = FindIn(one.fields, one.by);
-            if (by == nullptr || (by->type != FieldType::Raw && !IsAlways(*by))) return Base::Err(Invalid("not a field the case always has: " + one.by, where));
+            if (by == nullptr || (by->type != FieldType::Raw && !IsAlways(*by))) {
+                return Base::Err(Invalid("not a field the case always has: " + one.by, where));
+            }
             for (const Field& also : one.fields) {
                 if (FindIn(field.fields, also.name) != nullptr) return Base::Err(Invalid("a field is written twice", Join(where, also.name)));
             }

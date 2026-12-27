@@ -1806,6 +1806,38 @@ TEST_CASE("the button takes back what is being typed; the keys do nothing to a m
     CHECK(Data(user, 801) != before);
 }
 
+TEST_CASE("what the editor only shows is not started again, and what is wrong in it is said at it") {
+    const auto root = MakeTown("window-only-shown");
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Content"}})";
+    std::string description = ReadFile(kContract / "description.json");
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(),
+                        R"({"name": "content", "type": "one_of", "label": {"ja": "中身", "en": "Content"}, "fields": [], "cases": [
+          {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]}]})");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
+    std::string scene = kScene;
+    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "yaw": 0.0, "content": {"table": "gone"}, "respawn": {"seconds": 5}}},
+    {"id": 202, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0], "yaw": 0.0, "respawn": {"seconds": 5}}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto choose = [&](const Ids& ids) {
+        user.Map().Choose(ids);
+        user.Settle();
+    };
+    choose({201});
+    CHECK(Says("「gone」が見つかりません"));
+    CHECK_FALSE(Says("入れる"));
+    choose({201, 202});
+    CHECK_FALSE(Says("入れる"));
+    choose({202});
+    CHECK(Says("入れる"));
+    user.Activate({"properties", "202", "content", "###field.fill"});
+    CHECK(Data(user, 202).find(R"("content":{"table":"crate"})") != std::string::npos);
+    CHECK(Data(user, 201).find(R"("content":{"table":"gone"})") != std::string::npos);
+}
+
 TEST_CASE("a problem of another map's thing is not this map's; one of this map's is shown at its field") {
     const auto root = MakeTown("window-problem-place");
     BuildGame(root, R"([{"path": "scenes/other.json", "object": 803, "member": "table", "detail": "a"},

@@ -19,8 +19,8 @@ namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
 std::string NumberText(const double value) {
-    char text[32];
-    const auto end = std::to_chars(std::begin(text), std::end(text), value);
+    char text[400]; // the longest a double has without an exponent, which no author and no whole number has
+    const auto end = std::to_chars(std::begin(text), std::end(text), value, std::chars_format::fixed);
     return {text, end.ptr};
 }
 
@@ -41,7 +41,8 @@ std::optional<Phrase> NumberProblem(const Field& field, const Json::Value& value
     if (field.nonzero && *number == 0) return Phrase{"check.nonzero", {}};
     if (field.decimals) {
         // Of the value, not of its text: the game sees only that.
-        const double places = std::pow(10.0, static_cast<double>(*field.decimals));
+        double places = 1; // every library's pow need not be exact
+        for (std::uint64_t left = *field.decimals; left > 0; --left) places *= 10;
         if (std::round(*number * places) / places != *number) return Phrase{"check.decimals", {{"places", std::to_string(*field.decimals)}}};
     }
     return std::nullopt;
@@ -251,7 +252,7 @@ public:
                 if (!value && isFilling_) continue;
                 if (!value) return std::nullopt;
                 auto with = detail::WithMember(text, added.name, *value);
-                if (!with) return Lacks(detail::Join(where, added.name), {"place.copy", {}}); // a place that is no number
+                if (!with) return Lacks(detail::Join(where, added.name), {"place.copy", {}});
                 text = std::move(*with);
                 hasAdded = true;
             }
@@ -273,10 +274,13 @@ public:
             all.insert(all.end(), field.cases.front().fields.begin(), field.cases.front().fields.end());
             auto text = Object(all, where);
             // Without what it is known by it would be none of them.
-            if (text && !Json::Parse(*text)->Root().AsObject()->Find(field.cases.front().by)) return std::nullopt;
+            const std::string& by = field.cases.front().by;
+            if (text && !Json::Parse(*text)->Root().AsObject()->Find(by)) return Lacks(detail::Join(where, by), {"place.copy", {}});
             return text;
         }
         case FieldType::List: {
+            // Each would start the same.
+            if (!field.unique.empty() && field.min > 1.0) return Lacks(where, {"place.copy", {}});
             std::string text = "[";
             for (std::size_t index = 0; static_cast<double>(index) < field.min.value_or(0); ++index) {
                 const auto one = Value(field.fields.front(), where + "[" + std::to_string(index) + "]");
@@ -380,6 +384,9 @@ std::optional<std::string> StartValue(const Field& field, const ListIds& lists, 
 }
 
 Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists, const RecordAt& recordAt) {
+    if (!std::ranges::all_of(where.at, [](const double number) { return std::isfinite(number); }) || !std::isfinite(where.yaw.value_or(0))) {
+        return Base::Err(Error::Make(ErrorCode::CannotPlace, "the place is not a number", kind.kind));
+    }
     Starter starter(lists, recordAt, false);
     auto text = starter.Object(kind.fields, "", PlaceOf(kind, where));
     if (text) return std::move(*text);

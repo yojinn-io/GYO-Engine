@@ -23,7 +23,8 @@ using ListIds = std::map<std::string, std::vector<std::string>, std::less<>>;
 [[nodiscard]] std::string ListKey(std::string_view list, bool byFile);
 
 // The record of the list with that id, or that file name: what a Field::when goes on into. None when there is no such
-// one or it is not known; then nothing is said about whether the field belongs there.
+// one or it is not known; then nothing is said about whether the field belongs there. The view is of the caller's document,
+// which is there until the call it was given to ends.
 using RecordAt = std::function<std::optional<GYO::Engine::Json::ObjectView>(const std::string& list, bool byFile, std::string_view value)>;
 
 // Every problem in data (severity, member, message; the caller adds where the object is). A member the description does
@@ -45,7 +46,8 @@ struct Placement final {
 // Why no new one can be made: the field that has nothing to start with, and what the author can do about it.
 [[nodiscard]] std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists, const RecordAt& recordAt = {});
 // The data of a new one there, as JSON text: each field's initial value, a reference's first id, a OneOf's first case, as
-// many of a List as it must have; optional ones are left out, as is one whose when does not lead anywhere. CannotPlace, naming the field, when WhyNoNew has a reason.
+// many of a List as it must have; optional ones are left out, as is one whose when does not lead anywhere. CannotPlace when
+// the place is not a number and, naming the field, when WhyNoNew has a reason.
 [[nodiscard]] Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists,
                                             const RecordAt& recordAt = {});
 
