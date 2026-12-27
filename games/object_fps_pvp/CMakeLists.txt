@@ -104,6 +104,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Doors.cpp
     src/world/FieldTable.cpp
     src/world/Fixtures.cpp
+    src/world/FixtureShape.cpp
     src/world/FinalStats.cpp
     src/world/Targets.cpp
     src/world/GameDescription.cpp
@@ -140,6 +141,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay GYO::Logging
     PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
+    src/client/ActionFace.cpp
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
@@ -151,6 +153,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/DeveloperMode.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
+    src/client/FocusCardView.cpp
     src/client/GameEnd.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp

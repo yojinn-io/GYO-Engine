@@ -8,6 +8,7 @@
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/client/ActionFace.hpp"
 #include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/present/RoundTexts.hpp"
@@ -21,6 +22,7 @@
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
+#include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
@@ -11015,7 +11017,7 @@ TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its f
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     static_cast<void>(SoloAtGate(setup));
     REQUIRE(setup.Solo().Get<PW::DeployGate>(kGate) != nullptr);
-    const GYO::Engine::Math::Vec3 stands = setup.Solo().Get<PW::DeployGate>(kGate)->shape.at;
+    const GYO::Engine::Math::Vec3 stands = setup.Solo().Get<PW::FixtureShape>(kGate)->at;
     const int frames = GateCutsceneFrames(setup, setup.Solo());
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
@@ -13794,7 +13796,7 @@ void StandAtPoint(K::World& world, const K::EntityId own) {
     const auto points = world.Keys<PW::ExtractPoint>();
     REQUIRE(!points.empty());
     PW::PlayerBody& body = *world.GetMut<PW::PlayerBody>(own);
-    body.feet = world.Get<PW::ExtractPoint>(points.front())->shape.at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
+    body.feet = world.Get<PW::FixtureShape>(points.front())->at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
 }
 void StandAtPoint(Setup& setup, const K::EntityId own) { StandAtPoint(setup.Solo(), own); }
 
@@ -16108,4 +16110,167 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+// ---- What the interaction key does at a thing (action-face declaration): the thing says it, the prompt and E read that.
+
+namespace {
+
+// The safehouse with nothing of the save's worn there (where a player wears it, E searches nothing).
+std::shared_ptr<const PW::GameContent> SearchedSafehouse() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = sim::CarriedEntry::None;
+    return content;
+}
+
+// What a Match sends of the arena's door, by the test (HideDoor's System runs after the Match's own ShowPlayers).
+struct DoorHidden final {
+    static constexpr bool kInSummary = false;
+    bool hidden = false;
+};
+K::SystemResult HideDoor(K::Res<DoorHidden> door, K::Query<K::Write<N::PeerVisibility>> peers) {
+    if (door->hidden) peers.ForEach([](const K::EntityId, K::Mut<N::PeerVisibility> sees) { sees->Hide(kArenaDoor); });
+    return {};
+}
+O::WorldDescription WithDoorHidden(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<DoorHidden>({.name = "test.DoorHidden"});
+        K::SystemOptions hide;
+        hide.name = "test.HideDoor";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::postUpdate);
+        hide.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&HideDoor>(std::move(hide));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(DoorHidden{});
+            return {};
+        });
+    };
+    return world;
+}
+
+} // namespace
+
+TEST_CASE("client: a thing that has only a container, neither a chest nor a corpse, is prompted, and E opens it") {
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                nullptr, SearchedSafehouse());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody body = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    // 1 m ahead of where the player stands, its middle 0.3 m up, 25 nails in its second slot.
+    constexpr K::EntityId thing = 6'700'010;
+    constexpr K::EntityId nails = 6'700'011;
+    solo.Insert(thing, PW::Container{PW::NumberedSlots{4}});
+    solo.Insert(thing, PW::Interactable{});
+    solo.Insert(thing, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{GYO::Engine::Physics3d::Cuboid{{0.3F, 0.3F, 0.3F}}}});
+    solo.Insert(thing, T::Transform{body.feet + Math::Vec3{std::sin(body.yaw), 0.3F, std::cos(body.yaw)}});
+    solo.Insert(nails, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nail_ammo")});
+    solo.Insert(nails, PW::ItemIn{thing, 2});
+    solo.Insert(nails, PW::Stack{25});
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, (std::atan2(1.6F - 0.3F, 1.0F) - body.pitch) / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE(FocusOn(setup, thing));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), "[pvp-face-container] " << Prompt(setup));
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-face-container] E opens it: " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
+                  "[pvp-face-container] what is in it shows: " << RowsOf(setup, "inv_opened"));
+}
+
+TEST_CASE("client: E at the merchant and Tab in the same frame: the inventory opens, not the talk") {
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EmptyHanded()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    setup.Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Solo()))->feet = kSoloAtMerchant;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }), Prompt(setup));
+    for (const I::KeyCode key : {I::KeyCode::E, I::KeyCode::Tab}) setup.Next().keys.push_back(Key(key));
+    setup.Frame();
+    for (const I::KeyCode key : {I::KeyCode::E, I::KeyCode::Tab}) setup.Next().keys.push_back(Key(key, I::ButtonState::Released));
+    REQUIRE(FramesUntil(setup, [&] { return !Canvas(setup).empty(); }, 60));
+    CHECK_MESSAGE(Canvas(setup) == "inventory", "[pvp-face-tab-over-e] " << Canvas(setup));
+}
+
+TEST_CASE("client: at a gate whose count the Match does not send E says nothing, and is a way out all the same: Tab opens none until it is answered") {
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, Together(ShippedContent()));
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    REQUIRE(TurnTo(*setup, match, PW::OwnPlayer(setup->Sim()), 0.0F));
+    match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Sim()))->feet = kAtGateEnd;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }), Prompt(*setup));
+    setup->Sim().Insert(kGate, N::NotReceiving{});
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup).empty(); }));
+    // The Match does not hear the press: not answered.
+    CutLink(*setup, true);
+    TapE(*setup);
+    TapTab(*setup);
+    CHECK_MESSAGE(!FramesUntil(*setup, [&] { return CanvasShown(*setup, "inventory"); }, 20), "[pvp-face-exit-unsent] not answered yet");
+    CutLink(*setup, false);
+    setup->Frames(60);
+    TapTab(*setup);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "inventory"); }, 60), "[pvp-face-exit-unsent] answered");
+}
+
+TEST_CASE("client: what a gate says: each sets off alone, together with the count, a single player left alone; not sent, nothing but the way out") {
+    const PW::DeployState sent{.ready = 1, .needed = 3};
+    const auto said = [](const PC::ActionFace& face) {
+        std::string values;
+        for (const auto& value : face.values) values += std::string(value.placeholder) + "=" + value.value + " ";
+        return std::pair(face.line, values);
+    };
+    using Line = object_fps_pvp::present::UiLine;
+    const sim::DepartureRules each{.together = false};
+    const sim::DepartureRules together{.together = true};
+    CHECK_MESSAGE(said(PC::DeployAction(&sent, each, false)) == std::pair(std::optional(Line::Deploy), std::string()), "[pvp-face-deploy]");
+    CHECK_MESSAGE(said(PC::DeployAction(&sent, together, false)) == std::pair(std::optional(Line::DeployTogether), std::string("ready=1 needed=3 ")),
+                  "[pvp-face-deploy] with the count");
+    for (const sim::DepartureRules& rules : {each, together}) {
+        CHECK_MESSAGE(said(PC::DeployAction(&sent, rules, true)) == std::pair(std::optional(Line::DeployAlone), std::string()), "[pvp-face-deploy] alone");
+        const PC::ActionFace unsent = PC::DeployAction(nullptr, rules, false);
+        CHECK_MESSAGE((said(unsent) == std::pair(std::optional<Line>(), std::string()) && unsent.leaves), "[pvp-face-deploy] not sent");
+    }
+}
+
+TEST_CASE("client: a thing that lies on the ground and holds items as a standing one does is picked up as what lies there") {
+    Setup setup;
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CardOf(setup).action == kPackPrompt; }), CardOf(setup).action);
+    setup.Sim().Insert(at.pack, PW::Container{PW::NumberedSlots{4}});
+    const std::optional<PC::ActionFace> face = PC::FaceOf(setup.Sim(), at.pack);
+    REQUIRE(face.has_value());
+    CHECK_MESSAGE((face->pickup.has_value() && face->about.has_value()), "[pvp-face-ground-first] its pickup and its name");
+    setup.Frames(3);
+    CHECK_MESSAGE(CardOf(setup).action == kPackPrompt, "[pvp-face-ground-first] " << CardOf(setup).action);
+}
+
+// The state and the mark (net's NotReceiving) come back together: a frame with the one and not the other would show an
+// empty prompt for a moment.
+TEST_CASE("client: a door the Match stops sending and sends again is prompted from the first frame it is sent, and stays so") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr, {}, &WithDoorHidden);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.5F, 0.0F, 4.0F - 0.5F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 開ける"; }), Prompt(setup));
+    const auto sent = [&] { return setup.Sim().Get<N::NotReceiving>(kArenaDoor) == nullptr; };
+    match.ResourceMut<DoorHidden>()->hidden = true;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !sent(); }), "the Match stops sending the door");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }, 3), "[pvp-face-door-sent-again] not sent: no prompt");
+    setup.Frames(20);
+    REQUIRE((!sent() && Prompt(setup).empty()));
+    match.ResourceMut<DoorHidden>()->hidden = false;
+    REQUIRE_MESSAGE(FramesUntil(setup, sent), "the Match sends the door again");
+    int without = 0;
+    for (int i = 0; i < 60; ++i) {
+        if (Prompt(setup) != "[E] 開ける") ++without;
+        setup.Frame();
+    }
+    CHECK_MESSAGE(without == 0, "[pvp-face-door-sent-again] frames sent without a prompt: " << without);
 }

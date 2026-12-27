@@ -7,6 +7,7 @@
 #include "client/DeveloperConsole.hpp"
 #include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
+#include "client/FocusCardView.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GameEnd.hpp"
 #include "client/GameOrigin.hpp"
@@ -16,6 +17,7 @@
 #include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
 #include "client/ListRows.hpp"
+#include "client/MerchantVisit.hpp"
 #include "client/ModelDraw.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
@@ -666,9 +668,10 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 
 // What E is pressed at: the focus, the containers on the ground, the own player's last pickup; and where the hold is said.
 struct HeldAt final {
-    using ParamFields = K::TypeList<K::Query<K::Read<ShownGroundItem>>, K::Query<K::Read<PW::PickupRecord>>, K::Res<InterfaceLines>, K::ResMut<FocusCard>>;
+    using ParamFields = K::TypeList<K::Query<K::Read<ShownGroundItem>>, K::Query<K::Read<PW::PickupRecord>>, K::Res<FocusFace>, K::Res<InterfaceLines>, K::ResMut<FocusCard>>;
     K::Query<K::Read<ShownGroundItem>> ground;
     K::Query<K::Read<PW::PickupRecord>> pickups;
+    K::Res<FocusFace> focus;
     K::Res<InterfaceLines> lines;
     K::ResMut<FocusCard> card;
 };
@@ -688,8 +691,8 @@ std::string HoldText(const present::InteractHold::Says said, const present::UiLi
 // What this frame's E asks (present::InteractHold), and the card told of the hold.
 present::InteractHold::Asks AskOfE(present::InteractHold& hold, HeldAt& at, present::InteractHold::Frame frame, const K::EntityId own) {
     if (const std::optional<K::EntityId> target = at.card.Read().target) {
-        const ShownGroundItem* item = at.ground.Get<ShownGroundItem>(*target);
-        frame.target = present::InteractHold::Target{*target, item != nullptr && item->searchable, item != nullptr && item->fits};
+        const std::optional<bool> pickup = at.focus->face ? at.focus->face->pickup : std::nullopt;
+        frame.target = present::InteractHold::Target{*target, pickup.has_value(), pickup.value_or(false)};
     }
     frame.lies = hold.Holding() && at.ground.Contains(*hold.Holding());
     if (const PW::PickupRecord* record = at.pickups.Get<PW::PickupRecord>(own)) frame.pickedUpAt = record->tick;
@@ -1751,8 +1754,8 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
     }
     targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) { boxes.push_back(BoxOf(id, shape)); });
     fixtures.ForEach([&](const K::EntityId id, const ShownFixture& shown) {
-        const T::Transform pose = PW::FixturePose(shown.fixture.shape);
-        boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
+        const T::Transform pose = PW::FixturePose(shown.shape);
+        boxes.push_back(OccluderBox{PW::FixtureBox(shown.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
     occluders->boxes = std::move(boxes);
     return {};
@@ -2338,15 +2341,6 @@ struct MerchantShop final {
     std::shared_ptr<const MerchantContent> merchants;
 };
 
-// The merchant met (its id, as the scene's merchant names it), the offer picked in its shop and the shop's last result.
-struct MerchantVisit final {
-    static constexpr bool kInSummary = false;
-    std::string merchant;
-    std::size_t picked = 0;
-    std::optional<std::size_t> focusedRow;  // the row that had the focus last
-    std::string result;
-};
-
 // The offers of a page of the shop, by the ids of the buttons over them (pvp_game.json: offers' max_items is their number).
 constexpr std::array<std::string_view, 3> kOfferRows{"offer_row_0", "offer_row_1", "offer_row_2"};
 
@@ -2389,24 +2383,6 @@ std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines,
         }
     }
     return text;
-}
-
-// The fixture of the kind E was pressed at this frame (the picture's focus), or nullptr.
-const ShownFixture* PressedAt(const ClientControls& controls, const FocusCard& card, K::Query<K::Read<ShownFixture>>& fixtures,
-                              const FixtureKind kind) {
-    if (!controls.interactPressed || !card.target) return nullptr;
-    const ShownFixture* found = fixtures.Get<ShownFixture>(*card.target);
-    return found != nullptr && found->fixture.kind == kind ? found : nullptr;
-}
-
-// Playing: E at a merchant (the picture's focus) opens its talk.
-K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
-                         K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
-    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);
-    if (found == nullptr) return {};
-    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};
-    page->Request(GamePage::Talk);
-    return {};
 }
 
 // GamePage.Enter.Talk: who speaks and what it says on meeting; a merchant the data does not have says so.
@@ -2514,13 +2490,6 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
 
 // ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
 // opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
-
-// Playing: E at a stash chest (the picture's focus) opens the stash page.
-K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
-                          K::ResMut<GamePageRequest> page) {
-    if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
-    return {};
-}
 
 // The client World's Systems that others order against.
 struct ShowHudSystem final {
@@ -2645,6 +2614,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.inventory = InventoryOf(world);
     snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
+    if (snapshot.focus) snapshot.face = FaceOf(world, *snapshot.focus);
     if (const auto* gathered = world.Resource<GatheredInteractables>()) snapshot.interactables = gathered->things;
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -2805,7 +2775,8 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         }
     }
     mirror.players = std::move(players);
-    // The doors and the focus; a door's state that changed is heard.
+    ApplyFocus(world, *snapshot);
+    // The doors; a door's state that changed is heard.
     auto* sound = world.ResourceMut<ClientSound>();
     std::vector<PlacedCue> heard;
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
@@ -2972,9 +2943,10 @@ std::uint64_t LocalUserOf(const ScreenChange& screen, const ClientOptions& optio
 
 // The Solo World's part: the controls in, the picture out (the same exchange as the Sim World's), and the step's input
 // written into the local player.
-void BuildSolo(O::WorldSetup& setup) {
+void BuildSolo(O::WorldSetup& setup, const ScreenChange& screen) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SimControls>({.name = "object_fps_pvp.SimControls"});
+    r.Resource<LeftTheOthers>({.name = "object_fps_pvp.LeftTheOthers"});
     K::SystemOptions write;
     write.name = "object_fps_pvp.WriteLocalInput";
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
@@ -2984,8 +2956,9 @@ void BuildSolo(O::WorldSetup& setup) {
     BuildWornSends(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([afterMulti = screen.afterMulti](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
+        world.SetResource(LeftTheOthers{afterMulti});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3037,6 +3010,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterDepartureViewTypes(setup);
     RegisterSkyTypes(setup);
     RegisterInventoryTypes(setup);
+    RegisterFocusCardTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
@@ -3108,13 +3082,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PoseViewmodel>(InUpdate(std::string(PoseViewmodelSystem::kName), {PlaceCameraSystem{}}));
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {PoseViewmodelSystem{}, RequestAssetsSystem{}}));
     BuildDoorView(setup);
-    BuildGroundView(setup);
-    BuildCorpseView(setup);
-    BuildFixtureView(setup);
+    BuildFocusPrompt(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
-    // After the focus's kinds wrote the card and ShowHud said whether it may show.
-    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, FocusPromptSet{}}));
+    // After the card is written and ShowHud said whether it may show.
+    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptFocusSystem{}}));
     r.AddSystem<&ShowRoundTime>(InUpdate("object_fps_pvp.ShowRoundTime", {ShowHudSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
@@ -3163,16 +3135,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShowPauseTime>(inPage("object_fps_pvp.ShowPauseTime", {SM::InState<GamePage, GamePage::Paused>()}));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
     r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
-    // Not once the own player has set off (its departure closes the merchant's pages: DeparturePhase).
-    r.AddSystem<&OpenTalk>(inPage("object_fps_pvp.OpenTalk", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildFocusUse(setup);
     r.AddSystem<&EnterTalk>(OnState("object_fps_pvp.EnterTalk", SM::EnterScheduleName(GamePage::Talk)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitTalk", SM::ExitScheduleName(GamePage::Talk)));
     r.AddSystem<&TalkActions>(inPage("object_fps_pvp.TalkActions", {SM::InState<GamePage, GamePage::Talk>()}));
     r.AddSystem<&EnterShop>(OnState("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
-    // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
-    r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildSkyView(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
@@ -3227,6 +3196,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(FocusCard{});
+        world.SetResource(FocusFace{});
         world.SetResource(InterfaceLines{options.content->presentation->lines});
         world.SetResource(ShownInventory{});
         world.SetResource(Opened{});
@@ -3937,7 +3907,7 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
                                .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}},
                                .lootSeed = lootSeed},
                        PW::WorldEnd::Local);
-        BuildSolo(setup);
+        BuildSolo(setup, screen);
     };
     return world;
 }

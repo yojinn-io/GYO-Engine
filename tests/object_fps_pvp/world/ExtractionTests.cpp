@@ -230,10 +230,10 @@ TEST_CASE("world: extraction: the shipped raid's map has extraction points and l
         REQUIRE_MESSAGE(!points.empty(), "[pvp-extract-walk] the raid's map has a point");
         // What a player walks to and uses, and what stands in the way: each point, each chest.
         std::map<K::EntityId, PW::FixtureShape> places;
-        for (const K::EntityId point : points) places[point] = match.World().Get<PW::ExtractPoint>(point)->shape;
+        for (const K::EntityId point : points) places[point] = *match.World().Get<PW::FixtureShape>(point);
         const std::vector<K::EntityId> chests = match.World().Keys<PW::LootChest>();
         REQUIRE_MESSAGE(!chests.empty(), "[pvp-chest-walk] the raid's map has a chest");
-        for (const K::EntityId chest : chests) places[chest] = match.World().Get<PW::LootChest>(chest)->shape;
+        for (const K::EntityId chest : chests) places[chest] = *match.World().Get<PW::FixtureShape>(chest);
         for (const auto& [place, shape] : places) grid.fixtures.push_back(shape);
         const auto& spawns = grid.rules.arena.spawns;
         for (std::size_t spawn = 0; spawn < spawns.size(); ++spawn) {

@@ -11,7 +11,6 @@
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
-#include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Collider.hpp"
@@ -34,20 +33,8 @@ namespace P = GYO::Engine::Physics3d;
 namespace RB = GYO::Engine::Rollback;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(K::Hasher& h, const FixtureShape& v) {
-    for (const float value : {v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z}) HashValue(h, value);
-}
-void HashValue(K::Hasher& h, const MerchantStand& v) {
-    HashValue(h, v.shape);
-    HashValue(h, v.merchant);
-}
-void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
-void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
-void HashValue(K::Hasher& h, const ExtractPoint& v) { HashValue(h, v.shape); }
-void HashValue(K::Hasher& h, const LootChest& v) {
-    HashValue(h, v.shape);
-    HashValue(h, v.table);
-}
+void HashValue(K::Hasher& h, const MerchantStand& v) { HashValue(h, v.merchant); }
+void HashValue(K::Hasher& h, const LootChest& v) { HashValue(h, v.table); }
 void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline); }
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
@@ -56,16 +43,6 @@ void HashValue(K::Hasher& h, const DeployState& v) {
 void HashValue(K::Hasher& h, const Departures& v) {
     HashValue(h, static_cast<std::uint64_t>(v.users.size()));
     for (const std::uint64_t user : v.users) HashValue(h, user);
-}
-
-P::Cuboid FixtureBox(const FixtureShape& shape) { return P::Cuboid{shape.size * 0.5F}; }
-
-T::Transform FixturePose(const FixtureShape& shape) {
-    T::Transform pose;
-    pose.translation = shape.at + Math::Vec3{0.0F, 0.5F * shape.size.y, 0.0F};
-    // A turn about +Y by the yaw takes +Z to the facing (sim::ViewDirection), as a target's.
-    pose.rotation = Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, shape.yaw);
-    return pose;
 }
 
 namespace {
@@ -97,13 +74,14 @@ FixtureData ReadFixture(const Json::ObjectView& data) {
     return read;
 }
 
-// The object of a fixture: the digest of what its reader read (its kind's tag, its components' values -- its box, not
-// its color -- and its reach after a mark when it has one), and its entity: the kind's components, Interactable, the
+// The object of a fixture: the digest of what its reader read (its kind's tag, its box, not its color, its components'
+// values, and its reach after a mark when it has one), and its entity: its shape, the kind's components, Interactable, the
 // collider and its pose.
 template <typename... Own>
 SceneData FixtureObject(const std::string& tag, const FixtureData& read, Own... own) {
     K::Hasher h;
     HashValue(h, tag);
+    HashValue(h, read.shape);
     (HashValue(h, own), ...);
     if (read.reach) {
         HashValue(h, std::string("reach"));
@@ -111,6 +89,7 @@ SceneData FixtureObject(const std::string& tag, const FixtureData& read, Own... 
     }
     return SceneData{Digest64(h), [read, ... own = std::move(own)](K::World& world, const K::EntityId entity) {
                          if (read.reach) world.Insert(entity, *read.reach);
+                         world.Insert(entity, read.shape);
                          (world.Insert(entity, own), ...);
                          world.Insert(entity, Interactable{});
                          world.Insert(entity, P::Collider{P::Shape{FixtureBox(read.shape)}});
@@ -133,7 +112,7 @@ std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const SceneT
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "merchant"}, "a merchant");
         const FixtureData read = ReadFixture(data);
-        MerchantStand stand{read.shape, data::String(data::Member(data, "merchant"), "merchant")};
+        MerchantStand stand{data::String(data::Member(data, "merchant"), "merchant")};
         if (stand.merchant.empty() || stand.merchant.size() > kMaxMerchantIdBytes) {
             throw std::runtime_error("merchant is not 1 to " + std::to_string(kMaxMerchantIdBytes) + " bytes");
         }
@@ -146,7 +125,7 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTabl
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a stash chest");
         const FixtureData read = ReadFixture(data);
-        return FixtureObject("gyo.object_fps_pvp.stash/1", read, StashChest{read.shape});
+        return FixtureObject("gyo.object_fps_pvp.stash/1", read, StashChest{});
     });
 }
 
@@ -155,7 +134,7 @@ std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const SceneTa
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "an extraction point");
         const FixtureData read = ReadFixture(data);
-        return FixtureObject("gyo.object_fps_pvp.extract/1", read, ExtractPoint{read.shape});
+        return FixtureObject("gyo.object_fps_pvp.extract/1", read, ExtractPoint{});
     });
 }
 
@@ -179,7 +158,7 @@ std::optional<SceneData> ReadChest(const Json::ObjectView& data, const SceneTabl
         if (!data::IsLineName(name.id) || name.id.size() > kMaxDisplayNameBytes) {
             throw std::runtime_error("name is not 1 to " + std::to_string(kMaxDisplayNameBytes) + " of a to z, 0 to 9 and _");
         }
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{read.shape, *table}, Container{NumberedSlots{slots}});
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.chest/1", read, LootChest{*table}, Container{NumberedSlots{slots}});
         scene.put = [put = std::move(scene.put), name](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, name);
@@ -198,7 +177,7 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
         const FixtureData read = ReadFixture(data);
         std::optional<DeployCutscene> cutscene;
         if (data::HasMember(data, "cutscene")) cutscene = DeployCutscene{data::String(data::Member(data, "cutscene"), "cutscene")};
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/1", read, DeployGate{read.shape});
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/1", read, DeployGate{});
         scene.put = [put = std::move(scene.put), cutscene](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, DeployState{});

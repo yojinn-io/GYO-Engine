@@ -5337,8 +5337,8 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "door.state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen",
-   "replace": "door.state->open != 0 ? present::UiLine::DoorOpen : present::UiLine::DoorClose",
+   "find": "state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen",
+   "replace": "state->open != 0 ? present::UiLine::DoorOpen : present::UiLine::DoorClose",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt"
@@ -5350,8 +5350,8 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "    if (door.state && door.receiving) {\n        action = present::Say(lines->lines, door.state->open",
-   "replace": "    if (door.state) {\n        action = present::Say(lines->lines, door.state->open",
+   "find": "if (state != nullptr && FindComponent<N::NotReceiving>(world, id) == nullptr) {",
+   "replace": "if (state != nullptr) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt-receiving"
@@ -5406,7 +5406,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
-   "expect": "pvp-door-prompt\\] looking at the shut door"
+   "expect": "the Match opened the door"
   },
   {
    "id": "pvp-door-swing-pace",
@@ -5453,9 +5453,9 @@
    "guards": [
     "interact-door-declaration 13.2"
    ],
-   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "        card.action.clear();\n        card.info.clear();\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "    if (focus->face) action = ActionText(lines->lines, *focus->face);\n",
+   "replace": "    if (!focus->face) return {};\n    action = ActionText(lines->lines, *focus->face);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt-first-hit"
@@ -7039,8 +7039,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
-   "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
+   "find": "    const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;\n",
+   "replace": "    const bool fits = true;\n    static_cast<void>(tree), static_cast<void>(lying);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
@@ -7052,8 +7052,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
-   "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
+   "find": "    const bool fits = !PW::PlanPickup(tree, id, *item, count, lying.HeightOf(id)).refused;\n",
+   "replace": "    const bool fits = true;\n    static_cast<void>(tree), static_cast<void>(lying);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground*",
    "expect": "pvp\\-pack\\-full\\-prompt"
@@ -11139,8 +11139,8 @@
     "safehouse-phase1 declaration S1-e"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n",
-   "replace": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n        stand.merchant = \"m\";\n",
+   "find": "        MerchantStand stand{data::String(data::Member(data, \"merchant\"), \"merchant\")};\n",
+   "replace": "        MerchantStand stand{data::String(data::Member(data, \"merchant\"), \"merchant\")};\n        stand.merchant = \"m\";\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: scene: *",
    "expect": "pvp-safe-fixture-"
@@ -11164,7 +11164,7 @@
    "guards": [
     "safehouse-phase1 declaration S1-e"
    ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "file": "games/object_fps_pvp/src/world/FixtureShape.cpp",
    "find": "{v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z}",
    "replace": "{v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z, v.color.x}",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -11255,9 +11255,9 @@
    "guards": [
     "safehouse-phase1 declaration S1-g"
    ],
-   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt",
-   "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "        face.line = present::UiLine::DeployTogether;\n        face.values = {{\"ready\", std::to_string(sent->ready)}, {\"needed\", std::to_string(sent->needed)}};\n",
+   "replace": "        face.line = present::UiLine::Deploy;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
    "expect": "pvp-safe-prompt-count"
@@ -11269,7 +11269,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "            world.Insert(fixture.id, std::move(mesh));\n",
+   "find": "        world.Insert(fixture.id, std::move(mesh));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -11282,8 +11282,8 @@
     "safehouse-phase1 declaration S1-g (pure Code Review 6)"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "        world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
-   "replace": "        if (fixture.deploy) world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
+   "find": "FindComponent<N::NotReceiving>(world, id) == nullptr ? FindComponent<PW::DeployState>(world, id) : nullptr;",
+   "replace": "FindComponent<PW::DeployState>(world, id);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
    "expect": "pvp-safe-prompt-receiving"
@@ -11424,9 +11424,9 @@
    "guards": [
     "cutscene product-deploy-shot declaration U7 A"
    ],
-   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    if (!departure.together) return present::Say(lines, present::UiLine::Deploy, {{\"key\", key}});\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "} else if (!departure.together) {",
+   "replace": "} else if (!departure.together && false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: each*",
    "expect": "pvp-depart-each-prompt"
@@ -11866,9 +11866,9 @@
    "guards": [
     "merchant declaration 4.1, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) return {};\n",
-   "replace": "    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) {\n        if (controls->interactPressed) page->Request(GamePage::Talk);\n        return {};\n    }\n",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "    if (!controls.Read().interactPressed || !card->target || !focus->face) return {};\n",
+   "replace": "    if (controls.Read().interactPressed && !focus->face) page->Request(GamePage::Talk);\n    if (!controls.Read().interactPressed || !card->target || !focus->face) return {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11879,9 +11879,9 @@
    "guards": [
     "merchant declaration 4.1, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Talk);",
-   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, std::nullopt, {}};\n    page->Request(GamePage::Shop);",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "page->Request(GamePage::Talk);",
+   "replace": "page->Request(GamePage::Shop);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11931,9 +11931,9 @@
    "guards": [
     "merchant declaration 4.1, 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    if (!card.Read().target) return;\n    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
-   "replace": "    if (!card.Read().target) {\n        WriteCard(card, present::Say(lines.lines, line, {{\"key\", std::string(kInteractKey.name)}}).value_or(std::string()), {});\n        return;\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "    if (focus->face) action = ActionText(lines->lines, *focus->face);\n",
+   "replace": "    if (focus->face) action = ActionText(lines->lines, *focus->face);\n    else action = present::Say(lines->lines, present::UiLine::Merchant, {{\"key\", std::string(kInteractKey.name)}});\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-focus-prompt"
@@ -12035,9 +12035,9 @@
    "guards": [
     "merchant declaration 4.1, 10.2 (design review 7)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    return found != nullptr && found->fixture.kind == kind ? found : nullptr;\n",
-   "replace": "    return found;\n",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "page->Request(GamePage::Stash);",
+   "replace": "page->Request(GamePage::Talk);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -12205,9 +12205,9 @@
    "guards": [
     "cutscene product-deploy-shot declaration J9"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "inPage(\"object_fps_pvp.OpenTalk\", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()})",
-   "replace": "inPage(\"object_fps_pvp.OpenTalk\", {SM::InState<GamePage, GamePage::Playing>()})",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "{SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}",
+   "replace": "{SM::InState<GamePage, GamePage::Playing>()}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-no-talk"
@@ -12421,9 +12421,9 @@
     "cutscene product-deploy-shot declaration J9",
     "revision 3 consistency: the stash as the merchant's pages"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "inPage(\"object_fps_pvp.OpenStash\", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()})",
-   "replace": "inPage(\"object_fps_pvp.OpenStash\", {SM::InState<GamePage, GamePage::Playing>()})",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "{SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}",
+   "replace": "{SM::InState<GamePage, GamePage::Playing>()}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the stash page*",
    "expect": "pvp-depart-no-stash"
@@ -12696,8 +12696,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    PromptAt(shown, *lines, card, FixtureKind::Stash, present::UiLine::Stash);\n",
-   "replace": "",
+   "find": "ActionFace{.line = present::UiLine::Stash, .opens = OpensStash{}}",
+   "replace": "ActionFace{.opens = OpensStash{}}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-prompt"
@@ -12708,9 +12708,9 @@
    "guards": [
     "safehouse-phase1-declaration 4.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);",
-   "replace": "    if (controls->interactPressed) page->Request(GamePage::Stash);",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "    if (!controls.Read().interactPressed || !card->target || !focus->face) return {};\n",
+   "replace": "    if (controls.Read().interactPressed && !focus->face) page->Request(GamePage::Stash);\n    if (!controls.Read().interactPressed || !card->target || !focus->face) return {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-open"
@@ -14628,8 +14628,8 @@
     "focus-card-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});",
-   "replace": "    WriteCard(card, *action, {});",
+   "find": "    face.about = NamedCount{rules->items[item->definition].name.text, count};\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pvp-focus-card-pickup-info"
@@ -14641,8 +14641,8 @@
     "focus-card-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        shown.name = definition.name.text;\n",
-   "replace": "        shown.name = definition.id;\n",
+   "find": "NamedCount{rules->items[item->definition].name.text,",
+   "replace": "NamedCount{rules->items[item->definition].id,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pvp-focus-card-pickup-info"
@@ -14666,9 +14666,9 @@
    "guards": [
     "focus-card-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "        card.action.clear();\n        card.info.clear();\n",
-   "replace": "        card.action.clear();\n",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "    std::vector<std::string> info;\n",
+   "replace": "    std::vector<std::string> info;\n    if (!focus->face) info = card.Read().info;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pvp-focus-card-clear"
@@ -14731,9 +14731,9 @@
    "guards": [
     "focus-card-declaration 3.3"
    ],
-   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "    if (!action) {\n        WriteCard(card, {}, {});\n        return {};\n    }\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "if (action && focus->face->about)",
+   "replace": "if (focus->face && focus->face->about)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: without the interface*",
    "expect": "pvp-focus-card-no-lines"
@@ -14745,8 +14745,8 @@
     "focus-card-declaration 3.8"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        item->searchable ? present::Say(",
-   "replace": "        false ? present::Say(",
+   "find": "face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;",
+   "replace": "face.line = fits ? present::UiLine::Pickup : present::UiLine::PickupFull;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground*",
    "expect": "pvp\\-open\\-prompt"
@@ -16798,7 +16798,7 @@
    "guards": [
     "pvp-extraction-loop declaration 5.1 J9a"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
    "find": "        ++controls->exitsAsked;\n        opened->target = 0;\n",
    "replace": "        ++controls->exitsAsked;\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -17696,9 +17696,9 @@
    "guards": [
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract",
-   "replace": "used->fixture.kind == FixtureKind::Extract",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "ActionFace face{.leaves = true};",
+   "replace": "ActionFace face{};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure: multiplayer: with the inventory open E*",
    "expect": "pvp\\-invui\\-exit\\-asked"
@@ -17709,9 +17709,9 @@
    "guards": [
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract",
-   "replace": "used->fixture.kind == FixtureKind::Deploy",
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": ".line = present::UiLine::Extract, .leaves = true}",
+   "replace": ".line = present::UiLine::Extract}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player goes round twice*",
    "expect": "pvp\\-invui\\-exit\\-asked"
@@ -17722,9 +17722,9 @@
    "guards": [
     "pvp-inventory-ui-layout-declaration 11.11"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) {",
-   "replace": "if (controls.Read().interactPressed && card->target) {",
+   "file": "games/object_fps_pvp/src/client/FocusCardView.cpp",
+   "find": "if (focus->face->leaves) {",
+   "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it over the game going on*",
    "expect": "pvp\\-invui\\-exit\\-only"
@@ -19543,8 +19543,8 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "LootChest{read.shape, *table}, Container{NumberedSlots{slots}});",
-   "replace": "LootChest{read.shape, *table});",
+   "find": "LootChest{*table}, Container{NumberedSlots{slots}});",
+   "replace": "LootChest{*table});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: E starts a search*",
    "expect": "pvp\\-chest\\-searchable"
@@ -19634,8 +19634,8 @@
     "pvp-loot-tables-declaration 2.6"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "    HashValue(h, v.table);\n",
-   "replace": "",
+   "find": "void HashValue(K::Hasher& h, const LootChest& v) { HashValue(h, v.table); }",
+   "replace": "void HashValue(K::Hasher&, const LootChest&) {}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: loot chest: a scene's chest reads*",
    "expect": "pvp\\-chest\\-digest"
@@ -19660,8 +19660,8 @@
     "pvp-loot-tables-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    Gather<PW::LootChest>(world, FixtureKind::Chest, net, fixtures);\n",
-   "replace": "",
+   "find": "    for (const K::EntityId id : world.Keys<PW::FixtureShape>()) fixtures.push_back(",
+   "replace": "    for (const K::EntityId id : world.Keys<PW::FixtureShape>()) if (world.Get<PW::LootChest>(id) == nullptr) fixtures.push_back(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest*",
    "expect": "pvp\\-chest\\-drawn"
@@ -19672,9 +19672,9 @@
    "guards": [
     "pvp-loot-tables-declaration 0"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "((used != nullptr && used->fixture.kind == FixtureKind::Chest) || ",
-   "replace": "(",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "return ActionFace{.line = present::UiLine::Search, .opens = OpensContainer{}};",
+   "replace": "return ActionFace{.line = present::UiLine::Search, .opens = std::holds_alternative<PW::NumberedSlots>(FindComponent<PW::Container>(world, id)->slots) ? Opens(OpensNothing{}) : Opens(OpensContainer{})};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest*",
    "expect": "pvp\\-chest\\-opens"
@@ -19685,9 +19685,9 @@
    "guards": [
     "pvp-loot-tables-declaration 2.4"
    ],
-   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    PromptAt(shown, *lines, card, FixtureKind::Chest, present::UiLine::Search);\n",
-   "replace": "    static_cast<void>(shown), static_cast<void>(lines), static_cast<void>(card);\n",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "return ActionFace{.line = present::UiLine::Search, .opens = OpensContainer{}};",
+   "replace": "return ActionFace{.line = std::holds_alternative<PW::NumberedSlots>(FindComponent<PW::Container>(world, id)->slots) ? std::nullopt : std::optional(present::UiLine::Search), .opens = OpensContainer{}};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a loot chest*",
    "expect": "pvp\\-chest\\-prompt"
@@ -19711,9 +19711,9 @@
    "guards": [
     "pvp-loot-tables-declaration 9 (v8-product-pvp-corpse-open)"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "                           corpses.Contains(*card->target));",
-   "replace": "                           (corpses.Contains(*card->target) && false));",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "return ActionFace{.line = present::UiLine::Search, .opens = OpensContainer{}};",
+   "replace": "return ActionFace{.line = present::UiLine::Search, .opens = std::holds_alternative<PW::BodySlots>(FindComponent<PW::Container>(world, id)->slots) ? Opens(OpensNothing{}) : Opens(OpensContainer{})};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a corpse is prompted*",
    "expect": "pvp\\-corpse\\-opens"
@@ -19724,9 +19724,9 @@
    "guards": [
     "inventory-i4-corpse-search-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/client/CorpseView.cpp",
-   "find": "!corpses.Contains(*card.Read().target)) return {};",
-   "replace": "corpses.Contains(*card.Read().target)) return {};",
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "return ActionFace{.line = present::UiLine::Search, .opens = OpensContainer{}};",
+   "replace": "return ActionFace{.line = std::holds_alternative<PW::BodySlots>(FindComponent<PW::Container>(world, id)->slots) ? std::nullopt : std::optional(present::UiLine::Search), .opens = OpensContainer{}};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a corpse is prompted*",
    "expect": "pvp\\-i4cs\\-prompt"
@@ -20075,9 +20075,9 @@
    "guards": [
     "pvp-corpse-open-declaration 5"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "(lying != nullptr && lying->searchable) ||",
-   "replace": "(lying != nullptr && lying->searchable && false) ||",
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "        face.opens = OpensContainer{};\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground: the card*",
    "expect": "pvp\\-open\\-ground\\-opens"
@@ -20089,8 +20089,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "item->fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull",
-   "replace": "present::UiLine::SearchPickup",
+   "find": "face.line = fits ? present::UiLine::SearchPickup : present::UiLine::SearchFull;",
+   "replace": "face.line = present::UiLine::SearchPickup;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground: the card*",
    "expect": "pvp\\-pack\\-full\\-prompt"
@@ -20518,7 +20518,7 @@
     "pvp-opened-target-declaration 2"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (controls.Read().tabPressed) opened->target = 0;\n",
+   "find": "    if (controls->tabPressed) opened->target = 0;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: opened: E at a pack\\, then Tab*",
@@ -24122,6 +24122,123 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped lines name every holder*",
    "expect": "pvp-holder-left-out"
+  },
+  {
+   "id": "pvp-face-container-listed",
+   "what": "only a chest and a corpse of what holds items say that E opens them",
+   "guards": [
+    "pvp-action-face-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "if (FindComponent<PW::Container>(world, id) == nullptr) return std::nullopt;",
+   "replace": "if (FindComponent<PW::LootChest>(world, id) == nullptr && FindComponent<PW::Corpse>(world, id) == nullptr) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a thing that has only a container*",
+   "expect": "pvp\\-face\\-container"
+  },
+  {
+   "id": "pvp-face-ground-after-container",
+   "what": "what lies on the ground and holds items is said as a standing holder: it cannot be picked up",
+   "guards": [
+    "pvp-action-face-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "&GroundFace, &ContainerFace,",
+   "replace": "&ContainerFace, &GroundFace,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a thing that lies on the ground and holds items*",
+   "expect": "pvp\\-face\\-ground\\-first"
+  },
+  {
+   "id": "pvp-face-e-over-tab",
+   "what": "of E and Tab in the same frame E wins",
+   "guards": [
+    "pvp-action-face-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (asked && answered && ",
+   "replace": "if (asked && answered && !controls->interactPressed && ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: E at the merchant and Tab*",
+   "expect": "pvp\\-face\\-tab\\-over\\-e"
+  },
+  {
+   "id": "pvp-face-unsent-no-exit",
+   "what": "a gate whose count is not sent is no way out: Tab opens the inventory before the answer",
+   "guards": [
+    "pvp-action-face-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "if (sent == nullptr) return face;",
+   "replace": "if (sent == nullptr) return ActionFace{};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: at a gate whose count*",
+   "expect": "pvp\\-face\\-exit\\-unsent"
+  },
+  {
+   "id": "pvp-face-alone-unsaid",
+   "what": "a single player who left the others is not told it goes alone",
+   "guards": [
+    "pvp-action-face-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ActionFace.cpp",
+   "find": "if (alone) {",
+   "replace": "if (alone && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: what a gate says*",
+   "expect": "pvp\\-face\\-deploy"
+  },
+  {
+   "id": "pvp-face-left-forgotten",
+   "what": "the World of a single player come from a multiplayer game does not know it",
+   "guards": [
+    "pvp-action-face-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "world.SetResource(LeftTheOthers{afterMulti});",
+   "replace": "static_cast<void>(afterMulti);\n        world.SetResource(LeftTheOthers{});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: from the safehouse*",
+   "expect": "pvp\\-extract\\-survival\\-alone"
+  },
+  {
+   "id": "pvp-face-pickup-never",
+   "what": "a container on the ground says it can never be picked up",
+   "guards": [
+    "pvp-action-face-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "face.pickup = fits;",
+   "replace": "face.pickup = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground: the card*",
+   "expect": "pvp\\-pack\\-full\\-pocket"
+  },
+  {
+   "id": "pvp-face-count-unsaid",
+   "what": "the info line of a stack on the ground leaves its count out",
+   "guards": [
+    "pvp-action-face-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": ".name.text, count};",
+   "replace": ".name.text, std::nullopt};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-focus-card-pickup-info"
+  },
+  {
+   "id": "pvp-face-shape-not-put",
+   "what": "a fixture's shape is not on its entity: no picture of it",
+   "guards": [
+    "pvp-action-face-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "                         world.Insert(entity, read.shape);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: two players*",
+   "expect": "pvp-safe-fixtures-drawn"
   }
  ]
 }
