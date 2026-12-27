@@ -63,7 +63,7 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 ## 完全な再実行（PR 線の合併前、D184）
 
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。この機械で CMake の configure ができないときは、`plan --in-container` が push 済みの head を主機の容器で configure し、そこで選ぶ。
-既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
+既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は、release を出すときにだけ走らせる（`card-flow.zh-Hant.md` 第 9 節）。
 自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
 段への割り当ては、件数ではなく予想の秒数をそろえる（`plan` が `plan.json` の `seconds` に書く）。秒数は、Linux の台帳の最新の結果、なければ証拠の場所の各 `summary.json` の中央値。自動のミュータントも同じ台帳から引く。測ったことのないミュータントは、同じ種類（自動のものと清単のもの）の、同じファイルの平均とする（いまの清単にないものと、ほかの変更の自動のものも数える）。ファイルになければ、いちばん近い上のフォルダの平均、その種類がどこにもなければ全体の平均。段階に分けて調べる runner（`stage`）より前の台帳は、自動のものが実行ファイル全体を走った秒数なので、新しい台帳がたまるまでは長めに出る（`v8-arch-gyo2-mutation-estimate`）。平均の一段より長いファイルだけは、30 分以上のまとまりに分けて複数の段に配る（`v8-arch-gyo2-mutation-speed`）。
 `container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
@@ -114,12 +114,9 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
 - `stage`：`cases` がなく `expect` が空のミュータント（自動生成のもの）は、清単が同じファイルに書いた `cases` を先に走らせ、通ったときだけ実行ファイル全体を走らせ、どちらも最初の失敗で止まる。どちらで決まったかを `related`／`whole` で、止めずに走らせ直して決めたときは `again` で書く。このとき `killed_by` は最初に失敗した case だけになる。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
   まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。0 は「記録にある結果はすべて判定済み」で、「いまの head で走らせた」ではない（どの head の結果が何件かは出力に出る）。
-- 里程碑では次のものを作る。
+- 全量を走らせたあとに、次のものを作る。
   - `ledger.py snapshot`：`tests/common/mutation/history/snapshot.jsonl` と `summary.json`。ミュータントごとに一行で、安定した欄だけを持つ。master に合併済みの head の、clean な結果だけを使う。
     - 前のスナップショットを `--previous` で必ず渡す。最初の一回だけ `--first` とする。書く先にすでにあるスナップショットは、それ自身を `--previous` に渡したときだけ書き換える。一行もなければ書かない。
     - `summary.json` の `catalogs_at` は、突き合わせた清単の commit。前のスナップショットのあとで書き換えたエントリ（清単の `build` を含む。`what`、`note`、`ran_as` だけの変更は除く）は、前の結果を引き継がない（`edited_since`）。
     - 自動生成のミュータントは入れず、退役にも数えない（数は `generated`）。
-  - `ledger.py miss-rate`：漏抓率。ある PR に台帳があるかどうかは、台帳の `head` がその PR の commit の範囲にあるかで判断する。ディレクトリ名では判断しない。
-    - 先に全量の生き残りを全部分類する。分類していないもの、判定の出なかったもの、行の見つからないものが残っていれば、率は決まらず終了コード 1（漏抓があるときも 1）。どれか一つの Platform で判定が出なければ、ほかの Platform で killed でも残りに数える。
-    - 全量は、`--until` の commit で走らせた clean な結果で、清単の全部のミュータントを含むこと（skipped も結果に数える。自前の runner を持つ清単は除く）。そろっていなければ、理由を出して終了コード 2。
 - 自動生成の結果を含む台帳のファイルは消さない。自動生成のミュータントは清単にないので、演算子の順の並べ替えの元は台帳にしかない。
