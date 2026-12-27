@@ -91,8 +91,8 @@ std::optional<ObjectBox> BoxOf(const Kind& kind, const Json::ObjectView& data) {
 
 bool Solid::Fits(const ObjectBox& box) const {
     if (floor_ && box.center.y - box.half.y < *floor_ - kTouch) return false;
-    const Math::Vec3 right{std::cos(box.yaw), 0, -std::sin(box.yaw)};
-    const Math::Vec3 forward{std::sin(box.yaw), 0, std::cos(box.yaw)};
+    const Math::Vec3 right = box.Right();
+    const Math::Vec3 forward = box.Forward();
     const std::array axes{Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}, right, forward};
     // Two boxes are in each other when no axis of either separates them.
     return std::ranges::none_of(boxes_, [&](const Math::Aabb& other) {
@@ -134,8 +134,10 @@ std::optional<Math::Vec3> Solid::GroundAt(const Math::Ray& ray, const float cut)
 }
 
 Placement Solid::Settle(const Kind& kind, const Json::ObjectView& data, const Three& point, const double step) const {
-    Placement place{{OnGrid(point[0], step), point[1], OnGrid(point[2], step)}, std::nullopt};
     const auto size = SizeOf(kind, data);
+    // Its foot is on the ground, wherever in its box the position is.
+    const double height = point[1] + (size ? kind.box.pivot[1] * (*size)[1] : 0);
+    Placement place{{OnGrid(point[0], step), height, OnGrid(point[2], step)}, std::nullopt};
     if (!kind.againstWall || !size) return place;
     struct Side final {
         std::size_t axis;
@@ -156,11 +158,21 @@ Placement Solid::Settle(const Kind& kind, const Json::ObjectView& data, const Th
             const double distance = (face - point[side.axis]) * side.sign;
             if (distance < 0 || distance > nearest) continue;
             nearest = distance;
-            place = {{OnGrid(point[0], step), point[1], OnGrid(point[2], step)}, side.yaw};
+            place = {{OnGrid(point[0], step), height, OnGrid(point[2], step)}, side.yaw};
             place.at[side.axis] = face - side.sign * behind;
         }
     }
     return place;
+}
+
+std::optional<float> Solid::ToCorner(const ObjectBox& box) const {
+    const Math::Vec3 right = box.Right();
+    std::optional<float> nearest;
+    for (const float side : {1.0F, -1.0F}) {
+        const auto wall = SolidAt({box.center, right * side});
+        if (wall && (!nearest || *wall < *nearest)) nearest = wall;
+    }
+    return nearest ? std::optional(std::max(*nearest - box.half.x, 0.0F)) : std::nullopt;
 }
 
 } // namespace editor::level

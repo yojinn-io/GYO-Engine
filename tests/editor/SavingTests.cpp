@@ -69,7 +69,7 @@ TEST_CASE("what the game checked and found right goes into its file, and no draf
     fs::create_hard_link(fixture.file, fixture.root / "before.json");
     const SaveOutcome outcome = Need(fixture.Save(fixture.Request(), {warning}, answer));
     CHECK(ReadFile(fixture.root / "before.json") == kOld);
-    CHECK(outcome.problems.size() == 2);
+    CHECK(Need(outcome.answer.value()).problems.size() == 2);
     CHECK(outcome.state == SaveState::Saved);
     CHECK(ReadFile(fixture.file) == kMine);
     CHECK_FALSE(fixture.Draft().has_value());

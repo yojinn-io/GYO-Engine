@@ -6,6 +6,9 @@
 #include "TownMap.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <numbers>
 #include <sstream>
 #include <thread>
@@ -153,6 +156,7 @@ TEST_CASE("a draft is taken up again, and the ids it gave were never the game's"
 
     Session again = Open(root);
     CHECK(again.level.WhereKept() == KeptIn::Draft);
+    CHECK_FALSE(again.level.ChangedOutside());
     REQUIRE(again.level.Remove(805).has_value());
     CHECK(Need(again.level.Written()).text.find("last_ids") == std::string::npos);
     CHECK(Need(again.level.Add("chests", {{2, 1, 12}, 0.0})) == 805);
@@ -172,6 +176,7 @@ TEST_CASE("a draft taken back is gone once saved, and one that says nothing new 
     REQUIRE(session.level.Undo());
     CHECK(session.level.WhereKept() == KeptIn::Nowhere); // the draft would come back
     CHECK(Save(session) == SaveState::Saved);            // nothing to ask the game about
+    CHECK(session.checked != session.level.StepNumber()); // and it was not asked
     CHECK(session.level.WhereKept() == KeptIn::File);
     CHECK(Open(root).level.Objects().Find(804) != nullptr);
 
@@ -205,8 +210,9 @@ TEST_CASE("a draft taken up again does not go over what others changed in the fi
     REQUIRE(again.level.Set(801, "slots", "6").has_value());
     CHECK(Save(again) == SaveState::ChangedOutside);
     CHECK(FileText(root) == theirs);
-    // Nor does one that was open meanwhile say it is in the file.
+    // Nor does one that was open meanwhile say it is in the file, once it has gone over the draft kept since.
     REQUIRE(session.level.Undo());
+    REQUIRE(session.level.KeepMine().has_value());
     CHECK(Save(session) == SaveState::ChangedOutside);
 
     // A file that is not there to be read: what was typed is in the draft.
@@ -216,6 +222,92 @@ TEST_CASE("a draft taken up again does not go over what others changed in the fi
     REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
     CHECK(ReadFile(session.level.DraftPath()).find("slots") != std::string::npos);
     CHECK(session.level.WhereKept() == KeptIn::Draft);
+}
+
+std::string AsideText(const Level& level) {
+    const auto kept = GYO::Engine::Json::Parse(ReadFile(level.AsidePath()));
+    REQUIRE(kept.has_value());
+    return std::string(*kept->Root().AsObject()->Find("text")->AsString());
+}
+
+TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
+    const auto root = MakeTown("level-two-versions");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    std::string theirs = kScene;
+    theirs.replace(theirs.find("\"slots\": 6"), 10, "\"slots\": 7");
+    const auto refused = [](Session& session) {
+        const auto saved = Need(Operations().CallText(session, op::kSave, "{}"));
+        return !saved && saved.error().code == ErrorCode::ChangedOutside;
+    };
+    // A draft, as the command line leaves one.
+    Session session = Open(root);
+    REQUIRE(session.level.Set(801, "slots", "5").has_value());
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
+    CHECK(refused(session));
+    CHECK(Need(workspace.Read(KeptKind::Draft, kPath))->text == theirs);
+    CHECK(session.level.WhereKept() == KeptIn::Nowhere);
+    const std::string mine = Need(session.level.Written()).text;
+    const Level taken = Need(session.level.TakeTheirs());
+    CHECK(AsideText(taken) == mine);
+    CHECK(taken.WhereKept() == KeptIn::Draft);
+    CHECK(Need(taken.Written()).text == theirs);
+    REQUIRE(session.level.KeepMine().has_value());
+    CHECK(AsideText(session.level) == theirs);
+    const std::string first = session.level.AsidePath();
+    CHECK(session.level.WhereKept() == KeptIn::Nowhere);
+    CHECK(Save(session) == SaveState::Saved);
+    CHECK(FileText(root) == mine);
+
+    // The game's file, where they used an id that is gone since.
+    theirs = mine;
+    theirs.replace(theirs.rfind("\n}"), 2, ",\n  \"last_ids\": {\"chests\": 809}\n}");
+    REQUIRE(session.level.Remove(804).has_value());
+    WriteFile(ContentFolder(root) / kPath, theirs);
+    CHECK(Save(session) == SaveState::ChangedOutside);
+    CHECK(session.level.WhereKept() == KeptIn::Draft);
+    const Level again = Need(session.level.TakeTheirs());
+    CHECK(Need(again.Written()).text == theirs);
+    CHECK(again.WhereKept() == KeptIn::File);
+    CHECK(Open(root).level.WhereKept() == KeptIn::File); // the draft is gone
+    REQUIRE(session.level.KeepMine().has_value());
+    CHECK(AsideText(session.level) == theirs);
+    CHECK(session.level.AsidePath() != first); // which is still there
+    CHECK_FALSE(ReadFile(first).empty());
+    CHECK(Need(session.level.Add("chests", {{2, 1, 12}, 0.0})) == 810);
+    CHECK(Save(session) == SaveState::Saved);
+    CHECK(FileText(root).find("\"id\": 804") == std::string::npos);
+}
+
+TEST_CASE("when theirs cannot be read, mine is still the draft") {
+    const auto root = MakeTown("level-theirs-broken");
+    Session session = Open(root);
+    REQUIRE(session.level.Remove(804).has_value());
+    WriteFile(ContentFolder(root) / kPath, "<<<<<<<");
+    CHECK(Save(session) == SaveState::ChangedOutside);
+    CHECK_FALSE(session.level.TakeTheirs().has_value());
+    CHECK(session.level.WhereKept() == KeptIn::Draft);
+    WriteFile(ContentFolder(root) / kPath, kScene);
+    CHECK(Open(root).level.Objects().Find(804) == nullptr);
+}
+
+TEST_CASE("a check that ends after a later save has nothing to say") {
+    const auto root = MakeTown("level-late-check");
+    Session session = Open(root);
+    const auto answering = [](const std::string& detail) { return CheckAnswer{{kPath}, {{.path = kPath, .detail = detail}}}; };
+    const auto end = std::make_shared<std::atomic<bool>>(false);
+    session.ask = [=](const Candidate&) -> Result<CheckAnswer> {
+        while (!*end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return answering("before");
+    };
+    REQUIRE(Need(Operations().CallText(session, op::kCheck, "{}")).has_value());
+    REQUIRE(session.level.Remove(804).has_value());
+    session.ask = [=](const Candidate&) -> Result<CheckAnswer> { return answering("after"); };
+    REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
+    while (session.level.Saving()) session.Poll(Session::Clock::now());
+    *end = true;
+    while (session.Waiting()) session.Poll(Session::Clock::now());
+    CHECK_FALSE(session.answer.has_value());
+    CHECK(session.checked == session.level.StepNumber());
 }
 
 TEST_CASE("any run of changes goes all the way back, and forward again") {
@@ -364,6 +456,13 @@ TEST_CASE("along the ground things keep to the grid; those that stand against wa
     CHECK_FALSE(settle("chests", {5.3, 1, 3.3}, 0.5).yaw.has_value()); // more than 0.3 m from its back
     CHECK_FALSE(settle("chests", {5.5, 4, 3.3}, 0.5).yaw.has_value()); // above the wall
     CHECK_FALSE(settle("extracts", {5.5, 1, 3.3}, 0.5).yaw.has_value());
+    // One whose position is in the middle of its box stands on the ground with its foot.
+    Kind middle = KindOf(level, "extracts");
+    middle.box.pivot[1] = 0.5;
+    const auto of = GYO::Engine::Json::Parse(Need(NewValues(middle, {}, level.Game().lists)));
+    REQUIRE(of.has_value());
+    const float half = BoxOf(middle, *of->Root().AsObject())->half.y;
+    CHECK(level.Walls().Settle(middle, *of->Root().AsObject(), {3, 1, 3}, 0.5).at[1] == doctest::Approx(1 + half));
     // The walls along the other axis.
     const Kind& chests = KindOf(level, "chests");
     const auto data = GYO::Engine::Json::Parse(Need(NewValues(chests, {}, level.Game().lists)));
@@ -378,6 +477,16 @@ TEST_CASE("along the ground things keep to the grid; those that stand against wa
     CHECK(north.yaw == doctest::Approx(0));
     CHECK_FALSE(along.Settle(chests, *data->Root().AsObject(), {12, 1, 5.5}, 0.5).yaw.has_value()); // past its end
     CHECK(level.Walls().Fits({{5.7F, 1.3F, 3.5F}, {0.5F, 0.3F, 0.3F}, static_cast<float>(*before.yaw)}));
+}
+
+TEST_CASE("beside a thing against a wall the nearer wall is its corner") {
+    // Its back to the wall along X, one across at x = 0 and one at x = 10.
+    const Solid room({{{0, 0, 6}, {10, 4, 7}}, {{-1, 0, 0}, {0, 4, 6}}, {{10, 0, 0}, {11, 4, 6}}}, std::nullopt);
+    const auto beside = [&](const float x) { return room.ToCorner({{x, 0.5F, 5.7F}, {0.5F, 0.5F, 0.3F}, static_cast<float>(std::numbers::pi)}); };
+    CHECK(beside(3) == doctest::Approx(2.5));
+    CHECK(beside(8) == doctest::Approx(1.5));
+    CHECK(beside(0.5F) == doctest::Approx(0));
+    CHECK_FALSE(Solid({{{0, 0, 6}, {10, 4, 7}}}, std::nullopt).ToCorner({{3, 0.5F, 5.7F}, {0.5F, 0.5F, 0.3F}, 0}).has_value());
 }
 
 TEST_CASE("a value is set, put into a group and taken out; a kind the description does not have can only be removed") {
@@ -452,6 +561,9 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(run("project.check", {}) == 5);
     CHECK(run("level.set", {"805", "slots", "7"}) == 5);
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
+    fs::remove(workspace.Folder() + "/given_answer.json");
+    CHECK(run("level.set", {"805", "slots", "8"}) == 5);
+    CHECK(said.find("Kept as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);
