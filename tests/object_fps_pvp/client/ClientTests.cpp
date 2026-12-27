@@ -14862,6 +14862,44 @@ TEST_CASE("client: extraction: cooperation: out before the others: written, then
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-leave] nothing written: " << game.File());
 }
 
+TEST_CASE("client: extraction: cooperation: the round over while the game's leave is asked: the wait shows, and asks nothing the player did not") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    // The inventory was open once: a System that reads the UI's actions on its page only holds the ones that came since.
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 60));
+    AskLeave(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 200));
+    setup.Frames(20);
+    CHECK_MESSAGE(CanvasShown(setup, "waiting"), "[pvp-extract-coop-unasked] " << Canvas(setup));
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while the wait's leave is asked: the question stays until it is answered") {
+    TempDirectory directory;
+    CoopGame game(directory, 3);
+    Setup& setup = *game.setup;
+    game.Extract();
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    CutLink(setup, true);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Resource<PC::ClientView>()->ended; }, 400), "[pvp-extract-coop-ask-kept]");
+    setup.Frames(20);
+    REQUIRE_MESSAGE(CanvasShown(setup, "leave"), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    SUBCASE("it leaves") {
+        ConfirmLeave(setup);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    }
+    SUBCASE("it stays: joined again, as without the question") {
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 60), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    }
+}
+
 TEST_CASE("client: extraction: cooperation: home with the team, the box there; the next raid is entered with a new request and what the save carries") {
     TempDirectory directory;
     CoopGame game(directory);

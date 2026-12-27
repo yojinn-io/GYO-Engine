@@ -62,6 +62,10 @@
       "payload": "none"
     },
     {
+      "id": "pvp.wait_leave",
+      "payload": "none"
+    },
+    {
       "id": "pvp.trade",
       "payload": "none"
     },
@@ -3010,7 +3014,7 @@
               },
               "horizontal_align": "center",
               "vertical_align": "center",
-              "action": "pvp.evacuate",
+              "action": "pvp.wait_leave",
               "background": {
                 "normal": "panel",
                 "focused": "pick",

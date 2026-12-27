@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
-   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "find": "    LeaveRoom(origin, gateway);\n    request.next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "    request.next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -23428,7 +23428,7 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};\n",
+   "find": "    if (ConfirmsLeave(page->Current()) && !sim->movedTo) return {};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave's confirmation stays*",
@@ -23467,8 +23467,8 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "page->Current() == GamePage::Leaving && !sim->movedTo)",
-   "replace": "page->Current() == GamePage::Leaving)",
+   "find": "ConfirmsLeave(page->Current()) && !sim->movedTo)",
+   "replace": "ConfirmsLeave(page->Current()))",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the Match's leg is followed*",
    "expect": "ks-leave-asked-leg"
@@ -23778,9 +23778,9 @@
    "guards": [
     "pvp-extraction-loop-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "GamePage::Waiting ? \"pvp.leave\" : \"pvp.evacuate\";",
-   "replace": "GamePage::Waiting ? \"pvp.evacuate\" : \"pvp.evacuate\";",
+   "file": "games/object_fps_pvp/src/client/WaitingPage.cpp",
+   "find": "== GamePage::Waiting) page->Request(GamePage::WaitingLeave);",
+   "replace": "== GamePage::Waiting) BackToLobby(*origin, gateway, request.Get());",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: out before the others*",
    "expect": "pvp-extract-coop-ask\\]"
@@ -23792,11 +23792,24 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "        if (shown->Current() == GamePage::Waiting) return {};\n",
+   "find": "            if (shown->Current() != GamePage::Leaving) continue;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: out before the others*",
    "expect": "pvp-extract-coop-ask-back"
+  },
+  {
+   "id": "pvp-extract-coop-ask-swept",
+   "what": "the connection's end takes the question whether to leave the wait off the screen",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Pages.hpp",
+   "find": "page == GamePage::Leaving || page == GamePage::WaitingLeave;",
+   "replace": "page == GamePage::Leaving;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while the wait's leave is asked*",
+   "expect": "pvp-extract-coop-ask-kept"
   },
   {
    "id": "pvp-extract-coop-leave-words",

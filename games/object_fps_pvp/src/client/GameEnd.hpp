@@ -67,6 +67,10 @@ struct WriteOutcomeSystem final {
 // extraction point; the evacuation otherwise.
 [[nodiscard]] std::string SoloWayOut(const GameOrigin& origin);
 
+// A multiplayer game with nothing in the save is left for the lobby. The player leaves the room too (it gives no connect any
+// more: a later game is a new room); the call goes on in the lobby, which the GatewayClient is carried to.
+void BackToLobby(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway, ScreenRequest& request);
+
 // Frame World: the types (in every screen, with the other Frame types); the Systems (the game screen); and what its
 // prepare function puts (what the game was entered with, change's: the list, the entry and the deaths so far).
 void RegisterGameEndTypes(O::WorldSetup& setup);

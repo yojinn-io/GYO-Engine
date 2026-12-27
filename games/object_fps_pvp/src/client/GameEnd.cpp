@@ -285,12 +285,10 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
 // the safehouse, or the entrance without one; else EndSoloGame taking out what it carries, back to the menu. Multiplayer,
 // once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); before, back to the lobby at once (the Sim World of the lobby has
-// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths). On the Waiting page (nothing in the save)
-// pvp.evacuate only asks (AskWaitLeave), and the confirmation's pvp.leave goes back to the lobby.
+// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
 K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
-                         K::Res<EntryCarried> carried, K::Res<LeaveState> leave, K::Res<GamePageState> shown, K::ResMut<GatewayClient> gateway,
-                         K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
-    const std::string_view leaves = shown->Current() == GamePage::Waiting ? "pvp.leave" : "pvp.evacuate";
+                         K::Res<EntryCarried> carried, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
+                         K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to the entrance, nothing settled;
@@ -299,7 +297,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = BackToEntrance(*origin, WithNote("中止しました", entry->problem));
             continue;
         }
-        if (action->action != leaves && action->action != "pvp.abort") continue;
+        if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
         if (origin->screen == Screen::MultiGame) {
             if (leave->started) continue;
             // Seated at the Match: its entry in the save, or (a stage that takes nothing seats without a hand-in) connected.
@@ -307,10 +305,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
                 page->Request(GamePage::Leaving);
                 continue;
             }
-            // The player leaves the room too (it gives no connect any more: a later game is a new room). The call
-            // goes on in the lobby, which the GatewayClient is carried to.
-            LeaveRoom(*origin, gateway);
-            request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
+            BackToLobby(*origin, gateway, request.Get());
             continue;
         }
         const SoloWay way = SoloWayOf(*origin);
@@ -359,8 +354,8 @@ K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // reconnect.leave_resend_seconds, until the Match's LeftMatch, the connection's end (nobody answers any more) or
 // reconnect.leave_wait_seconds from the first: then the game is left (the lobby with a room, which is left too; the menu
 // without), the connection closing as the screen changes (its Sim World connects to nothing: net sends its last datagrams
-// at once). No other way out (the window's close, a kill) is held: they leave the entry as it is. The Waiting page's
-// confirmation is not this one: there is no entry left to give up (Evacuate).
+// at once). No other way out (the window's close, a kill) is held: they leave the entry as it is. The same
+// answers of another page (GamePage::WaitingLeave) are not this System's.
 K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry,
                             K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GameReadiness> readiness, K::Res<GamePageState> shown, K::ResMut<HandInState> handIn,
                             K::ResMut<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
@@ -368,8 +363,8 @@ K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
     if (origin->screen != Screen::MultiGame || request.Read().next) return {};
     const WT::Nanoseconds now = real->elapsed;
     if (!leave.Read().started) {
-        if (shown->Current() == GamePage::Waiting) return {};
         for (const Ui::UiAction* action : actions.Read()) {
+            if (shown->Current() != GamePage::Leaving) continue;
             if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Paused : GamePage::Loading);
             if (action->action != "pvp.leave" || leave.Read().started) continue;
             // Not by the stage's rules (takesCarried): an attempt of a ResumeMatch plays the first installed stage until
@@ -669,7 +664,7 @@ ScreenChange GameAgainOn(const GameOrigin& from, const std::string& arena, const
 // that stays together, goes to ResumeMatch (entrance 1; a Match that closed or refused it does not: back to the lobby, the entry kept). An attempt of a
 // ResumeMatch not answered yet: other content is over (EndResume); a connection's end is judged (JudgeAttemptEnd: over, or
 // ResumeMatch again); a map that did not load, ResumeMatch again.
-// While the leave is being confirmed (GamePage::Leaving) the screen is the player's to change: what ended the game is still
+// While the leave is being confirmed (ConfirmsLeave) the screen is the player's to change: what ended the game is still
 // there once the player goes back. Not so the Match's next leg, which is followed all the same: the others there wait for
 // this player. A leave that began ends the game itself (LeaveByMenu), and follows nothing.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
@@ -678,7 +673,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     if (request.Read().next || leave->started) return {};
     // A settlement that came with the end is written first (WriteOutcome): what ended it is still there after.
     if (sim->outcome && sim->outcome->request == entry->request && !handIn.Read().settled) return {};
-    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};
+    if (ConfirmsLeave(page->Current()) && !sim->movedTo) return {};
     const GameOrigin& from = *origin;
     const bool attempt = Attempting(from, handIn.Read());
     const std::string& mapFailure = !map->failure.empty() ? map->failure : sim->mapLoad.failure;
@@ -814,6 +809,11 @@ void BuildGameEnd(O::WorldSetup& setup) {
         Mount(deaths, O::DefaultSchedules::frame, O::DefaultSchedules::last);
         r.AddSystem<&WriteDeathsOnLeave>(std::move(deaths));
     }
+}
+
+void BackToLobby(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway, ScreenRequest& request) {
+    LeaveRoom(origin, gateway);
+    request.next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
 }
 
 void PrepareGameEnd(K::World& world, const ScreenChange& change) {
