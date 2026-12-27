@@ -24018,6 +24018,344 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the after-extract rules read strictly*",
    "expect": "pvp-extract-away-digest"
+  },
+  {
+   "id": "pvp-light-no-target",
+   "what": "the target has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/TargetView.cpp",
+   "find": "            world.Insert(target.id, MaterialOf(*world.Resource<SceneLight>(), mesh));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-no-ground",
+   "what": "the ground has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "            world.Insert(item.id, MaterialOf(*world.Resource<SceneLight>(), mesh));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-no-fixture",
+   "what": "the fixture has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "            world.Insert(fixture.id, MaterialOf(*world.Resource<SceneLight>(), mesh));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-no-door",
+   "what": "the door has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "R::MeshMaterial3d material = MaterialOf(*light, mesh);",
+   "replace": "R::MeshMaterial3d material;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-no-map",
+   "what": "the map has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "const R::MeshMaterial3d material = MaterialOf(*light, look);",
+   "replace": "const R::MeshMaterial3d material;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-no-body",
+   "what": "the other player's body has no lit material",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "spawnBody.New(mesh, MaterialOf(*light, mesh, *body),",
+   "replace": "spawnBody.New(mesh, R::MeshMaterial3d{},",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-material"
+  },
+  {
+   "id": "pvp-light-held-unlisted",
+   "what": "the weapon in the hand does not look for its surface",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "spawnHeld.New(mesh, MaterialOf(*light, mesh, *held),",
+   "replace": "spawnHeld.New(mesh, MaterialOf(*light, mesh),",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-surface"
+  },
+  {
+   "id": "pvp-light-viewmodel-unlisted",
+   "what": "the first-person weapon does not look for its surface",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "spawn.New(mesh, MaterialOf(*light, mesh, *model),",
+   "replace": "spawn.New(mesh, MaterialOf(*light, mesh),",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-surface"
+  },
+  {
+   "id": "pvp-light-always",
+   "what": "an arena without a light is drawn lit",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "    if (!light.light) return {};\n    if (std::holds",
+   "replace": "    if (std::holds",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky without*",
+   "expect": "pvp\\-light\\-none"
+  },
+  {
+   "id": "pvp-light-swapped",
+   "what": "roughness and metallic are swapped",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L3"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "    material.perceptualRoughness = surface.roughness;\n    material.metallic = surface.metallic;\n",
+   "replace": "    material.perceptualRoughness = surface.metallic;\n    material.metallic = surface.roughness;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-surface"
+  },
+  {
+   "id": "pvp-light-palette-painted",
+   "what": "a lit map keeps its painted shade",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L8"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (lit) TakeOutPaintedShade(image);\n",
+   "replace": "    static_cast<void>(lit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-palette"
+  },
+  {
+   "id": "pvp-light-palette-row",
+   "what": "the faces take another face's colour than the top's",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L8"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "    const std::vector<std::uint8_t> top(palette.pixels.begin() + static_cast<std::ptrdiff_t>(row * static_cast<std::size_t>(VM::VoxelFace::PositiveY)),\n                                        palette.pixels.begin() + static_cast<std::ptrdiff_t>(row * (static_cast<std::size_t>(VM::VoxelFace::PositiveY) + 1)));",
+   "replace": "    const std::vector<std::uint8_t> top(palette.pixels.begin(), palette.pixels.begin() + static_cast<std::ptrdiff_t>(row));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: under a sky with a light everything*",
+   "expect": "pvp\\-light\\-palette"
+  },
+  {
+   "id": "pvp-light-no-weapon-camera",
+   "what": "the weapon's camera has no light",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "{kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});",
+   "replace": "{kCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-cameras"
+  },
+  {
+   "id": "pvp-light-surround",
+   "what": "the colour around the cutscene's picture has the light too",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "{kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});",
+   "replace": "{kCamera, kViewCamera, kCutsceneCamera, kCutsceneSurround}) world.Insert(camera, LitCamera{});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-cameras"
+  },
+  {
+   "id": "pvp-light-ambient",
+   "what": "render's ambient light stays over the sky's",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "R::AmbientLight{.brightness = 0.0F}",
+   "replace": "R::AmbientLight{}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-ambient"
+  },
+  {
+   "id": "pvp-light-rotation",
+   "what": "the light is not turned with the sky",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "    sky.rotation = light.rotation;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-rotation"
+  },
+  {
+   "id": "pvp-light-intensity",
+   "what": "the intensity written is not used",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "light.light->intensity.value_or(R::kDefaultEnvironmentLuminance)",
+   "replace": "R::kDefaultEnvironmentLuminance",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-intensity"
+  },
+  {
+   "id": "pvp-light-desaturation",
+   "what": "the diffuse light keeps its colour",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "value + (grey - value) * share",
+   "replace": "value + (grey - value) * share * 0.0F",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the world's\\, the weapon's*",
+   "expect": "pvp\\-light\\-desaturation"
+  },
+  {
+   "id": "pvp-light-not-waited",
+   "what": "the loading screen does not wait for the specular picture",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        add(light->specular);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the loading screen waits for the sky*",
+   "expect": "pvp\\-sky\\-waits"
+  },
+  {
+   "id": "pvp-light-diffuse-not-waited",
+   "what": "the loading screen does not wait for the diffuse picture",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        add(light->diffuse);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sky: the loading screen waits for the sky*",
+   "expect": "pvp\\-sky\\-waits"
+  },
+  {
+   "id": "pvp-light-no-fallback",
+   "what": "a light picture that does not load leaves the arena without a light",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L6"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "R::AmbientLight{.brightness = intensity * kEvenLight}",
+   "replace": "R::AmbientLight{.brightness = 0.0F}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: a light picture that does not load*",
+   "expect": "pvp\\-light\\-even"
+  },
+  {
+   "id": "pvp-light-told-every-frame",
+   "what": "a light picture that does not load is told every frame",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L6"
+   ],
+   "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
+   "find": "        light->cameras = std::move(known);\n    }\n    const SceneLight::OnCamera& given = *light.Read().cameras;\n",
+   "replace": "        if (known->sky) light->cameras = std::move(known);\n        else {\n            cameras.ForEach([&](const K::EntityId camera, const LitCamera&) { commands.Insert(camera, known->even); });\n            return {};\n        }\n    }\n    const SceneLight::OnCamera& given = *light.Read().cameras;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: a light picture that does not load*",
+   "expect": "pvp\\-light\\-told"
+  },
+  {
+   "id": "pvp-light-brightness-linear",
+   "what": "the brightness of a lit camera goes without a curve",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L10"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "if (!lit.Contains(camera)) {",
+   "replace": "if (!lit.Contains(camera) || lit.Contains(camera)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the brightness on a lit camera*",
+   "expect": "pvp\\-light\\-brightness"
+  },
+  {
+   "id": "pvp-light-brightness-stays",
+   "what": "the brightness back at 100 % leaves the exposure on",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L10"
+   ],
+   "file": "games/object_fps_pvp/src/client/SettingsInForce.cpp",
+   "find": "            if (grading != nullptr) commands.Remove<R::ColorGrading>(camera);\n",
+   "replace": "            if (grading != nullptr && linear.Contains(camera)) commands.Remove<R::ColorGrading>(camera);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: light: the brightness on a lit camera*",
+   "expect": "pvp\\-light\\-brightness\\-plain"
+  },
+  {
+   "id": "pvp-light-surface-twice",
+   "what": "a material written twice is read, the first kept",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L2"
+   ],
+   "file": "games/object_fps_pvp/src/present/Surfaces.cpp",
+   "find": "if (!model->second.emplace(name, surface).second) {",
+   "replace": "if (!model->second.emplace(name, surface).second && name.empty()) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP surfaces: what the file may not say*",
+   "expect": "pvp\\-surface\\-refused"
+  },
+  {
+   "id": "pvp-light-surface-by-name",
+   "what": "a material is found by its name whatever the model",
+   "guards": [
+    "pvp-map-sky-declaration 6.2 L2"
+   ],
+   "file": "games/object_fps_pvp/src/present/Surfaces.cpp",
+   "find": "    if (found == settings.models.end()) return settings.other;\n",
+   "replace": "    if (found == settings.models.end()) return settings.models.empty() ? settings.other : SurfaceOf(settings, settings.models.begin()->first, material);\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP surfaces: a model's listed material*",
+   "expect": "pvp\\-surface\\-other"
   }
  ]
 }

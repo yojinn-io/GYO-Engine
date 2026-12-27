@@ -65,6 +65,9 @@
 #include "engine/input/InputModule.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
+#include "engine/render/ShaderAbi.hpp"
+#include "engine/render/StandardMaterial.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/Presentation.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -2555,7 +2558,7 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 // and the shipped sounds' folder, the interface's files, the skies, the controls and the content's index.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
-    for (const char* sub : {"audio", "ui", "skies", "controls"}) {
+    for (const char* sub : {"audio", "ui", "skies", "surfaces", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
@@ -15739,13 +15742,27 @@ struct HeldImageLoader final {
 
 // The skies of the test's own: "first" and "second", each a cube of one texel a face (KTX 2.0, as the sky's processor
 // writes), "unread" (a file no loader reads, as a sky's recipe is before it is processed) and "held" (HeldImageLoader).
+// And skies with a light: "lit" (kLightColor from every side, half its colour taken out), "lit_plain" (no more than its two
+// pictures), one whose diffuse or specular picture does not load, is held, or is no cube.
+constexpr std::array<float, 3> kLightColor{1.0F, 0.5F, 0.25F};
 struct TestSkies final : TestContentRoot {
     TestSkies() {
         const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
                                  IM::ImageShape::Cube);
         const std::vector<std::byte> bytes = IM::WriteKtx2(cube);
         const std::string file(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        std::vector<std::uint8_t> light;
+        for (int face = 0; face < 6; ++face) {
+            for (const float lane : {kLightColor[0], kLightColor[1], kLightColor[2], 1.0F}) {
+                const std::uint16_t half = IM::ToHalf(lane);
+                light.push_back(static_cast<std::uint8_t>(half & 0xFFU));
+                light.push_back(static_cast<std::uint8_t>(half >> 8U));
+            }
+        }
+        const std::vector<std::byte> lit = IM::WriteKtx2(
+            IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(light), IM::ImageShape::Cube));
         for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"diffuse", "skies/test_diffuse.ktx2", std::string(reinterpret_cast<const char*>(lit.data()), lit.size())},
                  {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
                  {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
@@ -15756,6 +15773,20 @@ struct TestSkies final : TestContentRoot {
                                         {"second", "test.sky.second", std::nullopt, 0.0F},
                                         {"unread", "test.sky.unread", std::nullopt, 0.0F},
                                         {"held", "test.sky.held", std::nullopt, 0.0F}};
+            const auto add = [&](const std::string& id, object_fps_pvp::present::SkyLight light) {
+                presentation.skies.skies.push_back({id, "test.sky.first", std::nullopt, 90.0F, std::move(light)});
+            };
+            add("lit", {"test.sky.diffuse", "test.sky.second", 500.0F, 0.5F});
+            add("lit_plain", {"test.sky.diffuse", "test.sky.second"});
+            add("unread_diffuse", {"test.sky.unread", "test.sky.second", 500.0F});
+            add("unread_specular", {"test.sky.diffuse", "test.sky.unread", 500.0F});
+            add("no_cube", {"object_fps_pvp.texture.nailer_v2.gun", "test.sky.second", 500.0F});
+            add("held_diffuse", {"test.sky.held", "test.sky.second"});
+            add("held_specular", {"test.sky.diffuse", "test.sky.held"});
+            // The Nailer a metal, everything else not: the shipped roughness and metallic are not these.
+            presentation.surfaces.other = {0.8F, 0.0F};
+            presentation.surfaces.models = {{"object_fps_pvp.model.nailer_v2", {{"Nailer1_Material", {0.3F, 1.0F}}}},
+                                            {"object_fps_pvp.model.weapon.nailer_v2.world", {{"Nailer2_V02_Atlas_1K", {0.2F, 0.7F}}}}};
         };
     }
     ~TestSkies() { setupPresentation = nullptr; }
@@ -15844,6 +15875,59 @@ bool ClearsTo(K::World& world, const K::EntityId camera, const R::Color8 color) 
     return clear != nullptr && clear->mode == R::ClearColorConfig::Mode::Custom && clear->color == color;
 }
 
+// The cameras that have a sky's light.
+std::vector<K::EntityId> WithLight(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::EnvironmentMapLight>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+// What the game screen draws of the arena, by what it is: the map's regions, the other player's body and the weapon in its
+// hand, the first person's parts, the door, the targets, the things on the ground and the chest.
+std::map<std::string, std::vector<K::EntityId>> DrawnOf(K::World& world, K::World& sim) {
+    std::map<std::string, std::vector<K::EntityId>> drawn;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* mesh = world.Get<R::Mesh3d>(id);
+        const auto* layers = world.Get<R::RenderLayers>(id);
+        if (mesh == nullptr || (layers != nullptr && layers->mask == 1U << 4U)) continue;  // the round's page's figure
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        const char* kind = "door";
+        if (std::holds_alternative<std::shared_ptr<R::HandedModel>>(mesh->model)) kind = "map";
+        else if (world.Get<K::ChildOf>(id) != nullptr) kind = "first person";
+        else if (model != nullptr) kind = model->Id().Text() == ShippedContent()->characters.Player().rig->bodyAssetId ? "body" : "held";
+        else if (world.Get<PW::TargetShape>(id) != nullptr) kind = "target";
+        else if (id == kChest) kind = "chest";
+        else if (sim.Get<PW::OnGround>(id) != nullptr) kind = "ground";
+        drawn[kind].push_back(id);
+    }
+    return drawn;
+}
+
+bool MapIsLit(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* mesh = world.Get<R::Mesh3d>(id);
+        const auto* material = world.Get<R::MeshMaterial3d>(id);
+        if (mesh != nullptr && std::holds_alternative<std::shared_ptr<R::HandedModel>>(mesh->model)) return material != nullptr && material->material != nullptr;
+    }
+    return false;
+}
+
+// The training arena with a chest under a sky, the other player before the own one: every kind of thing DrawnOf names.
+std::unique_ptr<Setup> LitGame(const std::string& sky) {
+    auto content = std::make_shared<PW::GameContent>(*KnownChest({7.0F, 0.0F, 5.0F}));
+    const auto index = content->FindArena("pvp_training_v1");
+    REQUIRE(index.has_value());
+    content->arenas[*index].sky = sky;
+    auto setup = SkyGame(std::move(content));
+    setup->Shown();
+    static_cast<void>(RivalBefore(*setup, 4.0F));
+    return setup;
+}
+
+constexpr std::array<const char*, 8> kDrawnKinds{"map", "body", "held", "first person", "door", "target", "ground", "chest"};
+
 // The world's clear colour before the loading screen covers it, and after.
 constexpr R::Color8 kCoveredBlack{0, 0, 0, 255};
 constexpr R::Color8 kNoSkyColor{120, 150, 180, 255};
@@ -15918,25 +16002,28 @@ TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, 
     CHECK_MESSAGE(notes.Last().starts_with("test.sky.unread did not load ("), "[pvp-sky-failed-told] " << notes.Last());
 }
 
-TEST_CASE("client: sky: the loading screen waits for the sky") {
+TEST_CASE("client: sky: the loading screen waits for the sky and for each picture of its light") {
     const TestSkies skies;
-    std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
-    HeldImage held;
-    setup = SkyGame(TrainingUnder("held"));
-    setup->Loaded();
-    const auto reading = [&] {
-        const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
-        REQUIRE(store != nullptr);
-        return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
-    };
-    const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
-    // More frames than the game takes to show once its assets are there, as the end of the case checks.
-    constexpr int kFrames = 60;
-    CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
-    held.LetGo();
-    REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
-    CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
+    for (const char* sky : {"held", "held_diffuse", "held_specular"}) {
+        CAPTURE(sky);
+        std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
+        HeldImage held;
+        setup = SkyGame(TrainingUnder(sky));
+        setup->Loaded();
+        const auto reading = [&] {
+            const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
+            REQUIRE(store != nullptr);
+            return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
+        };
+        const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
+        // More frames than the game takes to show once its assets are there, as the end of the case checks.
+        constexpr int kFrames = 60;
+        CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
+        held.LetGo();
+        REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
+        CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
+    }
 }
 
 TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to one, and one to none") {
@@ -15946,12 +16033,16 @@ TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to 
         TempDirectory directory;
         REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
         Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
-                    UnderSkies({{toSky ? "kiriyu_extraction_250m" : "safehouse_team", "first"}}));
+                    UnderSkies({{toSky ? "kiriyu_extraction_250m" : "safehouse_team", "lit"}}));
         SoloSafehouse(setup);
         CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "" : "test.sky.first"), "[pvp-sky-leg] in the safehouse");
+        CHECK_MESSAGE(WithLight(setup.Client()).size() == (toSky ? 0U : 3U), "[pvp-light-leg] the safehouse's cameras");
+        CHECK_MESSAGE(MapIsLit(setup.Client()) != toSky, "[pvp-light-leg] the safehouse's map");
         static_cast<void>(IntoRaid(setup));
         CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "test.sky.first" : ""), "[pvp-sky-leg] in the raid");
         CHECK_MESSAGE(WithSkybox(setup.Client()).size() == (toSky ? 2U : 0U), "[pvp-sky-leg] nothing left of the leg before");
+        CHECK_MESSAGE(WithLight(setup.Client()).size() == (toSky ? 3U : 0U), "[pvp-light-leg] the raid's cameras");
+        CHECK_MESSAGE(MapIsLit(setup.Client()) == toSky, "[pvp-light-leg] the raid's map");
     }
 }
 
@@ -15991,15 +16082,21 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
     }
     const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
     REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    std::vector<std::string> images;
     for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
-        CAPTURE(sky.id);
+        images.push_back(sky.image);
+        REQUIRE_MESSAGE(sky.light.has_value(), "[pvp-light-shipped] the shipped sky lights the arenas");
+        images.push_back(sky.light->diffuse);
+        images.push_back(sky.light->specular);
+    }
+    for (const std::string& id : images) {
         const GYO::Engine::Asset::CatalogEntry* image = nullptr;
         for (const auto& catalog : shipped->catalogs) {
             for (const auto& entry : catalog.assets) {
-                if (entry.id.Text() == sky.image) image = &entry;
+                if (entry.id.Text() == id) image = &entry;
             }
         }
-        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << sky.image);
+        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << id);
         CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
         CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
     }
@@ -16009,4 +16106,240 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+// The light (pvp-map-sky declaration 6.2): an arena under a sky with a light is drawn with materials that take light.
+TEST_CASE("client: light: under a sky with a light everything of the arena is drawn lit, in its own colours, each surface as surfaces.json says") {
+    const TestSkies skies;
+    const auto setup = LitGame("lit");
+    K::World& world = setup->Client();
+    const auto drawn = DrawnOf(world, setup->Sim());
+    const R::Material3d standard = R::StandardMaterialOf({});
+    for (const char* kind : kDrawnKinds) {
+        CAPTURE(kind);
+        REQUIRE_MESSAGE(drawn.contains(kind), "[pvp-light-material] it is drawn");
+        for (const K::EntityId id : drawn.at(kind)) {
+            const R::Mesh3d& mesh = *world.Get<R::Mesh3d>(id);
+            const auto* on = world.Get<R::MeshMaterial3d>(id);
+            REQUIRE_MESSAGE((on != nullptr && on->material != nullptr), "[pvp-light-material] lit");
+            const R::Material3d& material = *on->material;
+            REQUIRE(std::holds_alternative<R::MaterialShader>(material.shader));
+            CHECK_MESSAGE(std::get<R::MaterialShader>(material.shader) == std::get<R::MaterialShader>(standard.shader), "[pvp-light-material] lit");
+            CHECK_MESSAGE(material.cull == R::CullMode::None, "[pvp-light-material] both faces, as without the light");
+            // Its colours: its picture as the unlit one is sampled, and white times the Mesh3d's colour.
+            REQUIRE(!material.textures.empty());
+            CHECK_MESSAGE((material.textures[0].image == mesh.image && material.textures[0].filter == mesh.filter), "[pvp-light-picture]");
+            const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&material.parameters);
+            REQUIRE((bytes != nullptr && bytes->size() == sizeof(R::ShaderAbi::StandardMaterialParameters)));
+            R::ShaderAbi::StandardMaterialParameters parameters;
+            std::memcpy(&parameters, bytes->data(), sizeof(parameters));
+            for (const float lane : parameters.baseColor) CHECK_MESSAGE(lane == 1.0F, "[pvp-light-picture]");
+            const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh.model);
+            const std::string_view of = model != nullptr ? model->Id().Text() : std::string_view();
+            const auto [roughness, metallic] = of == "object_fps_pvp.model.nailer_v2"                ? std::pair{0.3F, 1.0F}
+                                               : of == "object_fps_pvp.model.weapon.nailer_v2.world" ? std::pair{0.2F, 0.7F}
+                                                                                                     : std::pair{0.8F, 0.0F};
+            CHECK_MESSAGE((parameters.surface[0] == roughness && parameters.surface[1] == metallic),
+                          "[pvp-light-surface] " << of << ": " << parameters.surface[0] << ", " << parameters.surface[1]);
+        }
+    }
+    // The map's palette: every face of a colour its top's (the shade painted in is not the light's).
+    const auto painted = GYO::Engine::VoxelMap::ExpandVoxelPalette(ShippedMapOf(ShippedContent()->arenas[0]).index);
+    const auto* palette = std::get_if<std::shared_ptr<const IM::ImageData>>(&world.Get<R::Mesh3d>(drawn.at("map").front())->image);
+    REQUIRE((palette != nullptr && *palette != nullptr && (*palette)->Width() == painted.width && (*palette)->Height() == painted.height));
+    const std::size_t row = std::size_t{painted.width} * 4;
+    const auto top = painted.pixels.begin() + static_cast<std::ptrdiff_t>(2 * row);
+    for (std::size_t face = 0; face < painted.height; ++face) {
+        CAPTURE(face);
+        const auto shown = (*palette)->Pixels().subspan(face * row, row);
+        CHECK_MESSAGE(std::equal(shown.begin(), shown.end(), top), "[pvp-light-palette]");
+    }
+}
+
+TEST_CASE("client: light: under a sky without a light everything is drawn as before: no material, no light on a camera, the map's painted shade") {
+    const TestSkies skies;
+    const auto setup = LitGame("first");
+    K::World& world = setup->Client();
+    const auto drawn = DrawnOf(world, setup->Sim());
+    for (const char* kind : kDrawnKinds) {
+        CAPTURE(kind);
+        REQUIRE(drawn.contains(kind));
+        for (const K::EntityId id : drawn.at(kind)) {
+            const auto* on = world.Get<R::MeshMaterial3d>(id);
+            CHECK_MESSAGE((on == nullptr || (on->material == nullptr && on->file.Id().Empty())), "[pvp-light-none]");
+        }
+    }
+    CHECK_MESSAGE(WithLight(world).empty(), "[pvp-light-none]");
+    for (const K::EntityId id : world.Entities()) CHECK_MESSAGE(world.Get<R::AmbientLight>(id) == nullptr, "[pvp-light-none]");
+    CHECK_MESSAGE(ShowsPalette(*world.Get<R::Mesh3d>(drawn.at("map").front()), ShippedMapOf(ShippedContent()->arenas[0])), "[pvp-light-none] the palette as it is");
+}
+
+namespace {
+// The cameras the arena's light is for: the two at the own player's eye and the cutscene's.
+std::vector<K::EntityId> LitCameras(K::World& world) {
+    std::vector<K::EntityId> cameras = EyeCameras(world);
+    REQUIRE(cameras.size() == 2);
+    cameras.push_back(CutsceneCamera(world));
+    REQUIRE(cameras.back() != 0);
+    std::ranges::sort(cameras);
+    return cameras;
+}
+} // namespace
+
+TEST_CASE("client: light: the world's, the weapon's and the cutscene's cameras have the sky's light, turned as the sky, and no ambient light; no other camera has") {
+    const TestSkies skies;
+    for (const bool plain : {false, true}) {
+        CAPTURE(plain);
+        const auto setup = SkyGame(TrainingUnder(plain ? "lit_plain" : "lit"));
+        setup->Shown();
+        K::World& world = setup->Client();
+        const std::vector<K::EntityId> cameras = LitCameras(world);
+        std::vector<K::EntityId> with = WithLight(world);
+        std::ranges::sort(with);
+        REQUIRE_MESSAGE(with == cameras, "[pvp-light-cameras] " << with.size());
+        // Half the colour out: half way to its luminance. Not written: as the picture has it.
+        const float grey = 0.2126F * kLightColor[0] + 0.7152F * kLightColor[1] + 0.0722F * kLightColor[2];
+        for (const K::EntityId id : cameras) {
+            CAPTURE(id);
+            const auto* ambient = world.Get<R::AmbientLight>(id);
+            CHECK_MESSAGE((ambient != nullptr && ambient->brightness == 0.0F), "[pvp-light-ambient]");
+            const R::EnvironmentMapLight& light = *world.Get<R::EnvironmentMapLight>(id);
+            CHECK_MESSAGE(light.intensity == (plain ? R::kDefaultEnvironmentLuminance : 500.0F), "[pvp-light-intensity] " << light.intensity);
+            const GYO::Engine::Math::Vec3 turned = GYO::Engine::Math::Rotate(light.rotation, {0, 0, 1});
+            CHECK_MESSAGE(GYO::Engine::Math::Length(turned - GYO::Engine::Math::Vec3{1, 0, 0}) < 1e-5F, "[pvp-light-rotation] " << turned.x << ", " << turned.z);
+            const auto* specular = std::get_if<GYO::Engine::Asset::Handle<IM::ImageData>>(&light.specularMap);
+            CHECK_MESSAGE((specular != nullptr && specular->Id().Text() == "test.sky.second"), "[pvp-light-pictures]");
+            const auto* diffuse = std::get_if<std::shared_ptr<const IM::ImageData>>(&light.diffuseMap);
+            REQUIRE_MESSAGE((diffuse != nullptr && *diffuse != nullptr), "[pvp-light-pictures]");
+            CHECK_MESSAGE(((*diffuse)->Shape() == IM::ImageShape::Cube && (*diffuse)->Format() == IM::ImageFormat::Rgba16Float), "[pvp-light-pictures]");
+            const auto texels = (*diffuse)->Bytes();
+            REQUIRE(texels.size() == std::size_t{6} * 8);
+            for (std::size_t lane = 0; lane < texels.size() / 2; ++lane) {
+                const float value = IM::FromHalf(static_cast<std::uint16_t>(texels[lane * 2] | texels[lane * 2 + 1] << 8U));
+                const float own = lane % 4 == 3 ? 1.0F : kLightColor[lane % 4];
+                const float wanted = plain || lane % 4 == 3 ? own : (own + grey) * 0.5F;
+                CHECK_MESSAGE(value == doctest::Approx(wanted).epsilon(1e-3), "[pvp-light-desaturation] " << lane);
+            }
+        }
+    }
+}
+
+TEST_CASE("client: light: a light picture that does not load, or is no cube: the game shows, lit evenly from every side, and it is told once") {
+    const TestSkies skies;
+    for (const auto& [sky, picture] : std::vector<std::pair<std::string, std::string>>{
+             {"unread_diffuse", "test.sky.unread did not load ("},
+             {"unread_specular", "test.sky.unread did not load ("},
+             {"no_cube", "object_fps_pvp.texture.nailer_v2.gun is not a cube of light"}}) {
+        CAPTURE(sky);
+        LogNotes notes("the light picture ");
+        const auto setup = SkyGame(TrainingUnder(sky));
+        setup->Shown();
+        setup->Frames(10);
+        K::World& world = setup->Client();
+        CHECK_MESSAGE(WithLight(world).empty(), "[pvp-light-even]");
+        for (const K::EntityId id : LitCameras(world)) {
+            const auto* ambient = world.Get<R::AmbientLight>(id);
+            REQUIRE_MESSAGE(ambient != nullptr, "[pvp-light-even] not black");
+            CHECK_MESSAGE(ambient->brightness == doctest::Approx(1.5F * 500.0F), "[pvp-light-even] " << ambient->brightness);
+        }
+        CHECK_MESSAGE(MapIsLit(world), "[pvp-light-even]");
+        REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-light-told] " << notes.Lines().size());
+        CHECK_MESSAGE(notes.Last().starts_with(picture), "[pvp-light-told] " << notes.Last());
+    }
+}
+
+TEST_CASE("client: light: the brightness on a lit camera is its exposure alone, before the curve; on the others as in an arena without a light") {
+    const TestSkies skies;
+    PC::ClientSettings settings;
+    settings.brightness = 1.5;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; }, nullptr, TrainingUnder("lit"));
+    setup.Shown();
+    setup.Frames(3);
+    K::World& world = setup.Client();
+    const std::vector<K::EntityId> lit = LitCameras(world);
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) cameras.push_back(id);
+    }
+    REQUIRE(cameras.size() == 5);
+    for (const double brightness : {1.5, 0.5}) {
+        world.ResourceMut<PC::ClientSettings>()->brightness = brightness;
+        setup.Frames(3);
+        for (const K::EntityId id : cameras) {
+            CAPTURE(id);
+            const bool linear = std::ranges::find(lit, id) == lit.end();
+            const auto* grading = world.Get<R::ColorGrading>(id);
+            REQUIRE_MESSAGE(grading != nullptr, "[pvp-light-brightness]");
+            CHECK_MESSAGE(grading->global.exposure == doctest::Approx(std::log2(brightness)), "[pvp-light-brightness] " << grading->global.exposure);
+            CHECK_MESSAGE((world.Get<R::Hdr>(id) != nullptr) == linear, "[pvp-light-brightness]");
+            CHECK_MESSAGE((world.Get<R::Tonemapping>(id) != nullptr) == linear, "[pvp-light-brightness]");
+        }
+    }
+    world.ResourceMut<PC::ClientSettings>()->brightness = 1.0;
+    setup.Frames(3);
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        CHECK_MESSAGE((world.Get<R::ColorGrading>(id) == nullptr && world.Get<R::Hdr>(id) == nullptr && world.Get<R::Tonemapping>(id) == nullptr),
+                      "[pvp-light-brightness-plain]");
+    }
+}
+
+TEST_CASE("client: light: without surfaces.json the presentation reads, told once; a file there that is wrong is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "surfaces" / "surfaces.json");
+    std::string error;
+    const auto without = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(without.has_value(), "[pvp-surface-file] " << error);
+    REQUIRE_MESSAGE(without->leftOut.size() == 1, "[pvp-surface-file]");
+    CHECK_MESSAGE(without->leftOut.front() == folder.root.string() + "/surfaces/surfaces.json is not there (the models' metals are left out)",
+                  "[pvp-surface-file] " << without->leftOut.front());
+    folder.Write("surfaces/surfaces.json", R"({"version": 1, "roughness": 2, "models": []})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[pvp-surface-file]");
+    CHECK_MESSAGE(error.find("surfaces/surfaces.json") != std::string::npos, "[pvp-surface-file] " << error);
+}
+
+// A name written wrong would only leave the weapon without its metal.
+TEST_CASE("client: light: every model and material the shipped surfaces.json lists is there") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    REQUIRE(!presentation->surfaces.models.empty());
+    Setup setup;
+    setup.Shown();
+    for (const auto& [id, materials] : presentation->surfaces.models) {
+        CAPTURE(id);
+        const auto handle = setup.Client().Resource<WA::AssetRequests>()->Load<GYO::Engine::Model::ModelData>(GYO::Engine::Asset::AssetId(id));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Resource<WA::AssetView>()->Get(handle) != nullptr; }), "[pvp-surface-shipped]");
+        const GYO::Engine::Model::ModelData& model = *setup.Client().Resource<WA::AssetView>()->Get(handle);
+        for (const auto& [name, surface] : materials) {
+            CHECK_MESSAGE(std::ranges::any_of(model.materials, [&](const auto& material) { return material.name == name; }), "[pvp-surface-shipped] " << name);
+        }
+    }
+}
+
+// TakeOutPaintedShade is right only for colours whose shade is painted by the way a face looks. One whose sides are another
+// colour than its top (grass over earth) would lose them: this fails then, and the lit arena needs another way.
+TEST_CASE("client: light: the shipped lit arenas' colours are one colour each, shaded by the way the face looks") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    constexpr std::array<double, 6> kShade{0.8, 0.8, 1.0, 0.5, 0.65, 0.65};  // +X, -X, +Y, -Y, +Z, -Z
+    int lit = 0;
+    for (const sim::ArenaContent& arena : ShippedContent()->arenas) {
+        const auto* sky = object_fps_pvp::present::SkyOf(arena, presentation->skies);
+        if (sky == nullptr || !sky->light) continue;
+        ++lit;
+        CAPTURE(arena.id);
+        const auto palette = GYO::Engine::VoxelMap::ExpandVoxelPalette(ShippedMapOf(arena).index);
+        const auto channel = [&](const std::size_t face, const std::size_t at) { return static_cast<double>(palette.pixels[face * palette.width * 4 + at]); };
+        for (std::size_t at = 0; at < std::size_t{palette.width} * 4; ++at) {
+            if (at % 4 == 3) continue;
+            for (std::size_t face = 0; face < kShade.size(); ++face) {
+                CHECK_MESSAGE(std::abs(channel(face, at) - channel(2, at) * kShade[face]) <= 1.0,
+                              "[pvp-light-shipped-palette] colour " << at / 4 << ", face " << face << ": " << channel(face, at) << " of " << channel(2, at));
+            }
+        }
+    }
+    CHECK_MESSAGE(lit == 3, "[pvp-light-shipped] the kiriyu arenas: " << lit);
 }
