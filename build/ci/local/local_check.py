@@ -824,7 +824,7 @@ def gate(stdin, cwd: Path, records_for) -> int:
             "blocks", {"time": now(), "command": command[:200], "missing": missing, "unknown": unknown,
                        "session": event.get("session_id"), "would_block": bool(missing) and not blocking})
     except (CheckError, OSError, subprocess.CalledProcessError):
-        pass  # The log is for the milestone count; a push is never refused because it could not be written.
+        pass  # The log only counts; a push is never refused because it could not be written.
     if blocking:
         # A decision in the output, not exit code 2: Python itself exits 2 on its own errors, and those must not block.
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
