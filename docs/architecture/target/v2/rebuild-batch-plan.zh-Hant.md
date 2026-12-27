@@ -354,7 +354,7 @@ Engine 機制
 | **門 T3：補穿門時少掉的半截身體**（別人穿門時約 0.3 秒；倒在門口的屍體會一直少一截）〔會動到：`PoseCharacters`、角色的裁切面〕 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 | **門 T4：怪物看得到門裡、走得過門**。放進正式地圖之前必做，否則房間是怪物進不來的安全屋；另要等尋路接上怪物（M3） | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
 | **門的外觀**：外殼與房間的模型，要原創，不能照抄警亭（`art-gap-research.zh-Hant.md` 的 PT1、PT2）；使用者看過「門-1」之後再開 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
-| **燈光接門**：房間自己的燈；相機畫的圖可以是 HDR（`SourceTargetDesc` 加格式，約 250 行）；燈光那張卡合併後才有用 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節 | `v8-product-pvp-portal-view` 合併後 |
+| **燈光接門**：房間自己的燈；門相機要掛和玩家相機相同的光、`AmbientLight` 與天空（天空的光第 4.4 節第 3 點的函式），否則門裡全黑。相機畫的圖改 HDR（`SourceTargetDesc` 加格式，約 250 行）只在遊戲的相機開始用 `Hdr`（例如 bloom）、而且門已經放進有光的圖時才需要；天空的光（`-light`）不用 `Hdr`，現在沒有人做，歸到「室內亮度與光」 | 門的動工宣告 #429（`v8-arch-gyo2-portal`，2026-12-26）第 12 節；天空卡 2026-12-27 改觸發 | `v8-product-pvp-portal-view` 合併後 |
 | **工具第 1 步留下的 5 件**：(1) 移動出生點、替沒有場景檔的圖建一份；(2) `check` 也說「從出生點走不到」（把 `ExtractionTests` 的走法搬進遊戲程式）；(3) 寫死 `pvp_arena`、`safehouse_team` 數值的測試改成讀測試自己的場景；(4) 外面與工具都改了檔時逐個物件合併；(5) 把 `gyo_editor` 放進下載檔〔會動到：`tools/editor/`、`games/object_fps_pvp/`、`tests/object_fps_pvp/`〕 | 宣告 #636 第 12 節（2026-12-26；其餘待開卡掛在工具設計第 2、3、8 步的宣告） | `v8-arch-gyo2-tools-level-objects` 合併後：逐件判，(1) 最晚在設計第 8 步、(3) 最晚在第 2 步 |
 | **`OS::Process` 能中途停止**：現在 `Run` 等到程式結束才返回；遊戲的檢查程式卡死時，工具停不掉它，只能看得出它還在跑、不再開新的。會改 Engine 公開介面，動工前問使用者〔會動到：`engine/` 的 `os`、`tools/editor/foundation`〕 | 工具第 1 步 T1b 的審查（2026-12-26，主會話同意留到後面） | `v8-arch-gyo2-tools-level-objects` 合併後 |
 | **突變分段可以把同一個檔拆到多組**：`container_run.py split` 把一個檔的突變整份放在一組，檔大、測試又慢時一組拖住整輪。實例：#634 的 53 條自動突變都在 `SettingsPage.cpp`，每條跑整套 `gyo_object_fps_pvp_client_tests` 約 6.5 分鐘，19:19 時跑了約 2.6 小時、完成 26 條，其他 5 組早已跑完。要比的：估時超過平均一定倍數的檔才拆（代價是多一次重建，約 15 秒）；已經抓到失敗就不跑完其餘案例（要先確認 `killed_by` 與「錯的失敗」的判定不受影響）。12-27 量過 #634 的 295 筆：建置合計 138 分鐘、測試合計 630 分鐘（82%），`SettingsPage.cpp` 76 筆每筆建置約 21 秒、測試約 297 秒，所以省測試時間最有效。先量再改：抓到第一個失敗就停、只跑相關案例（用既有結果逐條比會不會多漏抓，存活的再跑整套）、分幾個程序平行跑〔會動到：`tests/common/mutation/container_run.py`、`run_mutations.py`〕 | #634 的突變（2026-12-26，主會話） | #634 合併後 |
@@ -372,6 +372,7 @@ Engine 機制
 | 開頭畫面等字型載好再離開：走完開頭畫面後，主選單有約 26～29 ms 只有框沒有字（Mac 無視窗測試量到，Windows 與真的視窗沒量）。做法在主 checkout `build/evidence/v8-product-pvp-settings-page/font-wait/splash-waits-font-and-tests.patch`；一起帶上 `c97c6a34d`（#657 審查的兩個 nit）。測試的不穩定部分已由 #657 修好 | 設定頁卡（2026-12-27） | 使用者回答要不要改（主會話的 Q3） |
 | **自動突變的時間預估太短，分組不平均**：`container_run.py` 對沒有紀錄的自動突變用同一檔清單突變的中位數估時間，但抓不到的要跑完整個執行檔（約 8 分鐘）。#654 的比對裡 `SettingsPage.cpp` 估 23 分、實際 104 分，兩組各花 1 小時 50 分與 3 小時 46 分，長檔也因此沒被拆開。要改估法（例如分開估「抓到」與「抓不到」） | #654 的比對（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後 |
 | **補一個測試：沒有 git 的 head 時的分步檢查**：`run_mutations.py` 的 `related_to_run` 在 `head` 是 `None` 時不讀清單；把 `mutants and head` 改成 `or`（`1ee5cdc600fc`）會以 `TypeError` 中止，沒有測試跑這個情形。現在的程式是對的，只缺測試（`test-gap`） | #654 的突變分類（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後（和上一列同一個小 PR） |
+| **場景編輯器的地圖顏色和遊戲不同**：天空的光做完後，遊戲裡的牆是打光後的顏色，工具仍畫不受光的顏色（明暗由調色盤畫好）。要不要在工具加「用遊戲的光看」，等用過工具再定；之前改地圖顏色要進遊戲看 | 天空的光的宣告第 7 節（`v8-product-pvp-map-sky`，2026-12-27） | `v8-product-pvp-map-sky-light` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
