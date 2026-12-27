@@ -124,6 +124,8 @@
    │  ├─ QB2 `v8-product-pvp-quest-board`｜白板、任務頁、第一種任務物品｜等 QB1、物件互動第 3 批、任務頁的設計稿
    │  ├─ QB3 `v8-product-pvp-quest-kill`｜照種類累計擊殺、隊伍規則｜等 QB1、結算頁第 2 個 PR、怪物本體第 2 個 PR、撤離合作、正式地圖有怪物
    │  └─ QB4 `v8-product-pvp-quest-mark`｜「碰到目標」｜等 QB3、PZ1
+   ├─ 黑洞天空 `v8-product-pvp-black-hole-sky`｜2026-12-28 第 1 個 PR 核准動工（`local_43af1eba`）；第 2 個 PR 是時間到時幾秒的演出，動工前再核准
+   ├─ **後備計劃**：時間到了不馬上失敗（使用者 2026-12-28，原話「這個記載後備計劃中」）｜還可以撤離，但持續扣血或湧出怪物，最後更刺激。現在選的是「規則不變、演出幾秒再結算」；玩過覺得太平淡時再拿出來談。要先有：足夠的怪物（M2、M3）、撤離與合作等待的規則重談、平衡重調；演出沿用黑洞天空第 2 個 PR
    └─ 解謎｜同一份研究
       ├─ PZ1 `v8-product-pvp-puzzle-gate`｜開關的狀態、條件、門記住要求、第一個謎題｜等物件互動第 4 批（正式地圖有可用的房間，研究第 8 節）
       └─ PZ2 `v8-product-pvp-puzzle-key`｜要鑰匙的鎖與提示｜等 PZ1
@@ -232,7 +234,7 @@
    ├─ M1｜角色表、怪物實體、生成點、被打與死亡（還不會動）；G6 的部位資料已於 #587 合併；**2026-12-23 開卡**（`local_f6654239`，`v8-product-pvp-monster-body`，寫宣告中）
    ├─ N1 尋路｜工具烘 navmesh（Recast，只在工具）＋navigation Module；和 M1 並行；**2026-12-23 開卡**（`local_ceb23b8d`，`v8-arch-gyo2-navigation`，**動工前核准** `-1223-navigation-approved`，三批；第 1、2 批已合併〔#604、#618、#620、#623〕，第 3 批〔門〕延後，`v8-arch-gyo2-navigation-3-deferred`） →〈機制層總覽〉
    ├─ M2｜資料化階層狀態機＋效用選擇、感知、直線移動與近戰｜**2026-12-26 動工前核准**（`v8-product-pvp-monster-brain-approved`，`local_045bd72a`），三個 PR，等怪物本體第 2、3 個 PR
-   ├─ M3｜接尋路（門當成牆，`-navigation-3-deferred`）、睡著／錯開、相關性；Linux 量 N 隻
+   ├─ M3｜接尋路（門當成牆，`-navigation-3-deferred`）、睡著／錯開、相關性；Linux 量 N 隻。**撤離圖放怪物之前**：「剛好 1 m 寬、對面高 0.5 m」的溝會讓怪物停住（退得回來），撤離圖 12 處、`kiriyu_town_graybox` 40 處、`biome` 2 處，由路徑繞開或解決（怪物大腦卡 2026-12-28 用 3D 模型掃過，不是遊戲程式；清單在主 checkout `build/evidence/v8-product-pvp-monster-brain/map-scan/scansim.out`）
    ├─ M4 掉落｜屍體容器、掉落表、局種子擲骰；**2026-12-26 開卡**（`local_3ad5fcf6`，`v8-product-pvp-monster-loot`，寫宣告中），程式等怪物本體第 2、3 個 PR 與 #628
    ├─ M5｜拿武器的怪物、進 PV3 歷史
    └─ Boss｜旅館的主人；研究完成、五題 2026-12-26 已定（`v8-research-boss-q1-q5`；`local_b6051849`），宣告 `b6101945e`，動工未核准；排在怪物大腦（M2）之後、和平滑地面並行
