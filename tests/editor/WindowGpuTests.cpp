@@ -116,15 +116,19 @@ TEST_CASE("the map is seen on every frame while the view changes its size, and t
     const auto product = Build({Utf8(root / "user"), ProjectFolder(root)});
     K::World& world = product->World("Document").GetWorld();
     app::EditorWindow& window = *world.ResourceMut<app::EditorState>()->window;
-    std::optional<Color> nothing; // where the map will be
+    std::optional<Color> nothing; // the view without the map
     const auto frame = [&] {
         world.ResourceMut<C::CameraTargetSizes>()->Set(
             C::kMainTarget, C::TargetSize{{static_cast<std::int32_t>(size.width), static_cast<std::int32_t>(size.height)}, 1.0F});
         const GYO::Test::ScopedAssertionHandler scope;
-        const auto ran = product->RunFrame();
-        REQUIRE_MESSAGE(ran.has_value(), (ran ? std::string() : GYO::Engine::Base::Describe(ran.error())));
+        try {
+            const auto ran = product->RunFrame();
+            REQUIRE_MESSAGE(ran.has_value(), (ran ? std::string() : GYO::Engine::Base::Describe(ran.error())));
+        } catch (const GYO::Engine::Base::AssertionFailure& failure) {
+            FAIL(std::string(failure.expression));
+        }
     };
-    const auto frames = [&](const int count, const char* what) {
+    const auto frames = [&](const int count, const std::string& what) {
         for (int i = 0; i < count; ++i) {
             frame();
             if (!world.ResourceMut<level::gui::Picture>()->eye) continue; // a frame that says that a map is read
@@ -134,9 +138,11 @@ TEST_CASE("the map is seen on every frame while the view changes its size, and t
 
     frame();
     REQUIRE(window.Map() == nullptr);
-    nothing = InView({720, 450})[1];
     frame(); // the map's first, whose picture is seen from the next on
     REQUIRE(window.Map() != nullptr);
+    const auto empty = InView(window.Map()->MiddleOfView());
+    REQUIRE((empty[0] == empty[1] && empty[1] == empty[2]));
+    nothing = empty[0];
     frames(4, "opened");
     const float whole = window.Map()->MiddleOfView().y;
     for (const bool shown : {true, false}) {
