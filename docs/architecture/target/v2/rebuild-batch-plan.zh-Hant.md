@@ -381,6 +381,7 @@ Engine 機制
 | 結算頁的「モンスター撃破」現在固定寫 0：怪物本體進 master 後要累計怪物擊殺、照種類記，由結算頁的第 2 個 PR 做 | 結算頁的宣告；怪物本體卡 12-28 的回報 | `v8-product-pvp-monster-body-match` 合併後 |
 | 走過會轉向的傳送門時，還沒淡出的受傷方向弧線不會跟著轉，淡出前會指偏（兩邊門的 yaw 相同就不會發生；試驗場都是 0） | 傳送門卡 `local_8cc5446a` 補報，2026-12-28 | `v8-product-pvp-portal-view` 合併後 |
 | `SwitchWeapons` 判斷「撿起的武器自動拿到手上」時，`in->holder != id` 與 `!CanWield` 兩個條件目前擋不到東西：發通知的 `MoveItems.cpp`、`WearItems.cpp` 已先確認。在 Linux 上分別拿掉、一起拿掉，world 測試跑到的 469 個案例都過。決定拿掉，或寫明是雙重確認〔會動到：`PvpWorld.cpp`〕 | 突變清單複查的實跑（主 checkout `build/evidence/mutation-slim/five-runs.log`），2026-12-28 | `v8-product-pvp-stage-item-rules-judge` 合併後 |
+| `engine/modules/default_fonts/EmbedFont.cmake` 第 17～18 行要每 32 bytes 換行，但 CMake 的正規表示式不支援 `{32}`，實際沒有換行，註解與事實不符。拿掉這兩行，或改成真的會換行的寫法〔會動到：`EmbedFont.cmake`〕 | 圖示批（`v8-arch-gyo2-tools-icons`）發現，2026-12-28 | `v8-arch-gyo2-tools-icons` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
