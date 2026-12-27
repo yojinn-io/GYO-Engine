@@ -367,6 +367,7 @@ Engine 機制
 | **遊戲層 `kSky` 改名**：`ClientWorld.cpp` 的 `kSky` 是清除色，不是天空；有了真的天空後名字會誤導，#644 的純淨 Code Review 提出；當時設定頁也在動同一處，先改名會變成合得起來卻編不過，所以延後 | #644 的核准頁（2026-12-27） | `#634` 合併後 |
 | **門後的斜視錐剔除**：門相機照樣畫門洞看不到的地形；和「只畫門洞那一塊」一起設計，約 120 行、多一個 Engine 公開介面。合成的 64 塊地圖量到 28 塊對 8 塊 | `v8-arch-gyo2-portal-frustum-later`（2026-12-27） | `v8-product-pvp-portal-view` 合併後：排進正式地圖放門的批次 |
 | **3D pipeline 快取的鍵抽成獨立結構**：`plugins/sdl_gpu` 的 `GPUDevice.cpp` 每加一個影響 pipeline 的欄位（這次是 `clipDepth`）就要在好幾處同步改；原本就有的寫法，和裁切的缺陷無關 | 門的裁切的純淨 Code Review（2026-12-27） | `v8-arch-gyo2-portal-near-clip` 合併後 |
+| **突變每組 1 核、組數加倍，試一次再定**：用現成的 `--segments`、`--segment-cpus` 就能試，不必改程式；要看 client 整套會不會超過 900 秒的逾時、12 組的記憶體和本機檢查排不排得下 | 突變加速宣告 Q1（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
