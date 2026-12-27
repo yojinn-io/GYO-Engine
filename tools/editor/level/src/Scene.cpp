@@ -114,7 +114,6 @@ std::optional<std::uint64_t> SceneFile::NextId(const Description& description, c
 }
 
 Result<std::string> SceneFile::Write(const Scene& scene) const {
-    if (scene == objects_) return text_;
     const auto document = Json::Parse(text_);
     GYO_ASSERT(document.has_value()); // read before
     const Json::ObjectView root = *document->Root().AsObject();
@@ -123,10 +122,12 @@ Result<std::string> SceneFile::Write(const Scene& scene) const {
     if (const auto written = root.Find(kLastIds)) {
         for (const Json::Member member : *written->AsObject()) last[std::string(member.key)] = *member.value.AsUint64();
     }
+    const Marks before = last;
     const Marks there = MarksOf(scene);
     for (const auto& [kind, id] : used_) {
         if (id > MarkOf(there, kind)) last[kind] = id;
     }
+    if (scene == objects_ && last == before) return text_;
 
     std::string text;
     Json::Writer writer(text, {.indent = 2, .lines = 2});
@@ -159,6 +160,10 @@ Result<std::string> SceneFile::Write(const Scene& scene) const {
         return Base::Err(Invalid("the scene cannot be written", Base::CauseDetail(finished.error())));
     }
     return text += '\n';
+}
+
+void SceneFile::AddMarksOf(const SceneFile& game) {
+    for (const auto& [kind, id] : game.used_) Raise(used_, kind, id);
 }
 
 void SceneFile::Saved(const Scene& scene, std::string text) {

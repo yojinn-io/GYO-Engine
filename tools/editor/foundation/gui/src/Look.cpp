@@ -99,9 +99,14 @@ void Plate::Draw(const ImU32 color) const {
 }
 
 void KeyHint(const std::string_view key, const std::string_view does) {
-    ImGui::SameLine(0, 22);
+    constexpr float kApart = 22;
+    constexpr float kBetween = 6;
+    // In a narrow window the last ones are left out, not cut.
+    const float wide = kApart + ImGui::CalcTextSize(key.data(), End(key)).x + kBetween + ImGui::CalcTextSize(does.data(), End(does)).x;
+    if (ImGui::GetItemRectMax().x + wide > ImGui::GetWindowPos().x + ImGui::GetWindowWidth()) return;
+    ImGui::SameLine(0, kApart);
     ImGui::TextUnformatted(key.data(), End(key));
-    ImGui::SameLine(0, 6);
+    ImGui::SameLine(0, kBetween);
     Colored(color::kMuted, does);
 }
 
