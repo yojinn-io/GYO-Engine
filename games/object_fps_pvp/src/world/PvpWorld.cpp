@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "object_fps_pvp/world/WalkBody.hpp"
 #include "object_fps_pvp/world/WearItems.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
@@ -396,36 +397,15 @@ N::Codec<WorldLeg> WorldLegCodec() {
             [](N::NetReader& r, WorldLeg& v) { return ReadId(r, v.arenaId) && ReadId(r, v.teamRulesId) && ReadId(r, v.stageId); }, 1};
 }
 
-// ---- The body's shape and the queries against the walls
-
-
-// The upright capsule of a body of height (feet at the bottom), placed at feet.
-P::Shape BodyShape(const float height, const float radius) { return P::CapsuleY(0.5F * height - radius, radius); }
-P::Pose BodyPose(const Math::Vec3& feet, const float height) { return P::Pose{feet + Math::Vec3{0.0F, 0.5F * height, 0.0F}, {}}; }
-
-// The ground probe: a body is on the ground when it stands on the arena's floor plane (a rule of the game, when the
-// arena has one) or a short sweep down meets a face that faces up (normal y > 0.5).
-constexpr float kGroundProbe = 0.002F;
-constexpr float kGroundNormalY = 0.5F;
-
-P::MoveAndSlideConfig MoveConfig() { return P::MoveAndSlideConfig{}; }
-
-Base::Result<bool, P::Physics3dError> StandsOnGround(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet,
-                                               const float height, const float radius) {
-    if (arena.floor && feet.y <= *arena.floor + kGroundProbe) return true;
-    auto hit = P::CastMove(walls, BodyShape(height, radius), BodyPose(feet, height), Math::Vec3{0.0F, -kGroundProbe, 0.0F},
-                           MoveConfig().depenetration.skinWidth);
-    if (!hit) return Base::Err(std::move(hit).error());
-    return hit->has_value() && (*hit)->normal.y > kGroundNormalY;
-}
+// ---- The body's queries against the walls
 
 // A body fits where it overlaps no wall deeper than kTouch: standing on a wall's top or against its side is room
 // (a spawn on a wall top touches it; the physics' touching counts as a contact).
 constexpr float kTouch = 1.0e-4F;
 
-Base::Result<bool, P::Physics3dError> Fits(const Walls& walls, const Math::Vec3& feet, const float height, const float radius) {
+Base::Result<bool, P::Physics3dError> Fits(const Walls& walls, const Math::Vec3& feet, const WalkShape& shape) {
     bool blocked = false;
-    auto visited = P::ForEachContact(walls, BodyShape(height, radius), BodyPose(feet, height), 0.0F, P::AcceptAll{},
+    auto visited = P::ForEachContact(walls, ShapeOf(shape), PoseAt(feet, shape), 0.0F, P::AcceptAll{},
                                      [&blocked](K::EntityId, std::uint32_t, const P::Contact& contact) {
                                          if (contact.distance < -kTouch) blocked = true;
                                          return !blocked;
@@ -439,17 +419,10 @@ K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
                                     Base::Describe(error)));
 }
 
-// The arena's invisible wall: the feet stay within [radius, width - radius] x [radius, depth - radius] (a move into it
-// keeps its other axis: the body slides along it).
-Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math::Vec3 feet) {
-    feet.x = std::clamp(feet.x, radius, arena.width - radius);
-    feet.z = std::clamp(feet.z, radius, arena.depth - radius);
-    return feet;
-}
-
 // One movement step of a living body of that size with input (present) in the arena, moving with movement
-// (FinalMovement): the view, the stance, the jump, the fall and the slide against the walls and inside the arena's bounds; a body without input keeps
-// its view and stance and only falls. Gives the downward speed it landed at in this step (0: it did not land).
+// (FinalMovement): the view, the stance and the jump, then the walk (WalkBody); a body without input keeps its view and
+// stance and only falls. A character without a crouch speed does not crouch, one without a jump speed does not jump.
+// Gives the downward speed it landed at in this step (0: it did not land).
 Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::ArenaContent& arena, const sim::BodySize& size,
                                                const sim::Movement& movement, PlayerBody& body, const PlayerInput& input, const bool alive,
                                                const double seconds) {
@@ -458,68 +431,33 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::A
         body.yaw = Math::WrapRadians(input.yaw);
         body.pitch = std::clamp(input.pitch, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
     }
-    const Math::Vec3 start = body.feet;
     bool crouched = body.crouched != 0;
     if (steering) {
         const bool jumpFromGround = input.Pressed(kPressJump) && body.grounded != 0;
-        if (input.Held(kHoldCrouch) && !jumpFromGround) {
+        if (input.Held(kHoldCrouch) && movement.crouchSpeedScale > 0.0F && !jumpFromGround) {
             crouched = true;
         } else if (crouched) {
             // Standing up needs room for the standing body where the feet are.
-            auto room = Fits(walls, start, size.height, size.radius);
+            auto room = Fits(walls, body.feet, {size.height, size.radius});
             if (!room) return Base::Err(std::move(room).error());
             if (*room) crouched = false;
         }
     }
     body.crouched = crouched ? 1 : 0;
-    const float height = sim::BodyHeight(size, crouched);
     const float speed = sim::MoveSpeed(movement, crouched);
-    const sim::GroundPoint step = steering ? sim::ComputePlanarDisplacement(std::clamp(input.forward, -1.0F, 1.0F),
-                                                                            std::clamp(input.right, -1.0F, 1.0F), body.yaw,
-                                                                            speed, static_cast<float>(seconds))
-                                           : sim::GroundPoint{};
-    if (body.grounded != 0) {
-        auto ground = StandsOnGround(walls, arena, start, height, size.radius);
-        if (!ground) return Base::Err(std::move(ground).error());
-        body.grounded = *ground ? 1 : 0;
+    Walk walk{.gravity = movement.gravity, .stepHeight = movement.stepHeight};
+    if (steering) {
+        walk.displacement = sim::ComputePlanarDisplacement(std::clamp(input.forward, -1.0F, 1.0F), std::clamp(input.right, -1.0F, 1.0F), body.yaw,
+                                                           speed, static_cast<float>(seconds));
+        if (input.Pressed(kPressJump) && !crouched) walk.jumpSpeed = movement.jumpSpeed;
     }
-    if (steering && input.Pressed(kPressJump) && body.grounded != 0 && !crouched) {
-        body.verticalVelocity = movement.jumpSpeed;
-        body.grounded = 0;
-    }
-    float desiredY = start.y;
-    // The downward speed the fall reaches in this step: what it lands at, if it lands.
-    float descent = 0.0F;
-    const bool airborne = body.grounded == 0;
-    if (airborne) {
-        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);
-        desiredY = fall.y;
-        body.verticalVelocity = fall.velocity;
-        descent = std::max(fall.impact, -fall.velocity);
-    }
-    const Math::Vec3 displacement{step.x, desiredY - start.y, step.z};
-    Math::Vec3 end = start;
-    if (Math::LengthSquared(displacement) > 0.0F) {
-        P::MoveAndSlideConfig config = MoveConfig();
-        if (body.grounded != 0) config.planes.push_back(Math::Vec3{0.0F, 1.0F, 0.0F});
-        const float invSeconds = static_cast<float>(1.0 / seconds);
-        auto moved = P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height), displacement * invSeconds,
-                                     static_cast<float>(seconds), config);
-        if (!moved) return Base::Err(std::move(moved).error());
-        end = InsideBounds(arena, size.radius, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});
-        if (arena.floor && end.y < *arena.floor) end.y = *arena.floor;
-    }
-    body.feet = end;
-    if (std::abs(end.y - desiredY) > 0.0001F) body.verticalVelocity = 0.0F;
-    if (body.verticalVelocity <= 0.0F) {
-        auto ground = StandsOnGround(walls, arena, end, height, size.radius);
-        if (!ground) return Base::Err(std::move(ground).error());
-        body.grounded = *ground ? 1 : 0;
-    } else {
-        body.grounded = 0;
-    }
-    if (body.grounded != 0) body.verticalVelocity = 0.0F;
-    return airborne && body.grounded != 0 ? descent : 0.0F;
+    Walker walker{.feet = body.feet, .verticalVelocity = body.verticalVelocity, .grounded = body.grounded != 0};
+    auto landed = WalkBody(walls, arena, {sim::BodyHeight(size, crouched), size.radius}, walker, walk, seconds);
+    if (!landed) return landed;
+    body.feet = walker.feet;
+    body.verticalVelocity = walker.verticalVelocity;
+    body.grounded = walker.grounded ? 1 : 0;
+    return landed;
 }
 
 double StepSeconds(const WT::ActiveTime& time) { return static_cast<double>(time.delta) / 1e9; }
@@ -956,7 +894,7 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
 Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRules& rules, const sim::SpawnPoint& spawn,
                                                 const std::vector<PlayerBody>& living) {
     const sim::BodySize& size = rules.characters.Player().bodySize;
-    auto fits = Fits(walls, spawn.position, size.height, size.radius);
+    auto fits = Fits(walls, spawn.position, {size.height, size.radius});
     if (!fits || !*fits) return fits;
     PlayerBody standing;
     standing.feet = spawn.position;
@@ -2049,10 +1987,10 @@ struct ArenaLoading final {
 
 // Why a spawn of the arena is inside its walls, or nothing (whether bodies overlap is decided when they spawn).
 std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const sim::BodySize& size, const P::BoxSet& walls) {
+    const WalkShape body{size.height, size.radius};
     for (std::size_t index = 0; index < arena.spawns.size(); ++index) {
         const sim::SpawnPoint& spawn = arena.spawns[index];
-        const auto found = P::FindBoxContacts(BodyShape(size.height, size.radius), BodyPose(spawn.position, size.height), walls,
-                                              P::Pose{}, 0.0F);
+        const auto found = P::FindBoxContacts(ShapeOf(body), PoseAt(spawn.position, body), walls, P::Pose{}, 0.0F);
         bool inside = !found;
         if (found) {
             for (const P::BoxContact& contact : *found) inside = inside || contact.contact.distance < -kTouch;

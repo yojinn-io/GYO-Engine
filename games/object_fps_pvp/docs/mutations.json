@@ -8,8 +8,8 @@
    "guards": [
     "port-declaration 4"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "body.verticalVelocity = fall.velocity;",
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "walker.verticalVelocity = fall.velocity;",
    "replace": "(void)fall.velocity;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a jump*",
@@ -2855,9 +2855,9 @@
   {
    "id": "pvp-bounds-open",
    "what": "the arena's bounds hold nobody: a body walks out",
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        end = InsideBounds(arena, size.radius, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});",
-   "replace": "        end = moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F};",
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "        end = InsideBounds(arena, shape.radius, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});",
+   "replace": "        end = moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the arena's bounds*",
    "expect": "pvp-bounds",
@@ -2868,7 +2868,7 @@
   {
    "id": "pvp-bounds-at-edge",
    "what": "the invisible wall holds the feet at the edge, not the body's side",
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
    "find": "    feet.z = std::clamp(feet.z, radius, arena.depth - radius);",
    "replace": "    feet.z = std::clamp(feet.z, 0.0F, arena.depth);",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -3116,7 +3116,7 @@
   {
    "id": "pvp-landing-on-map-unhurt",
    "what": "a landing on the map's own ground (not the floor plane) never hurts",
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
    "find": "        descent = std::max(fall.impact, -fall.velocity);",
    "replace": "        descent = fall.impact;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -3436,8 +3436,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.crouchSpeedScale);",
-   "replace": "    (void)v.crouchSpeedScale;",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"crouch_speed_scale\" ? 0.0F : v.*field.value);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows the body*",
    "expect": "pvp-character-digest-movement\\] the crouch speed scale"
@@ -4627,8 +4627,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        ability.movementSpeed = data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
-   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"movement_speed\") ability.*field.value = value;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "pvp-movement-ability-read\\] movement_speed"
@@ -4641,8 +4641,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        ability.jumpSpeed = data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
-   "replace": "        (void)data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"jump_speed\") ability.*field.value = value;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "pvp-movement-ability-read\\] jump_speed"
@@ -4668,8 +4668,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        if (ability.crouchSpeedScale > 1) throw",
-   "replace": "        if (false) throw",
+   "find": "if (field.most && value >",
+   "replace": "if (field.most && *field.most != 1 && value >",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "crouch_speed_scale is above 1"
@@ -4695,9 +4695,9 @@
     "arena-rules-split-declaration 6.3",
     "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);",
-   "replace": "sim::Fall(start.y, body.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "sim::Fall(start.y, walker.verticalVelocity, walk.gravity, seconds, arena.floor);",
+   "replace": "sim::Fall(start.y, walker.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement"
@@ -4723,8 +4723,8 @@
     "arena-rules-split-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height),",
-   "replace": "P::MoveAndSlide(walls, BodyShape(height, sim::BodySize{}.radius), BodyPose(start, height),",
+   "find": "{sim::BodyHeight(size, crouched), size.radius}, walker,",
+   "replace": "{sim::BodyHeight(size, crouched), sim::BodySize{}.radius}, walker,",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-body"
@@ -4803,8 +4803,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.movementSpeed);",
-   "replace": "    (void)v.movementSpeed;",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"movement_speed\" ? 0.0F : v.*field.value);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows the body*",
    "expect": "pvp-character-digest-movement\\] the movement speed"
@@ -4908,7 +4908,7 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
-   "find": "\"version\") != 9) throw std::runtime_error(\"unsupported version\");",
+   "find": "\"version\") != 10) throw std::runtime_error(\"unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -9397,8 +9397,8 @@
    "id": "pvp-final-movement-default-ability",
    "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
-   "find": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(kStill), view.rules.tables.movement);",
-   "replace": "return sim::MovementOf(kind.value < 255 ? sim::MovementAbility{} : kStill, view.rules.tables.movement);",
+   "find": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(sim::MovementAbility{.movementSpeed = kind.value < 255 ? 3.0F : 0.0F}, view.rules.tables.movement);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement\\] one second",
@@ -9410,8 +9410,8 @@
    "id": "pvp-final-movement-default-gravity",
    "what": "a player moves under the default gravity, not the world's (FinalMovement leaves the rules out)",
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
-   "find": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(kStill), view.rules.tables.movement);",
-   "replace": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(kStill), sim::MovementRules{});",
+   "find": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(KindOf(view.rules, kind).movementAbility.value_or(sim::MovementAbility{}), sim::MovementRules{});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement\\] the jump height is the world's",
@@ -9436,8 +9436,8 @@
    "id": "pvp-jump-from-fixed-height",
    "what": "the jump speed is computed from a fixed height under the gravity (the height is then not the world's to decide)",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        body.verticalVelocity = movement.jumpSpeed;",
-   "replace": "        body.verticalVelocity = std::sqrt(2 * movement.gravity * 0.6F);",
+   "find": "walk.jumpSpeed = movement.jumpSpeed;",
+   "replace": "walk.jumpSpeed = std::sqrt(2 * movement.gravity * 0.6F);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement\\] the jump height is the world's",
@@ -9488,8 +9488,8 @@
    "id": "pvp-character-digest-no-jump",
    "what": "the character digest leaves the jump speed out",
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.jumpSpeed);",
-   "replace": "    (void)v.jumpSpeed;",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"jump_speed\" ? 0.0F : v.*field.value);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows the body*",
    "expect": "pvp-character-digest-movement\\] the jump speed",
@@ -9501,8 +9501,8 @@
    "id": "pvp-character-digest-no-sprint",
    "what": "the character digest leaves the sprint speed scale out (it acts on nothing yet, but is compared)",
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.sprintSpeedScale);",
-   "replace": "    (void)v.sprintSpeedScale;",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"sprint_speed_scale\" ? 0.0F : v.*field.value);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows the body*",
    "expect": "pvp-character-digest-movement\\] the sprint speed scale",
@@ -9540,7 +9540,7 @@
    "id": "pvp-movement-ability-take-anything",
    "what": "a character's movement reads a member it does not know (the world's gravity, the old jump height)",
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        data::OnlyMembers(json, {\"mode\", \"movement_speed\", \"crouch_speed_scale\", \"jump_speed\", \"sprint_speed_scale\"}, \"movement\");\n",
+   "find": "        data::OnlyMembers(json, known, \"movement\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
@@ -9553,8 +9553,8 @@
    "id": "pvp-movement-crouch-unread",
    "what": "the character's crouch speed scale is not read (always the default)",
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        ability.crouchSpeedScale = data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
-   "replace": "        (void)data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"crouch_speed_scale\") ability.*field.value = value;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "pvp-movement-ability-read\\] crouch_speed_scale",
@@ -9566,8 +9566,8 @@
    "id": "pvp-movement-sprint-unread",
    "what": "the character's sprint speed scale is not read (always the default)",
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        ability.sprintSpeedScale = data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
-   "replace": "        (void)data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"sprint_speed_scale\") ability.*field.value = value;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "pvp-movement-ability-read\\] sprint_speed_scale",
@@ -9579,8 +9579,8 @@
    "id": "pvp-movement-sprint-unbounded",
    "what": "a sprint speed scale above 3 is read",
    "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "        if (ability.sprintSpeedScale > 3) throw",
-   "replace": "        if (false) throw",
+   "find": "if (field.most && value >",
+   "replace": "if (field.most && *field.most != 3 && value >",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: what a character's movement says*",
    "expect": "pvp-movement-ability-sprint-range",
@@ -9592,7 +9592,7 @@
    "id": "pvp-character-movement-unset",
    "what": "the rig keeps the default movement, not its file's",
    "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
-   "find": "kind.movementAbility = Taken(sim::ParseMovementAbility(text, error), error);",
+   "find": "kind.movementAbility = Taken(sim::ParseMovementAbility(text, player, error), error);",
    "replace": "kind.movementAbility.emplace();",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's movement is read*",
@@ -19244,8 +19244,8 @@
     "pvp-monster-body-declaration 10.1 K2"
    ],
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
-   "find": ".value_or(kStill)",
-   "replace": ".value_or(sim::MovementAbility{})",
+   "find": ".value_or(sim::MovementAbility{})",
+   "replace": ".value_or(sim::MovementAbility{.movementSpeed = 3.0F})",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: each walks*",
    "expect": "mb\\-kind\\-still"
@@ -24720,6 +24720,240 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: the shipped training*",
    "expect": "mb-training"
+  },
+  {
+   "id": "mm-step-none",
+   "what": "a kind's step height does not reach its walk",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": ".stepHeight = movement.stepHeight}",
+   "replace": ".stepHeight = 0.0F * movement.stepHeight}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a body walks up a step*",
+   "expect": "mm\\-step\\-up"
+  },
+  {
+   "id": "mm-step-double",
+   "what": "a step of twice the step height is walked up",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B3"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "**floor + stepHeight + kStepSlack",
+   "replace": "**floor + 2.0F * stepHeight + kStepSlack",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a body walks up a step*",
+   "expect": "mm\\-step\\-too\\-high"
+  },
+  {
+   "id": "mm-step-any-landing",
+   "what": "a climb comes down on an edge higher than the step",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B3"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "if (!(step.normal.y > kLeanNormalY) || step.point.y > **highest) return held;",
+   "replace": "if (!(step.normal.y > kLeanNormalY)) return held;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a body walks up a step*",
+   "expect": "mm\\-step\\-too\\-high"
+  },
+  {
+   "id": "mm-step-from-feet",
+   "what": "a step is measured from where the feet are, so a climb begins again from a ledge",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B3"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "    return std::optional<float>(**floor + stepHeight + kStepSlack);",
+   "replace": "    return std::optional<float>(feet.y + stepHeight + kStepSlack);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a step is measured*",
+   "expect": "mm\\-step\\-measured"
+  },
+  {
+   "id": "mm-step-leans-not",
+   "what": "a body hangs in the air on the way up a step",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "leans = contact.normal2.y > kLeanNormalY &&",
+   "replace": "leans = contact.normal2.y > 1.0F + kLeanNormalY &&",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: on the way up*",
+   "expect": "mm\\-step\\-leans"
+  },
+  {
+   "id": "mm-step-graze",
+   "what": "a climb comes down on an edge it only grazes",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "!(step.normal.y > kLeanNormalY)",
+   "replace": "!(step.normal.y > 0.0F)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a body whose step ends*",
+   "expect": "mm\\-step\\-graze"
+  },
+  {
+   "id": "mm-step-slow-short",
+   "what": "a slow body comes down in front of the edge it tries",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "atFoot ? std::max(distance, kLeastFirstForward) : distance",
+   "replace": "atFoot ? std::max(distance, 0.0F * kLeastFirstForward) : distance",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: on the way up*",
+   "expect": "mm\\-step\\-(leans|slow)"
+  },
+  {
+   "id": "mm-step-leap",
+   "what": "a climb carries the body farther than it walks",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "constexpr float kLeastFirstForward = 0.03F;",
+   "replace": "constexpr float kLeastFirstForward = 0.3F;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: on the way up*",
+   "expect": "mm\\-step\\-pace"
+  },
+  {
+   "id": "mm-ceiling-through",
+   "what": "a climb lifts the body into a ceiling",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B4"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "if (*ceiling) lift = std::min(lift, (*ceiling)->distance);",
+   "replace": "if (*ceiling) lift = std::max(lift, (*ceiling)->distance);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: beside a low ceiling*",
+   "expect": "mm\\-ceiling"
+  },
+  {
+   "id": "mm-crouch-unsaid",
+   "what": "a kind that does not say how it crouches crouches",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " && movement.crouchSpeedScale > 0.0F",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a kind whose file says neither*",
+   "expect": "mm\\-no\\-crouch"
+  },
+  {
+   "id": "mm-character-digest-no-step",
+   "what": "the digest leaves the step height out",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"step_height\" ? 0.0F : v.*field.value);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp\\-character\\-digest\\-movement\\] the step height"
+  },
+  {
+   "id": "mm-character-digest-no-turn",
+   "what": "the digest leaves the turn out",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
+   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"turn_degrees_per_second\" ? 0.0F : v.*field.value);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp\\-character\\-digest\\-movement\\] the turn"
+  },
+  {
+   "id": "mm-movement-step-unread",
+   "what": "the step height is not read",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"step_height\") ability.*field.value = value;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: a step height and a turn*",
+   "expect": "mm\\-movement\\-step"
+  },
+  {
+   "id": "mm-movement-turn-unread",
+   "what": "the turn is not read",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "            ability.*field.value = value;",
+   "replace": "            if (field.name != \"turn_degrees_per_second\") ability.*field.value = value;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: a step height and a turn*",
+   "expect": "mm\\-movement\\-turn"
+  },
+  {
+   "id": "mm-movement-players-step",
+   "what": "the players' character has a step height",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "if (use == MemberUse::Refused) throw",
+   "replace": "if (use == MemberUse::Refused && !player) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: a step height and a turn*",
+   "expect": "mm\\-movement\\-players"
+  },
+  {
+   "id": "mm-movement-turn-unsaid",
+   "what": "a kind that moves need not say how fast it turns",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/MovementAbility.hpp",
+   "find": "&MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Required}",
+   "replace": "&MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Optional}",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: a step height and a turn*",
+   "expect": "mm\\-movement\\-turn"
+  },
+  {
+   "id": "mm-movement-jump-default",
+   "what": "a kind that does not say how it jumps jumps",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/MovementAbility.hpp",
+   "find": "float jumpSpeed = 0.0F;",
+   "replace": "float jumpSpeed = 4.64758F;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "mm\\-movement\\-absent\\] no jump"
+  },
+  {
+   "id": "mm-movement-of-step",
+   "what": "the step height does not reach the movement a body has",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": ".stepHeight = ability.stepHeight,",
+   "replace": ".stepHeight = 0.0F,",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: a step height and a turn*",
+   "expect": "mm\\-movement\\-step"
   }
  ]
 }

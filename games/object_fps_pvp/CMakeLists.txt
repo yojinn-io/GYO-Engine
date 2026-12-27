@@ -129,7 +129,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
-    src/world/Sight.cpp)
+    src/world/Sight.cpp
+    src/world/WalkBody.cpp)
 # The rule layers and the team rule files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # PvpWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128).

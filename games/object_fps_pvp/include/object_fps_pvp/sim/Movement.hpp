@@ -11,10 +11,11 @@ struct Movement final {
     float movementSpeed;
     float crouchSpeedScale;
     float jumpSpeed;
+    float stepHeight;
     float gravity;
 };
 
-// The ability under the rules: the speeds and the jump the character's, the gravity the world's (no value is in both
+// The ability under the rules: the speeds, the jump and the step the character's, the gravity the world's (no value is in both
 // yet: a world's damping or a character's gravity scale would be composed here; movement-split declaration 3.2).
 [[nodiscard]] Movement MovementOf(const MovementAbility& ability, const MovementRules& rules) noexcept;
 
