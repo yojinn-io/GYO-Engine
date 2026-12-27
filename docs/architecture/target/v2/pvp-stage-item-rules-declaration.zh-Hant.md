@@ -3,7 +3,7 @@
 
 2026-12-27，任務卡，作者 Opus 5.6／high。上層：主會話（架構師）。
 
-**狀態：修訂 2，待審。還沒動工。**
+**狀態：修訂 2，主會話 2026-12-27 審過同意，等使用者核准。還沒動工。**
 
 - 2026-12-27 21:41 使用者核准過 `f12bc9635`（原話「都照建議」）：安全屋維持不能丟（Q1-A）、規則拆兩個欄位。
 - **修訂 1**（同日）：照使用者 21:45 的說明，目標改成「做新地圖只寫資料」，加第 1.4 節的清單與 Q2。
@@ -30,11 +30,11 @@
 
 > 我想到一個問題，在安全屋裡，無法丟東西，判定應該寫在地圖規則裡。而不是程序中喔。
 
-同日 21:45（主會話，原話）：
+同日 21:45（測試卡，原話）：
 
 > 我想表達的是地圖其實就是一個容器，規則是讀得配置，為何這樣做，核心是我需要建立一個機制，用於處理新建地圖等能力，如果某一天，我做了一個新的安全屋地圖，用來替換現在的安全屋，按照現在的方案，我還得去改程序。
 
-同日 21:52（主會話，原話）：
+同日 21:52（測試卡，原話）：
 
 > 這些行為應該是地圖規則。而不是單純的代碼。（嚴格來說，這個就像一個「可控責任鏈」的設計模式一樣，為來我家規則，不需要動這個機制）
 
@@ -194,6 +194,8 @@ struct ActionRule {             // 一條規則＝一列
 
 std::optional<ItemRefusal> JudgeAction(const ActionAsked&);   // 沒有值：可以做
 ```
+
+`JudgeAction` 是純函式：只看 `ActionAsked` 給的事實，不讀 World、不配置記憶體，每一條規則也一樣。預測在扣著扳機時每個 tick 都可能問，回滾重算時同一個 tick 還會再問，答案必須相同，也不能拖慢。
 
 做完兩個 PR 之後的內容：
 
@@ -444,7 +446,7 @@ rules/player_actions_none.json
 
 | 批 | 做什麼 | 行數〔估〕 | 模型／檔位 | 排在 |
 |---|---|---|---|---|
-| **1，第 1 個 PR** `v8-product-pvp-stage-item-rules-judge` | 那串規則，玩起來完全一樣 | 1,100～1,350 | Opus／high | **不必等 #653**：不碰 `Rules.cpp` 與 digest |
+| **1，第 1 個 PR** `v8-product-pvp-stage-item-rules-judge` | 那串規則，玩起來完全一樣 | 1,100～1,350 | Opus／high | 動工**不必等 #653**：不碰 `Rules.cpp` 與 digest。合併排在 #653 之後（遊戲層一次一個） |
 | **1，第 2 個 PR** `v8-product-pvp-stage-item-rules` | 場地的資料、Client 問同一套、J9 | 850～1,200 | Opus／high | 第 1 個之後，且在 #653 之後 |
 | 2 `v8-product-pvp-shipped-list-tests` | 出貨清單的測試改成檢查性質：每條遠征都找得到地圖和場地、每張地圖都有遠征去得了、第一條遠征從安全屋開始。改遠征會弄壞的測試，改用測試自己寫的遠征 | 300～500 | Opus／high，檢證 Opus／high | 第 1 批之後。只改測試，可以和別張卡並行 |
 | 3 `worn` 的場地可以丟 | Q2 選 B 時：(b)、(b+) 同一份宣告，兩個 PR | 2,900～4,100 | 在那份宣告裡寫 | #630 與背包小視窗之後 |
@@ -480,7 +482,7 @@ rules/player_actions_none.json
 
 | 別張卡 | 重疊 | 怎麼處理 |
 |---|---|---|
-| 合作撤離 #653 | **第 1 個 PR**：只有 `Components.hpp`、`CMakeLists.txt`、`mutations.json`，以及 `PvpWorld.cpp` 的不同函式。**第 2 個 PR**：`Rules.cpp`（規則種類的表、digest 換號）、`Rules.hpp`、`ContentHash`、`CMakeLists.txt`、`asset_catalog.json`、`lines.json`、`UiLines`、`RuleLayerTests`、`HandInTests`、`mutations.json`。不動 `MoveItems.cpp` 與場地檔 | 第 1 個 PR 誰先都行；第 2 個排在它後面，digest 取下一號 |
+| 合作撤離 #653 | **第 1 個 PR**：只有 `Components.hpp`、`CMakeLists.txt`、`mutations.json`，以及 `PvpWorld.cpp` 的不同函式。**第 2 個 PR**：`Rules.cpp`（規則種類的表、digest 換號）、`Rules.hpp`、`ContentHash`、`CMakeLists.txt`、`asset_catalog.json`、`lines.json`、`UiLines`、`RuleLayerTests`、`HandInTests`、`mutations.json`。不動 `MoveItems.cpp` 與場地檔 | 兩個 PR 都在它之後合併；第 1 個可以先動工。digest 取下一號 |
 | 物件互動 #628 | 第 1 個 PR 只有 `mutations.json`、`CMakeLists.txt`。第 2 個 PR：`InventoryScreen.cpp`、`UiLines`、`lines.json`。不動 `MoveItems.cpp` | 小衝突，後合併的跟上 |
 | 怪物本體第 2、3 個 PR（本機分支） | `PvpWorld.cpp` 從 `:768` 起（`JudgeShots`），我改 `:694-762`，緊鄰但不同函式。不動 `MoveItems.cpp` 與場地檔 | 後合併的跟上 |
 | 任務中核 #630 | `InventoryScreen.cpp`；另改 `Stash.cpp`、`Save.cpp`，這批不碰 | 小衝突。第 3 批會重疊很多，排在它後面 |
