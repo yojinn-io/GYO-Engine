@@ -474,6 +474,7 @@ void LevelWindow::UseKeys() {
     // What the mouse has hold of stays until it is let go.
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || view_.Held() != MapView::Hold::None || io.KeyCtrl || io.KeySuper) return;
     if (pressed(ImGuiKey_F)) AimAtChosen();
+    if (pressed(ImGuiKey_0) || pressed(ImGuiKey_Keypad0)) view_.LookAtAll();
     if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) Remove();
 }
 
@@ -634,8 +635,8 @@ void LevelWindow::DrawView(const Gui::Speech& speech, Picture& picture) {
     DrawThings(speech, seen);
     DrawHandles(seen);
     DrawHeld(speech, seen);
-    view_.DrawTools(speech, Document().Walls());
-    DrawNotice(speech, seen);
+    const float under = view_.DrawTools(speech, Document().Walls());
+    DrawNotice(speech, seen, under);
 }
 
 void LevelWindow::DrawThings(const Gui::Speech& speech, const MapView::Seen& seen) const {
@@ -729,12 +730,12 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
     Gui::Plate({foot->x, foot->y + kUnderFoot}, std::move(says)).Draw(fits ? color::kLabel : color::kError);
 }
 
-void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
+void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen, const float under) {
     if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
-    constexpr float kFromTop = 58; // under the button that puts the person
+    constexpr float kApart = 14;
     constexpr float kWidest = 560;
     const float width = std::min(kWidest, seen.size.x / 2);
-    ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + kFromTop});
+    ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + under + kApart});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
     if (ImGui::BeginChild("notice", {width, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
@@ -960,34 +961,47 @@ bool LevelWindow::DrawProblems(const Gui::Speech& speech) {
     return went;
 }
 
-void LevelWindow::DrawHints(const Gui::Speech& speech) const {
+namespace {
+
+// When nothing is held. isOne: what is chosen has one place.
+std::vector<Gui::Hint> HintsAtRest(const Gui::Speech& speech, const bool isAny, const bool isOne) {
+    std::vector<Gui::Hint> hints;
+    if (isAny) {
+        hints.push_back({speech("hint.shift_click"), speech("hint.choose_more")});
+    } else {
+        hints.push_back({speech("hint.left"), speech("hint.choose")});
+        hints.push_back({speech("hint.box"), speech("hint.choose_box")});
+    }
+    if (isOne) {
+        hints.push_back({speech("hint.drag"), speech("hint.move")});
+        hints.push_back({speech("hint.shift_drag"), speech("hint.copy")});
+    }
+    if (isAny) hints.push_back({"Delete", speech("hint.remove")});
+    hints.push_back({speech("hint.right"), speech("hint.look")});
+    hints.push_back({speech("hint.wheel"), speech("hint.nearer")});
+    hints.push_back({speech("hint.middle"), speech("hint.around")});
+    if (isOne) hints.push_back({"F", speech("hint.aim")});
+    hints.push_back({"0", speech("hint.whole")});
+    return hints;
+}
+
+} // namespace
+
+std::vector<Gui::Hint> LevelWindow::Hints(const Gui::Speech& speech) const {
     if (hand_) {
-        Gui::KeyHint(speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
-        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", hand_->By() == Gui::Handle::Turn ? std::to_string(Hand::kTurnDegrees) + "°" : Gui::Metres(view_.Step())}}));
-        Gui::KeyHint("Esc", speech("hint.stop"));
-        return;
+        const std::string step = hand_->By() == Gui::Handle::Turn ? std::to_string(Hand::kTurnDegrees) + "°" : Gui::Metres(view_.Step());
+        return {{speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put")},
+                {Gui::kCommandKey, speech("hint.freely", {{"length", step}})},
+                {"Esc", speech("hint.stop")}};
     }
     if (view_.Held() == MapView::Hold::Look) {
-        Gui::KeyHint("W A S D", speech("hint.fly"));
-        Gui::KeyHint("Q E", speech("hint.up_down"));
-        Gui::KeyHint("Shift", speech("hint.faster"));
-        return;
+        return {{"W A S D", speech("hint.fly")}, {"Q E", speech("hint.up_down")}, {"Shift", speech("hint.faster")}};
     }
-    if (chosen_.empty()) {
-        Gui::KeyHint(speech("hint.left"), speech("hint.choose"));
-        Gui::KeyHint(speech("hint.box"), speech("hint.choose_box"));
-    } else {
-        Gui::KeyHint(speech("hint.shift_click"), speech("hint.choose_more"));
-    }
-    if (ChosenBox()) {
-        Gui::KeyHint(speech("hint.drag"), speech("hint.move"));
-        Gui::KeyHint(speech("hint.shift_drag"), speech("hint.copy"));
-    }
-    if (!chosen_.empty()) Gui::KeyHint("Delete", speech("hint.remove"));
-    Gui::KeyHint(speech("hint.right"), speech("hint.look"));
-    Gui::KeyHint(speech("hint.wheel"), speech("hint.nearer"));
-    Gui::KeyHint(speech("hint.middle"), speech("hint.around"));
-    if (ChosenBox()) Gui::KeyHint("F", speech("hint.aim"));
+    return HintsAtRest(speech, !chosen_.empty(), ChosenBox().has_value());
+}
+
+std::size_t LevelWindow::HintLines(const Gui::Speech& speech, const float width) {
+    return std::max(Gui::HintLines(HintsAtRest(speech, true, true), width), Gui::HintLines(HintsAtRest(speech, false, false), width));
 }
 
 } // namespace editor::level::gui

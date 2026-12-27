@@ -22,7 +22,9 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -687,6 +689,95 @@ TEST_CASE("the keys and the mouse move the eye as the hints say") {
     CHECK(Math::Length(view().eye - before.eye) < 3);
 }
 
+TEST_CASE("the wheel goes nearer to a point and back to where it began, from two cells to all of the map") {
+    const auto root = MakeTown("window-wheel"); // cells of 1 m
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.MoveTo(0, 0);
+    const auto view = [&] { return user.Map().View(); };
+    const auto look = [&](const std::array<double, 3> eye, const double yaw, const double pitch) {
+        LastView from;
+        from.map = "town";
+        from.eye = eye;
+        from.yaw = yaw;
+        from.pitch = pitch;
+        user.Map().LookFrom(from);
+        user.Frames(1);
+    };
+    const auto toSolid = [&] {
+        return user.Map().Document().Walls().SolidAt({view().eye, Math::Rotate(TransformOf(view()).rotation, {0, 0, 1})}).value_or(-1);
+    };
+    const auto seesAll = [&] {
+        const ImVec2 size = PartOf({"view"}).Size;
+        return std::ranges::all_of(std::array{Math::Vec3{0, 1, 0}, Math::Vec3{16, 1, 0}, Math::Vec3{0, 1, 16}, Math::Vec3{16, 1, 16}},
+                                   [&](const Math::Vec3 corner) { return Gui::Sees(view(), corner, size.x / size.y); });
+    };
+    CHECK(seesAll());
+    const auto first = view();
+    const float away = toSolid();
+    user.Wheel(5);
+    CHECK(toSolid() == doctest::Approx(away * std::pow(0.9F, 5.0F)).epsilon(1e-3));
+    user.Wheel(-5);
+    CHECK(Math::Length(view().eye - first.eye) < 1e-2F);
+    user.Wheel(200);
+    CHECK(toSolid() == doctest::Approx(2).epsilon(1e-3));
+    user.Wheel(-200);
+    CHECK(seesAll());
+    const auto farthest = view();
+    user.Wheel(-5);
+    CHECK(Math::Length(view().eye - farthest.eye) < 1e-3F);
+
+    // The chosen thing stays where it is in the view, and the eye outside of it.
+    look({4, 5, -4}, 0, 0.4);
+    user.Map().Choose({801});
+    const float aside = OffMiddle(view(), kChest801);
+    CHECK(aside > 0.1F);
+    user.Wheel(3);
+    CHECK(OffMiddle(view(), kChest801) == doctest::Approx(aside).epsilon(1e-3));
+    user.Wheel(200);
+    CHECK(Math::Length(view().eye - kChest801) == doctest::Approx(2 + Math::Length(Math::Vec3{0.5F, 0.3F, 0.3F})).epsilon(1e-3));
+    // With it behind, straight ahead.
+    look({4, 5, -4}, std::numbers::pi, 0.4);
+    const auto behind = view();
+    user.Wheel(1);
+    CHECK(OffMiddle(behind, view().eye) < 1e-3F);
+    user.Map().Choose({});
+
+    // As far from the point when the view is moved aside; what is in the middle once the head has turned.
+    look({4, 5, -4}, 0, 0.4);
+    user.Wheel(2);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
+    user.Drag(MouseButton::Middle, 80, 0);
+    user.Key(KeyCode::ShiftLeft, ButtonState::Released);
+    const auto moved = view();
+    user.Wheel(6);
+    user.Wheel(-6);
+    CHECK(Math::Length(view().eye - moved.eye) < 1e-2F);
+    look({2, 1.5, 8}, 0, 0);
+    user.Wheel(1);
+    user.Wheel(-1);
+    user.Drag(MouseButton::Right, 314, 0); // to the wall, at x = 6
+    user.MoveTo(0, 0);
+    user.Wheel(200);
+    CHECK(view().eye.x == doctest::Approx(4).epsilon(1e-2));
+
+    // All of the map again, with the person where it was put.
+    const auto person = [] {
+        const auto body = std::ranges::find_if(pieces, [](const R::Instance3D& one) { return one.color.r == 70 && one.color.g == 105; });
+        REQUIRE(body != pieces.end());
+        return Math::TransformPoint(body->world, {});
+    };
+    look({4, 5, -4}, 0, 0.4);
+    user.Settle();
+    const Math::Vec3 stood = person();
+    user.Tap(KeyCode::Digit0);
+    user.Settle();
+    CHECK(Math::Length(view().eye - first.eye) < 1e-3F);
+    CHECK(view().yaw == first.yaw);
+    CHECK(view().pitch == first.pitch);
+    CHECK(Math::Length(person() - stood) < 1e-3F);
+}
+
 TEST_CASE("the picture stays while the view's size changes") {
     const auto root = MakeTown("window-size");
     User user(root, ProjectFolder(root));
@@ -1135,25 +1226,86 @@ TEST_CASE("an icon is in the middle of its button, or before the button's text")
     CHECK(alsoDraw == nullptr);
 }
 
-TEST_CASE("a hint there is no room for is left out, not cut") {
+TEST_CASE("a hint there is no room for beside the last begins a line, whole") {
     User user(MakeTown("window-hints"));
     user.Settle();
     alsoDraw = [] {
-        float most = 0;
-        for (int width = 100; width <= 400; width += 10) {
-            ImGui::SetNextWindowSize({static_cast<float>(width), 60});
+        std::vector<std::size_t> lines;
+        for (int width = 260; width <= 800; width += 10) {
+            ImGui::SetNextWindowSize({static_cast<float>(width), 200});
             ImGui::Begin(("hints" + std::to_string(width)).c_str());
-            ImGui::TextUnformatted("-");
-            for (int i = 0; i < 3; ++i) Gui::KeyHint("Right mouse button", "look");
-            const float last = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-            CHECK(last <= static_cast<float>(width));
-            most = std::max(most, last);
+            const float room = ImGui::GetContentRegionAvail().x;
+            const ImVec2 from = ImGui::GetCursorScreenPos();
+            for (std::size_t count = 1; count <= 3; ++count) {
+                const std::vector<Gui::Hint> hints(count, {"Right mouse button", "look"});
+                ImGui::SetCursorScreenPos(from);
+                Gui::DrawHints(hints);
+                CHECK(ImGui::GetItemRectMax().x <= from.x + room);
+                const auto line = static_cast<std::size_t>(std::lround((ImGui::GetItemRectMin().y - from.y) / ImGui::GetTextLineHeightWithSpacing()));
+                CHECK(line + 1 == Gui::HintLines(hints, room));
+                if (count == 3) lines.push_back(line + 1);
+            }
             ImGui::End();
         }
-        CHECK(most > 200);
+        CHECK(lines.front() == 3);
+        CHECK(lines.back() == 1);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("in both languages the words have their room in a narrow window as in a wide one") {
+    const auto root = MakeTown("window-room");
+    std::string scene = kScene;
+    const std::string last = "{\"id\": 804,";
+    scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto widthOf = [&](const Widget& widget) {
+        user.MoveOver(widget);
+        while (context->HoveredId == IdOf(widget)) user.MoveBy(1);
+        user.MoveBy(-1);
+        return user.WidthOf(IdOf(widget));
+    };
+    const auto rowOf = [&](const std::string& field, const std::string& value = "##value") {
+        user.MoveOver({"properties", "1", field, value});
+        return context->IO.MousePos.y;
+    };
+    for (const Language language : {Language::Japanese, Language::English}) {
+        user.Window().Speak(language);
+        int whole = 0;
+        for (const std::int32_t width : {1920, 1440, 1280, 1100}) {
+            CAPTURE(width);
+            user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+            float high = 0;
+            for (const Ids& chosen : {Ids{}, Ids{1}, Ids{1, 801}}) {
+                user.Map().Choose(chosen);
+                user.Settle();
+                for (const Gui::Hint& hint : user.Map().Hints({level::AllWords(), language})) {
+                    CAPTURE(hint.does);
+                    CHECK(Says(hint.key));
+                    CHECK(Says(hint.does));
+                }
+                // Nothing goes out of its part, and choosing does not change the size of the view.
+                for (const char* const part : {"editor", "bar", "roof"}) {
+                    CAPTURE(part);
+                    CHECK(PartOf({part}).ScrollMax.x == 0);
+                    CHECK(PartOf({part}).ScrollMax.y == 0);
+                }
+                if (high == 0) high = PartOf({"view"}).Size.y;
+                CHECK(PartOf({"view"}).Size.y == high);
+            }
+            const int person = widthOf({"view", "###person"});
+            if (whole == 0) whole = person;
+            CHECK(person == whole);
+        }
+        // Beside its label, as the one before it.
+        user.Map().Choose({1});
+        user.Settle();
+        CHECK(rowOf("open", "###value") - rowOf("swing") == doctest::Approx(rowOf("swing") - rowOf("thickness")).epsilon(0.3));
+    }
 }
 
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
@@ -2498,7 +2650,7 @@ TEST_CASE("what the game says about a version that was given up is not said abou
     CHECK(ReadFile(fs::path(workspace.Folder()) / "asked_about.json").find("\"slots\": 7") != std::string::npos);
 }
 
-TEST_CASE("the sides are put away and brought back; what there is no room for is left out of the hints") {
+TEST_CASE("the sides are put away and brought back; the hints take more lines in a narrow window") {
     const auto root = MakeTown("window-sides");
     User user(root, ProjectFolder(root));
     user.Settle();
@@ -2526,10 +2678,12 @@ TEST_CASE("the sides are put away and brought back; what there is no room for is
     user.Settle();
     CHECK(Says("ドロップ表"));
     CHECK_FALSE(Says("置く物"));
+    const float low = PartOf({"view"}).Rect().Max.y;
     user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{700, 900}, 1.0F});
     user.Settle();
     CHECK(Says("足す・外す"));
-    CHECK_FALSE(Says("まわりを回る"));
+    CHECK(Says("まわりを回る"));
+    CHECK(PartOf({"view"}).Rect().Max.y < low - 10);
 }
 
 TEST_CASE("there is nothing to save in what is saved; why something cannot be saved is said in the middle") {

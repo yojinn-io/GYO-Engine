@@ -1969,8 +1969,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/level/gui/src/MapView.cpp",
-   "find": "io.MouseWheel * kZoomPerNotch",
-   "replace": "-io.MouseWheel * kZoomPerNotch",
+   "find": "Zoom(walls, around, io.MouseWheel);",
+   "replace": "Zoom(walls, around, -io.MouseWheel);",
    "target": "gyo_editor_window_tests",
    "cases": "the keys and the mouse*",
    "expect": "Math::Length\\(view\\(\\)\\.eye - kChest801\\)"
@@ -3750,11 +3750,11 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Look.cpp",
-   "find": ") return;\n    ImGui::SameLine(0, kApart);",
-   "replace": " + 1e6F) return;\n    ImGui::SameLine(0, kApart);",
+   "find": "if (at > kHintsApart && at + wide > width - kHintsApart) {",
+   "replace": "if (at < 0) {",
    "target": "gyo_editor_window_tests",
-   "cases": "the sides are put*",
-   "expect": "まわり"
+   "cases": "a hint there is no room*",
+   "expect": "GetItemRectMax"
   },
   {
    "id": "editor-backup-over-others",
@@ -4860,6 +4860,175 @@
    "target": "gyo_editor_window_tests",
    "cases": "a build of another*",
    "expect": "end"
+  },
+  {
+   "id": "editor-wheel-back",
+   "what": "as many notches back do not end where they began",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "std::pow(kZoomPerNotch, notches)",
+   "replace": "(1 - (1 - kZoomPerNotch) * notches)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "first\\.eye|std::pow"
+  },
+  {
+   "id": "editor-wheel-nearest",
+   "what": "the wheel goes through what is in the middle",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "std::min(away, nearest)",
+   "replace": "0.01F",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "Approx\\(2\\)"
+  },
+  {
+   "id": "editor-wheel-farthest",
+   "what": "the wheel goes away without an end",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "std::max(away, Gui::AwayToSee(Whole().second, Aspect()))",
+   "replace": "away * 2",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "farthest\\.eye"
+  },
+  {
+   "id": "editor-wheel-whole",
+   "what": "the corners of the map are out of the view that shows all of it",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "std::hypot(extent.x, extent.y) / 2",
+   "replace": "std::max(extent.x, extent.y) / 2",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "seesAll"
+  },
+  {
+   "id": "editor-wheel-about",
+   "what": "the wheel does not go about the chosen thing",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "isAboutIt ? around->center : middle",
+   "replace": "middle",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "aside"
+  },
+  {
+   "id": "editor-wheel-behind",
+   "what": "the wheel goes about a thing that is not in the view",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "around && Gui::Sees(eye_, around->center, Aspect())",
+   "replace": "around.has_value()",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "behind"
+  },
+  {
+   "id": "editor-wheel-turned",
+   "what": "the wheel goes about what was in the middle before the head turned",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "away_.reset(); // something else is in the middle now",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "eye\\.x"
+  },
+  {
+   "id": "editor-key-whole",
+   "what": "0 does not show all of the map",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "view_.LookAtAll();",
+   "replace": "{}",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "first\\.eye"
+  },
+  {
+   "id": "editor-key-whole-person",
+   "what": "0 takes the person away from where it was put",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "if (!person_) StandPerson(walls);",
+   "replace": "StandPerson(walls);",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "stood"
+  },
+  {
+   "id": "editor-view-sees",
+   "what": "a wide view is taken to see no farther to the side than up",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/FlyView.cpp",
+   "find": "std::abs(seen.x) <= high * aspect",
+   "replace": "std::abs(seen.x) <= high",
+   "target": "gyo_editor_tests",
+   "cases": "the camera goes nearer*",
+   "expect": "19"
+  },
+  {
+   "id": "editor-labels-beside",
+   "what": "a value is under a label that is somewhat long",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "kValuesAt, kValuesAtMost);",
+   "replace": "kValuesAt, kValuesAt);",
+   "target": "gyo_editor_window_tests",
+   "cases": "in both languages the words*",
+   "expect": "rowOf"
+  },
+  {
+   "id": "editor-person-button-whole",
+   "what": "the roof's slider covers the button of the person",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "right <= corner_.x + size_.x - pane.x - 2 * kMargin",
+   "replace": "right > 0",
+   "target": "gyo_editor_window_tests",
+   "cases": "in both languages the words*",
+   "expect": "person == whole"
+  },
+  {
+   "id": "editor-hints-lines",
+   "what": "there is room for one line of hints only",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "static_cast<float>(lines - 1) *",
+   "replace": "0 *",
+   "target": "gyo_editor_window_tests",
+   "cases": "in both languages the words*",
+   "expect": "ScrollMax"
   }
  ]
 }

@@ -24,7 +24,7 @@ namespace W = GYO::Engine::Window;
 namespace color = editor::gui::color;
 
 constexpr float kBarHeight = 52;
-constexpr float kHintsHeight = 40;
+constexpr float kHintsHeight = 40; // of one line of them
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
@@ -518,7 +518,9 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 }
 
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
-    const float height = ImGui::GetContentRegionAvail().y - kHintsHeight -
+    const std::size_t lines = map_ ? level::gui::LevelWindow::HintLines(speech, ImGui::GetContentRegionAvail().x) : 1;
+    const float hints = kHintsHeight + static_cast<float>(lines - 1) * ImGui::GetTextLineHeightWithSpacing();
+    const float height = ImGui::GetContentRegionAvail().y - hints -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable | ImGuiTableFlags_BordersInnerV |
                                        ImGuiTableFlags_BordersOuterH;
@@ -557,8 +559,7 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     }
     if (showsProblems_) DrawProblems(speech);
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    ImGui::Dummy({0, 0});
-    if (map_) map_->DrawHints(speech);
+    if (map_) gui::DrawHints(map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {

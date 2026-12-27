@@ -98,16 +98,42 @@ void Plate::Draw(const ImU32 color) const {
     ImGui::LogText("{ %s }", text.c_str());
 }
 
-void KeyHint(const std::string_view key, const std::string_view does) {
-    constexpr float kApart = 22;
-    constexpr float kBetween = 6;
-    // In a narrow window the last ones are left out, not cut.
-    const float wide = kApart + ImGui::CalcTextSize(key.data(), End(key)).x + kBetween + ImGui::CalcTextSize(does.data(), End(does)).x;
-    if (ImGui::GetItemRectMax().x + wide > ImGui::GetWindowPos().x + ImGui::GetWindowWidth()) return;
-    ImGui::SameLine(0, kApart);
-    ImGui::TextUnformatted(key.data(), End(key));
-    ImGui::SameLine(0, kBetween);
-    Colored(color::kMuted, does);
+namespace {
+
+constexpr float kHintsApart = 22; // and from the edges
+constexpr float kInHint = 6;
+
+// Where each begins, across, and in which line.
+std::vector<std::pair<float, std::size_t>> PlacesOf(const std::vector<Hint>& hints, const float width) {
+    std::vector<std::pair<float, std::size_t>> places;
+    float at = kHintsApart;
+    std::size_t line = 0;
+    for (const Hint& hint : hints) {
+        const float wide = ImGui::CalcTextSize(hint.key.c_str()).x + kInHint + ImGui::CalcTextSize(hint.does.c_str()).x;
+        if (at > kHintsApart && at + wide > width - kHintsApart) {
+            at = kHintsApart;
+            ++line;
+        }
+        places.emplace_back(at, line);
+        at += wide + kHintsApart;
+    }
+    return places;
+}
+
+} // namespace
+
+std::size_t HintLines(const std::vector<Hint>& hints, const float width) { return hints.empty() ? 0 : PlacesOf(hints, width).back().second + 1; }
+
+void DrawHints(const std::vector<Hint>& hints) {
+    const ImVec2 from = ImGui::GetCursorPos();
+    const auto places = PlacesOf(hints, ImGui::GetContentRegionAvail().x);
+    for (std::size_t i = 0; i < hints.size(); ++i) {
+        const auto& [at, line] = places[i];
+        ImGui::SetCursorPos({from.x + at, from.y + static_cast<float>(line) * ImGui::GetTextLineHeightWithSpacing()});
+        ImGui::TextUnformatted(hints[i].key.c_str());
+        ImGui::SameLine(0, kInHint);
+        Colored(color::kMuted, hints[i].does);
+    }
 }
 
 } // namespace editor::gui

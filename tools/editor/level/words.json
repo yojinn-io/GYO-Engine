@@ -35,6 +35,7 @@
     {"word": "hint.look", "ja": "見回す・WASD で飛ぶ", "en": "look, WASD to fly"},
     {"word": "hint.wheel", "ja": "ホイール", "en": "Wheel"},
     {"word": "hint.nearer", "ja": "近づく", "en": "nearer"},
+    {"word": "hint.whole", "ja": "全体を表示", "en": "whole map"},
     {"word": "hint.middle", "ja": "中ボタン（Alt＋左）", "en": "Middle (Alt+left)"},
     {"word": "hint.around", "ja": "まわりを回る", "en": "orbit"},
     {"word": "hint.aim", "ja": "寄る", "en": "go to it"},

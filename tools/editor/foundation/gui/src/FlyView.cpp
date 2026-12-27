@@ -59,11 +59,22 @@ void Orbit(FlyView& view, const Math::Vec3 around, const float yaw, const float 
     view.eye = around + Math::Rotate(RotationOf(view), seen);
 }
 
-void Aim(FlyView& view, const Math::Vec3 center, const float radius, const float aspect) noexcept {
+void Zoom(FlyView& view, const Math::Vec3 about, const float part) noexcept { view.eye = about + (view.eye - about) * part; }
+
+bool Sees(const FlyView& view, const Math::Vec3 point, const float aspect) noexcept {
+    const Math::Vec3 seen = Math::Rotate(Math::Conjugate(RotationOf(view)), point - view.eye);
+    const float high = seen.z * std::tan(Projection().verticalFov / 2);
+    return seen.z > Projection().nearClip && std::abs(seen.y) <= high && std::abs(seen.x) <= high * aspect;
+}
+
+float AwayToSee(const float radius, const float aspect) noexcept {
     const float upright = Projection().verticalFov / 2;
     const float narrowest = std::min(upright, std::atan(std::tan(upright) * aspect));
-    const float away = std::max(radius / std::sin(narrowest), kNearestAim);
-    view.eye = center - Math::Rotate(RotationOf(view), {0, 0, 1}) * away;
+    return std::max(radius / std::sin(narrowest), kNearestAim);
+}
+
+void Aim(FlyView& view, const Math::Vec3 center, const float radius, const float aspect) noexcept {
+    view.eye = center - Math::Rotate(RotationOf(view), {0, 0, 1}) * AwayToSee(radius, aspect);
 }
 
 } // namespace editor::gui
