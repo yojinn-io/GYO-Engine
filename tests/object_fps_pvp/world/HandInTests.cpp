@@ -1350,6 +1350,10 @@ TEST_CASE("world: cooperation: the raid is over once no connected player is stil
     CHECK_MESSAGE((session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}), "[pvp-extract-wait-expects] the settled too");
     REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1 && PlayersOf(session.Match(), 2) == 1; }), "[pvp-extract-wait-over]");
     CHECK_FALSE_MESSAGE((session.seats->Left(1) || session.seats->Left(2)), "[pvp-extract-wait-over] neither left the match");
+    // Nobody waits in the safehouse: a Client told of anyone connected would wait there.
+    session.Frames(10);
+    const PW::MatchInfo& home = *session.Client(0).Resource<PW::MatchInfo>();
+    CHECK_MESSAGE((home.settled == 0 && home.connected == 0), "[pvp-extract-wait-count] " << home.settled << " / " << home.connected);
 }
 
 TEST_CASE("world: legs: the Match moves on from a raid only where the players wait, and from the last leg nowhere") {
