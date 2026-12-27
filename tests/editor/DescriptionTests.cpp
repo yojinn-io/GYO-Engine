@@ -298,7 +298,7 @@ TEST_CASE("the editor's own text has both languages, and one without is refused 
         CHECK(Places(*value.AsObject()->Find("ja")->AsString()) == Places(*value.AsObject()->Find("en")->AsString()));
     }
     const Words& words = Words::Foundation();
-    CHECK(words.Text("check.missing", Language::Japanese) == "まだ入っていません");
+    CHECK(words.Text("check.missing", Language::Japanese) == "未入力です");
     CHECK(words.Text(Phrase{"check.max", {{"max", "24"}}}, Language::Japanese) == "24 以下にしてください");
     CHECK(words.Text("no.such.word", Language::English) == "no.such.word");
     // A value that looks like a place is not filled again.

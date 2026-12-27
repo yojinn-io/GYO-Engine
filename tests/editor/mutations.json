@@ -2467,7 +2467,7 @@
    "replace": "    else ImGui::SameLine(at);",
    "target": "gyo_editor_window_tests",
    "cases": "the properties show*",
-   "expect": "最初から開いている"
+   "expect": "tooLong"
   },
   {
    "id": "editor-view-unseen",
@@ -3234,7 +3234,7 @@
    "replace": "bool lookOutside_ = false; ",
    "target": "gyo_editor_window_tests",
    "cases": "without a build*",
-   "expect": "外で変わって"
+   "expect": "外で変更されて"
   },
   {
    "id": "editor-snap",
@@ -3286,7 +3286,7 @@
    "replace": "if (Document().WhereKept()",
    "target": "gyo_editor_window_tests",
    "cases": "the window closes on*",
-   "expect": "下書きに保存"
+   "expect": "下書きとして保存"
   },
   {
    "id": "editor-backup-early",
@@ -4469,7 +4469,7 @@
    "replace": "} else if (Document().WhereKept() != KeptIn::Draft) {\n        TakeOutside();",
    "target": "gyo_editor_window_tests",
    "cases": "when both changed*",
-   "expect": "このファイルは外で|come|end"
+   "expect": "エディターの外で変更されて|come|end"
   },
   {
    "id": "editor-outside-under-hand",
@@ -4482,7 +4482,7 @@
    "replace": "if (lookOutside_) LookOutside();",
    "target": "gyo_editor_window_tests",
    "cases": "when both changed*",
-   "expect": "このファイルは外で変わっています"
+   "expect": "エディターの外で変更されています"
   },
   {
    "id": "editor-outside-forgotten",
@@ -4534,7 +4534,7 @@
    "replace": "    lookOutside_ = false;\n",
    "target": "gyo_editor_window_tests",
    "cases": "a file that others change*",
-   "expect": "外で消えました"
+   "expect": "ファイルがなくなりました"
   },
   {
    "id": "editor-outside-silent",
@@ -4547,7 +4547,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "a file that others change*",
-   "expect": "新しい内容にしました"
+   "expect": "新しい内容を読み込みました"
   },
   {
    "id": "editor-outside-draft-silent",
@@ -4807,7 +4807,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "which of the two*",
-   "expect": "このファイルは外で変わっています"
+   "expect": "エディターの外で変更されています"
   },
   {
    "id": "editor-build-in-save",
@@ -5002,7 +5002,7 @@
    "replace": "kValuesAt, kValuesAt);",
    "target": "gyo_editor_window_tests",
    "cases": "in both languages the words*",
-   "expect": "rowOf"
+   "expect": "label"
   },
   {
    "id": "editor-person-button-whole",

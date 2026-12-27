@@ -876,7 +876,7 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
     fs::remove(workspace.Folder() + "/given_answer.json");
     CHECK(run("level.set", {"805", "slots", "8"}) == 5);
-    CHECK(said.find("Kept as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
+    CHECK(said.find("Saved as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);

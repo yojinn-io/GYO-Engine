@@ -530,10 +530,10 @@ TEST_CASE("a folder that is no game offers the one above it, and what was open s
     user.Settle();
     CHECK_FALSE(user.Window().Found().has_value());
     CHECK(user.Map().Document().Map().id == "town");
-    CHECK(Says("前に開いたゲーム"));
+    CHECK(Says("最近開いたゲーム"));
     user.Activate({"start", "##" + user.Window().Game()->folder});
     user.Settle();
-    CHECK_FALSE(Says("前に開いたゲーム"));
+    CHECK_FALSE(Says("最近開いたゲーム"));
 }
 
 TEST_CASE("the game's menu opens another game when that is chosen, not when it is shown") {
@@ -891,6 +891,11 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     scene.insert(scene.find(last), R"({"id": 202, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
+    const std::string tooLong = "最初から開いているかどうかを決める";
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string open = "最初から開いている";
+    description.replace(description.find(open), open.size(), tooLong);
+    WriteFile(DescriptionPath(ProjectFolder(root)), description);
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK_FALSE(Says("24 以下にしてください"));
@@ -907,7 +912,7 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     CHECK_FALSE(Says("<reset>")); // nothing was changed
     CHECK_FALSE(Says("左クリック"));
     // What a field is for, under the mouse.
-    const std::string_view help = "空なら、ルールの距離を使います";
+    const std::string_view help = "未入力なら、ルールの距離を使います";
     CHECK_FALSE(Says(help));
     context->Style.HoverStationaryDelay = context->Style.HoverDelayShort = 0;
     for (float down = -380; down < 380 && !Says(help); down += 16) user.MoveTo(420, down);
@@ -918,7 +923,7 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     CHECK(Says("24 以下にしてください"));
     user.Map().Choose({201});
     user.Settle();
-    CHECK(Says("何秒後"));
+    CHECK(Says("再出現までの時間"));
     CHECK(Says("0 より大きくしてください"));
     user.Map().Choose({202});
     user.Settle();
@@ -933,12 +938,12 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     };
     CHECK_FALSE(apart("厚さ", "0.1"));
     CHECK(apart("蝶番の位置", "X"));
-    CHECK(apart("最初から開いている", "いいえ"));
+    CHECK(apart(tooLong, "いいえ"));
     user.Map().Choose({990});
     user.Settle();
     CHECK(Says("説明ファイルにない種類です"));
     CHECK(Says("null"));
-    CHECK_FALSE(Says("寄る")); // it has no place to go to
+    CHECK_FALSE(Says("選択した物を表示")); // it has no place to go to
     CHECK_FALSE(Has(kXColor));
 }
 
@@ -949,7 +954,7 @@ TEST_CASE("why no map opens is said") {
     user.Settle();
     CHECK(user.Window().Map() == nullptr);
     CHECK(Says("マップ「town」を開けません"));
-    CHECK(Says("素材の一覧（カタログ）を読めません"));
+    CHECK(Says("素材の一覧（カタログ）を読み込めません"));
     CHECK(Says("問題 "));
     // In the language of now.
     user.Window().Speak(Language::English);
@@ -961,7 +966,7 @@ TEST_CASE("the answer to the folder's window opens a game, or is said wherever t
     const auto root = MakeTown("window-folder");
     User user(root);
     user.Settle();
-    const auto ask = [&] { user.Activate({"start", "フォルダーを選ぶ…"}); };
+    const auto ask = [&] { user.Activate({"start", "フォルダーを選択…"}); };
     const auto answer = [&](const std::uint64_t tag, const W::FileDialogOutcome outcome, const std::string& path) {
         W::FileDialogResult result;
         result.tag = tag;
@@ -971,23 +976,23 @@ TEST_CASE("the answer to the folder's window opens a game, or is said wherever t
         user.Settle();
     };
     ask();
-    CHECK(Says("フォルダーを選ぶ窓が開いています"));
+    CHECK(Says("フォルダーの選択画面を開いています"));
     answer(1, W::FileDialogOutcome::Cancelled, {});
-    CHECK_FALSE(Says("フォルダーを選ぶ窓が開いています"));
+    CHECK_FALSE(Says("フォルダーの選択画面を開いています"));
     CHECK(user.Window().Game() == nullptr);
     ask();
     user.Window().OpenGame(ProjectFolder(root));
     user.Settle();
-    CHECK(Says("フォルダーを選ぶ窓が開いています"));
+    CHECK(Says("フォルダーの選択画面を開いています"));
     answer(2, W::FileDialogOutcome::Failed, {});
-    CHECK(Says("フォルダーを選ぶ窓を開けません"));
+    CHECK(Says("フォルダーの選択画面を開けません"));
     user.Window().OpenGame(ProjectFolder(root));
     user.Settle();
-    CHECK_FALSE(Says("フォルダーを選ぶ窓を開けません"));
+    CHECK_FALSE(Says("フォルダーの選択画面を開けません"));
     // Another way of the system's may still answer.
     answer(2, W::FileDialogOutcome::Chosen, Utf8(root / "user"));
     CHECK(Says("ゲームの説明ファイルがありません"));
-    CHECK_FALSE(Says("フォルダーを選ぶ窓を開けません"));
+    CHECK_FALSE(Says("フォルダーの選択画面を開けません"));
 }
 
 TEST_CASE("settings that cannot be read are said, and put aside before others are written") {
@@ -998,7 +1003,7 @@ TEST_CASE("settings that cannot be read are said, and put aside before others ar
         User user(root, ProjectFolder(root));
         user.Window().Speak(Language::English);
         user.Settle();
-        CHECK(Says("Trouble with this computer's settings"));
+        CHECK(Says("Settings problem"));
         user.Window().OpenGame(Utf8(root / "user"));
         user.Settle();
         CHECK(Says("settings.unread.json"));
@@ -1050,7 +1055,7 @@ TEST_CASE("the roof is cut for the picture and for the mouse at one height, on t
     User user(root, ProjectFolder(root));
     user.Settle();
     CHECK(Says("{ 身長 1.8 m の人 }"));
-    CHECK(Says("全部見せる"));
+    CHECK(Says("すべて表示"));
     const ImRect roof = PartOf({"roof"}).Rect();
     CHECK(roof.Min.x > user.Map().MiddleOfView().x);
     CHECK(roof.Max.x < PartOf({"properties"}).Rect().Min.x);
@@ -1063,7 +1068,7 @@ TEST_CASE("the roof is cut for the picture and for the mouse at one height, on t
     CHECK(piecesDrawn == 0);
     CHECK_FALSE(Says("{ 撤離地点 804 }"));
     CHECK_FALSE(Says("{ 身長"));
-    CHECK_FALSE(Says("全部見せる"));
+    CHECK_FALSE(Says("すべて表示"));
     user.Map().CutAt(100);
     user.Settle();
     CHECK(piecesDrawn == kAll);
@@ -1091,13 +1096,13 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         CHECK(Says("宝箱 801"));
         CHECK(Says("問題なし"));
         CHECK(Says("<check>"));
-        CHECK(Says("右ボタン"));
+        CHECK(Says("右ドラッグ"));
         const auto objects = user.Map().Document().Objects().objects;
         user.Window().Speak(Language::English);
         user.Settle();
         CHECK(Says("Chest 801"));
         CHECK(Says("No problems"));
-        CHECK(Says("Right button"));
+        CHECK(Says("Right drag"));
         CHECK_FALSE(Says("宝箱"));
         CHECK(user.Map().Document().Objects().objects == objects);
         CHECK_FALSE(user.Map().Document().CanUndo());
@@ -1269,10 +1274,6 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
         user.MoveBy(-1);
         return user.WidthOf(IdOf(widget));
     };
-    const auto rowOf = [&](const std::string& field, const std::string& value = "##value") {
-        user.MoveOver({"properties", "1", field, value});
-        return context->IO.MousePos.y;
-    };
     for (const Language language : {Language::Japanese, Language::English}) {
         user.Window().Speak(language);
         int whole = 0;
@@ -1301,11 +1302,14 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
             if (whole == 0) whole = person;
             CHECK(person == whole);
         }
-        // Beside its label, as the one before it.
-        user.Map().Choose({1});
-        user.Settle();
-        CHECK(rowOf("open", "###value") - rowOf("swing") == doctest::Approx(rowOf("swing") - rowOf("thickness")).epsilon(0.3));
     }
+    // Beside its label, as long as that is.
+    user.Window().Speak(Language::Japanese);
+    user.Map().Choose({1});
+    user.Settle();
+    const std::size_t label = said.find("最初から開いている");
+    REQUIRE(label != std::string::npos);
+    CHECK(said.substr(label, said.find("いいえ", label) - label).find('\n') == std::string::npos);
 }
 
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
@@ -1396,20 +1400,20 @@ TEST_CASE("the roof is cut where its slider is pulled to") {
     const auto root = MakeTown("window-roof-slider");
     User user(root, ProjectFolder(root));
     user.Settle();
-    CHECK(Says("全部見せる"));
+    CHECK(Says("すべて表示"));
     user.MoveOver({"roof", "##roof"});
     user.Press(MouseButton::Left);
     user.MoveBy(0, 500);
     user.Release(MouseButton::Left);
     user.Settle();
-    CHECK_FALSE(Says("全部見せる"));
+    CHECK_FALSE(Says("すべて表示"));
     CHECK(piecesDrawn < kAll);
     user.MoveOver({"roof", "##roof"});
     user.Press(MouseButton::Left);
     user.MoveBy(0, -500);
     user.Release(MouseButton::Left);
     user.Settle();
-    CHECK(Says("全部見せる"));
+    CHECK(Says("すべて表示"));
     CHECK(piecesDrawn == kAll);
 }
 
@@ -1518,14 +1522,14 @@ TEST_CASE("a thing dragged from the tray is put where it is let go, on the grid 
 
     take("extracts");
     user.MoveTo(Math::Vec3{5.8F, 1, 11});
-    CHECK(Says("{ 半分が壁の中です }"));
+    CHECK(Says("{ 一部が壁にめり込んでいます }"));
     CHECK_FALSE(Says("ここに置く"));
     user.Release(MouseButton::Left);
     CHECK(Says("壁か地面の中には置けません"));
     CHECK(count() == 5);
     // On another grid.
     user.Activate({"view", "##snap"});
-    user.Activate({"##Combo_00", "1 m にそろえる"});
+    user.Activate({"##Combo_00", "1 m 単位でそろえる"});
     take("extracts");
     user.MoveTo(Math::Vec3{3.45F, 1, 10.6F});
     user.Release(MouseButton::Left);
@@ -1720,7 +1724,7 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
     user.MoveTo(at + Math::Vec3{std::sin(3.0F), 0, std::cos(3.0F)} * ring);
     user.Press(MouseButton::Left);
     user.MoveBy(20, 20);
-    CHECK(Says("15° にそろえない"));
+    CHECK(Says("15° 単位でそろえない"));
     user.Tap(KeyCode::Escape);
     user.Release(MouseButton::Left);
     CHECK(Data(user, 801) == before);
@@ -1749,7 +1753,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
     click(on803);
     CHECK(user.Map().Chosen() == Ids{801, 803});
-    CHECK(Says("2 個を選んでいます"));
+    CHECK(Says("2 個を選択中"));
     click(on801);
     CHECK(user.Map().Chosen() == Ids{803});
     click({4, 1, 12}); // nothing
@@ -1757,7 +1761,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     user.Activate({"list", "###extracts"});
     user.Activate({"list", "###extracts", "###804"});
     CHECK(user.Map().Chosen() == Ids{803, 804});
-    CHECK(Says("種類が違う物は、まとめて直せません"));
+    CHECK(Says("種類の違う物は、まとめて編集できません"));
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
 
     // From where there is nothing, either way round.
@@ -2009,7 +2013,7 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Command(KeyCode::S);
     user.Until([&] { return !user.Map().Saving(); });
     user.Settle();
-    CHECK(Says("下書きに保存しました。赤い項目を直すと、ゲームに入ります"));
+    CHECK(Says("下書きとして保存しました。赤い項目を直すと、ゲームに反映されます"));
     CHECK(ReadFile(ContentFolder(root) / kPath) == kScene);
     CHECK(ReadFile(user.Map().Document().DraftPath()).find("99") != std::string::npos);
     user.Tap(KeyCode::Enter);
@@ -2125,10 +2129,10 @@ TEST_CASE("where several differ that is said, and a value that is given is every
         REQUIRE(from != std::string::npos);
         return said.substr(from, 60);
     };
-    CHECK(row("枠").find("ばらばら") != std::string::npos);
-    CHECK(row("ドロップ表").find("ばらばら") != std::string::npos);
-    CHECK(row("later").find("ばらばら") != std::string::npos);
-    CHECK(row("大きさ").find("ばらばら") == std::string::npos);
+    CHECK(row("枠").find("複数の値") != std::string::npos);
+    CHECK(row("ドロップ表").find("複数の値") != std::string::npos);
+    CHECK(row("later").find("複数の値") != std::string::npos);
+    CHECK(row("大きさ").find("複数の値") == std::string::npos);
     // Also what the first of them has already, one digit after the other.
     user.Enter({"properties", "801", "slots", "##value"}, "1");
     user.Type("2");
@@ -2169,7 +2173,7 @@ TEST_CASE("where several differ that is said, and a value that is given is every
     user.Command(KeyCode::Z);
     back();
     // One of them has none: it is given what is typed.
-    CHECK(row("届く距離").find("ばらばら") != std::string::npos);
+    CHECK(row("操作できる距離").find("複数の値") != std::string::npos);
     user.Enter({"properties", "801", "reach", "##value"}, "3");
     user.Tap(KeyCode::Enter);
     CHECK(have("\"reach\":3"));
@@ -2202,7 +2206,7 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Settle();
     const std::size_t later = said.rfind("later"); // which only the second has
     REQUIRE(later != std::string::npos);
-    CHECK(said.substr(later, 60).find("ばらばら") != std::string::npos);
+    CHECK(said.substr(later, 60).find("複数の値") != std::string::npos);
     const std::string before = Data(user, 803);
     user.Enter({"properties", "803", "at", "##0"}, "3");
     user.Tap(KeyCode::Enter);
@@ -2309,7 +2313,7 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     user.Map().Choose({803});
     user.Settle();
     CHECK(Says("99999999999999999999"));
-    CHECK(Says("届く距離")); // of a type the editor does not know: it is not taken out either
+    CHECK(Says("操作できる距離")); // of a type the editor does not know: it is not taken out either
     CHECK_FALSE(Says("<close>"));
     CHECK(Says("rare")); // in no list that was read
     user.Activate({"properties", "803", "table", "##value"});
@@ -2320,7 +2324,7 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     user.Activate({"properties", "201", "respawn", "###field.fill"});
     user.Settle();
     CHECK(Data(user, 201).find("\"respawn\":{\"seconds\":30}") != std::string::npos);
-    CHECK(Says("何秒後"));
+    CHECK(Says("再出現までの時間"));
     user.Map().Choose({804}); // a place and no size: it is nowhere to be seen, so nothing to take hold of is either
     user.Settle();
     CHECK_FALSE(Has(kXColor));
@@ -2437,7 +2441,7 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
         user.Command(KeyCode::S);
         user.Until([&] { return !user.Map().Saving(); });
         user.Settle();
-        CHECK(Says("下書きに保存しました。ゲームがまだビルドされていません"));
+        CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
     }
     {
         User user(root);
@@ -2451,7 +2455,7 @@ TEST_CASE("without a build a save is a draft and says why; the draft is there th
     WriteFile(ContentFolder(root) / kPath, std::string(kScene) + "\n");
     User user(root);
     user.Settle();
-    CHECK(Says("このファイルは外で変わっています"));
+    CHECK(Says("このファイルは、エディターの外で変更されています"));
     CHECK(Says("自分の変更を残す"));
     // A save that does not get as far as the file does not answer it.
     user.Command(KeyCode::S);
@@ -2525,7 +2529,7 @@ TEST_CASE("the window closes on what is in the game's file; a draft says why fir
         user.Settle();
         CHECK_FALSE(closes());
         CHECK_FALSE(guard().Asking());
-        CHECK(Says("下書きに保存しました"));
+        CHECK(Says("下書きとして保存しました"));
         CHECK_FALSE(guard().Unsaved());
 
         // Of changes made since, nothing; but what was saved is a draft, and that is said.
@@ -2540,7 +2544,7 @@ TEST_CASE("the window closes on what is in the game's file; a draft says why fir
         user.Until([&] { return !user.Map().Saving(); });
         user.Settle();
         CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
-        CHECK(Says("下書きに保存しました"));
+        CHECK(Says("下書きとして保存しました"));
 
         // The game takes it while one is still asked, or after.
         BuildGame(root);
@@ -2567,7 +2571,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
     const auto isThere = [&] { return !workspace.AllOf(KeptKind::Backup, kPath).empty(); };
     const auto leave = [&] { REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value()); };
-    const std::string question = "保存していない変更の控えがあります";
+    const std::string question = "保存していない変更のバックアップがあります";
     const std::string aside = "使わなかったほうは";
     leave();
     WriteFile(workspace.WorkFolder() + "/1-0-candidate.json", "old");
@@ -2586,7 +2590,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
         CHECK(Says(aside)); // what was changed before the answer
         CHECK(user.Map().Document().Objects().Find(804) != nullptr);
         CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
-        CHECK(Says("まだ保存していません"));
+        CHECK(Says("未保存"));
         // Gone without a word: as a crash.
     }
     CHECK(isThere());
@@ -2606,7 +2610,7 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     User user(root, ProjectFolder(root));
     user.Window().OpenMap("town");
     user.Settle();
-    CHECK(Says("読めない控えがあります"));
+    CHECK(Says("読み込めないバックアップがあります"));
     fs::remove(workspace.PathOf(KeptKind::Backup, kPath + ".0.json"));
     user.Activate({"notice", "###save.leave_left"});
     CHECK(Says(aside));
@@ -2626,9 +2630,9 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     WriteFile(folder, "no folder");
     user.Map().Choose({801});
     user.Tap(KeyCode::Delete);
-    CHECK_FALSE(Says("変更の控えを書けませんでした"));
+    CHECK_FALSE(Says("バックアップを保存できませんでした"));
     minutesLater(6);
-    CHECK(Says("変更の控えを書けませんでした"));
+    CHECK(Says("バックアップを保存できませんでした"));
 }
 
 TEST_CASE("what the game says about a version that was given up is not said about the other") {
@@ -2656,9 +2660,9 @@ TEST_CASE("the sides are put away and brought back; the hints take more lines in
     user.Settle();
     user.Map().Choose({801});
     user.Settle();
-    CHECK(Says("置く物"));
+    CHECK(Says("配置する物"));
     CHECK(Says("open")); // a member around the data
-    CHECK(Says("まわりを回る"));
+    CHECK(Says("回転"));
     CHECK(Says("Delete"));
     const float width = PartOf({"view"}).Size.x;
     for (const char* const side : {"##list", "##properties"}) {
@@ -2671,18 +2675,18 @@ TEST_CASE("the sides are put away and brought back; the hints take more lines in
         user.Click();
     }
     user.Settle();
-    CHECK_FALSE(Says("置く物"));
+    CHECK_FALSE(Says("配置する物"));
     CHECK_FALSE(Says("ドロップ表"));
     CHECK(PartOf({"view"}).Size.x > width + 400);
     user.Activate({"view", "##properties"});
     user.Settle();
     CHECK(Says("ドロップ表"));
-    CHECK_FALSE(Says("置く物"));
+    CHECK_FALSE(Says("配置する物"));
     const float low = PartOf({"view"}).Rect().Max.y;
     user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{700, 900}, 1.0F});
     user.Settle();
-    CHECK(Says("足す・外す"));
-    CHECK(Says("まわりを回る"));
+    CHECK(Says("選択に追加・解除"));
+    CHECK(Says("回転"));
     CHECK(PartOf({"view"}).Rect().Max.y < low - 10);
 }
 
@@ -2717,18 +2721,18 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", user.Window().Game()->folder);
         REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {theirs, VersionOf(kScene)}).has_value());
         user.Command(KeyCode::S);
-        CHECK(Says("別の下書きが外で保存されています"));
+        CHECK(Says("別の下書きが保存されています"));
         CHECK(user.Map().Document().WhereKept() == level::KeptIn::Nowhere);
         // It is asked until it is answered, whatever else is done and said.
         user.Map().Choose({801});
         user.Tap(KeyCode::Delete);
         user.Command(KeyCode::Z);
-        CHECK(Says("別の下書きが外で保存されています"));
+        CHECK(Says("別の下書きが保存されています"));
         user.Activate({"notice", mine ? "###save.keep_mine" : "###save.take_theirs"});
         user.Until([&] { return !user.Map().Saving(); });
         user.Settle();
         CHECK(Says("使わなかったほうは"));
-        CHECK_FALSE(Says("別の下書きが外で保存されています"));
+        CHECK_FALSE(Says("別の下書きが保存されています"));
         CHECK((user.Map().Document().Objects().Find(804) == nullptr) == mine);
         CHECK(user.Map().Document().WhereKept() == (mine ? level::KeptIn::File : level::KeptIn::Draft));
         user.Command(KeyCode::Z);
@@ -2764,21 +2768,21 @@ TEST_CASE("a file that others change is shown as it is now when nothing here wou
     user.Until([&] { return !user.Map().Saving(); });
     LookAgain(user);
     CHECK(user.Map().Document().CanUndo()); // its own save is not another's
-    CHECK_FALSE(Says("外で変わった"));
+    CHECK_FALSE(Says("外で変更された"));
 
     WriteFile(file, "<<<<<<<");
-    user.Until([&] { return Says("外で変わりましたが、読めません"); });
+    user.Until([&] { return Says("外で変更されましたが、読み込めません"); });
     CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
     fs::remove(file);
-    user.Until([&] { return Says("外で消えました"); });
-    CHECK_FALSE(Says("読めません"));
+    user.Until([&] { return Says("ファイルがなくなりました"); });
+    CHECK_FALSE(Says("読み込めません"));
     CHECK(user.Map().Document().CanUndo());
     WriteFile(file, WithSlots("8"));
     user.Until([&] { return Data(user, 803).find("\"slots\":8") != std::string::npos; });
     user.Settle();
-    CHECK(Says("新しい内容にしました"));
-    CHECK_FALSE(Says("外で消えました"));
-    CHECK_FALSE(Says("違う物"));
+    CHECK(Says("新しい内容を読み込みました"));
+    CHECK_FALSE(Says("ファイルがなくなりました"));
+    CHECK_FALSE(Says("違う所"));
     CHECK_FALSE(user.Map().Document().CanUndo());
     CHECK(user.Map().Chosen() == Ids{803});
     CHECK(Says("保存済み"));
@@ -2802,27 +2806,27 @@ TEST_CASE("when both changed, what differs is said and one is chosen; not under 
     user.Enter({"properties", "803", "slots", "##value"}, "9"); // and goes on typing
     WriteFile(file, WithSlots("7"));
     LookAgain(user);
-    CHECK_FALSE(Says("このファイルは外で変わっています"));
+    CHECK_FALSE(Says("このファイルは、エディターの外で変更されています"));
     user.Tap(KeyCode::Enter);
-    user.Until([&] { return Says("このファイルは外で変わっています"); });
-    CHECK(Says("宝箱 803：中身が違う"));
-    CHECK(Says("撤離地点 804：外のほうだけにある"));
+    user.Until([&] { return Says("このファイルは、エディターの外で変更されています"); });
+    CHECK(Says("宝箱 803：値が違う"));
+    CHECK(Says("撤離地点 804：外の変更だけにある"));
     CHECK_FALSE(Says("801："));
     CHECK_FALSE(Says("ほか "));
     // It is asked no more once the file is as it was.
     WriteFile(file, kScene);
-    user.Until([&] { return !Says("このファイルは外で変わっています"); });
+    user.Until([&] { return !Says("このファイルは、エディターの外で変更されています"); });
 
     std::string many = "{\"version\": 1, \"objects\": [";
     for (int id = 810; id < 817; ++id) many += (id > 810 ? ",\n" : "\n") + std::string(R"({"id": )") + std::to_string(id) + R"(, "set": "portals", "data": {}})";
     WriteFile(file, many + "]}");
-    user.Until([&] { return Says("このファイルは外で変わっています"); });
-    CHECK(Says("宝箱 801：自分のほうだけにある"));
+    user.Until([&] { return Says("このファイルは、エディターの外で変更されています"); });
+    CHECK(Says("宝箱 801：自分の変更だけにある"));
     CHECK(Says("ほか 2 個"));
     user.Activate({"notice", "###save.take_theirs"});
     user.Settle();
     CHECK(user.Map().Document().Objects().objects.size() == 7);
-    CHECK_FALSE(Says("違う物"));
+    CHECK_FALSE(Says("違う所"));
 
     // The same things in a file that says something else.
     user.Map().Choose({810});
@@ -2932,8 +2936,8 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
         return view ? view->build : std::nullopt;
     };
     user.Activate({"bar", "##game"});
-    CHECK(Says("いちばん新しいもの（自動）"));
-    CHECK(Says("いま使っているもの："));
+    CHECK(Says("最新のビルド（自動）"));
+    CHECK(Says("使用中："));
     CHECK(Says("_build/core"));
     user.Tap(KeyCode::Escape);
     choose(root / "user");
@@ -2943,10 +2947,10 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     CHECK_FALSE(Says("このフォルダーには"));
     CHECK(chosen() == OneSpelling(Utf8(elsewhere)));
     CHECK(user.Window().Game() != nullptr);
-    CHECK_FALSE(Says("選んだビルドが使えません"));
+    CHECK_FALSE(Says("選択したビルドが使えません"));
 
     fs::remove(elsewhere / bake);
-    user.Until([&] { return Says("選んだビルドが使えません"); });
+    user.Until([&] { return Says("選択したビルドが使えません"); });
     CHECK(chosen().has_value());
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
@@ -2957,18 +2961,18 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     // Another can be chosen there, or it comes back, or the newest is taken.
     user.Activate({"build", "###choose"});
     answer(root / "build/target/_build/core");
-    CHECK_FALSE(Says("選んだビルドが使えません"));
+    CHECK_FALSE(Says("選択したビルドが使えません"));
     choose(elsewhere / "gone");
     fs::remove(root / "build/target/_build/core" / bake);
-    user.Until([&] { return Says("選んだビルドが使えません"); });
+    user.Until([&] { return Says("選択したビルドが使えません"); });
     WriteFile(elsewhere / bake, "{}");
     BuildGame(root);
-    user.Until([&] { return !Says("選んだビルドが使えません"); });
+    user.Until([&] { return !Says("選択したビルドが使えません"); });
     fs::remove(root / "build/target/_build/core" / bake);
-    user.Until([&] { return Says("選んだビルドが使えません"); });
+    user.Until([&] { return Says("選択したビルドが使えません"); });
     user.Activate({"build", "###newest"});
     user.Settle();
-    CHECK_FALSE(Says("選んだビルドが使えません"));
+    CHECK_FALSE(Says("選択したビルドが使えません"));
     CHECK_FALSE(chosen().has_value());
     user.Activate({"bar", "##game"});
     CHECK(Says("ビルドが見つかりません"));
@@ -2995,7 +2999,7 @@ TEST_CASE("a map that cannot be read for now stays open, and is read again once 
     wider.replace(wider.find("\"width\": 16"), 11, "\"width\": 20");
     User user(root, ProjectFolder(root));
     user.Settle();
-    const auto stays = [] { return Says("前の内容のままにしています"); };
+    const auto stays = [] { return Says("前の内容を表示しています"); };
     const auto width = [&] { return user.Map().Document().Map().width; };
     WriteFile(content / "maps/town.json", town.substr(0, town.size() / 2));
     user.Until(stays);
@@ -3008,9 +3012,9 @@ TEST_CASE("a map that cannot be read for now stays open, and is read again once 
 
     // Nor is the only one there is thrown away when its file is gone.
     fs::remove(content / kPath);
-    user.Until([&] { return Says("外で消えました"); });
+    user.Until([&] { return Says("ファイルがなくなりました"); });
     WriteFile(content / "maps/town.json", town);
-    user.Until([&] { return Says("外で変わりましたが、読めません"); });
+    user.Until([&] { return Says("外で変更されましたが、読み込めません"); });
     CHECK(user.Map().Document().Objects().Find(803) != nullptr);
     WriteFile(content / kPath, kScene);
     user.Until([&] { return width() == 16; });
@@ -3058,10 +3062,10 @@ TEST_CASE("which of the two is not asked any more once there is nothing of mine"
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);
     WriteFile(ContentFolder(root) / kPath, WithSlots("7"));
-    user.Until([&] { return Says("このファイルは外で変わっています"); });
+    user.Until([&] { return Says("このファイルは、エディターの外で変更されています"); });
     user.Command(KeyCode::Z);
     user.Settle();
-    CHECK_FALSE(Says("このファイルは外で変わっています"));
+    CHECK_FALSE(Says("このファイルは、エディターの外で変更されています"));
     CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
 }
 
