@@ -19352,7 +19352,7 @@
    "replace": "if (kind->parts.list.empty() && !std::all_of(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: a kind that does not load*",
-   "expect": "mb\\-kinds\\-refused"
+   "expect": "mb\\-kinds\\-refused|GYO_ASSERT failed: box\\.kind"
   },
   {
    "id": "mb-default-weapon-players-only",
@@ -24772,6 +24772,45 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: the shipped training*",
    "expect": "mb-training"
+  },
+  {
+   "id": "mb-capsule-side-narrow",
+   "what": "a box beside a body's middle stands out of the capsule around it",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K9"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "std::abs(box.offset.x) + box.half.x",
+   "replace": "std::abs(box.offset.x) - box.half.x",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: a ray meets the same*",
+   "expect": "mb\\-capsule"
+  },
+  {
+   "id": "mb-body-same-by-x",
+   "what": "two bodies of one x are the same",
+   "guards": [
+    "pvp-monster-body-declaration 10.1 K8"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Monsters.hpp",
+   "find": "return a.feet.x == b.feet.x && a.feet.y == b.feet.y",
+   "replace": "return a.feet.x == b.feet.x || a.feet.y == b.feet.y",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: monsters: two bodies are the same*",
+   "expect": "mb\\-body\\-same"
+  },
+  {
+   "id": "mb-client-box-turned",
+   "what": "a box's front faces look inward: a light would fall on it from behind",
+   "guards": [
+    "model MD-6"
+   ],
+   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
+   "find": "{0U, 2U, 1U, 0U, 3U, 2U}",
+   "replace": "{0U, 1U, 2U, 0U, 2U, 3U}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn as the boxes*",
+   "expect": "mb-client-box-front"
   }
  ]
 }

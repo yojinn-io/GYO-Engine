@@ -326,6 +326,20 @@ TEST_CASE("world: monsters: two Clients, and a third that comes in the middle, s
     for (std::size_t client = 0; client < 3; ++client) same(client, "moved, and the dead one gone");
 }
 
+TEST_CASE("world: monsters: two bodies are the same only when each of their values is") {
+    const PW::MonsterBody body{{1.0F, 2.0F, 3.0F}, 0.5F};
+    CHECK(PW::MonsterBody{body} == body);
+    const auto differs = [&](const auto& change) {
+        PW::MonsterBody other = body;
+        change(other);
+        return !(other == body);
+    };
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.x += 1.0F; }), "[mb-body-same] x");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.y += 1.0F; }), "[mb-body-same] y");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.feet.z += 1.0F; }), "[mb-body-same] z");
+    CHECK_MESSAGE(differs([](PW::MonsterBody& b) { b.yaw += 1.0F; }), "[mb-body-same] yaw");
+}
+
 TEST_CASE("world: monsters: a ray meets the same with the capsule around a body looked at first and without") {
     std::size_t met = 0, passed = 0, spared = 0;
     const Math::Vec3 feet{4.0F, 1.0F, -3.0F};
@@ -337,6 +351,17 @@ TEST_CASE("world: monsters: a ray meets the same with the capsule around a body 
         if (!kind.rig) kinds.push_back(kind);
     }
     REQUIRE(kinds.size() >= 3U);
+    // One with an arm out to a side and one out to the back: no kind above has a box beside its middle.
+    C::CharacterDefinition armed = kinds.front();
+    armed.name = "armed";
+    for (const bool side : {true, false}) {
+        C::HitShapeDefinition arm = armed.hitShapes.front();
+        arm.offset = side ? Math::Vec3{-0.9F, 0.9F, 0.0F} : Math::Vec3{0.0F, 0.4F, -0.9F};
+        arm.half = side ? Math::Vec3{0.3F, 0.1F, 0.1F} : Math::Vec3{0.1F, 0.1F, 0.3F};
+        armed.hitShapes.push_back(arm);
+    }
+    armed.enclosing = C::EnclosingCapsule(armed.hitShapes);
+    kinds.push_back(std::move(armed));
     for (const C::CharacterDefinition& kind : kinds) {
         CAPTURE(kind.name);
         REQUIRE_MESSAGE(kind.enclosing.has_value(), "[mb-capsule]");

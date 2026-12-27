@@ -9397,6 +9397,13 @@ TEST_CASE("client: monsters: a monster is drawn as the boxes a shot is judged by
         CHECK_MESSAGE(box.uvs[i].x * 6.0F == doctest::Approx(static_cast<float>(face) + 0.5F), "[mb-client-face-pixel] face " << face);
     }
     CHECK_MESSAGE((low == doctest::Approx(-1.2F) && high == doctest::Approx(1.2F)), "[mb-client-box-size] " << low << " to " << high);
+    // Its front faces look outward: the way three corners turn is against the normal (Mesh::indices).
+    REQUIRE(box.indices.size() == 36U);
+    for (std::size_t i = 0; i < box.indices.size(); i += 3) {
+        const GYO::Engine::Math::Vec3 a = box.positions[box.indices[i]];
+        const GYO::Engine::Math::Vec3 turn = GYO::Engine::Math::Cross(box.positions[box.indices[i + 1]] - a, box.positions[box.indices[i + 2]] - a);
+        CHECK_MESSAGE(GYO::Engine::Math::Dot(turn, box.normals[box.indices[i]]) < 0.0F, "[mb-client-box-front] triangle " << i / 3);
+    }
     CHECK_MESSAGE(FaceOf(client, core, 4) == FaceColor(setup, coreColor, BlockLook::Whole, 4), "[mb-client-color] the core's own");
     CHECK_MESSAGE(FaceOf(client, body, 0) == FaceColor(setup, bodyColor, BlockLook::Whole, 0), "[mb-client-color] the body's own");
     // Not hit yet: no bar.
