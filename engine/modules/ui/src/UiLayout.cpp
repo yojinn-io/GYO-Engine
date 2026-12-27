@@ -3,9 +3,11 @@
 #include "engine/ui/UiRoot.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <cstddef>
+#include <initializer_list>
 #include <iomanip>
 #include <locale>
 #include <memory>
@@ -14,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -39,6 +42,7 @@ namespace {
     case UiScalarType::Integer: return std::holds_alternative<std::int64_t>(value);
     case UiScalarType::Number: return std::holds_alternative<double>(value);
     case UiScalarType::Boolean: return std::holds_alternative<bool>(value);
+    case UiScalarType::Color: return std::holds_alternative<UiColor>(value);
     }
     return false;
 }
@@ -53,6 +57,7 @@ namespace {
     case UiBindingType::Number: return std::holds_alternative<double>(value);
     case UiBindingType::Boolean: return std::holds_alternative<bool>(value);
     case UiBindingType::List: return std::holds_alternative<UiList>(value);
+    case UiBindingType::Color: return std::holds_alternative<UiColor>(value);
     }
     return false;
 }
@@ -104,13 +109,16 @@ namespace {
         value);
 }
 
+// The case a selection is in: an enum's value, or "true" or "false" (a boolean binding, or from version 8 a boolean
+// list item field of the row).
 [[nodiscard]] UiResult<std::string> SelectionKey(
     const UiDocument& document,
     const UiBindingTable& bindings,
-    std::string_view bindingId) {
-    auto resolved = ResolveBinding(document, bindings, bindingId);
+    const UiValueReference& selection,
+    const UiListItem* item) {
+    auto resolved = ResolveScalar(document, bindings, selection, item);
     if (!resolved) return Base::Err(std::move(resolved).error());
-    const UiBindingValue& value = *resolved.value();
+    const UiScalarValue& value = resolved.value();
     if (const auto* text = std::get_if<std::string>(&value)) {
         return *text;
     }
@@ -170,7 +178,7 @@ namespace {
         return result;
     }
     case UiTextSourceKind::Select: {
-        auto key = SelectionKey(document, bindings, source.selectionBinding);
+        auto key = SelectionKey(document, bindings, source.selection, item);
         if (!key) return Base::Err(std::move(key).error());
         const auto selected = source.cases.find(key.value());
         if (selected == source.cases.end()) {
@@ -184,15 +192,26 @@ namespace {
     GYO_UNREACHABLE();
 }
 
+// A colour from its source: a named colour, the colour of the selected case, or (version 8) the colour a binding or the
+// row's list item field holds, as it is.
 [[nodiscard]] UiResult<UiColor> EvaluateColor(
     const UiColorSource& source,
     const UiDocument& document,
-    const UiBindingTable& bindings) {
+    const UiBindingTable& bindings,
+    const UiListItem* item) {
     std::string colorId;
-    if (source.kind == UiColorSourceKind::Color) {
+    switch (source.kind) {
+    case UiColorSourceKind::Value: {
+        auto value = ResolveScalar(document, bindings, source.value, item);
+        if (!value) return Base::Err(std::move(value).error());
+        // Validate types the source color; ResolveBinding and the item's shape check the value.
+        return std::get<UiColor>(value.value());
+    }
+    case UiColorSourceKind::Color:
         colorId = source.color;
-    } else {
-        auto key = SelectionKey(document, bindings, source.selectionBinding);
+        break;
+    case UiColorSourceKind::Select: {
+        auto key = SelectionKey(document, bindings, source.selection, item);
         if (!key) return Base::Err(std::move(key).error());
         const auto selected = source.cases.find(key.value());
         if (selected == source.cases.end()) {
@@ -201,6 +220,8 @@ namespace {
                 "color selection has no case for '" + key.value() + "'"));
         }
         colorId = selected->second;
+        break;
+    }
     }
     const auto color = document.colors.find(colorId);
     if (color == document.colors.end()) {
@@ -244,8 +265,9 @@ namespace {
 }
 
 // What an element reads (UiNodeReads): resolved once in the walk and handed to the visit, which takes them as they
-// are. A text colour or an image's tint not written is left not written (composition draws the appearance's).
-// The first read that does not resolve is why the element is left out of the frame.
+// are. A colour not written is left not written (composition draws the appearance's text colour and tint, falls a
+// background state back to another, and does not draw a fill). The first read that does not resolve is why the element
+// is left out of the frame.
 [[nodiscard]] UiResult<UiNodeReads> ResolveElementReads(
     const UiElement& element,
     const UiListItem* item,
@@ -255,9 +277,31 @@ namespace {
     // None when the colour is not written.
     const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
         if (!source) return std::optional<UiColor>{};
-        auto color = EvaluateColor(*source, document, bindings);
+        auto color = EvaluateColor(*source, document, bindings, item);
         if (!color) return Base::Err(std::move(color).error());
         return std::optional<UiColor>(color.value());
+    };
+    // Each colour of colors (source, where it is resolved to) in turn; the first that does not resolve is the failure.
+    const auto resolveColors =
+        [&](const std::initializer_list<std::pair<const std::optional<UiColorSource>*, std::optional<UiColor>*>> colors)
+        -> UiResult<void> {
+        for (const auto& [source, resolvedTo] : colors) {
+            auto color = resolveColor(*source);
+            if (!color) return Base::Err(std::move(color).error());
+            *resolvedTo = color.value();
+        }
+        return {};
+    };
+    const auto resolveStates = [&](const UiButtonColors& colors, UiStateColors& resolvedTo) -> UiResult<void> {
+        return resolveColors({{&colors.normal, &resolvedTo.normal},
+                              {&colors.focused, &resolvedTo.focused},
+                              {&colors.pressed, &resolvedTo.pressed},
+                              {&colors.hovered, &resolvedTo.hovered}});
+    };
+    const auto resolveBackground = [&]() -> UiResult<void> {
+        auto background = resolveStates(element.background, reads.background);
+        if (!background || !element.border) return background;
+        return resolveStates(element.border->colors, reads.border);
     };
     const auto resolveTextColor = [&]() -> UiResult<void> {
         auto color = resolveColor(element.textStyle.color);
@@ -286,15 +330,25 @@ namespace {
         auto color = resolveColor(element.color);
         if (!color) return Base::Err(std::move(color).error());
         reads.color = color.value();
+        if (element.border) resolved = resolveColors({{&element.border->color, &reads.border.normal}});
         break;
     }
     case UiElementType::Text:
+        resolved = resolveText();
+        break;
     case UiElementType::Button:
         resolved = resolveText();
+        if (resolved) resolved = resolveBackground();
         break;
     case UiElementType::HorizontalSlider:
         resolved = resolveText();
         if (resolved) resolved = resolveValue();
+        if (resolved) resolved = resolveBackground();
+        if (resolved) {
+            resolved = resolveColors({{&element.trackColor, &reads.trackColor},
+                                      {&element.fillColor, &reads.fillColor},
+                                      {&element.thumbColor, &reads.thumbColor}});
+        }
         break;
     case UiElementType::FixedStepList:
         resolved = resolveValue();
@@ -302,6 +356,8 @@ namespace {
     case UiElementType::TextField:
         resolved = resolveTextColor();
         if (resolved) resolved = resolveValue();
+        if (resolved) resolved = resolveBackground();
+        if (resolved) resolved = resolveColors({{&element.placeholderColor, &reads.placeholderColor}});
         break;
     }
     if (!resolved) return Base::Err(std::move(resolved).error());
@@ -546,24 +602,61 @@ template <class Visit>
 void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& document,
               const UiBindingTable& bindings, UiText& text, const UiCanvasFit fit, Visit& visit,
               std::vector<UiSkippedElement>& skipped) {
-    const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
+    const Math::Rect root{0.0F, 0.0F, fit.size.x, fit.size.y};
     const ElementSizer sizer{tree, document, bindings, text, fit.scale};
     ElementWalk<Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
+}
+
+// A border's widths on one axis in extent whole pixels. A width is at least one pixel and the same for the same number
+// written, whatever part of a pixel the element is at. Those that do not fit share extent in their proportion.
+void FitBorder(float& first, float& second, const float extent, const float scale) noexcept {
+    // Double: the product and the sum of finite floats are finite.
+    const auto whole = [scale](const double width) {
+        return width > 0.0 ? Math::Max(1.0, std::round(width * scale)) : 0.0;
+    };
+    const double start = whole(first);
+    const double sum = start + whole(second);
+    const bool fits = sum <= extent;
+    first = static_cast<float>(fits ? start : std::round(extent * (start / sum)));
+    second = fits ? static_cast<float>(sum - start) : extent - first;
+}
+
+// The corners' radii held in width by height: all four in one proportion so that two on an edge fit on it (CSS's
+// rule), then none reaches under the border of the side across from it (Godot's adapt_values has the same limit).
+[[nodiscard]] std::array<float, 4> FitRadius(const std::array<float, 4>& radius, const std::array<float, 4>& border,
+                                             const float width, const float height, const float scale) noexcept {
+    const auto [topLeft, topRight, bottomRight, bottomLeft] = radius;
+    // Double: the sum of two finite floats is finite.
+    double fit = static_cast<double>(scale);
+    for (const auto& [first, second, extent] :
+         {std::tuple{topLeft, topRight, width}, std::tuple{topRight, bottomRight, height},
+          std::tuple{bottomRight, bottomLeft, width}, std::tuple{bottomLeft, topLeft, height}}) {
+        const double sum = static_cast<double>(first) + static_cast<double>(second);
+        if (sum > 0.0) fit = Math::Min(fit, static_cast<double>(extent) / sum);
+    }
+    const auto [left, top, right, bottom] = border;
+    const auto held = [fit](const float written, const float across, const float down) {
+        return Math::Min(static_cast<float>(static_cast<double>(written) * fit), Math::Min(across, down));
+    };
+    return {held(topLeft, width - right, height - bottom), held(topRight, width - left, height - bottom),
+            held(bottomRight, width - left, height - top), held(bottomLeft, width - right, height - top)};
 }
 
 // What one element laid out at design, clipped to clip, adds to a layout (in pixels of fit's viewport).
 [[nodiscard]] UiEvaluatedElement Evaluated(const UiElement& element, const Math::Rect design, const Math::Rect clip,
                                            const UiCanvasFit fit, const std::size_t drawOrder,
                                            const ListPosition& position, const Kernel::EntityId node) {
+    const Math::Rect pixels = ToPixels(design, fit);
     return {
         element.id,
         element.type,
-        ToPixels(design, fit),
+        pixels,
         ToPixels(clip, fit),
         drawOrder,
         IsInteractive(element.type),
         position.index,
         node,
+        RadiusIn(element, SnapToPixels(pixels), fit.scale),
     };
 }
 
@@ -671,6 +764,9 @@ namespace Detail {
                 return typed;
             } else if constexpr (std::is_same_v<T, bool>) {
                 return typed ? "true" : "false";
+            } else if constexpr (std::is_same_v<T, UiColor>) {
+                // A text reading a colour shows it as colors writes one.
+                return EncodeSrgbHexColor(typed);
             } else {
                 std::ostringstream output;
                 output.imbue(std::locale::classic());
@@ -683,17 +779,6 @@ namespace Detail {
         value);
 }
 
-// Validate guarantees every colour an element names exists.
-[[nodiscard]] UiColor NamedColor(const UiDocument& document, std::string_view id) {
-    const auto color = document.colors.find(std::string(id));
-    GYO_ASSERT(color != document.colors.end());
-    return color->second;
-}
-
-[[nodiscard]] UiCanvasFit MakeFit(const UiDocument& document, UiViewport viewport) noexcept {
-    return FitDesignCanvas(document.designCanvas.size, viewport);
-}
-
 // The font asset id an element's text uses. Validate guarantees the alias exists.
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
     const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
@@ -704,6 +789,26 @@ namespace Detail {
 
 [[nodiscard]] bool Wraps(const UiElement& element) noexcept {
     return element.textStyle.lineBreak.value_or(UiLineBreak::NoWrap) == UiLineBreak::WordBoundary;
+}
+
+[[nodiscard]] Math::Rect SnapToPixels(const Math::Rect pixels) noexcept {
+    const auto first = [](const float edge) { return std::ceil(edge - 0.5F); };
+    const float left = first(pixels.x);
+    const float top = first(pixels.y);
+    return {left, top, first(pixels.x + pixels.width) - left, first(pixels.y + pixels.height) - top};
+}
+
+[[nodiscard]] std::array<float, 4> BorderIn(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
+    if (!element.border) return {};
+    std::array<float, 4> border = element.border->width;
+    FitBorder(border[0], border[2], rect.width, scale);
+    FitBorder(border[1], border[3], rect.height, scale);
+    return border;
+}
+
+[[nodiscard]] std::array<float, 4> RadiusIn(const UiElement& element, const Math::Rect rect, const float scale) noexcept {
+    if (!element.radius) return {};
+    return FitRadius(*element.radius, BorderIn(element, rect, scale), rect.width, rect.height, scale);
 }
 
 } // namespace Detail
@@ -722,7 +827,7 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
     }
     UiLayout result;
     std::size_t drawOrder = 0;
-    const UiCanvasFit fit = MakeFit(document, viewport);
+    const UiCanvasFit fit = FitDesignCanvas(document.designCanvas, viewport);
     auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
                         const UiNodeReads& read, const Kernel::EntityId node) {
         result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, node));
@@ -750,17 +855,44 @@ bool IsInteractive(const UiElementType type) noexcept {
     return type == UiElementType::Button || type == UiElementType::HorizontalSlider || type == UiElementType::TextField;
 }
 
-UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept {
-    const float scale = Math::Min(viewport.width / designSize.x, viewport.height / designSize.y);
+UiCanvasFit FitDesignCanvas(const UiDesignCanvas& canvas, UiViewport viewport) noexcept {
+    const Math::Vec2 design = canvas.size;
+    const float across = viewport.width / design.x;
+    const float down = viewport.height / design.y;
+    const float scale = Math::Min(across, down);
+    if (canvas.scaleMode == UiScaleMode::Expand) {
+        // The axis that sets the scale keeps the design size as it is: divided back from the pixels it could come out
+        // a rounding error off, and a viewport of the design's shape would be laid out differently from fit.
+        return {scale, {}, {across > scale ? viewport.width / scale : design.x,
+                            down > scale ? viewport.height / scale : design.y}};
+    }
     return {scale, {
-        (viewport.width - designSize.x * scale) * 0.5F,
-        (viewport.height - designSize.y * scale) * 0.5F,
-    }};
+        (viewport.width - design.x * scale) * 0.5F,
+        (viewport.height - design.y * scale) * 0.5F,
+    }, design};
 }
 
 bool ContainsUiPoint(Math::Rect rect, Math::Vec2 point) noexcept {
     return point.x >= rect.x && point.y >= rect.y &&
            point.x < rect.x + rect.width && point.y < rect.y + rect.height;
+}
+
+bool ContainsUiPoint(const Math::Rect rect, const std::array<float, 4>& radius, const Math::Vec2 point) noexcept {
+    if (!ContainsUiPoint(rect, point)) return false;
+    const float left = point.x - rect.x;
+    const float top = point.y - rect.y;
+    const float right = rect.x + rect.width - point.x;
+    const float bottom = rect.y + rect.height - point.y;
+    // Each corner on its own: the corner nearest the point need not be the one that cuts it off, as a radius may be
+    // longer than half a side (Bevy's contains_point takes the nearest, its radii being at most half).
+    const auto cutOff = [](const float r, const float across, const float down) {
+        if (across >= r || down >= r) return false;
+        const float x = r - across;
+        const float y = r - down;
+        return x * x + y * y > r * r;
+    };
+    return !cutOff(radius[0], left, top) && !cutOff(radius[1], right, top) && !cutOff(radius[2], right, bottom) &&
+           !cutOff(radius[3], left, bottom);
 }
 
 Math::Vec2 AlignUiText(
@@ -783,6 +915,18 @@ Math::Vec2 AlignUiText(
 Math::Vec2 ToViewportPixels(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
     return {logicalPixels.x * state.scaleFactor - state.viewportPosition.x,
             logicalPixels.y * state.scaleFactor - state.viewportPosition.y};
+}
+
+std::optional<UiCanvasFit> CanvasFitOf(const UiRootState& state) noexcept {
+    if (state.spawnedDocument == nullptr || !IsValidViewport(state.viewport)) return std::nullopt;
+    return FitDesignCanvas(state.spawnedDocument->designCanvas, state.viewport);
+}
+
+std::optional<Math::Vec2> ToCanvasPoint(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
+    const std::optional<UiCanvasFit> fit = CanvasFitOf(state);
+    if (!fit) return std::nullopt;
+    const Math::Vec2 pixels = ToViewportPixels(state, logicalPixels);
+    return Math::Vec2{(pixels.x - fit->offset.x) / fit->scale, (pixels.y - fit->offset.y) / fit->scale};
 }
 
 const UiCanvas* FindCanvas(const UiDocument& document, const std::string_view id) noexcept {

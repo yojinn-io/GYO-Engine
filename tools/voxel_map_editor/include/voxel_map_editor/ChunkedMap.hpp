@@ -88,8 +88,6 @@ struct MapText final {
 // Module refuses the index or a region.
 struct MapFiles final {
     GYO::Engine::VoxelMap::VoxelMapDocument index;
-    // Of the index's text, which names every region's: the whole map's.
-    std::string indexSha256;
     std::size_t bytes{}; // the index and every region file
 };
 // Gives eachRegion every region in the index's order and keeps none: a large map's do not fit together in memory well.

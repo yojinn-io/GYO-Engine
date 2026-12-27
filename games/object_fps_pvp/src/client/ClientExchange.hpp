@@ -101,12 +101,13 @@ struct GroundItemSnapshot final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    // E at it would start a search (a holder searched the own player is not searching; world/Search.hpp).
-    bool search = false;
+    // It is a container: tapped, E searches it and opens it; held, E picks it up (present::InteractHold).
+    bool searchable = false;
 };
-// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate or an extraction point;
-// safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
-enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest, a deploy gate, an extraction point or a loot
+// chest; safehouse-phase1 declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends
+// it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy, Extract, Chest };
 struct FixtureSnapshot final {
     K::EntityId id = 0;
     FixtureKind kind = FixtureKind::Stash;
@@ -115,11 +116,16 @@ struct FixtureSnapshot final {
     std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
-// searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).
 struct CorpseSnapshot final {
     K::EntityId id = 0;
     PW::Corpse corpse;
-    bool searching = false;
+};
+// A thing the interaction key can use, as the Sim World's view meets it (world::FindInteraction): its collider and where
+// it stands. Only for the developer console's outlines.
+struct InteractableSnapshot final {
+    K::EntityId id = 0;
+    GYO::Engine::Physics3d::Shape shape;
+    GYO::Engine::Physics3d::Pose pose;
 };
 // A monster as the Sim World has it (monster-body declaration 4.6): what it is, where it stands and what it has left.
 struct MonsterSnapshot final {
@@ -134,11 +140,13 @@ struct WorldSnapshot final {
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
-    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate and extraction point, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest, deploy gate, extraction point and loot chest, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     std::vector<MonsterSnapshot> monsters;   // every monster, by ascending id
     InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
+    // Every Interactable with a collider, while the console shows them (none: not gathered).
+    std::optional<std::vector<InteractableSnapshot>> interactables;
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
     // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for what the Frame
@@ -258,6 +266,10 @@ public:
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
 
+    // Whether the picture carries the things the interaction key can use (the Frame World's out sets it, as Paused).
+    void SetShowsInteractables(const bool shows) noexcept { showsInteractables_.store(shows, std::memory_order_relaxed); }
+    [[nodiscard]] bool ShowsInteractables() const noexcept { return showsInteractables_.load(std::memory_order_relaxed); }
+
     // A screen change (both Worlds are being replaced): neither the picture nor the controls of the World that goes
     // reach the next one, nor the item ops it asked.
     void Reset() {
@@ -296,6 +308,7 @@ private:
     std::optional<double> viewTick_;
     bool haveControls_ = false;
     std::atomic<bool> paused_{false};
+    std::atomic<bool> showsInteractables_{false};
     std::mutex handInLock_;
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;

@@ -14,14 +14,14 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(teamRules, []string{"survival"}) {
-		t.Fatalf("the shipped team rules are %v, want [survival]", teamRules)
+	if !slices.Equal(teamRules, []string{"survival", "cooperation"}) {
+		t.Fatalf("the shipped team rules are %v, want [survival cooperation]", teamRules)
 	}
 	maps, err := mapsOf("", content)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(maps) == 0 || maps[0] != "pvp_training_v1" {
+	if len(maps) == 0 || maps[0] != "safehouse_team" {
 		t.Fatalf("the shipped expeditions are %v", maps)
 	}
 	// --team-rules wins over the content; without either, any team rule.

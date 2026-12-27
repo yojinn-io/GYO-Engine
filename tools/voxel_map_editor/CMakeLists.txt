@@ -16,6 +16,13 @@ add_library(gyo_voxel_map_editor_core STATIC
     src/MapBuild.cpp
     src/MergeBoxes.cpp
     src/NavBake.cpp
+    src/NavCells.cpp
+    src/NavFiles.cpp
+    src/NavFloors.cpp
+    src/NavSeams.cpp
+    src/NavSource.cpp
+    src/NavTexts.cpp
+    src/NavTiles.cpp
     src/Operations.cpp
     src/Orientation.cpp
     src/Synthetic.cpp

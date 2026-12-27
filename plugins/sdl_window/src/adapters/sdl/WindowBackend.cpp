@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "engine/base/Assert.hpp"
+#include "plugins/sdl/Log.hpp"
 
 #include "Translate.hpp"
 
@@ -336,6 +337,7 @@ bool SDLCALL LiveFrameWatch(void* userdata, SDL_Event* event) {
 
 Engine::Base::Result<std::unique_ptr<WindowBackend>, BackendFailure> WindowBackend::Create(const BackendSettings& settings) {
     RequireMainThread();
+    SDL::ForwardSDLLog();
     // The hints are process-wide (sdl.zh-Hant.md, SDL's global state): each is set for as long as it is read and put
     // back afterwards. os owns the process's signals (InstallShutdownRequests): SDL reads NO_SIGNAL_HANDLERS when its
     // events start (VIDEO implies EVENTS). The IME hint is read once when the video starts (master pit 15). A closed

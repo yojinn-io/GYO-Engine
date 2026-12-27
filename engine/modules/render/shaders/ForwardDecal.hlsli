@@ -40,14 +40,27 @@ ForwardDecalInfo GetForwardDecalInfo(Mesh3DVarying input, float inverseDepthFade
     uint height;
     viewPrepassDepth.GetDimensions(width, height);
     const float depth = viewPrepassDepth.SampleLevel(viewPrepassDepthSampler, input.position.xy / float2(width, height), 0.0f);
-    const float4 surfaceView = mul(float4(0.0f, 0.0f, depth, 1.0f), view.viewFromClip);
-    const float surfaceDepth = surfaceView.z / surfaceView.w;
+    ForwardDecalInfo info;
+    // The clear's 1: no surface here to lie on. A slanted near plane tilts the far plane with it, so that 1 is no longer a
+    // far point: it may be one behind the eye, or no point at all.
+    if (depth >= 1.0f)
+    {
+        info.worldPosition = input.worldPosition;
+        info.uv = input.uv;
+        info.alpha = 0.0f;
+        return info;
+    }
     const float fragmentDepth = dot(view.viewDepth, float4(input.worldPosition, 1.0f));
+    // From the fragment's own point of this pixel's line, as far as the two depths differ: with a slanted near plane
+    // (PerspectiveProjection::nearClipPlane) a depth alone tells no distance. The point's z and w before the division by
+    // w: a perspective camera's w is 1 / its view depth.
+    const float fragmentW = orthographic ? 1.0f : 1.0f / fragmentDepth;
+    const float2 surfaceView = float2(fragmentDepth * fragmentW, fragmentW) + (depth - input.position.z) * view.viewFromClip[2].zw;
+    const float surfaceDepth = surfaceView.x / surfaceView.y;
     // The distance along V from the fragment to the surface, signed (toward the camera positive): the view depth
     // changes by dot(viewDepth.xyz, V) per unit along V. Bevy takes the depths' difference as that distance, always
     // toward the camera (forward.wesl:39-50); taken exactly, a surface behind the quad moves the other way.
     const float along = (surfaceDepth - fragmentDepth) / dot(view.viewDepth.xyz, V);
-    ForwardDecalInfo info;
     info.worldPosition = input.worldPosition + V * along;
     // uv runs along the tangent (u) and against the bitangent (v falls along it, Tangents.hpp), one per local unit.
     info.uv = input.uv + along * float2(Vt.x / input.instanceScale.x, -Vt.y / input.instanceScale.z);

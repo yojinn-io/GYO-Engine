@@ -3,6 +3,7 @@
 // What the ui Module's layout (UiLayout.cpp), composition (UiCompose.cpp) and interaction (UiInteract.cpp) share:
 // reading a binding, the canvas fit, placing a text in its bounds, the failure they tell. Not public.
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,14 +45,18 @@ struct PlacedText final {
 
 [[nodiscard]] std::string FormatScalar(const UiScalarValue& value, UiNumberFormat format);
 
-// Validate guarantees every colour an element names exists.
-[[nodiscard]] UiColor NamedColor(const UiDocument& document, std::string_view id);
-
-[[nodiscard]] UiCanvasFit MakeFit(const UiDocument& document, UiViewport viewport) noexcept;
-
 // The font asset id an element's text uses. Validate guarantees the alias exists.
 [[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document);
 
 [[nodiscard]] bool Wraps(const UiElement& element) noexcept;
+
+// An element's edges on whole pixels: those a filled rectangle covers (a pixel is covered when its centre lies in
+// [left, right) and [top, bottom)), so a box and a plain quad at the same place cover the same pixels.
+[[nodiscard]] Math::Rect SnapToPixels(Math::Rect pixels) noexcept;
+
+// The border's widths and the corners' radii of an element (version 9) as drawn in rect, whose edges are whole pixels;
+// the document's lengths times scale. Zero when not written.
+[[nodiscard]] std::array<float, 4> BorderIn(const UiElement& element, Math::Rect rect, float scale) noexcept;
+[[nodiscard]] std::array<float, 4> RadiusIn(const UiElement& element, Math::Rect rect, float scale) noexcept;
 
 } // namespace GYO::Engine::Ui::Detail

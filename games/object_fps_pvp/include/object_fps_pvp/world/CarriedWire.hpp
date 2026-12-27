@@ -20,6 +20,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/RoundEnd.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/net/Codec.hpp"
@@ -72,8 +73,8 @@ struct CarriedReceived final {
 };
 
 // Match -> the settled player's Client (peer): the request it entered with, the entries the entry refused (as its
-// receipt said: a Client that missed the receipt takes them from here), what the player carries out, and how its round
-// ended (a failed one carries out nothing).
+// receipt said: a Client that missed the receipt takes them from here), what the player carries out, how its round
+// ended (a failed one carries out nothing), and what the page after it says of it.
 struct CarriedOut final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
@@ -81,6 +82,7 @@ struct CarriedOut final {
     std::vector<RefusedEntry> refused;
     std::vector<CarriedItem> items;
     RoundResult result = RoundResult::Extracted;
+    RoundReport report{};
     friend bool operator==(const CarriedOut&, const CarriedOut&) = default;
 };
 

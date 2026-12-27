@@ -934,12 +934,12 @@
    "guards": [
     "navigation NV-2"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
    "find": "if (solid.low < to && solid.high > from) return false;",
    "replace": "(void)solid;",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-clearance-cell-middle",
@@ -947,12 +947,12 @@
    "guards": [
     "navigation NV-2"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
    "find": "std::max(0, std::abs(cellsAway) - 1) * voxel.size",
    "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-step-ignored",
@@ -961,7 +961,7 @@
     "navigation-declaration 4.1"
    ],
    "file": "tools/voxel_map_editor/src/NavBake.cpp",
-   "find": "static_cast<std::int32_t>(Down(source.body.maxStep / source.voxel.height))",
+   "find": "Nav::StepUnits(source.body.maxStep, static_cast<float>(source.voxel.height))",
    "replace": "0",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: takes a step*",
@@ -973,7 +973,7 @@
    "guards": [
     "navigation NV-2"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.cpp",
    "find": "if (!whole) {",
    "replace": "if (false) {",
    "target": "gyo_voxel_map_editor_tests",
@@ -986,12 +986,12 @@
    "guards": [
     "navigation NV-2"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
    "find": "lift_(cells.maxStep)",
    "replace": "lift_(cells.maxStep + 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-head-too-low",
@@ -999,12 +999,12 @@
    "guards": [
     "navigation NV-2"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
    "find": "height_(cells.height)",
    "replace": "height_(cells.height - 1)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+   "expect": "CHECK\\( walked\\.followed\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-removes-any-listed",
@@ -1012,8 +1012,8 @@
    "guards": [
     "navigation 4.1"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
-   "find": "if (file && std::regex_match(std::string(*file), kTileFile))",
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
+   "find": "if (file && IsTileFile(std::string(*file)))",
    "replace": "if (file)",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav files: a map folder*",
@@ -1025,7 +1025,7 @@
    "guards": [
     "navigation 4.1"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavCells.hpp",
    "find": "return std::max(1.0e-6, std::abs(cells) * 0x1p-22);",
    "replace": "(void)cells;\n    return 1.0e-6;",
    "target": "gyo_voxel_map_editor_tests",
@@ -1039,8 +1039,8 @@
     "navigation 4.3"
    ],
    "file": "tools/voxel_map_editor/src/NavBake.cpp",
-   "find": "if (surface->watershedRefused) baked.notes.push_back(FallbackNote(*surface->watershedRefused, source));",
-   "replace": "(void)&FallbackNote;",
+   "find": "if (!tile.secondWay.empty()) baked.notes.push_back(tile.secondWay);",
+   "replace": "",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a tile cut the second way*",
    "expect": "REQUIRE\\( baked->notes\\.size\\(\\) == 1 \\)"
@@ -1052,7 +1052,7 @@
     "navigation 4.3"
    ],
    "file": "tools/voxel_map_editor/src/NavBake.cpp",
-   "find": "surface->watershedRefused ? kNavFallbackMethod : kNavUsualMethod",
+   "find": "tile.secondWay.empty() ? kNavUsualMethod : kNavFallbackMethod",
    "replace": "kNavUsualMethod",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a tile cut the second way*",
@@ -1064,7 +1064,7 @@
    "guards": [
     "navigation-declaration 8"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
    "find": "if (mesh->mapSha256 != source.mapSha256) state.stale.push_back(\"the map changed\");",
    "replace": "",
    "target": "gyo_voxel_map_editor_tests",
@@ -1077,12 +1077,155 @@
    "guards": [
     "navigation-declaration 8"
    ],
-   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "file": "tools/voxel_map_editor/src/NavFiles.cpp",
    "find": "        state.stale.push_back(\"the settings or the body table changed\");\n",
    "replace": "",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav files: a map folder*",
    "expect": "\"the settings or the body table changed\""
+  },
+  {
+   "id": "vme-nav-polygon-area-unchecked",
+   "what": "a polygon over a place no floor is under is written",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(found - DoubleArea(corners)) > kSameArea)",
+   "replace": "if (found - DoubleArea(corners) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(missing\\) == \"polygons\\[1\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floor-area-unchecked",
+   "what": "a floor no polygon is over is written, or left out unsaid",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": "if (std::abs(covered[f] - DoubleArea(floors[f])) > kSameArea)",
+   "replace": "if (covered[f] - DoubleArea(floors[f]) > kSameArea)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: polygons and cells that are not the same*",
+   "expect": "CHECK\\( FloorsRefusal\\(bare\\) == \"floors\\[3\\]\" \\)"
+  },
+  {
+   "id": "vme-nav-floors-of-two-heights",
+   "what": "a region's cells are not parted by height, so floors are cut wrongly and can have another cell's height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavFloors.cpp",
+   "find": " && cells[end].at.y == cells[first].at.y",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav floors: cells of one region and height*",
+   "expect": "REQUIRE\\( tile->floors\\.size\\(\\) == 3 \\)"
+  },
+  {
+   "id": "vme-nav-no-margin",
+   "what": "a tile is baked without what is around it, so its rim is a drop and a wall beyond it is not seen",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "cut.VolumeOf(index, body.radius + kMarginCells)",
+   "replace": "cut.VolumeOf(index, kMarginCells - kMarginCells)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a surface in tiles*",
+   "expect": "CHECK\\( PlacesOf\\(split\\) == PlacesOf\\(whole\\) \\)"
+  },
+  {
+   "id": "vme-nav-seam-over-two-floors",
+   "what": "a piece of a seam goes on where the floor changes its height",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": "return std::tie(at.polygon, at.across, at.side, at.floor, at.floorAcross);",
+   "replace": "return std::tie(at.polygon, at.across, at.side);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams:*",
+   "expect": "SeamsOf\\(halves\\)"
+  },
+  {
+   "id": "vme-nav-seam-over-a-gap",
+   "what": "a piece of a seam goes on over a cell nobody can stand on",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": " && pieces.back().to == crossing.from",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams:*",
+   "expect": "SeamsOf\\(gap\\)"
+  },
+  {
+   "id": "vme-nav-second-body-radius",
+   "what": "every body's surface is made for the first one's radius",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSource.cpp",
+   "find": "        sources.back().body = std::move(body);\n",
+   "replace": "        sources.back().body = body;\n        sources.back().body.radius = chosen.front().radius;\n",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a tile for each region*",
+   "expect": "CHECK\\( \\(\\*sources\\)\\[1\\]\\.body\\.radius == 0\\.5F \\)"
+  },
+  {
+   "id": "vme-nav-line-between",
+   "what": "a line between voxels is rounded instead of refused, so a tile is not its region",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavTiles.cpp",
+   "find": "> Slack(at) && !between",
+   "replace": "> 1.0 && !between",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a line between voxels*",
+   "expect": "REQUIRE_FALSE\\( baked\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "vme-nav-farthest-tile",
+   "what": "what is outside every tile goes with the farthest one",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavTiles.cpp",
+   "find": "return away(a) < away(b);",
+   "replace": "return away(b) < away(a);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a column of cells*",
+   "expect": "cut->Owner\\("
+  },
+  {
+   "id": "vme-nav-seam-one-sided",
+   "what": "a seam is written although the other tile says nobody goes over there",
+   "guards": [
+    "navigation-2-declaration 5"
+   ],
+   "file": "tools/voxel_map_editor/src/NavSeams.cpp",
+   "find": "if (across == edges[other].end()) return Base::Err(NotMet(tiles[other].document.at, exit.to));",
+   "replace": "if (across == edges[other].end()) continue;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav seams: tiles that do not say*",
+   "expect": "REQUIRE_FALSE\\( seams\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "vme-nav-empty-space-counts",
+   "what": "the empty space of a tile counts as its size",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavCells.cpp",
+   "find": "    CellSolids out;\n    const Math::Vec3i& low = volume.minimum;",
+   "replace": "    CellSolids out;\n    out.boxes.push_back({volume.minimum, volume.minimum + Math::Vec3i{1, 1, 1}});\n    out.volume = volume;\n    const Math::Vec3i& low = volume.minimum;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav tiles: a tile is as large*",
+   "expect": "baked\\.has_value\\(\\)"
   }
  ]
 }

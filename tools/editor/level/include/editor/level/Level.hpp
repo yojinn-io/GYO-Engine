@@ -1,0 +1,138 @@
+#pragma once
+
+#include "editor/foundation/History.hpp"
+#include "editor/foundation/Project.hpp"
+#include "editor/foundation/Saving.hpp"
+#include "editor/level/Placing.hpp"
+#include "editor/level/Scene.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace editor::level {
+
+// The editor's words: the foundation's and those of words.json here.
+[[nodiscard]] const Words& AllWords();
+
+enum class KeptIn : std::uint8_t {
+    File = 1, // the game's
+    Draft,
+    Nowhere,
+};
+
+// A map open for placing things: its scene file, its solid boxes, the steps back. Every change is one step, or part of
+// an open drag; one that cannot be made is an error and changes nothing.
+class Level final {
+public:
+    // The draft when there is one. Unknown for a map the game does not have, or one without a scene file.
+    // walls: SolidOf the map's shape.
+    [[nodiscard]] static Result<Level> Open(std::shared_ptr<const Project> project, Workspace workspace, std::string_view map,
+                                            Solid walls);
+    [[nodiscard]] static Result<Level> Open(std::shared_ptr<const Project> project, Workspace workspace, std::string_view map);
+
+    [[nodiscard]] const Project& Game() const noexcept { return *project_; }
+    [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
+    [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
+    [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
+    // Where what is here now is kept.
+    [[nodiscard]] KeptIn WhereKept() const;
+    [[nodiscard]] std::string DraftPath() const { return workspace_.PathOf(KeptKind::Draft, *map_.scene); }
+
+    [[nodiscard]] bool CanUndo() const noexcept { return history_.CanUndo(); }
+    [[nodiscard]] bool CanRedo() const noexcept { return history_.CanRedo(); }
+    bool Undo() { return history_.Undo(); }
+    bool Redo() { return history_.Redo(); }
+    // The changes from here to EndDrag are one step, or none after CancelDrag.
+    void BeginDrag() { history_.BeginTransaction(); }
+    void EndDrag() { history_.EndTransaction(); }
+    void CancelDrag() { history_.CancelTransaction(); }
+    // The number of the last step, a drag left out: an answer about another one is out of date.
+    [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
+
+    // A thing as it would be, which changes nothing: a new one, a copy, or one put somewhere else. An error is not about
+    // walls; Fits is.
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> NewOne(std::string_view kind, const Placement& place) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> CopyOf(std::uint64_t id) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> PutAt(const SceneObject& object, const Placement& place) const;
+    [[nodiscard]] bool Fits(const SceneObject& object) const;
+    // The things as the file had them when it was opened or last saved.
+    [[nodiscard]] const Scene& AsSaved() const noexcept { return file_.Objects(); }
+
+    // CannotPlace when it would be in a wall or in the ground, for these three. The id of the new one.
+    [[nodiscard]] Result<std::uint64_t> Add(std::string_view kind, const Placement& place);
+    [[nodiscard]] Result<std::uint64_t> Copy(std::uint64_t id, const Placement& place);
+    // Without a yaw it keeps its own.
+    [[nodiscard]] Result<void> Move(std::uint64_t id, const Placement& place);
+    // field: '.' into a group; value: JSON, null to take the member out. Any value is taken, and Check says what is
+    // wrong with it: what an author types is not lost. Unknown for a field the editor only shows as written.
+    [[nodiscard]] Result<void> Set(std::uint64_t id, std::string_view field, std::string_view value);
+    // Also a thing of a kind the description does not have.
+    [[nodiscard]] Result<void> Remove(std::uint64_t id);
+
+    // What the editor itself finds: values the description does not allow (errors), things in walls, over nothing or off the map
+    // (warnings).
+    [[nodiscard]] Problems Check() const { return Check(Objects()); }
+
+    // The last step as it would be written, an open drag left out.
+    [[nodiscard]] Result<Candidate> Written() const;
+    // Begins to save the last step, leaving an open drag out. Busy while the save before it goes on. ChangedOutside when
+    // the draft there is another's, as the command line leaves one: it stays as it is. What the game's file already says
+    // is saved without asking the game, and its draft goes.
+    [[nodiscard]] Result<void> Save(PendingSave::Ask ask, PendingSave::Clock::time_point now);
+    [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
+    // How it ended, once.
+    [[nodiscard]] std::optional<Result<SaveOutcome>> PollSave(PendingSave::Clock::time_point now);
+
+    // Whether the game's file is another than the one this was made from.
+    [[nodiscard]] bool ChangedOutside() const;
+    // After a save that found another's version, a draft or the file. The one not chosen is set aside, at AsidePath.
+    // The next save goes over theirs.
+    [[nodiscard]] Result<void> KeepMine();
+    // The map as they have it, with no steps back.
+    [[nodiscard]] Result<Level> TakeTheirs() const;
+    // Empty before there was one.
+    [[nodiscard]] const std::string& AsidePath() const noexcept { return aside_; }
+
+private:
+    struct Taken final {
+        std::optional<PendingSave> save; // none: nothing to write
+        History<Scene>::Step step;
+        std::string text;
+    };
+
+    Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
+          FileVersion base, FileVersion draft);
+
+    [[nodiscard]] Problems Check(const Scene& scene) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Find(std::uint64_t id) const;
+    // PutAt, when it fits there.
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Placed(const SceneObject& object, const Placement& place) const;
+    [[nodiscard]] Result<std::shared_ptr<const SceneObject>> Made(std::string_view kind, std::string_view data) const;
+    [[nodiscard]] Result<std::uint64_t> Append(const Result<std::shared_ptr<const SceneObject>>& made, const Placement& place);
+    // Beside those set aside before; where it is.
+    [[nodiscard]] Result<std::string> SetAside(const Kept& kept) const;
+    // Another's draft where this map's would go.
+    [[nodiscard]] std::optional<Kept> TheirDraft() const;
+    void Replace(std::uint64_t id, std::shared_ptr<const SceneObject> object);
+
+    std::shared_ptr<const Project> project_;
+    Workspace workspace_;
+    MapEntry map_;
+    Solid solid_;
+    SceneFile file_;
+    FileVersion base_;
+    History<Scene> history_;
+    // The step the draft on the disk is of, and that draft.
+    struct Drafted final {
+        std::uint64_t step;
+        FileVersion version;
+    };
+    std::optional<Drafted> draft_;
+    std::string aside_;
+    std::optional<Taken> saving_;
+};
+
+} // namespace editor::level

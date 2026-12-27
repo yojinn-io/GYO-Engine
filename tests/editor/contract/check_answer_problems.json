@@ -1,0 +1,9 @@
+{
+  "schema": "gyo.check_answer",
+  "version": 1,
+  "checked": ["scenes/kiriyu_extraction_250m.json"],
+  "problems": [
+    {"path": "scenes/kiriyu_extraction_250m.json", "object": 802, "member": "slots", "message": {"ja": "枠が足りません。ドロップ表から出る数が入りません", "en": "Too few slots for what the loot table can give"}, "detail": "object 3 (id 802): kind 'chests': table 'crate_common' can give 6 items, the chest has 4 slots"},
+    {"path": "scenes/kiriyu_extraction_250m.json", "object": 601, "detail": "object 0 (id 601): kind 'extracts': size is not three positive numbers"}
+  ]
+}

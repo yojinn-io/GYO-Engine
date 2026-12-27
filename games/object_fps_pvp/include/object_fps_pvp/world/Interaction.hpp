@@ -1,6 +1,7 @@
 #pragma once
 
-// The interaction (interact-door declaration section 2): a player presses E (PlayerInput's kPressInteract), the
+// The interaction (interact-door declaration section 2): a player presses E (PlayerInput's kPressInteract; held at a
+// container on the ground, kPressPickUp: PickUpAsked), the
 // Match casts that step's view (the shot's ray) and, when the first collider it meets within reach is Interactable,
 // writes Interacted. What an interaction does is the target kind's own: its System reads Interacted and looks at its
 // own component on the target (the doors: DoorState). The skeleton knows no kind and no prompt (Bevy's picking: the
@@ -42,6 +43,14 @@ void HashValue(K::Hasher&, const InteractionReach&);
 // A player used a target at this step (a decision message: written by the Match and a Local World, in ascending
 // actor order).
 struct Interacted final {
+    K::EntityId actor = 0;
+    K::EntityId target = 0;
+    std::uint64_t tick = 0;
+};
+
+// A player asked to pick a target up at this step (kPressPickUp; written as Interacted is). A message of its own, so that
+// what E does at a kind of target (a door, a gate) is not asked of it. MoveItems alone reads it.
+struct PickUpAsked final {
     K::EntityId actor = 0;
     K::EntityId target = 0;
     std::uint64_t tick = 0;

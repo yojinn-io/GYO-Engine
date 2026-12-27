@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
+import catalogs
 import container_run
 
 
@@ -98,6 +99,28 @@ class Split(unittest.TestCase):
         seconds = {"c.json": {i: 90.0 if i == "slow" else 10.0 for i in selection["c.json"]}}
         self.assertEqual(container_run.split(selection, 2, files, seconds),
                          [{"c.json": ["slow"]}, {"c.json": ["q1", "q2", "r1", "r2", "t1", "t2"]}])
+
+    def split_seconds(self, segments, **files):
+        """The split of a catalog of {file: [seconds]}, whose mutants are named <file><number>."""
+        seconds = {f"{file}{n}": s for file, each in files.items() for n, s in enumerate(each)}
+        parts = container_run.split({"c.json": list(seconds)}, segments, {"c.json": {i: i[0] for i in seconds}},
+                                    {"c.json": seconds})
+        ids = [i for part in parts for i in part["c.json"]]
+        self.assertEqual(sorted(ids), sorted(seconds))  # every mutant once
+        return parts, [sum(seconds[i] for i in part["c.json"]) for part in parts]
+
+    def test_a_file_longer_than_an_even_share_is_dealt_in_pieces(self):
+        parts, loads = self.split_seconds(4, a=[400.0] * 60, b=[400.0] * 5, c=[400.0] * 5)
+        self.assertLessEqual(max(loads), 1.25 * sum(loads) / 4)
+        for file in "bc":
+            self.assertEqual(sum(any(i[0] == file for i in part["c.json"]) for part in parts), 1)
+
+    def test_no_piece_is_expected_to_take_less_than_the_least(self):
+        least = container_run.PIECE_SECONDS
+        for whole, pieces in ((least * 1.9, 1), (least * 2.1, 2), (least * 3.5, 3)):
+            with self.subTest(whole=whole):
+                self.assertEqual(len(self.split_seconds(6, a=[whole / 70] * 70)[0]), pieces)
+        self.assertEqual(self.split_seconds(4, a=[2 * least - 100, 100])[1], [2 * least])  # its pieces are not even
 
 
 class ExpectedSeconds(unittest.TestCase):
@@ -935,15 +958,15 @@ HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools
 
 class CaseFilters(unittest.TestCase):
     def test_filters_meet_when_a_name_matches_both(self):
-        self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
-        self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
-        self.assertTrue(container_run.overlap("ab*", "a*c"))
-        self.assertTrue(container_run.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
+        self.assertTrue(catalogs.overlap("ab*", "a*c"))
+        self.assertTrue(catalogs.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
 
     def test_filters_that_no_name_matches_both_do_not_meet(self):
-        self.assertFalse(container_run.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
-        self.assertFalse(container_run.overlap("a?c", "abcd"))
-        self.assertFalse(container_run.overlap("*x", "*y"))
+        self.assertFalse(catalogs.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
+        self.assertFalse(catalogs.overlap("a?c", "abcd"))
+        self.assertFalse(catalogs.overlap("*x", "*y"))
 
 
 class CheckedTests(unittest.TestCase):

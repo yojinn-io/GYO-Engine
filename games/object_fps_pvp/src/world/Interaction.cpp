@@ -44,21 +44,26 @@ Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(cons
 
 namespace {
 
-// Match and Local World, FixedUpdate/PostUpdate after RespawnPlayers: each living player that pressed E at this
-// playable step, in ascending EntityId order, uses what its view finds (FindInteraction).
+// Match and Local World, FixedUpdate/PostUpdate after RespawnPlayers: each living player that pressed E, or asked to pick
+// up, at this playable step, in ascending EntityId order, does so to what its view finds (FindInteraction).
 K::SystemResult JudgeInteractions(K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<PlayerInput>, K::Read<CharacterKindId>> players,
                                   K::Query<K::Read<Interactable>> targets, Reaches reaches, Colliders colliders, K::Res<GameRules> rules,
                                   K::Res<MatchInfo> info,
-                                  K::Res<WT::Tick> tick, K::MessageWriter<Interacted> interacted) {
+                                  K::Res<WT::Tick> tick, K::MessageWriter<Interacted> interacted, K::MessageWriter<PickUpAsked> pickUps) {
     const std::uint64_t now = tick->value;
     for (const K::EntityId actor : players.Entities()) {
-        if (!Playable(*players.Get<PlayerInput>(actor), *info, now).Pressed(kPressInteract)) continue;
+        const PlayerInput input = Playable(*players.Get<PlayerInput>(actor), *info, now);
+        const bool uses = input.Pressed(kPressInteract);
+        const bool picksUp = input.Pressed(kPressPickUp);
+        if (!uses && !picksUp) continue;
         if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) continue;
         auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<CharacterKindId>(actor), *players.Get<PlayerBody>(actor));
         if (!found) {
             return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: an interaction's ray failed: " + found.error().message));
         }
-        if (*found) interacted.Send(Interacted{actor, **found, now});
+        if (!*found) continue;
+        if (uses) interacted.Send(Interacted{actor, **found, now});
+        if (picksUp) pickUps.Send(PickUpAsked{actor, **found, now});
     }
     return {};
 }

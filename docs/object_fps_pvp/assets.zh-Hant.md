@@ -56,12 +56,13 @@ assets/object_fps_pvp/
 ├── ui/                                     gyo.ui 文件、HUD 參數
 │   └── textures/                           ［v8］UI 圖片
 ├── audio/[<group>/]<name>.wav, audio/sfx.json
-├── controls/controls.json                  Client 的操作設定（version 1：長按 F 收槍的秒數 holster_hold_seconds）
+├── controls/controls.json                  Client 的操作設定（version 2：長按 F 收槍的秒數；長按 E 撿起地上背包的秒數、過多久才畫圈、等 Match 回覆多久、結果顯示多久）
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
 ├── loot/                                   戰利品表：loot.json 依序列出每張表的檔（表只能引用列在它前面的表）；
-│                                           training_supply.json〔訓練圖的補給〕
+│                                           training_supply.json〔訓練圖的補給〕、crate_common.json〔普通箱〕、crate_weapon.json〔武器箱〕、
+│                                           它們引用的 nailer_kit.json、rifle_kit.json、gun_kit.json〔一把槍和它的子彈〕
 ├── spawns/
 │   ├── spawns.json                         生成表：列出每一筆的檔（檔名，和它同一個資料夾）
 │   └── <name>.json                         version 1：一筆（id、生出哪一種角色 character）；scene 的 monsters 用 id 指它

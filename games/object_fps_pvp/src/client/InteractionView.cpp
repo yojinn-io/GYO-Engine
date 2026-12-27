@@ -9,6 +9,7 @@
 #include "engine/base/Result.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
@@ -55,6 +56,21 @@ K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::I
     return {};
 }
 
+// Sim (or Solo) World, Main/Update: the colliders FindInteraction's ray meets, the Interactable ones of them, however far.
+K::SystemResult GatherInteractables(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, K::ResMut<GatheredInteractables> gathered) {
+    if (!gathered.Read().wanted) {
+        if (gathered.Read().things) gathered->things.reset();
+        return {};
+    }
+    if (!gathered.Read().things) gathered->things.emplace();
+    std::vector<InteractableSnapshot>& things = *gathered->things;
+    things.clear();
+    colliders.ForEach([&](const K::EntityId id, const GYO::Engine::Physics3d::Collider& collider, const T::Transform& at) {
+        if (targets.Contains(id)) things.push_back(InteractableSnapshot{id, collider.shape, GYO::Engine::Physics3d::Pose{at.translation, at.rotation}});
+    });
+    return {};
+}
+
 // Frame World, Main/Update: each door's picture (a box of its leaf, its origin at the hinge) swings toward the state
 // the Sim World has for it; a door the Sim World has no state for stands as it was.
 K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> doors, K::Query<K::Write<T::Transform>> placed,
@@ -81,7 +97,7 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
     return {};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a door, what the interaction key does to it (opens or
+// Frame World, Main/Update, in FocusPromptSet: when the focus is a door, what the interaction key does to it (opens or
 // shuts it; nothing while the Match is not sending that door).
 K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
@@ -97,13 +113,12 @@ K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> li
     return {};
 }
 
-K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
+K::SystemOptions InFrameUpdate(std::string name) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
-    mount.after = std::move(after);
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -112,9 +127,12 @@ K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> aft
 
 void BuildInteractionFocus(O::WorldSetup& setup) {
     setup.Registrar().Resource<InteractionFocus>({.name = "object_fps_pvp.InteractionFocus"});
+    setup.Registrar().Resource<GatheredInteractables>({.name = "object_fps_pvp.GatheredInteractables"});
     setup.Registrar().AddSystem<&FocusInteraction>(InFrameUpdate("object_fps_pvp.FocusInteraction"));
+    setup.Registrar().AddSystem<&GatherInteractables>(InFrameUpdate("object_fps_pvp.GatherInteractables"));
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(InteractionFocus{});
+        world.SetResource(GatheredInteractables{});
         return {};
     });
 }
@@ -154,15 +172,26 @@ void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::
     if (card.Read().info != info) card->info = std::move(info);
 }
 
+K::SystemOptions FocusPrompt(std::string name) {
+    K::SystemOptions options = InFrameUpdate(std::move(name));
+    options.mounts.front().sets.push_back(FocusPromptSet{});
+    return options;
+}
+
 void BuildDoorView(O::WorldSetup& setup) {
+    setup.Registrar().Set({.name = std::string(FocusPromptSet::kName), .schedule = std::string(O::DefaultSchedules::frame)});
     setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate(std::string(ShowDoorsSystem::kName)));
-    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(std::string(PromptDoorsSystem::kName)));
+    setup.Registrar().AddSystem<&PromptDoors>(FocusPrompt("object_fps_pvp.PromptDoors"));
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
     // The focus: another target's card is not this one's.
     FocusCard& card = *world.ResourceMut<FocusCard>();
-    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};
+    if (card.target != snapshot.focus) {
+        card.target = snapshot.focus;
+        card.action.clear();
+        card.info.clear();
+    }
     ClientDoors& doors = *world.ResourceMut<ClientDoors>();
     std::set<K::EntityId> pictured;
     for (const DoorSnapshot& door : snapshot.doors) {

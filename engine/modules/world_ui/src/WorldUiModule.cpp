@@ -548,7 +548,7 @@ std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, EditingQuery& edi
         const bool hovered = pointer.picking.IsHovered(id);
         elements.push_back({node->element.get(), computed->boundsPixels, computed->clipPixels, reads, id,
                             editing.Get<Ui::UiEditing>(id), hovered && !pointer.hoverMovesFocus,
-                            hovered && pointer.held.contains(id)});
+                            hovered && pointer.held.contains(id), computed->radiusPixels});
     }
     return elements;
 }
@@ -608,7 +608,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
 
 [[nodiscard]] bool SameComputed(const Ui::UiComputedNode& a, const Ui::UiComputedNode& b) noexcept {
     return a.shown == b.shown && a.drawOrder == b.drawOrder && SameRect(a.boundsPixels, b.boundsPixels) &&
-           SameRect(a.clipPixels, b.clipPixels);
+           SameRect(a.clipPixels, b.clipPixels) && a.radiusPixels == b.radiusPixels;
 }
 
 SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
@@ -648,7 +648,8 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
         state.stack.reserve(elements.size());
         for (std::size_t i = 0; i < elements.size(); ++i) {
             const Ui::UiEvaluatedElement& element = elements[i];
-            laidOut[element.node] = Ui::UiComputedNode{element.boundsPixels, element.clipPixels, element.drawOrder, true};
+            laidOut[element.node] = Ui::UiComputedNode{element.boundsPixels, element.clipPixels, element.drawOrder, true,
+                                                       element.radiusPixels};
             state.stack.push_back(element.node);
             // Written only when it changes, so Changed<UiNodeReads> tells a change. An element left out keeps the
             // reads it last drew with (it is not drawn).
@@ -1052,8 +1053,8 @@ std::vector<RootGroup> GroupsOf(const std::vector<RootCandidate>& candidates) {
 
 // The elements of root under the pointer at position (logical pixels of the root's camera's target), the one on top
 // first, each with the next depth: those of the last layout (the frame the player saw) whose bounds and clip hold the
-// point. A clip is in the design canvas, which the layout fits in the viewport (scale_mode fit): a point outside the
-// viewport is in none.
+// point. A clip is in the design canvas, which no scale mode lets out of the viewport: a point outside the viewport is
+// in none.
 void PickRoot(const RootCandidate& root, const Math::Vec2 position, ComputedQuery& computed, float& depth,
               std::vector<std::pair<Kernel::EntityId, Picking::HitData>>& picks) {
     const Ui::UiRootState& state = *root.state;
@@ -1062,7 +1063,7 @@ void PickRoot(const RootCandidate& root, const Math::Vec2 position, ComputedQuer
         const Ui::UiComputedNode* node = computed.Get<Ui::UiComputedNode>(*it);
         if (node == nullptr) continue;  // despawned since the layout
         const Math::Rect bounds = node->boundsPixels;
-        if (!Ui::ContainsUiPoint(bounds, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;
+        if (!Ui::ContainsUiPoint(bounds, node->radiusPixels, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;
         Picking::HitData hit;
         hit.camera = root.camera;
         hit.depth = depth;
