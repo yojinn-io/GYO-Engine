@@ -391,6 +391,7 @@ Engine 機制
 | Steam Deck 當實機測試裝置：低階硬體的效能基準（同一張圖在 Radeon 680M 與 Deck 各跑多少幀）、800p 螢幕與手把輸入、Linux 版原生、Win 版經 Proton（或雙開機原生 Windows）在一般玩家機器上直接跑（只丟打包好的版本；Proton 不等於真 Windows）；不當算力用；SSH 與系統設定由使用者做 | 使用者 2026-11-30（`v8-arch-gyo2-steam-deck-test-device`） | 要實機試玩或量低階效能時 |
 | **模型的節點有負的縮放、又只畫單面時，正反面可能相反**（只讀程式推測；現在沒有這種模型）〔會動到：`mesh_render`〕 | `v8-arch-gyo2-fbx-winding`（#661 核准頁，2026-12-28） | 第一次放進有負縮放的模型時 |
 | **`portal_view` 的那一片三角形方向和 `Mesh::indices` 的約定相反**：不受光、畫雙面，所以看起來一樣〔會動到：`portal_view`〕 | `v8-arch-gyo2-fbx-winding`（#661 核准頁，2026-12-28） | 門的面要受光或改成單面時 |
+| **門恢復送時，丟包會讓提示晚幾個 frame 才出現**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，要等那個 tick 的值收齊才寫進 World；值那一包丟了，這段時間沒有提示。現在的 Match 不會停送場景裡的門，碰不到。讀程式確認，沒有重現過 | `v8-product-pvp-action-face` 設計審查，主會話接受（2026-12-28） | Match 會依距離停送場景物件的那一批 |
 | 突變 `au-ctl-stress-reassign-every-block` 在 gyo2 上兩次存活（時序偶發，未改的程式上也存活） | audio 重審、audio 小批 | 再出現一次：重看這條突變（milestone-1 全量 killed） |
 | **「使用者直接下的決定當下告訴主會話」要不要加 hook 提醒**：現在只有文字。做法候選：卡片會話的 `UserPromptSubmit` 提醒一行；代價是每句都提醒，分不出哪句是決定 | 主會話 2026-12-23（使用者「照建議」） | 再有一張卡沒把使用者直接下的決定當下轉告主會話 |
 | **重連後的 `leave` 送到另一個 Gateway**：存檔的 `entry` 記 Gateway A、這次用 `--gateway B` 啟動時，重連走 A，離開或撤離的 `leave` 卻送到 B，A 的房間仍當他是成員（已開局，不擋他建房） | 撤離與回程第 2 個 PR 的設計審查 A2（`v8-product-pvp-extraction-loop`，2026-12-23；原本就有） | 支援同時用兩個 Gateway 時 |
