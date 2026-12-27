@@ -211,11 +211,11 @@ struct ActionFace final {
 - **預期訊息要換的**：`pvp-door-state-not-pictured`。它拿掉快照裡門的狀態，現在由提示的判定抓到；之後提示不讀快照，改由同一個測試的「門打開了」那一條抓到。
 - 寶箱與屍體的提示、開頁之後是同一行程式。四條突變用格子的種類（編號格或身體格）分開，各自仍只破壞一邊。
 
-新增 10 條（`pvp-face-*`）：只看寶箱與屍體的 `ContainerFace`、清單先後對調、E 蓋過 Tab、人數沒送來時不算出口、單人的那行字沒換、Solo World 不知道是從多人局過來的、`hold` 永遠放不下、答不出來時讓給下一種、地上物品的數量沒寫、外形沒放上去。`UseFocus` 不看目標由 `mc-talk-no-focus` 與 `pvp-stash-opens-anywhere` 守著，不另外加。
+新寫 10 條（`pvp-face-*`），用來證明這份宣告的條款，**不進清單**：照 `card-flow.zh-Hant.md` 第 4.3 節（`v8-arch-gyo2-mutation-keep-few`，2026-12-28 起），放在主 checkout 的 `build/evidence/mutation-temporary/claude/pvp-action-face/mutations.json`，建置後在本機跑，結果列在 PR 的核准頁。這 10 條是：只看寶箱與屍體的 `ContainerFace`、清單先後對調、E 蓋過 Tab、人數沒送來時不算出口、單人的那行字沒換、Solo World 不知道是從多人局過來的、`hold` 永遠放不下、答不出來時讓給下一種、地上物品的數量沒寫、外形沒放上去。`UseFocus` 不看目標由 `mc-talk-no-focus` 與 `pvp-stash-opens-anywhere` 守著，不另外加。
 
 第 6 條測試沒有對應的突變：它守的是沒有丟包時，狀態與標記在同一個 frame 回來，那是 net 模組的行為。這一批不改 `engine/**`，不加。有丟包的情況見第 12 節。
 
-第 2、3 條測試還要在改動前的程式（`b53cfeb44`）上跑一次，等 Mac 的時段。
+第 2、3 條測試在改動前的程式上跑過 3 次，都通過（2026-12-28，`7735a0b33`，第 2 批併入 master `368eb32c8` 後的 head）。
 
 ## 10. 估計、停止條件、檔位
 
@@ -223,8 +223,8 @@ struct ActionFace final {
 |---|---|---|
 | 程式 | 約 760 | 1,067（新增 581、刪除 486） |
 | 測試 | 約 220 | 186 |
-| 突變清單 | 約 230 | 320 |
-| 合計（不含這份宣告） | 約 1,210 | 1,573 |
+| 突變清單 | 約 230 | 190（只有改寫的；新寫的不進清單） |
+| 合計（不含這份宣告） | 約 1,210 | 1,443 |
 
 程式比估計多，主要是搬到新檔的部分新增與刪除各算一次。不到 2,000 行，一個 PR。
 
@@ -254,7 +254,7 @@ struct ActionFace final {
 
 只做過語法檢查，沒有建置，也沒有跑測試與突變。下列等 Mac 的時段確認：
 
-- 現有三張 scene（`kiriyu_extraction_250m`、`pvp_arena`、`safehouse_team`）改前改後的 digest 相同。
+- 現有三張 scene 改前改後的 digest 相同。改前的值（`SceneDigest`，`7735a0b33`）：`kiriyu_extraction_250m` 是 14171862086333304277，`pvp_arena` 是 11310724879924857853，`safehouse_team` 是 7994957450198752724。
 - 門從「Match 沒在送」變回「在送」：沒有丟包時，狀態和標記在同一個 frame 回來，由第 9 節第 6 條確認。**有丟包時和以前不同**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，收到的值先放著（`engine/modules/net/src/Replication.cpp:1903`），等那個 tick 的值收齊才寫進 World。值那一包丟了，提示會晚幾個 frame 才出現；以前會先用畫面留著的上一次狀態。現在的 Match 不會停送場景裡的門（`PvpWorld.cpp` 的 `ShowPlayers`），所以遊戲中碰不到。主會話 2026-12-28 接受，登記在批次表〈觀察中〉，觸發是「Match 會依距離停送場景物件的那一批」。
 - 焦點和快照在同一個 frame 取得，目標不會在中間消失。消失時兩種做法都是沒有字。
 - 空的 component（`StashChest`、`DeployGate`、`ExtractPoint` 沒有外形後就沒有欄位）沒有問題。`Interactable` 已經是空的。
