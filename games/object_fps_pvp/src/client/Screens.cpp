@@ -7,6 +7,7 @@
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/transform/Transform.hpp"
@@ -19,6 +20,7 @@
 #include "client/Pages.hpp"
 #include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
+#include "gyo/GameConfig.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 
@@ -168,9 +170,21 @@ K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGen
     return {};
 }
 
-// Once generation has ended: the next screen (none when the content did not load).
-K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::ResMut<ScreenRequest> request) {
-    if (!request.Read().next && splash->content->game) request->next = splash->next;
+// While generating: holds generation until the screens' font is loaded or has failed, so the next screen's words are there
+// with its first frame.
+K::SystemResult WaitForFont(K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<O::WorldGeneration> generation) {
+    if (!assets->Ready({font->font}).allFinished) generation->Hold();
+    return {};
+}
+
+// Once generation has ended: the next screen (none when the content did not load). Without the font its words are missing,
+// so the log says why.
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::Res<ScreenFont> font, K::Res<WA::AssetView> assets, K::ResMut<ScreenRequest> request) {
+    if (request.Read().next || !splash->content->game) return {};
+    if (const auto* failure = assets->Failure(font->font)) {
+        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the screens' font did not load: " + Base::Describe(*failure));
+    }
+    request->next = splash->next;
     return {};
 }
 
@@ -362,6 +376,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
     r.Resource<SettingsFile>({.name = "object_fps_pvp.SettingsFile"});
+    r.Resource<ScreenFont>({.name = "object_fps_pvp.ScreenFont"});
     // The start screen's frames under the boot logo (while it generates) are not the screens a --frames run checks.
     std::vector<K::ConditionRef> counted;
     if (screen == Screen::Splash) counted.push_back(O::AfterGenerating());
@@ -394,6 +409,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
         if (w.Resource<ClientSettings>() == nullptr) w.SetResource(start.settings);
         if (w.Resource<WindowFit>() == nullptr) w.SetResource(WindowFit{});
         w.SetResource(SettingsFile{start.settingsPath});
+        w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});
         PlaceGatewayClient(w, start, gatewayNeeded);
         return {};
     });
@@ -403,6 +419,7 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
     r.AddSystem<&LoadContent>(InScreenUpdate("object_fps_pvp.LoadContent", {}, {O::WhileGenerating()}));
+    r.AddSystem<&WaitForFont>(InScreenUpdate("object_fps_pvp.WaitForFont", {}, {O::WhileGenerating()}));
     r.AddSystem<&LeaveSplash>(InScreenUpdate("object_fps_pvp.LeaveSplash", {}, {O::AfterGenerating()}));
     GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
     setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
