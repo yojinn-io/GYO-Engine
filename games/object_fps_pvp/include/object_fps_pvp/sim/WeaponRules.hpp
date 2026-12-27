@@ -82,7 +82,8 @@ inline constexpr std::size_t kMaxCaliberBytes = 32;
 
 // Reads a weapon file (path left empty: the table's entry is the caller's). What each member may be is its fields' table's
 // (WeaponRules.cpp), which the level editor is told of; which holds there are is the character's
-// (character/CharacterRig.hpp). nullopt with error: the first member that is not that, one no weapon has included.
+// (character/CharacterRig.hpp). nullopt with error: the first member that is not that. One no weapon has is
+// passed by, but in third_person.
 [[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
 
 } // namespace object_fps_pvp::sim

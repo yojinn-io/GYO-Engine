@@ -22,6 +22,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -276,10 +277,13 @@ std::vector<Tried> ThreeOf(const std::vector<std::pair<double, bool>>& numbers) 
     return tried;
 }
 
+// A member the description does not list.
+constexpr std::string_view kUnlisted = "no_such_member";
+
 std::vector<Tried> ValuesOf(const Json::ObjectView& field, const std::map<std::string, std::string>& raw);
 std::vector<Tried> GroupsOf(const Json::ObjectView& group, const std::map<std::string, std::string>& raw) {
     const Data whole = NewData(group, raw);
-    std::vector<Tried> tried{{Written(whole), true}, {Written(With(whole, "no_such_member", "1")), false}, {"1", false}};
+    std::vector<Tried> tried{{Written(whole), true}, {Written(With(whole, std::string(kUnlisted), "1")), false}, {"1", false}};
     for (const Json::ObjectView& field : Fields(group)) {
         const std::string name = Text(field, "name");
         Data with = whole;
@@ -443,6 +447,9 @@ TEST_CASE("world: description: what it says a file of the content may be is what
         const auto file = files.find(name);
         REQUIRE_MESSAGE(file != files.end(), "the test has no reader of " << name);
         for (const Tried& tried : GroupsOf(record, file->second.raw)) {
+            // Of a file the description does not say whether the game takes it: the editor leaves it as it is (data-contract
+            // 1), and InventoryRulesTests has where the game does.
+            if (tried.value.find(kUnlisted) != std::string::npos) continue;
             std::string text = tried.value;
             if (text.front() == '{') text.insert(1, "\"version\": " + std::to_string(file->second.version) + ", ");
             std::string error;

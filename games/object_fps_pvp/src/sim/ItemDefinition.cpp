@@ -43,11 +43,16 @@ const Table<ItemFields>& ItemTable() {
         const auto kindFrom = [](std::string initial) {
             return data::TextSpec{.notEmpty = true, .maxBytes = kMaxSlotBytes, .initial = std::move(initial)};
         };
-        // A character's slots alone say wield or wear (sim::ReadEquipmentSlots): what is inside an item is neither in hand
-        // nor worn.
+        // A character's slots alone are in hand or worn (sim::ReadEquipmentSlots); one inside an item may say that it is
+        // neither, as those do.
+        const auto neither = [](const std::string_view name, const GYO::Engine::Json::Value& value) {
+            const auto is = value.AsBool();
+            return (name == "wield" || name == "wear") && is && !is.value();
+        };
         const auto slot = Table<EquipmentSlot>()
                               .Id("name", &EquipmentSlot::name, {"名前", "Name"}, kMaxSlotBytes, "slot_1")
-                              .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"));
+                              .Text("kind", &EquipmentSlot::kind, {"種類", "Kind"}, kindFrom("pack"))
+                              .Others(neither);
         // Version 4: focus-card declaration 3.1 (name came in it, and the colour went from ground to look).
         return Table<ItemFields>()
             .Version(4)
@@ -62,7 +67,8 @@ const Table<ItemFields>& ItemTable() {
                      "stack is not a whole number from 1 to 2^32 - 1")
             .Group("ammo", &ItemFields::ammo, {"弾薬", "Ammunition"},
                    Table<AmmoFields>().Text("caliber", &AmmoFields::caliber, {"口径", "Caliber"},
-                                            {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"}))
+                                            {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
+                       .Others([](std::string_view, const GYO::Engine::Json::Value&) { return true; }))
             .When("stack", [](const ItemFields& read, const data::NoTables&) { return read.stack.has_value(); })
             .List("container", &ItemFields::container, {"中の枠", "Slots inside"}, data::GroupElement({"枠", "Slot"}, slot),
                   {.min = 1, .refusal = "container names no slot", .unique = "name"})

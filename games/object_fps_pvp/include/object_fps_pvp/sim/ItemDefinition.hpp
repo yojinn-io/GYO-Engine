@@ -111,7 +111,7 @@ inline constexpr std::size_t kMaxItemDescriptionBytes = 1024;
 
 // Reads an item file's definition (its weapon left unresolved: weaponPath only). What each member may be is its fields'
 // table's (ItemDefinition.cpp), which the level editor is told of. nullopt with error: the first member that is not that,
-// one no item has and the look's included.
+// the look's and one no item has (but in ammo) included.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
 
 // Reads an item file's look (its id and look only). nullopt with error: as ParseItem.

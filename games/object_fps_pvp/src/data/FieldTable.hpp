@@ -388,7 +388,7 @@ public:
     // struct has them together.
     template <typename Shared>
     FieldTable& Part(Shared Fields::*member, const FieldTable<Shared, Tables>& shared) {
-        GYO_ASSERT(shared.rules_.empty() && !shared.version_ && "a rule, and a version, is of the kind's own table");
+        GYO_ASSERT(shared.rules_.empty() && !shared.version_ && !shared.others_ && "a rule, a version and the other members are of the kind's own table");
         for (const auto& entry : shared.entries_) {
             GYO_ASSERT(!entry.has && "a field that is there only with another is of the kind's own table");
             AddEntry(entry.note, [member, read = entry.read](const Json::Value& value, const std::string& at, const Tables& tables, Fields& into) {
@@ -426,8 +426,15 @@ public:
         return *this;
     }
 
+    // The members the table does not have that a file may have all the same, read by nobody: takes (its name, its value) says
+    // which. Without it there is none, so that a misspelt member is found.
+    FieldTable& Others(std::function<bool(std::string_view name, const Json::Value& value)> takes) {
+        others_ = std::move(takes);
+        return *this;
+    }
+
     // Reads an object's data: what names it in the error of a member it does not take ("a door"). The first thing wrong
-    // is thrown as FieldRefused: another version, a member the table does not have, then the fields in the table's order,
+    // is thrown as FieldRefused: another version, a member the table does not have (but Others), then the fields in the table's order,
     // then the rules. under: what goes before the fields' names in their errors (a group's).
     [[nodiscard]] Fields Read(const Json::ObjectView& data, const Tables& tables, const std::string_view what, const std::string& under = {}) const {
         std::vector<std::string_view> names;
@@ -438,6 +445,11 @@ public:
             names.push_back("version");
         }
         for (const Entry& entry : entries_) names.push_back(entry.note.name);
+        if (others_) {
+            for (const auto member : data) {
+                if (others_(member.key, member.value)) names.push_back(member.key);
+            }
+        }
         OnlyFields(data, names, what, under);
         Fields read{};
         for (const Entry& entry : entries_) {
@@ -527,6 +539,7 @@ private:
     std::optional<std::int64_t> version_;
     std::vector<Entry> entries_;
     std::vector<FieldsRule> rules_;
+    std::function<bool(std::string_view, const Json::Value&)> others_;
 };
 
 } // namespace object_fps_pvp::data

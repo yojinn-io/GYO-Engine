@@ -537,6 +537,32 @@ TEST_CASE("PvP weapons and items: a file's every member reads to the bit as it d
     CHECK_MESSAGE(ParseItemLook(packed, error) == (ItemLook{"a_1", {0.0F, std::bit_cast<float>(0x3dcccccdU), 1.0F}}), "[pvp-read-kept] its look " << error);
 }
 
+TEST_CASE("PvP weapons and items: a member the game has no use for is passed by where it always was, and changes nothing read") {
+    std::string error;
+    const auto weapon = [&error](const std::string& root, const std::string& rules, const std::string& magazine) {
+        return ParseWeapon(R"({"version": 2, )" + root + R"("rules": {)" + rules + R"("shot_damage": 0.043000000000000003, "maximum_shot_damage": 2,
+            "shot_range": 3, "cooldown_seconds": 4, "hide_seconds": 5, "draw_seconds": 6, "automatic": false, "magazine": {)" + magazine +
+                               R"("capacity": 7, "reload_seconds": 8, "caliber": "c"}}, "viewmodel": "v"})", error);
+    };
+    const auto plain = weapon("", "", "");
+    REQUIRE_MESSAGE(plain.has_value(), "[pvp-read-kept] one step off a milli-point: " << error);
+    CHECK_MESSAGE(plain->rules.shotDamage == 43U, "[pvp-read-kept] one step off a milli-point: " << plain->rules.shotDamage);
+    const std::string other = R"("note": {"by": [1, null]}, )";
+    CHECK_MESSAGE(weapon(other, "", "") == plain, "[pvp-other-member] the weapon's " << error);
+    CHECK_MESSAGE(weapon("", other, "") == plain, "[pvp-other-member] the rules' " << error);
+    CHECK_MESSAGE(weapon("", "", other) == plain, "[pvp-other-member] the magazine's " << error);
+
+    const auto item = [&error](const std::string& has) {
+        return ParseItem(R"({"version": 4, "id": "a", "name": {"line": "l", "text": "t"}, "slots": ["s"], )" + has + R"("ground": {"size": [1, 1, 1]}})", error);
+    };
+    const auto box = item(R"("stack": 6, "ammo": {"caliber": "c"}, )");
+    REQUIRE_MESSAGE(box.has_value(), error);
+    CHECK_MESSAGE(item(R"("stack": 6, "ammo": {)" + other + R"("caliber": "c"}, )") == box, "[pvp-other-member] the ammunition's " << error);
+    const auto pack = item(R"("container": [{"name": "n", "kind": "k"}], )");
+    REQUIRE_MESSAGE(pack.has_value(), error);
+    CHECK_MESSAGE(item(R"("container": [{"name": "n", "wield": false, "kind": "k", "wear": false}], )") == pack, "[pvp-other-member] a slot in no hand " << error);
+}
+
 TEST_CASE("PvP items: a line id with two texts among the items' names and descriptions is found") {
     const auto item = [](const std::string& id, const ItemLine& name, const std::optional<ItemLine>& description = std::nullopt) {
         ItemDefinition definition;

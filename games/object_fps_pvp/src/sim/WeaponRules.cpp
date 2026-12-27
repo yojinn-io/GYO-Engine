@@ -26,6 +26,9 @@ data::NumberSpec Seconds(const std::string& at, const std::optional<double> init
     return {.range = {.above = 0.0}, .initial = initial, .unit = "s", .refusal = at + " is not a finite positive number", .help = std::move(help)};
 }
 
+// A weapon file has always been read past the members it does not know, but in third_person (tools-data declaration 4.2).
+constexpr auto kAnyOther = [](std::string_view, const GYO::Engine::Json::Value&) { return true; };
+
 const Table<WeaponDefinition>& WeaponTable() {
     static const Table<WeaponDefinition> table = [] {
         const auto magazine = Table<MagazineRules>()
@@ -34,7 +37,8 @@ const Table<WeaponDefinition>& WeaponTable() {
                                   .Number("reload_seconds", &MagazineRules::reloadSeconds, {"リロードの時間", "Reload time"},
                                           Seconds("rules.magazine.reload_seconds", 1.5))
                                   .Text("caliber", &MagazineRules::caliber, {"口径", "Caliber"},
-                                        {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"});
+                                        {.notEmpty = true, .maxBytes = kMaxCaliberBytes, .initial = "nail"})
+                                  .Others(kAnyOther);
         const auto rules =
             Table<WeaponRules>()
                 .Number("shot_damage", &WeaponRules::shotDamage, {"ダメージ", "Damage"}, Points("rules.shot_damage", 10.0))
@@ -45,7 +49,8 @@ const Table<WeaponDefinition>& WeaponTable() {
                 .Number("hide_seconds", &WeaponRules::hideSeconds, {"しまう時間", "Time to put away"}, Seconds("rules.hide_seconds", 0.4))
                 .Number("draw_seconds", &WeaponRules::drawSeconds, {"取り出す時間", "Time to take out"}, Seconds("rules.draw_seconds", 0.6))
                 .Boolean("automatic", &WeaponRules::automatic, {"連射", "Automatic"}, false)
-                .Group("magazine", &WeaponRules::magazine, {"弾倉", "Magazine"}, magazine);
+                .Group("magazine", &WeaponRules::magazine, {"弾倉", "Magazine"}, magazine)
+                .Others(kAnyOther);
         const auto hold = Table<ThirdPersonHold>()
                               .Text("hold", &ThirdPersonHold::hold, {"持ち方", "Hold"}, {.notEmpty = true, .initial = "pistol"})
                               .Text("rules", &ThirdPersonHold::rules, {"専用のアニメーションルール", "Animation rules of its own"}, {.notEmpty = true})
@@ -57,7 +62,8 @@ const Table<WeaponDefinition>& WeaponTable() {
             .Group("rules", &WeaponDefinition::rules, {"性能", "Rules"}, rules)
             .Group("third_person", &WeaponDefinition::thirdPerson, {"体での持ち方", "How the body holds it"}, hold)
             .Raw("viewmodel", &WeaponDefinition::viewmodel, {"手元のモデル", "First-person model"}, path)
-            .Raw("world", &WeaponDefinition::world, {"体が持つモデル", "Third-person model"}, path);
+            .Raw("world", &WeaponDefinition::world, {"体が持つモデル", "Third-person model"}, path)
+            .Others(kAnyOther);
     }();
     return table;
 }
