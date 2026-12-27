@@ -389,6 +389,8 @@ Engine 機制
 | **上線前的資安與防作弊**：(1) Client↔Gateway 加 TLS、網路宣告 Q7 的加密與認證、PV19 的 rate limit 與防偽造；(2) Gateway 的 UDP 中繼：先直連，要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路）；(3) Match 不信任 Client 輸入：已知一個洞——同一步把手上的槍移走、再放進另一把同型槍，會跳過拔槍時間（重現測試 `[sw-swap-same-step]`，未提交）（#483 B4；只有改過的 Client 做得到；修法候選：`HeldItemLeft` 決定訊息，或 `ActiveItem` 記件〔改 wire〕） | 使用者 2026-11-25（(1)「現在不用考慮資安」、上線前再議；(2)「先直連」）；(3) 使用者 2026-12-12 不修（`-1212-483-swap-same-step-known`） | 第一次對外開放連線之前 |
 | **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示。同時做：ProggyClean 的 MIT 全文（上游樹裡沒有，告示只收了上游的三行）、專案授權頁「沒有未登記的第三方庫」的人工確認（T1b）。做法可沿用 T1b 的告示格式，由 asset 登記帶授權檔 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 第一次發遊戲包之前 |
 | Steam Deck 當實機測試裝置：低階硬體的效能基準（同一張圖在 Radeon 680M 與 Deck 各跑多少幀）、800p 螢幕與手把輸入、Linux 版原生、Win 版經 Proton（或雙開機原生 Windows）在一般玩家機器上直接跑（只丟打包好的版本；Proton 不等於真 Windows）；不當算力用；SSH 與系統設定由使用者做 | 使用者 2026-11-30（`v8-arch-gyo2-steam-deck-test-device`） | 要實機試玩或量低階效能時 |
+| **模型的節點有負的縮放、又只畫單面時，正反面可能相反**（只讀程式推測；現在沒有這種模型）〔會動到：`mesh_render`〕 | `v8-arch-gyo2-fbx-winding`（#661 核准頁，2026-12-28） | 第一次放進有負縮放的模型時 |
+| **`portal_view` 的那一片三角形方向和 `Mesh::indices` 的約定相反**：不受光、畫雙面，所以看起來一樣〔會動到：`portal_view`〕 | `v8-arch-gyo2-fbx-winding`（#661 核准頁，2026-12-28） | 門的面要受光或改成單面時 |
 | 突變 `au-ctl-stress-reassign-every-block` 在 gyo2 上兩次存活（時序偶發，未改的程式上也存活） | audio 重審、audio 小批 | 再出現一次：重看這條突變（milestone-1 全量 killed） |
 | **「使用者直接下的決定當下告訴主會話」要不要加 hook 提醒**：現在只有文字。做法候選：卡片會話的 `UserPromptSubmit` 提醒一行；代價是每句都提醒，分不出哪句是決定 | 主會話 2026-12-23（使用者「照建議」） | 再有一張卡沒把使用者直接下的決定當下轉告主會話 |
 | **重連後的 `leave` 送到另一個 Gateway**：存檔的 `entry` 記 Gateway A、這次用 `--gateway B` 啟動時，重連走 A，離開或撤離的 `leave` 卻送到 B，A 的房間仍當他是成員（已開局，不擋他建房） | 撤離與回程第 2 個 PR 的設計審查 A2（`v8-product-pvp-extraction-loop`，2026-12-23；原本就有） | 支援同時用兩個 Gateway 時 |
