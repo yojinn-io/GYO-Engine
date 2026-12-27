@@ -117,6 +117,15 @@ class RuleClassTests(unittest.TestCase):
         self.assertEqual(["tests/x/mutations.json: command, file, find, replace of guarding mutant kept changed"],
                          self.repo.review(head))
 
+    def test_new_entries_are_counted_and_named_for_review_in_an_old_list_and_a_new_one(self):
+        head = self.repo.branch_with({
+            "tests/x/mutations.json": json.dumps({"mutants": [mutant("kept"), mutant("plain", guards=()), mutant("a"),
+                                                              mutant("b", guards=())]}),
+            "tests/y/mutations.json": json.dumps({"mutants": [mutant("c")]})})
+        self.assertEqual([], self.repo.reasons(head))
+        self.assertEqual(["tests/x/mutations.json: 2 new entries to keep for long: a, b",
+                          "tests/y/mutations.json: 1 new entries to keep for long: c"], self.repo.review(head))
+
     def test_taking_one_clause_off_the_guards_is_rule_class(self):
         self.repo.branch_with({"tests/x/mutations.json": json.dumps({"mutants": [
             mutant("both", guards=("clause 1", "clause 2"))]})}, name="two")

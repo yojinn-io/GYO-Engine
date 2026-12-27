@@ -4,6 +4,8 @@ that tests nothing, and the runner and the selection only report it when they re
 that made it so, naming the catalog, the entry, the file and how many times the find is there
 (v8-arch-gyo2-harness-catalog-find-check 3, 9).
 
+More than MOST_ENTRIES entries in all the catalogs together fail too.
+
 An entry whose "cases" has a filter that selects no test case fails too: the runner would not run it (no_case). The
 usual cause is a comma of a case's name not written \\, which doctest splits at; another is a case renamed since
 (v8-arch-gyo2-mutation-speed 2). The filters are compared with the names of every tracked C++ source's cases, not only
@@ -24,7 +26,7 @@ command loads it.
 Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV | --tree TREE]
 --tree checks a tree no commit holds yet: tools/merge_step.py catalogs gives it the tree git merge-tree writes, so
 the merge step sees an entry that each side's own merge commit passes but their merge strands.
-Exit status: 0 when every entry applies, 3 (a verdict) when one does not; anything else is an error of the check
+Exit status: 0 when every entry applies, 3 (a verdict) when one does not or there are too many; anything else is an error of the check
 (1 for an unexpected one, such as a git failure; 2 for wrong arguments), never a verdict.
 """
 import argparse
@@ -39,8 +41,12 @@ import catalogs
 import find_replace
 import selection
 
-# The fields the runner reads to apply an entry (run_mutations.py, authority_scan/run_mutations.py).
+# The fields the runner reads to apply an entry (run_mutations.py).
 FIELDS = ("file", "find", "replace")
+# The most entries all catalogs may hold together: without a limit they grew by 1,525 in 67 merges, and running them
+# all took days. One more takes the place of another; only the user raises the number (card-flow 4.3), and this is
+# the only place it is written.
+MOST_ENTRIES = 600
 # A verdict, as tools/merge_step.py's: an uncaught error exits 1 and must not read as one.
 VERDICT = 3
 
@@ -131,7 +137,11 @@ def check(catalog_texts, read, present, catalogs_not_utf8=frozenset(), cases=Non
             reason = failure_of(mutant, present, files) or (cases and case_failure_of(mutant, cases))
             if reason:
                 failures.append(Failure(path, identity(mutant, index), reason))
-    return Result(tuple(sorted(failures, key=Failure.key)), len(found), sum(map(len, found.values())),
+    entries = sum(map(len, found.values()))
+    if entries > MOST_ENTRIES:
+        failures.append(Failure("all catalogs", None, f"{entries} entries, more than the {MOST_ENTRIES} there may be: "
+                                                      f"take out as many as you add"))
+    return Result(tuple(sorted(failures, key=Failure.key)), len(found), entries,
                   len(files.contents) + len(files.not_utf8))
 
 
@@ -188,7 +198,7 @@ def case_sources(treeish, root):
 
 def report(failures, where):
     lines = [f"{len(failures)} failures at {where}: mutation catalog entries the runner cannot apply "
-             f"(find_replace.mutate), or catalogs it cannot read:"]
+             f"(find_replace.mutate), catalogs it cannot read, or too many entries:"]
     lines += [f"  {f.catalog}:  {f.reason}" if f.mutant is None else f"  {f.catalog}  {f.mutant}:  {f.reason}"
               for f in failures]
     lines.append("Rewrite the entry's find and replace to the code, or its cases to the tests, at this commit, or "

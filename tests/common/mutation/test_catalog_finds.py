@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import catalog_finds
 
@@ -142,6 +143,15 @@ class Judge(unittest.TestCase):
                 failures = judged({"m/mutations.json": catalog(entry)}, {"src/a.cpp": b"return 1;"})
                 self.assertEqual(len(failures), 1)
                 self.assertIn(field, failures[0].reason)
+
+    def test_more_entries_than_there_may_be_in_all_the_catalogs_together_fail(self):
+        texts = {f"{name}/mutations.json": json.dumps({"mutants": [
+            {"id": f"{name}{n}", "file": "a.cpp", "find": "x", "replace": "y"} for n in range(2)]}) for name in "ab"}
+        for most, failed in ((4, []), (3, ["all catalogs"])):
+            with self.subTest(most), mock.patch.object(catalog_finds, "MOST_ENTRIES", most):
+                result = catalog_finds.check(texts, lambda paths: catalog_finds.Read({"a.cpp": b"x"}, frozenset()),
+                                             {"a.cpp"})
+                self.assertEqual(([f.catalog for f in result.failures], result.entries), (failed, 4))
 
     def test_a_catalog_that_is_not_json_fails_by_its_path(self):
         failures = judged({"m/mutations.json": "{", "n/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"return 1;"})
