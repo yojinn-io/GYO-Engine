@@ -383,8 +383,10 @@ TEST_CASE("records: what depends on another does so wherever the two are written
     // The weapons are read before the items: their title is lost all the same when the items' field turns out to depend on
     // what this editor does not know, and with it what goes on through that field.
     const Description raw = Written(R"({"name": "weapon", "type": "reference", )",
-        R"({"name": "later", "type": "newer", "label": {"ja": "a", "en": "a"}}, {"name": "weapon", "type": "reference", "when": "later.x", )");
+        R"({"name": "early", "type": "integer", "label": {"ja": "a", "en": "a"}, "when": "weapon.rules.magazine"},
+        {"name": "later", "type": "newer", "label": {"ja": "a", "en": "a"}}, {"name": "weapon", "type": "reference", "when": "later.x", )");
     CHECK(FieldAt(raw.FindRecord("items")->fields, "weapon").type == FieldType::Raw);
+    CHECK(FieldAt(raw.FindRecord("items")->fields, "early").type == FieldType::Raw);
     CHECK_FALSE(raw.FindRecord("weapons")->titleOf.has_value());
     CHECK(FieldAt(raw.FindKind("pickups")->FindField("content")->cases[0].fields, "rounds").type == FieldType::Raw);
 }

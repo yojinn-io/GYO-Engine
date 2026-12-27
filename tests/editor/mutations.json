@@ -78,8 +78,8 @@
    "find": "if (record == nullptr && (!isList || field.byFile)) {",
    "replace": "if (record == nullptr && !isList && !field.byFile) return true;\n        if (record == nullptr && (!isList || field.byFile)) {",
    "target": "gyo_editor_tests",
-   "cases": "the contract's examples read\\, or do not\\, as its list says",
-   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_unknown_list"
+   "cases": "records: the contract's descriptions*",
+   "expect": "description\\.has_value\\(\\) == [\\s\\S]*?a reference to a kind that is not there"
   },
   {
    "id": "editor-desc-initial-range",
