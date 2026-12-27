@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 namespace editor::level::gui {
@@ -73,14 +74,33 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
     return LevelWindow(Session{std::move(*level), std::move(ask)}, std::move(view));
 }
 
-LevelWindow::LevelWindow(Session session, MapView view) : session_(std::move(session)), view_(std::move(view)) {
-    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
-    if (Document().WhereKept() == KeptIn::Draft) {
-        if (Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
-        else notice_ = Notice{{"level.draft_open", {}}, {}};
-    }
-    for (const std::string& one : Document().UnreadBackups()) unread_ += (unread_.empty() ? "" : "\n") + one;
+LevelWindow::LevelWindow(Session session, MapView view)
+    : session_(std::move(session)), watch_({See(Document().Game().PathOf(*Document().Map().scene)), See(Document().DraftPath())}), view_(std::move(view)) {
+    Follow(session_.level.Shared());
+    Opened();
     Refresh();
+}
+
+void LevelWindow::Opened() {
+    if (Document().WhereKept() == KeptIn::Draft && !Document().ChangedOutside()) notice_ = Notice{{"level.draft_open", {}}, {}};
+    unread_.clear();
+    for (const std::string& one : Document().UnreadBackups()) unread_ += (unread_.empty() ? "" : "\n") + one;
+}
+
+void LevelWindow::Follow(std::shared_ptr<const Project> project) {
+    const auto entry = std::ranges::find(project->maps, Document().Map().id, &MapEntry::id);
+    mapChanged_ = entry == project->maps.end() || *entry != Document().Map();
+    notReopened_.reset();
+    const Project& before = Document().Game();
+    if (project->content != before.content || project->description.product != before.description.product) {
+        mapChanged_ = true; // this one stays with its own files until then
+        return;
+    }
+    session_.level.Use(std::move(project));
+    whyNoNew_.clear();
+    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
+    checked_ = false;
+    AskAgain();
 }
 
 void LevelWindow::LookFrom(const LastView& last) {
@@ -182,12 +202,55 @@ bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) 
 void LevelWindow::Update(const Session::Clock::time_point now) {
     session_.Poll(now);
     Heard();
+    LookOutside(now);
     // Said until one can be written, or is not needed.
     if (const auto kept = session_.level.BackUp(now); !kept) noBackup_ = Base::Describe(kept.error());
     else if (Document().IsBackedUp()) noBackup_.reset();
     still_ += ImGui::GetIO().DeltaTime;
     Refresh();
     AskGame();
+}
+
+void LevelWindow::LookOutside(const Session::Clock::time_point now) {
+    lookOutside_ |= watch_.Look(now);
+    if (lookOutside_ && !IsBusy()) LookOutside();
+}
+
+void LevelWindow::LookOutside() {
+    lookOutside_ = false;
+    outside_.reset();
+    notReopened_.reset();
+    auto theirs = session_.level.LookOutside();
+    if (!theirs) {
+        const auto there = VersionOfFile(Document().Game().PathOf(*Document().Map().scene));
+        const bool isGone = there && !*there;
+        outside_ = Notice{{isGone ? "save.gone" : "save.unread_outside", {}}, isGone ? std::string() : Base::Describe(theirs.error())};
+        theirs_.reset();
+    } else if (!*theirs) {
+        twoVersions_.reset(); // it is as it was again
+    } else if (Document().WhereKept() == KeptIn::File) {
+        TakeOutside();
+    } else {
+        AskWhich(std::move(**theirs));
+    }
+}
+
+void LevelWindow::TakeOutside() {
+    auto now = session_.level.Reread();
+    if (!now) {
+        outside_ = Notice{{"save.unread_outside", {}}, Base::Describe(now.error())};
+        return;
+    }
+    session_.level = std::move(*now);
+    Another();
+    twoVersions_.reset();
+    notice_ = Notice{{"save.taken_outside", {}}, {}};
+    Opened();
+}
+
+void LevelWindow::AskWhich(Level::Theirs theirs) {
+    twoVersions_ = Phrase{theirs.isDraft ? "save.other_draft" : "save.changed_outside", {}};
+    theirs_ = std::move(theirs.things);
 }
 
 void LevelWindow::Refresh() {
@@ -234,10 +297,10 @@ void LevelWindow::Heard() {
     const SaveOutcome& outcome = **saved;
     if (outcome.answer) heard(*outcome.answer);
     if (outcome.state == SaveState::ChangedOutside) {
-        twoVersions_ = outcome.why;
+        LookOutside();
         return;
     }
-    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
+    if (outcome.state == SaveState::Draft && Document().ChangedOutside()) LookOutside();
     // Changes made since are not saved, though those before are.
     if (outcome.state == SaveState::Draft || Document().WhereKept() != KeptIn::Nowhere) notice_ = Notice{outcome.why, {}, outcome.state == SaveState::Saved};
     if (!again) return;
@@ -253,7 +316,7 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
     const auto called = Operations().CallText(session_, operation, *text);
     GYO_ASSERT(called.has_value()); // this program's own call
     if (!*called) {
-        if (called->error().code == ErrorCode::ChangedOutside) twoVersions_ = Phrase{"save.other_draft", {}};
+        if (called->error().code == ErrorCode::ChangedOutside) LookOutside();
         else Refused(called->error());
         return std::nullopt;
     }
@@ -272,6 +335,7 @@ void LevelWindow::Changed() {
     notice_.reset();
     aside_.reset();
     unread_.clear();
+    lookOutside_ |= twoVersions_.has_value(); // there may be nothing of mine to choose any more
 }
 
 void LevelWindow::Undo() {
@@ -666,7 +730,7 @@ void LevelWindow::DrawHeld(const Gui::Speech& speech, const MapView::Seen& seen)
 }
 
 void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& seen) {
-    if (!notice_ && !twoVersions_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
+    if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
     constexpr float kFromTop = 58; // under the button that puts the person
     constexpr float kWidest = 560;
     const float width = std::min(kWidest, seen.size.x / 2);
@@ -678,12 +742,18 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
             Gui::ColoredWrapped(notice_->isGood ? color::kGreen : color::kWarning, speech(notice_->words.word, notice_->words.values));
             if (!notice_->detail.empty()) Gui::ColoredWrapped(color::kMuted, notice_->detail);
         }
+        if (outside_) {
+            Gui::ColoredWrapped(color::kWarning, speech(outside_->words.word));
+            if (!outside_->detail.empty()) Gui::ColoredWrapped(color::kMuted, outside_->detail);
+        }
+        if (mapChanged_) Gui::ColoredWrapped(color::kWarning, notReopened_ ? speech("save.unread_outside") + "\n" + *notReopened_ : speech("level.map_changed"));
         if (noBackup_) Gui::ColoredWrapped(color::kWarning, speech("save.no_backup") + "\n" + *noBackup_);
         if (aside_) Gui::ColoredWrapped(color::kMuted, speech(aside_->word, aside_->values));
         if (!unread_.empty()) Gui::ColoredWrapped(color::kMuted, speech("save.unread_backup", {{"file", unread_}}));
         // One of two, or neither yet.
         const auto ask = [&](const Phrase& what, const char* yes, const char* no) {
             Gui::ColoredWrapped(color::kWarning, speech(what.word, what.values));
+            if (twoVersions_ && theirs_) DrawDifferences(speech);
             std::optional<bool> answer;
             if (ImGui::Button((speech(yes) + "###" + yes).c_str())) answer = true;
             ImGui::SameLine();
@@ -698,6 +768,21 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
+}
+
+void LevelWindow::DrawDifferences(const Gui::Speech& speech) const {
+    constexpr std::size_t kMost = 8;
+    const auto all = DifferencesOf(Document().Objects(), *theirs_);
+    if (all.empty()) {
+        Gui::ColoredWrapped(color::kMuted, speech("save.differ_nothing"));
+        return;
+    }
+    Gui::Colored(color::kMuted, speech("save.differ"));
+    for (const Difference& one : all | std::views::take(kMost)) {
+        const char* const how = one.is == Difference::Is::OnlyMine ? "save.only_mine" : one.is == Difference::Is::OnlyTheirs ? "save.only_theirs" : "save.differ_other";
+        Gui::ColoredWrapped(color::kInk, speech(how, {{"thing", NameOf(speech, *one.thing)}}));
+    }
+    if (all.size() > kMost) Gui::Colored(color::kMuted, speech("save.differ_more", {{"count", std::to_string(all.size() - kMost)}}));
 }
 
 // ---- beside it

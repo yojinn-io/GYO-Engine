@@ -58,7 +58,7 @@ struct Session final {
     [[nodiscard]] bool Waiting() const noexcept { return check || level.Saving(); }
 };
 
-// The game is asked through its newest build, looked for at every question.
+// The game is asked through BuildToAsk, looked for at every question.
 [[nodiscard]] PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace);
 [[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder);
 
