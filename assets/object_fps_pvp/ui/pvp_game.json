@@ -62,6 +62,10 @@
       "payload": "none"
     },
     {
+      "id": "pvp.wait_leave",
+      "payload": "none"
+    },
+    {
       "id": "pvp.trade",
       "payload": "none"
     },
@@ -243,6 +247,11 @@
       "id": "many_offer_pages",
       "type": "boolean",
       "preview": false
+    },
+    {
+      "id": "team_wait",
+      "type": "string",
+      "preview": "仲間を待っています（2/3）"
     }
   ],
   "canvases": [
@@ -2779,6 +2788,243 @@
         }
       ],
       "backdrop_color": "shade"
+    },
+    {
+      "id": "waiting",
+      "backdrop_color": "clear",
+      "default_focus": "wait_leave",
+      "focus_order": [
+        "wait_leave"
+      ],
+      "children": [
+        {
+          "type": "container",
+          "id": "wait_box",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              1
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "pivot": [
+              0.5,
+              1
+            ],
+            "position": [
+              0,
+              -76
+            ],
+            "size_delta": [
+              720,
+              292
+            ]
+          },
+          "children": [
+            {
+              "type": "panel",
+              "id": "wait_box_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  0,
+                  0
+                ],
+                "size_delta": [
+                  0,
+                  0
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "wait_box_panel",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  1,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  2,
+                  2
+                ],
+                "size_delta": [
+                  -4,
+                  -4
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            },
+            {
+              "type": "text",
+              "id": "title",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  28
+                ],
+                "size_delta": [
+                  656,
+                  56
+                ]
+              },
+              "text": {
+                "binding": "title"
+              },
+              "point_size": 36,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "team_wait",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  32,
+                  92
+                ],
+                "size_delta": [
+                  656,
+                  44
+                ]
+              },
+              "text": {
+                "binding": "team_wait"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "wait_leave_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  160,
+                  172
+                ],
+                "size_delta": [
+                  400,
+                  88
+                ]
+              },
+              "color": {
+                "color": "edge"
+              }
+            },
+            {
+              "type": "button",
+              "id": "wait_leave",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  162,
+                  174
+                ],
+                "size_delta": [
+                  396,
+                  84
+                ]
+              },
+              "text": {
+                "literal": "先にロビーへ戻る"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "ink"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.wait_leave",
+              "background": {
+                "normal": "panel",
+                "focused": "pick",
+                "pressed": "edge",
+                "hovered": "slot"
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "talk",

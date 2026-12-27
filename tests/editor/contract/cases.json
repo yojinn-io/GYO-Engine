@@ -9,6 +9,7 @@
     {"file": "bad/description_schema.json", "format": "gyo.game_description", "reads": false, "why": "another format"},
     {"file": "bad/description_no_label.json", "format": "gyo.game_description", "reads": false, "why": "a kind without a label"},
     {"file": "bad/description_empty_label.json", "format": "gyo.game_description", "reads": false, "why": "a label in no language"},
+    {"file": "bad/description_icon.json", "format": "gyo.game_description", "reads": false, "why": "an icon that is not a name"},
     {"file": "bad/description_box_member.json", "format": "gyo.game_description", "reads": false, "why": "the box names a field the kind does not have"},
     {"file": "bad/description_unknown_list.json", "format": "gyo.game_description", "reads": false, "why": "a reference to a list that is not there"},
     {"file": "bad/description_kind_twice.json", "format": "gyo.game_description", "reads": false, "why": "one kind twice"},

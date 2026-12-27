@@ -457,6 +457,10 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
+    // Where the players wait for each other after their rounds (sim::AfterExtract::Wait): the users connected, and of them
+    // those whose round is settled (both 0 elsewhere).
+    std::uint32_t connected = 0;
+    std::uint32_t settled = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

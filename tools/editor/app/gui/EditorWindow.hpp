@@ -47,6 +47,9 @@ public:
     // map that was does not.
     void OpenGame(const std::string& folder);
     void OpenMap(std::string id);
+    // The window has closed as one asked it to. Without this the backup of what is not saved stays, and is asked about the next
+    // time.
+    void Closed();
     void Speak(Language language);
 
     [[nodiscard]] Language Spoken() const noexcept { return settings_.language; }
@@ -87,6 +90,7 @@ private:
     void ReadWanted(level::gui::Picture& picture);
     // Keeps where the map was looked at from.
     void Remember();
+    void CloseMap();
     // Settings that were not read are put aside first: they may be a newer editor's.
     void KeepSettings();
     void AskFolder(Frame& frame);
@@ -100,6 +104,8 @@ private:
     void DrawGameMenu(const gui::Speech& speech, Frame& frame);
     void DrawLanguages();
     void DrawPlaces(const gui::Speech& speech, Frame& frame);
+    // The buttons that put the sides away, at the foot of what is between them.
+    void DrawSideButtons(const gui::Speech& speech);
     void DrawMaps(const gui::Speech& speech);
     void DrawNoMap(const gui::Speech& speech) const;
 
@@ -121,6 +127,8 @@ private:
     std::optional<NotOpened> notOpened_;
     std::optional<Leaving> leaving_;
     bool showsProblems_ = false;
+    bool showsList_ = true;
+    bool showsProperties_ = true;
     float stateWidth_ = 0; // of what is at the bar's right, as last drawn
     bool looks_ = false; // the look is on
 };
