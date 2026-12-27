@@ -2,7 +2,6 @@
 """The mechanical parts of the main session's merge step. It never merges, never commits and never writes the HANDOFF.
 
 ``rule-class``  whether a change may be merged under the standing permission, or waits for the user (exit 3).
-``milestone``   how many merged pull requests changed programs since the last milestone (exit 3 when one is due).
 ``catalogs``    whether every mutation catalog entry's find is there once in the tree the merge would make (exit 3
                 when one is not). Each pull request's own merge commit may pass while their merge does not: a
                 documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
@@ -54,7 +53,6 @@ import ci_scope  # noqa: E402
 
 VERDICT = 3
 RULES = HERE / "rule_paths.json"
-MILESTONES = HERE / "milestones.json"
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
 
 LOCAL_CHECK = HERE.parent / "build" / "ci" / "local" / "local_check.json"
@@ -158,7 +156,7 @@ def contains(root: Path, revision: str, commit: str) -> bool:
 def code_merges(root: Path, since: str, head: str) -> list[int]:
     """Pull requests merged on the first-parent line after `since` whose merge changed more than documentation."""
     if not contains(root, head, since):
-        raise ValueError(f"the last milestone {since} is not an ancestor of {head}")
+        raise ValueError(f"{since} is not an ancestor of {head}")
     numbers = []
     for line in git(root, "log", "--first-parent", "--merges", "--format=%H %s", f"{since}..{head}").splitlines():
         commit, _, subject = line.partition(" ")
@@ -166,16 +164,6 @@ def code_merges(root: Path, since: str, head: str) -> list[int]:
         if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f"{commit}^1", commit)):
             numbers.append(int(match.group(1)))
     return sorted(numbers)
-
-
-def milestone_due(root: Path, head: str, milestones: dict, every: int) -> tuple[bool, str]:
-    if not milestones["milestones"]:
-        raise ValueError("no milestone recorded to count from")
-    last = milestones["milestones"][-1]
-    merged = code_merges(root, last["commit"], head)
-    summary = (f"{len(merged)}/{every} program-changing pull requests since {last['commit']} ({last['date']}): "
-               f"{' '.join(f'#{n}' for n in merged) or 'none'}")
-    return len(merged) >= every, summary
 
 
 def document(root: Path, revision: str, path: str) -> str:
@@ -355,16 +343,6 @@ def run_rule_class(root: Path, arguments) -> int:
     return VERDICT if reasons else 0
 
 
-def run_milestone(root: Path, arguments) -> int:
-    due, summary = milestone_due(root, arguments.head,
-                                 settings_at(root, arguments.head, arguments.milestones, MILESTONES),
-                                 settings_at(root, arguments.head, arguments.rules, RULES)["milestone_every_code_prs"])
-    print(summary)
-    if due:
-        print("a milestone is due")
-    return VERDICT if due else 0
-
-
 def run_catalogs(root: Path, arguments) -> int:
     merged = subprocess.run(["git", "-C", str(root), "merge-tree", "--write-tree", arguments.base, arguments.head],
                             capture_output=True, text=True)
@@ -446,16 +424,12 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=HERE.parent)
     parser.add_argument("--rules", type=Path, help="default: tools/rule_paths.json at the merge base (rule-class),"
-                        " at --base (unclassified) or at --head (milestone, leftovers)")
+                        " at --base (unclassified) or at --head (leftovers)")
     commands = parser.add_subparsers(dest="command", required=True)
     rule = commands.add_parser("rule-class")
     rule.add_argument("--base", default="origin/master")
     rule.add_argument("--head", required=True)
     rule.set_defaults(run=run_rule_class)
-    milestone = commands.add_parser("milestone")
-    milestone.add_argument("--head", default="origin/master")
-    milestone.add_argument("--milestones", type=Path, help="default: tools/milestones.json at --head")
-    milestone.set_defaults(run=run_milestone)
     catalogs = commands.add_parser("catalogs")
     catalogs.add_argument("--base", default="origin/master")
     catalogs.add_argument("--head", required=True)
