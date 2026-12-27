@@ -8,6 +8,7 @@
 #include "engine/asset/ContentPath.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
