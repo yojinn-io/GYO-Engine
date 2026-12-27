@@ -370,6 +370,7 @@ Engine 機制
 | **突變每組 1 核、組數加倍，試一次再定**：用現成的 `--segments`、`--segment-cpus` 就能試，不必改程式；要看 client 整套會不會超過 900 秒的逾時、12 組的記憶體和本機檢查排不排得下 | 突變加速宣告 Q1（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後 |
 | **補一個畫面測試：有自己頂點 shader 的材質，由開著 TAA 的相機畫**：`GPUDevice.cpp` 裡「要不要宣告上一幀的頂點緩衝」的條件，把 AND 改成 OR 沒有測試會失敗；這個條件是 TAA 那批寫的，#651 只在同一行多傳一個參數。突變 id 尾碼 `415c38890f97:logical` | #651 的 Linux 突變（2026-12-27） | `v8-arch-gyo2-portal-near-clip` 合併後 |
 | 開頭畫面等字型載好再離開：走完開頭畫面後，主選單有約 26～29 ms 只有框沒有字（Mac 無視窗測試量到，Windows 與真的視窗沒量）。做法在主 checkout `build/evidence/v8-product-pvp-settings-page/font-wait/splash-waits-font-and-tests.patch`；一起帶上 `c97c6a34d`（#657 審查的兩個 nit）。測試的不穩定部分已由 #657 修好 | 設定頁卡（2026-12-27） | 使用者回答要不要改（主會話的 Q3） |
+| **自動突變的時間預估太短，分組不平均**：`container_run.py` 對沒有紀錄的自動突變用同一檔清單突變的中位數估時間，但抓不到的要跑完整個執行檔（約 8 分鐘）。#654 的比對裡 `SettingsPage.cpp` 估 23 分、實際 104 分，兩組各花 1 小時 50 分與 3 小時 46 分，長檔也因此沒被拆開。要改估法（例如分開估「抓到」與「抓不到」） | #654 的比對（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
