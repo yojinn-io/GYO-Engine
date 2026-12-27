@@ -111,7 +111,9 @@ struct Mesh final {
     // bitangent, the direction v falls in (up in the texture, a normal map's
     // green). GenerateTangents (Tangents.hpp) makes them with MikkTSpace.
     std::vector<std::array<float, 4>> tangents;
-    // Three per triangle.
+    // Three per triangle, counter-clockwise on the screen seen from the side the
+    // normals point to (render's front face). Model space is left-handed, so
+    // cross(b - a, c - a) points against the normals.
     std::vector<std::uint32_t> indices;
     // A skin of the model, or kNoSkin.
     std::uint32_t skin = kNoSkin;
