@@ -12,6 +12,8 @@
 
 #include <misc/cpp/imgui_stdlib.h>
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -177,8 +179,7 @@ bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) 
 
 // ---- what follows from a change
 
-void LevelWindow::Update() {
-    const auto now = Session::Clock::now();
+void LevelWindow::Update(const Session::Clock::time_point now) {
     session_.Poll(now);
     Heard();
     // Said until one can be written, or is not needed.
@@ -256,11 +257,8 @@ std::optional<std::uint64_t> LevelWindow::Do(const std::string_view operation, c
         else Refused(called->error());
         return std::nullopt;
     }
-    if (operation != op::kCheck) notice_.reset();
-    if (operation != op::kCheck && operation != op::kSave) {
-        aside_.reset();
-        unread_.clear();
-    }
+    if (operation == op::kSave) notice_.reset();
+    else if (operation != op::kCheck) Changed();
     const auto data = (*called)->data.empty() ? std::nullopt : std::optional(Json::Parse((*called)->data));
     const auto id = data && *data ? (*data)->Root().AsObject()->Find("id") : std::nullopt;
     return id && id->AsUint64() ? std::optional(*id->AsUint64()) : std::nullopt;
@@ -270,16 +268,22 @@ void LevelWindow::Refused(const Error& error) {
     notice_ = Notice{{"level.cannot", {}}, Base::Describe(error)};
 }
 
+void LevelWindow::Changed() {
+    notice_.reset();
+    aside_.reset();
+    unread_.clear();
+}
+
 void LevelWindow::Undo() {
     if (hand_) return;
     EndEdit();
-    if (session_.level.Undo()) notice_.reset();
+    if (session_.level.Undo()) Changed();
 }
 
 void LevelWindow::Redo() {
     if (hand_) return;
     EndEdit();
-    if (session_.level.Redo()) notice_.reset();
+    if (session_.level.Redo()) Changed();
 }
 
 void LevelWindow::Save() {
@@ -308,6 +312,12 @@ void LevelWindow::EndEdit() {
     if (std::exchange(editing_, false)) session_.level.EndDrag();
 }
 
+void LevelWindow::Another() {
+    session_.checked = 0;
+    checked_ = false;
+    games_.clear();
+}
+
 void LevelWindow::ChooseVersion(const bool mine) {
     EndEdit();
     Result<void> chosen;
@@ -315,8 +325,7 @@ void LevelWindow::ChooseVersion(const bool mine) {
         chosen = session_.level.KeepMine();
     } else if (auto theirs = Document().TakeTheirs()) {
         session_.level = std::move(*theirs);
-        session_.checked = 0;
-        checked_ = false;
+        Another();
     } else {
         chosen = Base::Err(std::move(theirs).error());
     }
@@ -339,10 +348,7 @@ void LevelWindow::AnswerLeft(const bool takes) {
     }
     notice_.reset();
     if (Document().AsidePath() != before) aside_ = Phrase{"save.aside", {{"file", Document().AsidePath()}}};
-    if (!takes) return;
-    // Another document: what was heard about the one before is not about it.
-    session_.checked = 0;
-    checked_ = false;
+    if (takes) Another();
 }
 
 // ---- the picture
@@ -386,7 +392,10 @@ void LevelWindow::UseKeys() {
     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) return;
     const auto pressed = [](const ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     if (pressed(ImGuiKey_Escape)) {
-        if (hand_) {
+        if (std::exchange(editing_, false)) { // a value that is dragged
+            ImGui::ClearActiveID(); // the button still is down: it would go on from there
+            session_.level.CancelDrag();
+        } else if (hand_) {
             hand_.reset();
             thingsChanged_ = true;
         } else if (!pressed_) {
@@ -728,13 +737,14 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
         if (std::ranges::find(kinds, object->Kind()) == kinds.end()) kinds.push_back(object->Kind());
     }
     const auto last = chosen_.empty() ? nullptr : Document().Objects().Find(chosen_.back());
+    const bool reveals = reveal_;
     for (const std::string& name : kinds) {
         std::vector<const SceneObject*> listed;
         for (const auto& object : followed_) {
             if (object->Kind() == name && IsFound(speech, *object)) listed.push_back(object.get());
         }
         if (!filter_.empty() && listed.empty()) continue;
-        if (!filter_.empty() || (reveal_ && last && last->Kind() == name)) ImGui::SetNextItemOpen(true);
+        if (!filter_.empty() || (reveals && std::ranges::any_of(listed, [&](const SceneObject* one) { return IsChosen(one->Id()); }))) ImGui::SetNextItemOpen(true);
         const Kind* kind = description.FindKind(name);
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         const bool open = ImGui::TreeNodeEx(("###" + name).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
@@ -836,7 +846,8 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     if (!edits.goesOn || edits.hasEnded) EndEdit();
 }
 
-void LevelWindow::DrawProblems(const Gui::Speech& speech) {
+bool LevelWindow::DrawProblems(const Gui::Speech& speech) {
+    bool went = false;
     if (unheard_) Gui::ColoredWrapped(color::kWarning, speech(unheard_->word));
     if (problems_.empty()) Gui::Colored(color::kMuted, speech("window.no_problems"));
     for (std::size_t i = 0; i < problems_.size(); ++i) {
@@ -855,13 +866,15 @@ void LevelWindow::DrawProblems(const Gui::Speech& speech) {
         Choose({object->Id()});
         AimAtChosen();
         revealField_ = problem.member;
+        went = true;
     }
+    return went;
 }
 
 void LevelWindow::DrawHints(const Gui::Speech& speech) const {
     if (hand_) {
         Gui::KeyHint(speech("hint.release"), speech(!hand_->IsShown() || !hand_->Fits() ? "hint.stop" : "hint.put"));
-        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", Gui::Metres(view_.Step())}}));
+        Gui::KeyHint(Gui::kCommandKey, speech("hint.freely", {{"length", hand_->By() == Gui::Handle::Turn ? std::to_string(Hand::kTurnDegrees) + "°" : Gui::Metres(view_.Step())}}));
         Gui::KeyHint("Esc", speech("hint.stop"));
         return;
     }

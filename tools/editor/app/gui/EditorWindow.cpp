@@ -183,7 +183,7 @@ void EditorWindow::UseKeys() {
 void EditorWindow::Draw(Frame& frame) {
     if (!std::exchange(looks_, true)) gui::ApplyLook();
     const gui::Speech speech{level::AllWords(), settings_.language};
-    if (map_) map_->Update();
+    if (map_) map_->Update(level::Session::Clock::now());
     UseKeys();
     Guard(speech, frame.guard);
     Leave(frame.guard);
@@ -322,7 +322,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
     ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
     DrawProjectProblems(speech);
-    if (map_) map_->DrawProblems(speech);
+    // What is wrong is at the field.
+    if (map_ && map_->DrawProblems(speech)) showsProperties_ = true;
     ImGui::EndChild();
 }
 

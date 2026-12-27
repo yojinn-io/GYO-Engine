@@ -17,6 +17,10 @@ namespace editor::level::gui {
 
 class Hand final {
 public:
+    // What a ring turns by when it does not go freely: Godot's 15 degrees (editor/scene/3d/node_3d_editor_plugin.cpp,
+    // snap_rotate_value).
+    static constexpr int kTurnDegrees = 15;
+
     enum class Does : std::uint8_t { Add = 1, Move, Copy };
     struct Thing final {
         std::shared_ptr<const SceneObject> thing; // as it was, or as a new one is

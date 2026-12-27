@@ -34,12 +34,13 @@ public:
     [[nodiscard]] bool WriteView(LastView& last) const;
 
     // Once a frame, before what is drawn: what the game answered, and what follows from the last changes.
-    void Update();
+    void Update(Session::Clock::time_point now);
     // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
     void DrawProperties(const editor::gui::Speech& speech);
-    void DrawProblems(const editor::gui::Speech& speech);
+    // Whether the author went to a thing one of them is about.
+    [[nodiscard]] bool DrawProblems(const editor::gui::Speech& speech);
     // What the mouse and the keys do now, on the line that has begun.
     void DrawHints(const editor::gui::Speech& speech) const;
 
@@ -99,6 +100,10 @@ private:
     // Calls an operation; what it cannot do is said. The id of what it made or changed.
     std::optional<std::uint64_t> Do(std::string_view operation, const std::function<void(GYO::Engine::Json::Writer&)>& arguments = {});
     void Refused(const Error& error);
+    // What was said about the document before is not said on.
+    void Changed();
+    // It is another document: what the game said is not about it.
+    void Another();
     void Remove();
     // One step, or none when a change cannot be made.
     void AsOne(const std::function<bool()>& changes);

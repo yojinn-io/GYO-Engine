@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace editor::gui {
@@ -20,6 +21,8 @@ constexpr float kNear = 8; // pixels
 constexpr float kThick = 3;
 constexpr float kThickLit = 5;
 constexpr float kTip = 9;
+// What points at the eye, in pixels, or a ring seen from the side: a little of the mouse would be very far along it.
+constexpr float kShortest = 10;
 
 Math::Vec3 AxisOf(const Handle handle) {
     return {handle == Handle::X ? 1.0F : 0.0F, handle == Handle::Y ? 1.0F : 0.0F, handle == Handle::Z ? 1.0F : 0.0F};
@@ -46,15 +49,22 @@ float DistanceTo(const ImVec2 point, const ImVec2 from, const ImVec2 to) {
 
 Handles::Handles(const Math::Vec3 at, const float size, const bool turns, const OnScreen& onScreen) {
     for (const Handle handle : {Handle::X, Handle::Y, Handle::Z}) {
-        lines_.push_back({handle, {onScreen(at + AxisOf(handle) * (size * kArrowFrom)), onScreen(at + AxisOf(handle) * size)}});
+        const auto from = onScreen(at + AxisOf(handle) * (size * kArrowFrom));
+        const auto to = onScreen(at + AxisOf(handle) * size);
+        if (from && to && std::hypot(to->x - from->x, to->y - from->y) >= kShortest) lines_.push_back({handle, {from, to}});
     }
     if (!turns) return;
     Line ring{Handle::Turn, {}};
+    float high = std::numeric_limits<float>::max();
+    float low = std::numeric_limits<float>::lowest();
     for (int i = 0; i <= kRingParts; ++i) {
         const float angle = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / kRingParts;
         ring.points.push_back(onScreen(at + Math::Vec3{std::sin(angle), 0, std::cos(angle)} * (size * kRing)));
+        if (!ring.points.back()) continue;
+        high = std::min(high, ring.points.back()->y);
+        low = std::max(low, ring.points.back()->y);
     }
-    lines_.push_back(std::move(ring));
+    if (low - high >= 2 * kShortest) lines_.push_back(std::move(ring));
 }
 
 std::optional<Handle> Handles::Under(const ImVec2 mouse) const {
@@ -80,11 +90,10 @@ void Handles::Draw(const std::optional<Handle> lit) const {
         for (std::size_t i = 1; i < line.points.size(); ++i) {
             if (line.points[i - 1] && line.points[i]) list.AddLine(*line.points[i - 1], *line.points[i], rgba, thick);
         }
-        if (line.handle == Handle::Turn || !line.points.front() || !line.points.back()) continue;
+        if (line.handle == Handle::Turn) continue;
         const ImVec2 end = *line.points.back();
         const ImVec2 way{end.x - line.points.front()->x, end.y - line.points.front()->y};
         const float length = std::hypot(way.x, way.y);
-        if (length < 1) continue; // it points at the eye
         const ImVec2 tip{way.x / length * kTip, way.y / length * kTip};
         list.AddTriangleFilled({end.x + tip.x, end.y + tip.y}, {end.x - tip.y * 0.7F, end.y + tip.x * 0.7F}, {end.x + tip.y * 0.7F, end.y - tip.x * 0.7F}, rgba);
     }

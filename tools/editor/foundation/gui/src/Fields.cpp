@@ -152,7 +152,7 @@ private:
             }
             if (can) back.emplace_back(kBack, std::move(before));
         }
-        if (field.optional && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); })) {
+        if (field.optional && field.type != FieldType::Raw && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); })) {
             back.emplace_back("field.take_out", std::vector<std::optional<std::string>>(cells.size(), "null"));
         }
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -236,9 +236,9 @@ private:
     enum Typing : int { kNotTyped, kTyped, kGiven };
     int& TypingOf(const char* id) { return *ImGui::GetStateStorage()->GetIntRef(ImGui::GetID(id), kNotTyped); }
 
-    std::optional<double> Typed(const char* id) {
+    std::string Typed(const char* id, const ImGuiInputTextFlags flags) {
         std::string text;
-        ImGui::InputTextWithHint(id, several_.c_str(), &text, ImGuiInputTextFlags_CharsDecimal);
+        ImGui::InputTextWithHint(id, several_.c_str(), &text, flags);
         Followed();
         int& typing = TypingOf(id);
         if (!ImGui::IsItemActive()) {
@@ -247,17 +247,20 @@ private:
             edits.isGivenUp |= typing == kGiven; // emptied: several again
             typing = kTyped;
         }
-        char* end = nullptr;
-        const double number = std::strtod(text.c_str(), &end);
-        if (end == text.c_str() || !std::isfinite(number)) return std::nullopt;
-        if (typing == kTyped) typing = kGiven;
-        return number;
+        return text;
+    }
+    void Given(const char* id) {
+        if (int& typing = TypingOf(id); typing == kTyped) typing = kGiven;
     }
 
     std::optional<double> Number(const char* id, double number, const Field& field, const char* digits, const std::string& format, const float speed, const double scale) {
         if (mixed_ || TypingOf(id) != kNotTyped) {
-            const auto typed = Typed(id);
-            return typed ? std::optional(*typed / scale) : std::nullopt;
+            const std::string text = Typed(id, ImGuiInputTextFlags_CharsDecimal);
+            char* end = nullptr;
+            const double typed = std::strtod(text.c_str(), &end);
+            if (end == text.c_str() || !std::isfinite(typed)) return std::nullopt;
+            Given(id);
+            return typed / scale;
         }
         double shown = std::strtod(Digits(number * scale, digits).c_str(), nullptr);
         const auto bound = [&](const std::optional<double>& one) { return one.value_or(0) * scale; };
@@ -297,6 +300,7 @@ private:
                 return !its || (*its)[i] != three[i];
             });
             const auto number = Number(("##" + std::to_string(i)).c_str(), three[i], bounds, kNumber, Format(names[i], mixed_ ? several_.c_str() : kNumber, {}), kMetresPerPixel, 1);
+            if (mixed_) ImGui::SetItemTooltip("%s", names[i].c_str()); // no room beside what it says
             if (!number) continue;
             for (auto& parts : written) {
                 if (!parts.empty()) parts[i] = Digits(*number);
@@ -359,8 +363,15 @@ private:
         }
         case FieldType::Text:
         case FieldType::Id: {
-            std::string text(mixed_ ? std::string_view() : *value.AsString());
-            const bool isGiven = ImGui::InputTextWithHint("##value", mixed_ ? several_.c_str() : "", &text);
+            if (mixed_ || TypingOf("##value") != kNotTyped) {
+                const std::string typed = Typed("##value", ImGuiInputTextFlags_None);
+                if (typed.empty()) return;
+                Given("##value");
+                Change(path, Quoted(typed));
+                return;
+            }
+            std::string text(*value.AsString());
+            const bool isGiven = ImGui::InputText("##value", &text);
             Followed();
             if (isGiven) Change(path, Quoted(text));
             return;

@@ -5,6 +5,7 @@
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
+#include "editor/foundation/gui/Handles.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 #include "engine/camera/Camera.hpp"
@@ -1087,6 +1088,27 @@ TEST_CASE("the names under the tray's icons are whole, in both languages; the lo
                 CHECK(whole == name);
             }
             ImGui::PopFont();
+            // Each with what is on it in a place of its own, and none that is taken for one that can be placed.
+            Gui::Tiles drawn(names);
+            const ImVector<ImDrawVert>& corners = ImGui::GetWindowDrawList()->VtxBuffer;
+            std::vector<ImRect> places;
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const int first = corners.Size;
+                ImGui::BeginDisabled(i == 1);
+                drawn.Draw("chest", "##" + std::to_string(i));
+                ImGui::EndDisabled();
+                const ImRect place(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+                CHECK(std::ranges::none_of(places, [&](const ImRect& other) { return other.Overlaps(place); }));
+                places.push_back(place);
+                int inFull = 0;
+                bool isWithin = true;
+                for (int corner = first; corner < corners.Size; ++corner) {
+                    isWithin &= place.ContainsWithPad(corners[corner].pos, {2, 2}); // its edge fades
+                    inFull += corners[corner].col == ImGui::GetColorU32(ImGuiCol_Text) ? 1 : 0;
+                }
+                CHECK(isWithin);
+                CHECK((inFull == 0) == (i == 1));
+            }
             return all.Columns();
         };
         const Description description = Need(ParseDescription(ReadFile(kContract / "description.json")));
@@ -1143,6 +1165,18 @@ TEST_CASE("the roof is cut where its slider is pulled to") {
     user.Settle();
     CHECK(Says("全部見せる"));
     CHECK(piecesDrawn == kAll);
+}
+
+TEST_CASE("a handle that points at the eye, and a ring seen from the side, are not there to take hold of") {
+    const auto under = [](const Gui::Handles::OnScreen& seen, const ImVec2 at) { return Gui::Handles({}, 1, true, seen).Under(at); };
+    const auto fromAbove = [](const Math::Vec3 at) { return std::optional(ImVec2{at.x * 100, -at.z * 100}); };
+    CHECK_FALSE(under(fromAbove, {0, 0}).has_value());
+    CHECK(under(fromAbove, {60, 0}) == Gui::Handle::X);
+    CHECK(under(fromAbove, {0, -60}) == Gui::Handle::Z);
+    CHECK(under(fromAbove, {-115, 0}) == Gui::Handle::Turn);
+    const auto fromTheSide = [](const Math::Vec3 at) { return std::optional(ImVec2{at.x * 100, -at.y * 100}); };
+    CHECK(under(fromTheSide, {0, -60}) == Gui::Handle::Y);
+    CHECK_FALSE(under(fromTheSide, {-115, 0}).has_value());
 }
 
 TEST_CASE("two names cover each other where both are, not where one ends") {
@@ -1395,6 +1429,13 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
         user.MoveTo(point(to));
         user.Release(MouseButton::Left);
     };
+    user.MoveTo(at + Math::Vec3{std::sin(3.0F), 0, std::cos(3.0F)} * ring);
+    user.Press(MouseButton::Left);
+    user.MoveBy(20, 20);
+    CHECK(Says("15° にそろえない"));
+    user.Tap(KeyCode::Escape);
+    user.Release(MouseButton::Left);
+    CHECK(Data(user, 801) == before);
     turn(3, 4.5F); // through where the angle begins again
     CHECK(*PlaceOf(user, 801).yaw == doctest::Approx(std::numbers::pi / 2).epsilon(1e-6));
     CHECK(PlaceOf(user, 801).at == Three{2.05, 1, 3});
@@ -1447,8 +1488,24 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     frame({1, 1, 7.5F}, {5.2F, 1, 11.5F});
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
     CHECK(user.Map().Chosen() == Ids{801, 803, 804});
+    // Each is seen in the list, whatever it is.
+    user.Settle();
+    CHECK(Says("宝箱 801"));
+    CHECK(Says("撤離地点 804"));
     frame({4, 1, 13}, {5, 1, 14});
     CHECK(user.Map().Chosen().empty());
+    // What the roof's slider hides is not in it, and has no handles.
+    user.Map().Choose({801});
+    user.Settle();
+    constexpr ImU32 kRingColor = IM_COL32(150, 84, 190, 255);
+    CHECK(Has(kRingColor));
+    user.Map().CutAt(0);
+    user.Settle();
+    CHECK_FALSE(Has(kRingColor));
+    frame({4, 1, 6.5F}, {0.2F, 1, 1.5F});
+    CHECK(user.Map().Chosen().empty());
+    user.Map().CutAt(100);
+    user.Settle();
     // Escape gives the frame up, and what was chosen stays.
     user.Map().Choose({801});
     user.MoveTo(Math::Vec3{4, 1, 6.5F});
@@ -1617,8 +1674,11 @@ TEST_CASE("a problem of another map's thing is not this map's; one of this map's
     user.Activate({"bar", "###problems"});
     CHECK(PartOf({"problems"}).Rect().Max.y == doctest::Approx(low));
     CHECK(Says("scenes/other.json 803"));
+    user.Activate({"view", "##properties"}); // put away until there is something to see in it
     user.Activate({"problems", "###0"});
+    user.Settle();
     CHECK(user.Map().Chosen().empty());
+    CHECK(FindPart("properties") == nullptr);
     user.Activate({"problems", "###1"});
     CHECK(user.Map().Chosen() == Ids{803});
     user.Settle();
@@ -1670,6 +1730,18 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Command(KeyCode::Z);
     user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
+    // Given up while it is dragged: what it was, and it does not begin again.
+    user.MoveOver({"properties", "801", "at", "##0"});
+    user.MoveBy(20); // not a second click at the same point, nor is the next
+    user.Press(MouseButton::Left);
+    for (int i = 0; i < 4; ++i) user.MoveBy(5);
+    REQUIRE(Data(user, 801) != before);
+    user.Tap(KeyCode::Escape);
+    for (int i = 0; i < 4; ++i) user.MoveBy(5);
+    user.Release(MouseButton::Left);
+    CHECK(Data(user, 801) == before);
+    CHECK_FALSE(user.Map().Document().CanUndo());
+    CHECK(user.Map().Chosen() == Ids{801});
     // A place may be on either side of 0, a side has some length.
     const auto dragDown = [&](const Widget& number, const int pixels) {
         user.MoveOver(number);
@@ -1817,6 +1889,8 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     scene.replace(scene.find("[2.0, 1.0, 5.0]"), 15, "[2.0, 1.0]");
     scene.insert(scene.find("{\"id\": 804,"), R"({"id": 1, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "respawn": {"seconds": 5}}},
     {"id": 2, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0]}},
+    {"id": 101, "set": "targets", "data": {"at": [12.0, 1.0, 3.0], "name": "one"}},
+    {"id": 102, "set": "targets", "data": {"at": [12.0, 1.0, 5.0]}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
     User user(root, ProjectFolder(root));
@@ -1836,6 +1910,18 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Activate({"properties", "1", "respawn", "###field.fill"});
     CHECK(Data(user, 1).find("\"seconds\":5}") != std::string::npos);
     CHECK(Data(user, 2).find("\"respawn\":{\"seconds\":30}") != std::string::npos);
+    // A text: every one's while it is typed, each its own when it is emptied.
+    user.Map().Choose({101, 102});
+    user.Settle();
+    const std::string named = Data(user, 101);
+    const std::string nameless = Data(user, 102);
+    user.Enter({"properties", "101", "name", "##value"}, "a");
+    user.Type("b");
+    for (const std::uint64_t id : {101, 102}) CHECK(Data(user, id).find("\"name\":\"ab\"") != std::string::npos);
+    for (int i = 0; i < 2; ++i) user.Tap(KeyCode::Backspace);
+    user.Tap(KeyCode::Enter);
+    CHECK(Data(user, 101) == named);
+    CHECK(Data(user, 102) == nameless);
 }
 
 TEST_CASE("every type of field can be given a value the description allows") {
@@ -1880,7 +1966,11 @@ TEST_CASE("every type of field can be given a value the description allows") {
 TEST_CASE("what a field cannot hold is shown as written, and one whose list cannot be read has nothing to choose from") {
     const auto root = MakeTown("window-unheld");
     std::string scene = kScene;
-    scene.replace(scene.find("\"slots\": 6"), 10, "\"slots\": 99999999999999999999");
+    scene.replace(scene.find("\"slots\": 6"), 10, "\"reach\": 2, \"slots\": 99999999999999999999");
+    std::string description = ReadFile(kContract / "description.json");
+    const std::string reach = "\"name\": \"reach\", \"type\": \"number\"";
+    description.replace(description.rfind(reach), reach.size(), "\"name\": \"reach\", \"type\": \"distance\"");
+    WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
     scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [10.0, 1.0, 9.0], "yaw": 0.0, "content": {}, "respawn": 5}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
@@ -1890,6 +1980,8 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     user.Map().Choose({803});
     user.Settle();
     CHECK(Says("99999999999999999999"));
+    CHECK(Says("届く距離")); // of a type the editor does not know: it is not taken out either
+    CHECK_FALSE(Says("<close>"));
     CHECK(Says("rare")); // in no list that was read
     user.Activate({"properties", "803", "table", "##value"});
     CHECK_FALSE(Says("crate"));
@@ -2188,6 +2280,23 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     CHECK(Says(aside));
     CHECK_FALSE(isThere());
     CHECK_FALSE(user.Map().Document().CanUndo());
+    // Every two minutes, and it is said when it cannot be written.
+    const auto minutesLater = [&](const int minutes) {
+        alsoDraw = [&user, minutes] { user.Map().Update(level::Session::Clock::now() + std::chrono::minutes(minutes)); };
+        user.Settle();
+    };
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    minutesLater(3);
+    CHECK(isThere());
+    const fs::path folder = fs::path(workspace.PathOf(KeptKind::Backup, kPath)).parent_path();
+    fs::remove_all(folder);
+    WriteFile(folder, "no folder");
+    user.Map().Choose({801});
+    user.Tap(KeyCode::Delete);
+    CHECK_FALSE(Says("変更の控えを書けませんでした"));
+    minutesLater(6);
+    CHECK(Says("変更の控えを書けませんでした"));
 }
 
 TEST_CASE("the sides are put away and brought back; what there is no room for is left out of the hints") {
@@ -2261,6 +2370,8 @@ TEST_CASE("a save that finds another's draft asks whose to keep") {
         CHECK_FALSE(Says("別の下書きが外で保存されています"));
         CHECK((user.Map().Document().Objects().Find(804) == nullptr) == mine);
         CHECK(user.Map().Document().WhereKept() == (mine ? level::KeptIn::File : level::KeptIn::Draft));
+        user.Command(KeyCode::Z);
+        CHECK(Says("使わなかったほうは") == !mine); // until the next change; theirs has no step back
         CHECK((ReadFile(user.Map().Document().AsidePath()).find("\\\"slots\\\": 7") != std::string::npos) == mine);
     }
 }

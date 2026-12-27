@@ -10,9 +10,7 @@ namespace {
 namespace Gui = editor::gui;
 namespace Math = GYO::Engine::Math;
 
-// What a ring turns by when it does not go freely: Godot's 15 degrees (editor/scene/3d/node_3d_editor_plugin.cpp,
-// snap_rotate_value).
-constexpr double kTurnStep = std::numbers::pi / 12;
+constexpr double kTurnStep = Hand::kTurnDegrees * std::numbers::pi / 180;
 
 } // namespace
 
