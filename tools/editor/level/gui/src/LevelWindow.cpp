@@ -236,7 +236,7 @@ void LevelWindow::LookOutside() {
 }
 
 void LevelWindow::TakeOutside() {
-    auto now = Document().Reread();
+    auto now = session_.level.Reread();
     if (!now) {
         outside_ = Notice{{"save.unread_outside", {}}, Base::Describe(now.error())};
         return;
