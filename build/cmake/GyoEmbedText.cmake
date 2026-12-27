@@ -16,6 +16,8 @@ function(gyo_embed_text target)
         message(FATAL_ERROR "gyo_embed_text(${target}): ${file} is empty")
     endif()
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," GYO_EMBED_BYTES "${hex}")
+    # Lines of 32 bytes: a large file is not one line of millions of characters to a compiler.
+    string(REGEX REPLACE "((0x[0-9a-f][0-9a-f],){32})" "\\1\n" GYO_EMBED_BYTES "${GYO_EMBED_BYTES}")
     cmake_path(RELATIVE_PATH file BASE_DIRECTORY "${GYO_REPOSITORY_ROOT}" OUTPUT_VARIABLE GYO_EMBED_SOURCE)
     set(GYO_EMBED_NAMESPACE "${embed_NAMESPACE}")
     set(GYO_EMBED_FUNCTION "${embed_FUNCTION}")

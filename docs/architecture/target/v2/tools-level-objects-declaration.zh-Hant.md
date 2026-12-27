@@ -485,7 +485,7 @@ tools/editor/
 起因：使用者 2026-12-27 問「icon可以加嗎？設計圖裡的icon都很不錯，但是我卻沒有在試用版裡看到。」
 
 **素材**：[Bootstrap Icons](https://icons.getbootstrap.com) 1.13.2 的字型，MIT 授權。使用者 2026-12-28 決定整套換成它；原本是設計卡自己畫的折線，已拿掉。放兩個檔到 `tools/editor/foundation/icons/`：
-- `bootstrap-icons.ttf`：整套，沒有刪減，加一個圖示只要在表裡加一列。從 npm 官方套件的 `.woff` 解開而成，字形沒有動（sha256 `c02575ff14372dbe0673975d0f5c593217eac90c8f8208ac71f6fec75d1a283c`）。
+- `bootstrap-icons.ttf`：整套，沒有刪減，加一個圖示只要在表裡加一列。從 npm 官方套件 `bootstrap-icons` 1.13.2 的 `.woff` 解開而成，字形沒有動（sha256 `c02575ff14372dbe0673975d0f5c593217eac90c8f8208ac71f6fec75d1a283c`）。
 - `bootstrap-icons-LICENSE.txt`：用 `gyo_third_party_license` 登記，打包時會進授權清單。
 
 **怎麼畫**：當成一個獨立的字型，交給 ImGui 畫。
