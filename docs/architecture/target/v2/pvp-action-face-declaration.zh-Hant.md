@@ -162,7 +162,7 @@ struct ActionFace final {
 
 ## 7. 後面的卡撐不撐得住
 
-- **第 4 批綁定**：撐得住。`FaceOf` 先查 `used` 綁到誰的哪個動作，再問那個目標；開關顯示門的「開ける」就是問門。`used` 寫成空的就沒有回答，也就沒有提示。綁定在 Sim World 的實體上，不必送到畫面 World。
+- **第 4 批綁定**：撐得住。`FaceOf` 先查 `used` 綁到誰的哪個動作，再問那個目標；開關顯示門的「開ける」就是問門。`used` 寫成空的就沒有回答，也就沒有提示。綁到門不用再改；綁到容器時要多一處：`UseFocus` 打開的是焦點本身，`OpensContainer` 要帶上目標的 id，否則開的是開關。綁的門 Match 沒在送時，開關也沒有提示。第 4 批的宣告要寫這兩點。綁定在 Sim World 的實體上，不必送到畫面 World。
 - **第 4 批的兩個輸入**（開關的狀態、門把要求記住）：都在 Match 端，這一批不碰，也不擋。
 - **任務白板 QB2**：撐得住，要改的地方見第 2.5 節。「出發後頁面自動關」用現有的 `DepartureStaying` 與倉庫頁相同的寫法。
 - **要鑰匙的鎖 PZ2**：撐得住。提示要看身上有沒有鑰匙，玩家的物品在 Sim World 讀得到。
@@ -205,7 +205,7 @@ struct ActionFace final {
 
 新增 9 條（`pvp-face-*`）：只看寶箱與屍體的 `ContainerFace`、清單先後對調、E 蓋過 Tab、人數沒送來時不算出口、單人的那行字沒換、Solo World 不知道是從多人局過來的、`pickup` 永遠是假、地上物品的數量沒寫、外形沒放上去。`UseFocus` 不看目標由 `mc-talk-no-focus` 與 `pvp-stash-opens-anywhere` 守著，不另外加。
 
-第 6 條測試沒有對應的突變：它守的是 net 模組把狀態與標記在同一次一起寫回來。net 的清單只有「重新送時不拿掉標記」，沒有「兩者分開到」；這一批不改 `engine/**`，不加。
+第 6 條測試沒有對應的突變：它守的是沒有丟包時，狀態與標記在同一個 frame 回來，那是 net 模組的行為。這一批不改 `engine/**`，不加。有丟包的情況見第 12 節。
 
 第 2、3 條測試還要在改動前的程式（`b53cfeb44`）上跑一次，等 Mac 的時段。
 
@@ -247,7 +247,7 @@ struct ActionFace final {
 只做過語法檢查，沒有建置，也沒有跑測試與突變。下列等 Mac 的時段確認：
 
 - 現有三張 scene（`kiriyu_extraction_250m`、`pvp_arena`、`safehouse_team`）改前改後的 digest 相同。
-- 門從「Match 沒在送」變回「在送」時，狀態和標記同時回來。讀 `engine/modules/net/src/Replication.cpp` 的 `FinishAttach`，是先寫整組值再拿掉標記。由第 9 節第 6 條確認；若會閃一下，停下來列給主會話。
+- 門從「Match 沒在送」變回「在送」：沒有丟包時，狀態和標記在同一個 frame 回來，由第 9 節第 6 條確認。**有丟包時和以前不同**：`NotReceiving` 收到就拿掉，`DoorState` 會 rollback，收到的值先放著（`engine/modules/net/src/Replication.cpp:1903`），等那個 tick 的值收齊才寫進 World。值那一包丟了，提示會晚幾個 frame 才出現；以前會先用畫面留著的上一次狀態。現在的 Match 不會停送場景裡的門（`PvpWorld.cpp` 的 `ShowPlayers`），所以遊戲中碰不到。照第 10 節的停止條件列給主會話。
 - 焦點和快照在同一個 frame 取得，目標不會在中間消失。消失時兩種做法都是沒有字。
 - 空的 component（`StashChest`、`DeployGate`、`ExtractPoint` 沒有外形後就沒有欄位）沒有問題。`Interactable` 已經是空的。
 

@@ -24199,7 +24199,7 @@
    "replace": "static_cast<void>(afterMulti);\n        world.SetResource(LeftTheOthers{});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: from the safehouse*",
-   "expect": "pvp\\-extract\\-survival\\-alone"
+   "expect": "at the gate: "
   },
   {
    "id": "pvp-face-pickup-never",
