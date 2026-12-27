@@ -1336,6 +1336,9 @@ TEST_CASE("world: cooperation: the raid is over once no connected player is stil
     CoopSession session(2);
     SeatUser(session, 0, 1, 301);
     SeatUser(session, 1, 2, 302);
+    session.Frames(10);
+    const PW::MatchInfo before = *session.Client(0).Resource<PW::MatchInfo>();
+    CHECK_MESSAGE((before.settled == 0 && before.connected == 2), "[pvp-extract-wait-count] " << before.settled << " / " << before.connected);
     session.Extract(0, 1);
     session.Frames(60);
     CHECK_MESSAGE(session.progress->leg == 0, "[pvp-extract-wait] user 2 still plays");
@@ -1347,6 +1350,26 @@ TEST_CASE("world: cooperation: the raid is over once no connected player is stil
     CHECK_MESSAGE((session.progress->expectUsers == std::vector<std::uint64_t>{1, 2}), "[pvp-extract-wait-expects] the settled too");
     REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1 && PlayersOf(session.Match(), 2) == 1; }), "[pvp-extract-wait-over]");
     CHECK_FALSE_MESSAGE((session.seats->Left(1) || session.seats->Left(2)), "[pvp-extract-wait-over] neither left the match");
+}
+
+TEST_CASE("world: legs: the Match moves on from a raid only where the players wait, and from the last leg nowhere") {
+    const auto moves = [](const std::size_t teamRules, const std::size_t leg, const PW::AfterLast afterLast) {
+        const auto [trip, expedition] = WithExpedition(ShippedContent(), {Leg{0, ShippedStage("raid")}, Leg{0, ShippedStage("safehouse")}});
+        auto content = std::make_shared<PW::GameContent>(*trip);
+        content->expeditions[expedition].afterLast = afterLast;
+        const auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, leg, {}});
+        HandInSession session(1, content, [teamRules, progress](PW::WorldOptions& options) {
+            HandInMatch()(options);
+            options.teamRules = teamRules;
+            options.expedition = progress;
+        });
+        return session.Match().Resource<PW::NextLeg>()->exists;
+    };
+    const std::size_t cooperation = CoopSession::Cooperation();
+    CHECK_MESSAGE(moves(cooperation, 0, PW::AfterLast::First), "[pvp-extract-moves-on] a raid whose players wait");
+    CHECK_FALSE_MESSAGE(moves(0, 0, PW::AfterLast::First), "[pvp-extract-moves-on] a raid each player leaves alone");
+    CHECK_MESSAGE(moves(cooperation, 1, PW::AfterLast::First), "[pvp-extract-moves-on] the safehouse, back to the first");
+    CHECK_FALSE_MESSAGE(moves(cooperation, 1, PW::AfterLast::Leave), "[pvp-extract-moves-on] the last leg");
 }
 
 TEST_CASE("world: cooperation: one that is connected and not seated yet is waited for, until its hand-in is late") {

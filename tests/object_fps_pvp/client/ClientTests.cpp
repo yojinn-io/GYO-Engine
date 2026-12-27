@@ -14831,6 +14831,7 @@ TEST_CASE("client: extraction: cooperation: out before the others: written, then
     setup.Frames(120);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-waits] the other still plays");
     CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-coop-waits] still of the room");
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).hudStatus.empty(), "[pvp-extract-coop-no-status] " << PC::StatusOf(setup.Client()).hudStatus);
     // The other is cut off, its seat kept (as of one that was playing): the count follows, and it is still waited for.
     game.Match().ResourceMut<PW::SeatedPlayers>()->vacant[2] = {0, game.Match().Resource<WT::Tick>()->value};
     N::MemoryLinkImpairment lost;
@@ -14937,6 +14938,26 @@ TEST_CASE("client: extraction: cooperation: a settlement that comes together wit
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "safehouse"; }, 2000));
     CHECK_MESSAGE(!ReadBack(directory).entry, "[pvp-extract-coop-with-move] " << game.File());
     CHECK_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-coop-with-move] and its box goes along");
+}
+
+TEST_CASE("client: extraction: cooperation: the entry gone from the save as the team goes home unsettled: there is nothing to lose") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    // Another Client of this directory ended the entry; this game still holds it.
+    PC::PlayerSave save = ReadBack(directory);
+    save.entry.reset();
+    REQUIRE(static_cast<bool>(PC::WriteSave(PC::SavePath(directory.Utf8()), save)));
+    const std::string before = game.File();
+    PW::NextLeg& next = *game.Match().ResourceMut<PW::NextLeg>();
+    next.due = true;
+    next.expect = {1};  // the other is only a link: it would never be ready
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse(); }, 3000), "[pvp-extract-coop-gone] " << setup.Screen().status);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "loading"); }, 2000), "[pvp-extract-coop-gone] " << setup.Binding("loading"));
+    AskLeave(setup);
+    REQUIRE(Canvas(setup) == "leave");
+    CHECK_MESSAGE(setup.Binding("leave_words") == "対戦は続きます。", "[pvp-extract-coop-gone] " << setup.Binding("leave_words"));
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-gone] " << game.File());
 }
 
 TEST_CASE("client: extraction: cooperation: cut off before the settlement came: asked for again in the safehouse, written once") {
@@ -15140,8 +15161,8 @@ TEST_CASE("client: multiplayer: a hand-in answered is not given up, however long
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
-    setup->Frames(64 * 3);
-    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[sv-answered-stays] " << setup->Screen().status);
+    // Not once on the way: a ResumeMatch would be back in the game soon.
+    CHECK_FALSE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 3), "[sv-answered-stays] " << setup->Screen().status);
 }
 
 TEST_CASE("client: resume: joined again, the game is not given up once the entry's hold_seconds are over") {
