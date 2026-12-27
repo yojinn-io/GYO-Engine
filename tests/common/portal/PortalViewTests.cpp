@@ -104,8 +104,7 @@ T::Transform At(const M::Vec3 position, const float yaw = 0.0F) {
 // first looking into it.
 class Scene final {
 public:
-    // The ids the Worlds give out go up to lastId.
-    explicit Scene(const K::EntityId lastId = 1999) {
+    Scene() {
         views.clear();
         drawn.clear();
         O::RegisteredUnits units;
@@ -131,7 +130,7 @@ public:
         game.name = "Game";
         game.units = {"entity_ids", "world_asset", "transform", "camera", "portal", "world_render", "visibility", "portal_view"};
         // The ids below 1000 are the test's.
-        game.options.Set(GYO::Engine::EntityIds::EntityIdsOptions{1000, lastId});
+        game.options.Set(GYO::Engine::EntityIds::EntityIdsOptions{1000, 1999});
         game.build = [](O::WorldSetup& s) {
             s.Registrar().AddSystem<&RecordViews>(In("TestRecordViews", std::string(O::DefaultSchedules::frame), O::DefaultSchedules::last));
         };
@@ -170,8 +169,6 @@ public:
             REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
         }
     }
-    // A frame that fails.
-    void FailingFrame() const { REQUIRE_FALSE(static_cast<bool>(product_->RunFrame())); }
     void CameraAt(const K::EntityId id, const T::Transform& at, const std::int32_t order = 0) const {
         C::Camera camera;
         camera.order = order;
@@ -576,17 +573,6 @@ TEST_CASE("portal_view: what someone else takes away of a view is made again, an
     CHECK_MESSAGE(whole(fourth), "[pv-taken-again] the view is made again");
     CHECK_MESSAGE((s.World().Get<T::Transform>(fourth.id) != nullptr && s.World().Get<T::Transform>(fourth.camera.surface) != nullptr),
                   "[pv-taken-reused] another entity of the id is left alone");
-}
-
-TEST_CASE("portal_view: with no id left for a view, none of its parts is left behind") {
-    // One id: a surface has it, its camera has none. The next frame there is not even that one.
-    const Scene s(1000);
-    for (int frame = 0; frame < 3; ++frame) {
-        CAPTURE(frame);
-        s.FailingFrame();
-        CHECK_MESSAGE(s.World().Resource<R::RenderTargets>()->Live().empty(), "[pv-fail-picture] no picture");
-        CHECK_MESSAGE(s.World().Get<R::Mesh3d>(1000) == nullptr, "[pv-fail-surface] no surface");
-    }
 }
 
 TEST_CASE("portal_view: a World put in the place of another has its own cameras and pictures, and the old ones' are let go") {

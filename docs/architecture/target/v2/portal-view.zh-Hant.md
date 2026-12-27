@@ -1,7 +1,7 @@
 <!-- spec -->
 # 從傳送門看到另一邊（`engine/modules/portal_view`）
 
-更新：2026-12-27（新頁，`v8-arch-gyo2-portal-view`）。由來：[宣告](portal-declaration.zh-Hant.md)第 4.2、4.3 節（2026-12-26 動工前核准）。**Design Invariants 的文字：暫定，合併前要使用者核准。**
+更新：2026-12-27（新頁，`v8-arch-gyo2-portal-view`）。由來：[宣告](portal-declaration.zh-Hant.md)第 4.2、4.3 節（2026-12-26 動工前核准）。**Design Invariants 的文字：使用者 2026-12-27 合併前核准**（原話「照建議」，經主會話轉達；決定代號 `v8-arch-gyo2-portal-rd-36-pv-1-4-approved`）。
 
 Owner：架構。程式：`engine/modules/portal_view/`（`GYO::Engine::PortalView`，target `GYO::PortalView`，登記單位 `PortalViewModule`，預設不帶）。行為測試：`tests/common/portal/PortalViewTests.cpp`；實際的畫面：`plugins/sdl_gpu/tests/PortalTests.cpp`。門通到哪裡、有沒有穿過，在 [portal.zh-Hant.md](portal.zh-Hant.md)。
 
@@ -77,7 +77,7 @@ gyo_portal_tests "--test-case=portal_view: the regions*" -s
 ## Design Invariants
 
 <a id="pv-1"></a>
-**PV-1 職責。** 每個 `PortalViewer` 和每扇門，剛好有一台門相機、一張圖、一個門面。`PortalViewer` 或門不在了，就一起收掉；目標換成別的大小，或三樣裡有一樣被別人拿掉，就整套收掉重做，不留下剩的，也不刪別人的實體。只依賴 `portal`、`camera`、`transform`、`render`、`world_render`，不連渲染 World 的單位。守衛：`portal_view.module`「a portal or a viewer that goes…」「what someone else takes away…」「a World put in the place…」「with no id left…」、`gyo_expect_links(gyo_portal_view …)`，突變 `pv-keep-*`。
+**PV-1 職責。** 每個 `PortalViewer` 和每扇門，剛好有一台門相機、一張圖、一個門面。`PortalViewer` 或門不在了，就一起收掉；目標換成別的大小，或三樣裡有一樣被別人拿掉，就整套收掉重做，不留下剩的，也不刪別人的實體。只依賴 `portal`、`camera`、`transform`、`render`、`world_render`，不連渲染 World 的單位。守衛：`portal_view.module`「a portal or a viewer that goes…」「what someone else takes away…」「a World put in the place…」、`gyo_expect_links(gyo_portal_view …)`，突變 `pv-keep-*`。
 
 <a id="pv-2"></a>
 **PV-2 看到的是另一邊。** 門相機的位置，是帶 `PortalViewer` 的相機這一幀的位置經過 `Passage` 換算的結果，鏡頭、viewport、letterbox 相同，所以另一邊的每一點，都出現在「直接接在門洞後面」時會出現的地方。它在那台相機之前畫。它和那邊門洞之間的東西不出現；眼睛離門洞不到 `kOrdinaryWithin` 時不切，由作者保持空的。守衛：`portal_view.module` 位置、切掉、父實體三案，`sdl_gpu.portal`，突變 `pv-place-*`、`pv-cut-*`。

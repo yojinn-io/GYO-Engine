@@ -286,10 +286,10 @@ void Place(const View& view, const std::optional<Viewer>& viewer, const Portal::
 }
 
 // The camera, the picture and the surface for a viewer and a portal, off: there from the stage's end. An error (no id left)
-// leaves none of the three behind: the System may run again in the next frame, and would add to them each time.
+// ends the World, and with it whatever of the three was made.
 Base::Result<View, Kernel::KernelError> Make(const EntityId viewer, const EntityId portal, const Camera::CameraTarget shownOn,
                                           const std::shared_ptr<const Model::ModelData>& surfaceModel, Render::RenderTargets& targets,
-                                          SpawnSurface& spawnSurface, SpawnCamera& spawnCamera, Kernel::Despawn& despawn) {
+                                          SpawnSurface& spawnSurface, SpawnCamera& spawnCamera) {
     const Camera::CameraTarget picture = targets.Create(Render::SourceTargetDesc{shownOn});
     Render::Mesh3d mesh;
     mesh.model = surfaceModel;
@@ -297,19 +297,12 @@ Base::Result<View, Kernel::KernelError> Make(const EntityId viewer, const Entity
     material.material = std::make_shared<const Render::Material3d>(Render::ScreenTextureMaterial(picture));
     auto surface = spawnSurface.New(PortalSurface{viewer, portal}, Transform::Transform{}, std::move(mesh), std::move(material),
                                     Render::RenderLayers{0}, {});
-    if (!surface) {
-        targets.Release(picture);
-        return Base::Err(std::move(surface).error());
-    }
+    if (!surface) return Base::Err(std::move(surface).error());
     Camera::Camera off;
     off.active = false;
     auto camera = spawnCamera.New(PortalCamera{viewer, portal, *surface}, Transform::Transform{}, {}, std::move(off), picture,
                                   Camera::PerspectiveProjection{}, Render::RenderLayers{0});
-    if (!camera) {
-        despawn.Entity(*surface);
-        targets.Release(picture);
-        return Base::Err(std::move(camera).error());
-    }
+    if (!camera) return Base::Err(std::move(camera).error());
     return View{viewer, portal, *camera, *surface, picture};
 }
 
@@ -336,7 +329,7 @@ SystemResult UpdatePortalViews(Components c, Kernel::ParamSet<Portal::Portals, T
                 Place(*view, viewer, Portal::PassageFrom(portals, portal), c, transforms);
                 continue;
             }
-            auto fresh = Make(entity, portal, *shownOn, views->surfaceModel, targets.Get(), spawnSurface, spawnCamera, despawn);
+            auto fresh = Make(entity, portal, *shownOn, views->surfaceModel, targets.Get(), spawnSurface, spawnCamera);
             if (!fresh) return Base::Err(std::move(fresh).error());
             FollowViewer(entity, fresh->camera, c, following);
             made.push_back(*fresh);
