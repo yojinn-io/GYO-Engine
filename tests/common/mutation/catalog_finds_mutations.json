@@ -668,9 +668,19 @@
       "what": "a name a macro makes is taken for its written part alone, so its cases fail",
       "guards": ["mutation-speed-declaration 2.3"],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "            gap = bool(masked[last:literal.start()].strip())\n",
-      "replace": "            gap = False\n",
+      "find": "                elif template or None in case.written:\n",
+      "replace": "                elif template:\n",
       "expect": "(?:FAIL|ERROR): test_a_name_a_macro_or_a_type_makes_is_known_by_its_written_part",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_catalog_finds.py"]
+    },
+    {
+      "id": "ms-unread-name-passes-all",
+      "what": "one case name with nothing written lets every cases filter pass, unseen",
+      "guards": ["mutation-speed-declaration 2.3"],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "                if not any(case.written):\n",
+      "replace": "                if False:\n",
+      "expect": "(?:FAIL|ERROR): test_a_name_with_nothing_written_passes_no_entry_and_is_named",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_catalog_finds.py"]
     }
   ]

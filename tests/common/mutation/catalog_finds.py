@@ -29,7 +29,6 @@ Exit status: 0 when every entry applies, 3 (a verdict) when one does not; anythi
 """
 import argparse
 import dataclasses
-import functools
 import json
 import re
 import subprocess
@@ -71,52 +70,31 @@ class Result:
     files: int
 
 
-def case_patterns(text):
-    """({name}, {pattern}) of the doctest cases of a C++ source: the names written out as string literals, and for a
-    name partly made by something else (a macro's parameter, a template case's type) a filter with * for that part. A
-    macro that wraps TEST_CASE is read where it is defined, so the cases it makes are known by its pattern."""
-    names, patterns = set(), set()
-    masked = selection.mask(text)
-    for macro in selection.CASE_MACRO.finditer(masked):
-        opened = macro.end() - 1
-        closed, depth, stops = selection.matching(masked, opened, "(", ")"), 0, []
-        for index in range(opened + 1, closed):
-            depth += (masked[index] in "([{<") - (masked[index] in ")]}>")
-            if masked[index] == "," and depth == 0:
-                stops.append(index)
-        bounds = [opened, *stops, closed]
-        at = 1 if macro.group(1) == "TEST_CASE_FIXTURE" and stops else 0
-        start, end = bounds[at] + 1, bounds[at + 1]
-        decorated = masked.find("*", start, end)  # TEST_CASE("name" * doctest::skip())
-        end = end if decorated < 0 else decorated
-        name, made, last = "", False, start
-        for literal in selection.LITERAL.finditer(text, start, end):
-            gap = bool(masked[last:literal.start()].strip())
-            name += ("*" if gap else "") + selection.unescape(literal.group(1))
-            made, last = made or gap, literal.end()
-        if masked[last:end].strip():
-            name, made = name + "*", True
-        if macro.group(1) == "TEST_CASE_TEMPLATE":
-            name, made = name + "<*>", True
-        if macro.group(1) == "SCENARIO":
-            name = "  Scenario: " + name
-        (patterns if made else names).add(name)
-    return names, patterns
-
-
 class CaseNames:
-    """The test cases of a commit's C++ sources ({path: text}), to ask whether a filter selects one."""
+    """The test cases of a commit's C++ sources ({path: text}), to ask whether a filter selects one. A name partly made
+    by something else than a literal (a macro's parameter, a template case's type) is known by a filter with * for
+    that part; a macro that wraps TEST_CASE is read where it is defined, so its cases are known by that filter. A name
+    with nothing written is in `unread` ("path:line") and selects nothing: as * it would pass every entry unseen."""
 
     def __init__(self, texts):
-        found = [case_patterns(text) for text in texts.values()]
-        self.names = "\n".join(sorted(set().union(*(names for names, _ in found))))
-        self.patterns = sorted(set().union(*(patterns for _, patterns in found)))
-        self.selects = functools.cache(self.selects)
+        names, patterns, self.unread, self.known = set(), set(), [], {}
+        for path, text in sorted(texts.items()):
+            for case in selection.case_macros(text):
+                template = case.macro == "TEST_CASE_TEMPLATE"
+                if not any(case.written):
+                    self.unread.append(f"{path}:{case.first}")
+                elif template or None in case.written:
+                    patterns.add(case.name("*") + ("<*>" if template else ""))
+                else:
+                    names.add(case.name())
+        self.names, self.patterns = "\n".join(sorted(names)), sorted(patterns)
 
     def selects(self, case_filter):
-        expression = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in case_filter)
-        return re.search(f"^{expression}$", self.names, re.I | re.M) is not None or any(
-            catalogs.overlap(case_filter, pattern) for pattern in self.patterns)
+        if case_filter not in self.known:
+            expression = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in case_filter)
+            self.known[case_filter] = bool(re.search(f"^{expression}$", self.names, re.I | re.M)) or any(
+                catalogs.overlap(case_filter, pattern) for pattern in self.patterns)
+        return self.known[case_filter]
 
 
 def case_failure_of(mutant, cases):
@@ -128,7 +106,8 @@ def case_failure_of(mutant, cases):
     if not missing:
         return None
     comma = ' ("cases" is split at each comma: one in a case\'s name is written \\,)' if len(filters) > 1 else ""
-    return f"cases: {', '.join(map(repr, missing))} selects no test case{comma}"
+    unread = f" that can be read; these names cannot: {', '.join(cases.unread)}" if cases.unread else ""
+    return f"cases: {', '.join(map(repr, missing))} selects no test case of the commit{unread}{comma}"
 
 
 def check(catalog_texts, read, present, catalogs_not_utf8=frozenset(), cases=None):
@@ -235,11 +214,14 @@ def main(argv=None, root=catalogs.REPOSITORY):
     def read(paths):
         contents, bad = texts_at(treeish, sorted(paths), root)
         return Read({p: text.encode("utf-8") for p, text in contents.items()}, bad)
-    sources, _ = texts_at(treeish, case_sources(treeish, root), root)
-    result = check(texts, read, present, not_utf8, CaseNames(sources))
+    sources, unread = texts_at(treeish, case_sources(treeish, root), root)
+    cases = CaseNames(sources)
+    cases.unread += sorted(unread)
+    result = check(texts, read, present, not_utf8, cases)
     if result.failures:
         print(report(result.failures, label))
-    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files")
+    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files, "
+          f"{len(cases.unread)} test case names not readable{''.join(f' {place}' for place in cases.unread)}")
     return VERDICT if result.failures else 0
 
 

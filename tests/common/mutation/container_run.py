@@ -198,10 +198,14 @@ def split(selection, segments, files=None, seconds=None):
     share = sum(time(catalog, i) for catalog, ids in selection.items() for i in ids) / segments
     pieces = []
     for (catalog, file), ids in units.items():
-        whole = sum(time(catalog, i) for i in ids)
-        count = max(1, min(math.ceil(whole / share), int(whole // PIECE_SECONDS)))
-        for number, lot in enumerate(dealt([(time(catalog, i), i) for i in ids], count)):
-            pieces.append((sum(time(catalog, i) for i in lot), (catalog, file, number, tuple(lot))))
+        count = math.ceil(sum(time(catalog, i) for i in ids) / share)
+        while True:
+            lots = [(sum(time(catalog, i) for i in lot), lot)
+                    for lot in dealt([(time(catalog, i), i) for i in ids], count)]
+            if len(lots) == 1 or min(lots)[0] >= PIECE_SECONDS:
+                break
+            count = len(lots) - 1
+        pieces += [(seconds_of, (catalog, file, number, tuple(lot))) for number, (seconds_of, lot) in enumerate(lots)]
     parts = []
     for lot in dealt(pieces, segments):
         parts.append({})

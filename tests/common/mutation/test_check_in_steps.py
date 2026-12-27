@@ -39,7 +39,8 @@ class RelatedCases(unittest.TestCase):
         self.assertEqual(self.related(entry(cases=r"b: x\, y,a: one"), entry(cases="a: one,c*")), r"a: one,b: x\, y,c*")
 
     def test_other_files_other_executables_and_commands_name_none(self):
-        self.assertIsNone(self.related(entry(file="b.cpp"), entry(target="u"), entry(command=["x"]), entry(cases="")))
+        self.assertEqual(self.related(entry(file="b.cpp"), entry(target="u"), entry(command=["x"]), entry(cases=""),
+                                      entry(cases=None)), "")
 
 
 class Steps(unittest.TestCase):
@@ -60,15 +61,20 @@ class Steps(unittest.TestCase):
         self.assertEqual(result, ("failed", "out", 1.0, "related"))
 
     def test_related_cases_that_pass_leave_it_to_the_whole_executable(self):
-        for status in ("failed", "passed", "timeout"):
+        for status in ("failed", "passed"):
             with self.subTest(status):
                 ran, result = self.steps("a*", ("passed", "", 1.0), (status, "whole", 5.0))
                 self.assertEqual(ran[1:], [["--abort-after=1"]])
                 self.assertEqual(result, (status, "whole", 6.0, "whole"))
 
-    def test_related_cases_that_hang_are_a_timeout_as_in_the_whole_executable(self):
-        ran, result = self.steps("a*", ("timeout", "", 900.0))
-        self.assertEqual((len(ran), result[0]), (1, "timeout"))
+    def test_a_stopped_run_that_hangs_is_decided_by_the_whole_one_not_stopped(self):
+        # A test that fails a check before it lets its thread go hangs only when stopped at that check.
+        for related, hangs in (("a*", ["-tc=a*", "--abort-after=1"]), ("", ["--abort-after=1"])):
+            for status in ("failed", "passed", "timeout"):
+                with self.subTest(related=related, status=status):
+                    ran, result = self.steps(related, ("timeout", "", 900.0), (status, "all", 30.0))
+                    self.assertEqual(ran, [hangs, []])
+                    self.assertEqual(result, (status, "all", 930.0, "whole"))
 
     def test_related_cases_that_cannot_start_leave_it_to_the_whole_executable(self):
         # Such as a command line longer than Windows takes.
@@ -101,6 +107,7 @@ class Main(unittest.TestCase):
                           ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "1"]):
             subprocess.run(["git", "-C", str(self.root), *arguments], check=True)
         self.alone = "passed"  # what the related cases give on the unmutated tree
+        self.stopped = "passed"  # what the whole executable gives there when it stops at a failure
         self.ran = []
 
     def timed(self, command, timeout):
@@ -111,6 +118,8 @@ class Main(unittest.TestCase):
         related = "-tc=near" in command
         if related and self.alone != "passed":
             return self.alone, failure("near"), 1.0
+        if command[1:] == ["--abort-after=1"] and self.stopped != "passed":
+            return self.stopped, failure("near"), 1.0
         for case in ("near",) if related else ("near", "far"):
             if f"{case} = 1" in source:
                 return "failed", failure(case), 1.0
@@ -138,7 +147,7 @@ class Main(unittest.TestCase):
     def test_the_related_cases_are_checked_once_unmutated(self):
         self.run_main("near", "far")
         related = ["-tc=near", "--abort-after=1"]
-        self.assertEqual(self.ran, [[], related, related, related, ["--abort-after=1"]])
+        self.assertEqual(self.ran, [["--abort-after=1"], related, related, related, ["--abort-after=1"]])
 
     def test_related_cases_that_fail_unmutated_kill_nothing(self):
         for status in ("failed", "timeout"):
@@ -147,6 +156,20 @@ class Main(unittest.TestCase):
                 found, text = self.run_main("near", "none")
                 self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
                 self.assertIn(f"related cases of a.cpp: {status} unmutated, not used", text)
+
+    def test_an_executable_that_fails_unmutated_when_stopped_is_never_stopped(self):
+        # A case with expected_failures(2), stopped at the first, did not fail as often as it should.
+        self.stopped = "failed"
+        found, _ = self.run_main("near", "none")
+        self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("survived", None, [])})
+
+    def test_catalogs_that_cannot_be_read_only_name_no_cases(self):
+        (self.root / "mutations.json").write_text("{", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a",
+                        "-m", "2"], check=True)
+        found, text = self.run_main("near", "none")
+        self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
+        self.assertIn("the catalogs cannot be read", text)
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ TEST_CASE_FIXTURE(Fixture<int, 2>, "client: "
     def test_a_case_that_is_gone_or_only_in_a_comment_fails(self):
         for cases in ("client: renamed", "client: a comment", "client: settings"):
             with self.subTest(cases):
-                self.assertEqual(self.failing(cases), [f"cases: {cases!r} selects no test case"])
+                self.assertEqual(self.failing(cases), [f"cases: {cases!r} selects no test case of the commit"])
 
     def test_only_doctest_entries_are_looked_at(self):
         self.assertEqual(self.failing("gone", command=["x"]), [])
@@ -82,6 +82,13 @@ SCENARIO("a walk") {}
         for cases in ("client: made by the macro", "server: made #1", "codec: round trip"):
             with self.subTest(cases):
                 self.assertEqual(len(self.failing(cases, source)), 1)
+
+    def test_a_name_with_nothing_written_passes_no_entry_and_is_named(self):
+        source = 'TEST_CASE("client: a") {}\n#define ANY_CASE(name) TEST_CASE(name)\n'
+        self.assertEqual(self.failing("client: a", source), [])
+        [reason] = self.failing("client: gone", source)
+        self.assertIn("'client: gone' selects no test case of the commit that can be read", reason)
+        self.assertIn("these names cannot: t.cpp:2", reason)
 
 
 class Judge(unittest.TestCase):

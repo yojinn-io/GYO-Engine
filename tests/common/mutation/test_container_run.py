@@ -120,6 +120,7 @@ class Split(unittest.TestCase):
         for whole, pieces in ((least * 1.9, 1), (least * 2.1, 2), (least * 3.5, 3)):
             with self.subTest(whole=whole):
                 self.assertEqual(len(self.split_seconds(6, a=[whole / 70] * 70)[0]), pieces)
+        self.assertEqual(self.split_seconds(4, a=[2 * least - 100, 100])[1], [2 * least])  # its pieces are not even
 
 
 class ExpectedSeconds(unittest.TestCase):

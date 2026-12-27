@@ -384,9 +384,21 @@ def unescape(literal):
     return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), literal)
 
 
-def cases_of(text):
-    """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
-    end of its body."""
+@dataclasses.dataclass(frozen=True)
+class CaseMacro:
+    macro: str
+    written: tuple  # its name: the text of each string literal, and None where something else makes a part of it
+    first: int
+    last: int
+
+    def name(self, unwritten=""):
+        """The name as doctest reports it, `unwritten` in the place of each part that no literal writes."""
+        name = "".join(unwritten if part is None else part for part in self.written)
+        return "  Scenario: " + name if self.macro == "SCENARIO" else name
+
+
+def case_macros(text):
+    """The doctest case macros of a C++ source, each with its name and the lines from it to the end of its body."""
     masked = mask(text)
     starts = line_starts(text)
     cases = []
@@ -403,13 +415,26 @@ def cases_of(text):
         arguments.append((split, closed))
         start, end = arguments[1 if match.group(1) == "TEST_CASE_FIXTURE" and len(arguments) > 1 else 0]
         decorated = masked.find("*", start, end)
-        name = "".join(unescape(m.group(1)) for m in LITERAL.finditer(text[start:end if decorated < 0 else decorated]))
-        if match.group(1) == "SCENARIO":
-            name = "  Scenario: " + name
+        end = end if decorated < 0 else decorated
+        written, at = [], start
+        for literal in LITERAL.finditer(text[start:end]):
+            if masked[at:start + literal.start()].strip():
+                written.append(None)
+            written.append(unescape(literal.group(1)))
+            at = start + literal.end()
+        if masked[at:end].strip():
+            written.append(None)
         body = masked.find("{", closed)
         last = matching(masked, body, "{", "}") if body >= 0 else closed
-        cases.append(Case(name, line_of(starts, match.start()), line_of(starts, min(last, len(text) - 1))))
+        cases.append(CaseMacro(match.group(1), tuple(written), line_of(starts, match.start()),
+                               line_of(starts, min(last, len(text) - 1))))
     return cases
+
+
+def cases_of(text):
+    """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
+    end of its body."""
+    return [Case(macro.name(), macro.first, macro.last) for macro in case_macros(text)]
 
 
 def code_lines(text):

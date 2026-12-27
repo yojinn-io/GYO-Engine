@@ -212,12 +212,12 @@ def any_failure_kills(mutant):
 
 
 def related_cases(mutant, catalogs):
-    """The -tc value of the cases the catalogs ({path: mutants}) name for this mutant's file in its executable, or
-    None when they name none."""
+    """The -tc value of the cases the catalogs ({path: mutants}) name for this mutant's file in its executable ("" for
+    none)."""
     named = {case_filter for mutants in catalogs.values() for other in mutants
              if other.get("file") == mutant["file"] and other.get("target") == mutant["target"]
-             and "command" not in other for case_filter in case_filters(other.get("cases", ""))}
-    return ",".join(sorted(named)) or None
+             and "command" not in other for case_filter in case_filters(other.get("cases") or "")}
+    return ",".join(sorted(named))
 
 
 def timed(command, timeout):
@@ -226,26 +226,26 @@ def timed(command, timeout):
     return status, output, round(time.monotonic() - started, 3)
 
 
-def related_run(program, related, timeout):
-    return timed([program, "-tc=" + related, STOP_AT_FIRST], timeout)
-
-
 def check_in_steps(program, related, timeout):
     """(status, output, seconds, stage) of a check any failure decides (any_failure_kills): the related cases, then,
-    unless one failed or they ran out of time, the whole executable, each stopped at its first failure. Related
-    cases that pass decide nothing: only the whole executable lets a mutant survive."""
+    unless one failed, the whole executable, each stopped at its first failure. Only the whole executable lets a
+    mutant survive. The executable runs once more, not stopped, and decides, when stopping may have changed the result:
+    - a run timed out: doctest stops by an exception, and a test that would have let a thread go after the failed
+      check waits for it for ever instead;
+    - it reported success though it stopped: a case marked should_fail or may_fail failed as it may, and the cases
+      after it did not run."""
     spent = 0.0
-    if related:
-        status, output, spent = related_run(program, related, timeout)
-        if status in ("failed", "timeout"):
-            return status, output, spent, "related"
-    status, output, seconds = timed([program, STOP_AT_FIRST], timeout)
-    if status == "passed" and STOPPED in output:
-        # A case marked should_fail or may_fail failed as it may: doctest stopped there all the same and reported
-        # success, with the cases after it not run.
+    for stage, cases in (("related", ["-tc=" + related]), ("whole", []))[0 if related else 1:]:
+        status, output, seconds = timed([program, *cases, STOP_AT_FIRST], timeout)
         spent += seconds
+        if status == "failed":
+            return status, output, round(spent, 3), stage
+        if status == "timeout":
+            break
+    if status != "passed" or STOPPED in output:
         status, output, seconds = timed([program], timeout)
-    return status, output, round(spent + seconds, 3), "whole"
+        spent += seconds
+    return status, output, round(spent, 3), "whole"
 
 
 def check(mutant, build_dir, cmake, related=None):
@@ -312,6 +312,31 @@ def git_line(*arguments):
     except OSError:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
+
+
+def related_to_run(mutants, build_dir, head):
+    """{id: related_cases} of the mutants to check in steps. Related cases must pass on their own unmutated, in the
+    tree the baseline just built: ones that do not would kill every mutant of the file, so none are used for it. They
+    only make a kill quicker: catalogs that cannot be read name none."""
+    try:
+        catalogs = catalogs_at(head, root=REPOSITORY) if mutants and head else {}
+    except (ValueError, subprocess.CalledProcessError) as error:
+        print(f"related cases: the catalogs cannot be read ({error}), none used")
+        catalogs = {}
+
+    @functools.cache
+    def usable(file, program, related, timeout):
+        status, *_ = timed([program, "-tc=" + related, STOP_AT_FIRST], timeout)
+        if status != "passed":
+            print(f"related cases of {file}: {status} unmutated, not used")
+        return status == "passed"
+
+    found = {}
+    for mutant in mutants:
+        related = related_cases(mutant, catalogs)
+        found[mutant["id"]] = related if related and usable(
+            mutant["file"], str(executable(build_dir, mutant["target"])), related, mutant.get("timeout", 300)) else ""
+    return found
 
 
 def clean_at(head):
@@ -470,8 +495,13 @@ def main():
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
         ledger.write(mutant, "skipped", clean=clean)
     mutants = file_by_file([m for m in mutants if m not in skipped])
-    for mutant in {check_key(m): m for m in mutants}.values():
-        status, output, *_ = check(mutant, build_dir, args.cmake)
+    in_steps = [m for m in mutants if any_failure_kills(m)]
+    whole_only = set()  # targets that pass unmutated, but not when stopped at a failure (expected_failures)
+    for mutant in {(check_key(m), m in in_steps): m for m in mutants}.values():
+        status, output, *_ = check(mutant, build_dir, args.cmake, "" if mutant in in_steps else None)
+        if status != "passed" and mutant in in_steps:
+            whole_only.add(mutant["target"])
+            status, output, *_ = check(mutant, build_dir, args.cmake)
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
             return 2
@@ -482,22 +512,7 @@ def main():
     except NoCount as error:
         print(f"baseline {error}")
         return 2
-    # The related cases run on their own must pass unmutated too, in the tree the baseline just built: cases that do
-    # not would kill every mutant of the file, so its mutants go straight to the whole executable.
-    in_steps = [m for m in mutants if any_failure_kills(m)]
-    catalogs = catalogs_at(head, root=REPOSITORY) if in_steps and head else {}
-    related = {}
-    for mutant in in_steps:
-        key = (mutant["file"], mutant["target"])
-        if key in related:
-            continue
-        related[key] = related_cases(mutant, catalogs) or ""
-        if related[key]:
-            status, *_ = related_run(str(executable(build_dir, mutant["target"])), related[key],
-                                     mutant.get("timeout", 300))
-            if status != "passed":
-                print(f"related cases of {mutant['file']}: {status} unmutated, not used")
-                related[key] = ""
+    related = related_to_run([m for m in in_steps if m["target"] not in whole_only], build_dir, head)
     killed = 0
     for mutant in mutants:
         if mutant["id"] in unmatched:
@@ -515,8 +530,7 @@ def main():
             continue
         try:
             path.write_bytes(mutated)
-            result = check(mutant, build_dir, args.cmake,
-                           related[mutant["file"], mutant["target"]] if any_failure_kills(mutant) else None)
+            result = check(mutant, build_dir, args.cmake, related.get(mutant["id"]))
             status, output = result.status, result.output
         finally:
             path.write_bytes(original)
