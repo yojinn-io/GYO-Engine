@@ -1003,9 +1003,39 @@
       "what": "a mutant never timed on a slow file is expected to take as long as any",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "of_file.get(file_of[c, i], every)",
+      "find": "next((near[k] for k in kinds if k in near), every)",
       "replace": "every",
-      "expect": "(?:FAIL|ERROR): test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all",
+      "expect": "(?:FAIL|ERROR): test_a_mutant_never_timed_takes_its_files_mean_or_else_the_mean_of_all",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "me-kinds-mixed",
+      "what": "a generated mutant is expected to take the seconds of a catalog's, which runs only the cases it names",
+      "guards": ["container_run.expected_seconds (v8-arch-gyo2-mutation-estimate 2)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "kinds = ((mutant[0] == GENERATED, place)",
+      "replace": "kinds = ((False, place)",
+      "expect": "(?:FAIL|ERROR): test_generated_mutants_and_the_catalogs_ones_say_nothing_of_each_other",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "me-folders-left-out",
+      "what": "a file never timed takes the mean of every file, not of its folder",
+      "guards": ["container_run.expected_seconds (v8-arch-gyo2-mutation-estimate 2)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "*(parent.as_posix() for parent in PurePosixPath(file).parents if parent.name), \"\"]",
+      "replace": "\"\"]",
+      "expect": "(?:FAIL|ERROR): test_a_file_never_timed_takes_the_mean_of_the_nearest_folder_that_was",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "me-median-for-mean",
+      "what": "the few mutants of a file that take minutes are not seen among the many that take seconds",
+      "guards": ["container_run.expected_seconds (v8-arch-gyo2-mutation-estimate 2)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "statistics.fmean(next(",
+      "replace": "statistics.median(next(",
+      "expect": "(?:FAIL|ERROR): test_a_mutant_never_timed_takes_its_files_mean_or_else_the_mean_of_all",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
     {

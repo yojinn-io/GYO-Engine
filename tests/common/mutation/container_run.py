@@ -55,7 +55,7 @@ import subprocess
 import sys
 import tarfile
 import typing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, overlap,
                       own_runner, selection_arguments)
@@ -146,19 +146,32 @@ def measured(root):
     return seconds, {key: record.get("file") for key, record in newest.items()}
 
 
+def places(file):
+    """`file` and the folders it is in, the nearest first; the last, "", holds every file."""
+    return [file, *(parent.as_posix() for parent in PurePosixPath(file).parents if parent.name), ""]
+
+
 def expected_seconds(root, catalogs, selection):
     """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
-    the median of its file's timed mutants (the same file rebuilds the same things), those no longer in a catalog and
-    the generated ones of other changes included, or else of all that were timed. With nothing timed every mutant takes the same, so split counts mutants."""
-    (timed, ran_on), of_file = measured(root), {}
+    the mean of the timed mutants of its kind in its file (the same file rebuilds the same things), or else in the
+    nearest folder that has any, those no longer in a catalog and the generated ones of other changes included; with
+    none of its kind, the mean of all. The generated ones are a kind of their own: they run a whole executable, a
+    catalog's only the cases it names. The mean, not the median: a few that take minutes are most of a file's time
+    (v8-arch-gyo2-mutation-estimate 2). With nothing timed every mutant takes the same, so split counts mutants."""
+    (timed, ran_on), near = measured(root), {}
     file_of = {(c, m["id"]): m.get("file") for c, mutants in catalogs.items() for m in mutants}
     for mutant, seconds in timed.items():
-        file = file_of.get(mutant) or ran_on.get(mutant)
-        if file:
-            of_file.setdefault(file, []).append(seconds)
+        for place in places(file_of.get(mutant) or ran_on.get(mutant) or ""):
+            near.setdefault((mutant[0] == GENERATED, place), []).append(seconds)
     every = list(timed.values()) or [1.0]
-    return {c: {i: timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
-            for c, ids in selection.items()}
+
+    def expected(mutant):
+        if mutant in timed:
+            return timed[mutant]
+        kinds = ((mutant[0] == GENERATED, place) for place in places(file_of[mutant] or ""))
+        return statistics.fmean(next((near[k] for k in kinds if k in near), every))
+
+    return {c: {i: expected((c, i)) for i in ids} for c, ids in selection.items()}
 
 
 def dealt(items, count):
