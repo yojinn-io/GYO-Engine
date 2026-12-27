@@ -150,7 +150,7 @@ class Main(unittest.TestCase):
         self.assertEqual(found, {"near": ("killed", "related", ["near"]), "far": ("killed", "whole", ["far"]),
                                  "none": ("survived", "whole", [])})
 
-    def test_the_first_cases_change_which_step_decides_and_never_the_outcome(self):
+    def test_the_first_cases_change_which_step_decides_and_not_the_outcome(self):
         # Of the unmutated tree the related cases pass, or fail and are not used.
         for self.alone in ("passed", "failed"):
             with self.subTest(self.alone):
@@ -161,6 +161,19 @@ class Main(unittest.TestCase):
                 self.assertEqual("related cases of a.cpp: failed unmutated, not used" in text, self.alone == "failed")
                 self.assertIn(f"killed by: the cases run first {int(self.alone == 'passed')}, the whole executable "
                               f"{1 + (self.alone == 'failed')}, the whole executable run again 0", text)
+
+    def test_no_step_is_named_when_none_killed(self):
+        self.assertNotIn("killed by:", self.run_main("none")[1])
+
+    def test_a_first_case_that_fails_only_alone_kills_what_the_whole_would_not(self):
+        # Accepted (mutation-speed declaration 3): a case the others prepare something for.
+        timed = self.timed
+
+        def prepared(command, timeout):
+            return timed(command, timeout) if "-tc=near" in command or "--build" in command else ("passed", "", 1.0)
+        self.timed = prepared
+        self.assertEqual(self.run_main("near", first_cases=["near"], cases="")[0], {"near": ("killed", "related", ["near"])})
+        self.assertEqual(self.run_main("near", cases="")[0], {"near": ("survived", "whole", [])})
 
     def test_the_related_cases_are_checked_once_unmutated(self):
         self.run_main("near", "far")

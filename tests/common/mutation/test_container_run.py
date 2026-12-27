@@ -838,20 +838,24 @@ class GatherTheLedger(unittest.TestCase):
         self.assertEqual(path, "mutation-history/claude/x/n.jsonl")
         self.assertEqual(text, "1\n2\n3\n")
 
+    def test_a_segment_cut_off_in_a_line_leaves_the_next_ones_lines_whole(self):
+        self.assertEqual(self.gather([[("a.jsonl", "1\n2")], [("a.jsonl", "")], [("a.jsonl", "3\n")]],
+                                     {"branch": "b"})[1], "1\n2\n3\n")
+
     def test_runs_without_a_ledger_give_none(self):
         self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
 
     def test_the_report_says_which_step_killed_how_many(self):
-        lines = [{"outcome": "killed", "stage": "related"}, {"outcome": "killed", "stage": "related"},
-                 {"outcome": "killed", "stage": "whole"}, {"outcome": "survived", "stage": "whole"},
-                 {"outcome": "killed", "stage": None}, {"outcome": "killed"}]
+        lines = [{"outcome": "killed", "stage": "related"}, {"outcome": "killed", "stage": "whole"},
+                 {"outcome": "survived", "stage": "whole"}, {"outcome": "killed", "stage": None}, {"outcome": "killed"},
+                 {"outcome": "killed", "stage": "related"}]
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "n.jsonl"
             path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
             stages = container_run.stages(path.as_posix())
-            path.write_text(path.read_text(encoding="utf-8")[:-5], encoding="utf-8")
+            path.write_text(path.read_text(encoding="utf-8")[:-5], encoding="utf-8")  # the last line is cut off
             cut_off = container_run.stages(path.as_posix())
-        self.assertEqual((stages, cut_off, container_run.stages(None)), ({"related": 2, "whole": 1}, {}, {}))
+        self.assertEqual((stages, cut_off, container_run.stages(None)), ({"related": 2, "whole": 1}, {"related": 1, "whole": 1}, {}))
         summary = {"name": "n", "head": "h", "base": "b", "scope": "change", "run": {}, "versions": None, "valid": True,
                    "counts": {}, "segments": [], "outcomes": {}, "seconds": {}, "first": {}, "stages": stages}
         self.assertIn("killed by: the cases run first 2, the whole executable 1, the whole executable run again 0\n",
@@ -903,7 +907,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             state = container_run.State(root, "n")
             state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
             state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
-            for index, (ids, line) in enumerate(((["m1", "m3"], "{}\n"), (["m2"], "{ }\n"))):
+            for index, (ids, line) in enumerate(((["m1", "m3"], "{}\n"),
+                                                  (["m2"], '{"outcome": "killed", "stage": "related"}\n'))):
                 out = state.directory / f"seg{index}" / "out"
                 out.mkdir(parents=True)
                 (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
@@ -915,7 +920,8 @@ class CollectKeepsTheLedger(unittest.TestCase):
             summary = container_run.collect(FetchedDocker(), state)
             path = Path(root) / "mutation-history" / "claude" / "x" / "n.jsonl"
             self.assertEqual(summary["ledger"], path.as_posix())
-            self.assertEqual(path.read_text(encoding="utf-8"), "{}\n{ }\n")
+            self.assertEqual(path.read_text(encoding="utf-8"), '{}\n{"outcome": "killed", "stage": "related"}\n')
+            self.assertEqual(summary["stages"], {"related": 1})
 
 
 class BuildsOfAPlan(unittest.TestCase):

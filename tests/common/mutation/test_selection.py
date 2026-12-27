@@ -475,11 +475,11 @@ class Tests(Case):
 class FirstCases(Case):
     """The cases that killed a file's mutants before are written into its generated ones, to be run first."""
 
-    def first(self, *kills, **fields):
+    def first(self, *kills, after="", **fields):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "run.jsonl").write_text("".join(json.dumps(
                 {"catalog": "auto", "id": "i", "file": "src/lib.cpp", "outcome": "killed", "killed_by": killed,
-                 **fields}) + "\n" for killed in kills), encoding="utf-8")
+                 **fields}) + "\n" for killed in kills) + after, encoding="utf-8")
             [mutant] = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")},
                                    ledger_root=directory).auto["mutants"]
         return mutant.get("first_cases")
@@ -487,6 +487,11 @@ class FirstCases(Case):
     def test_few_cases_that_between_them_killed_all_that_was_killed(self):
         self.assertEqual(self.first(["alpha"], ["alpha", "Gamma [tag]"], ["beta, with a comma"],
                                     ["Gamma [tag]", "alpha"]), ["alpha", "beta, with a comma"])
+
+    def test_a_ledger_line_that_cannot_be_read_is_passed_over(self):
+        for after in ('{"catalog": "auto", "id": "j", "fi', "null\n[]\n"):
+            with self.subTest(after):
+                self.assertEqual(self.first(["alpha"], after=after), ["alpha"])
 
     def test_a_case_the_executable_no_longer_has_is_left_out(self):
         self.assertEqual(self.first(["alpha as it was named"], ["alpha as it was named", "Gamma [tag]"]),
