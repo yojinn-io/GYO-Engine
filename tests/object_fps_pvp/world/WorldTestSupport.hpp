@@ -904,7 +904,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "loot", "spawns"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -945,6 +945,12 @@ struct ContentFolder {
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
+    }
+    // A kind of character's two files, for characters/characters.json to list.
+    void Kind(const std::string& name, const std::string& character, const std::string& hits) const {
+        std::filesystem::create_directories(root / "characters" / name);
+        Write("characters/" + name + "/character.json", character);
+        Write("characters/" + name + "/hitbox.json", hits);
     }
     // characters/player/character.json with its body (and version) replaced.
     void Character(const std::string& version, const std::string& body) const {

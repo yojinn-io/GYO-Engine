@@ -50,15 +50,13 @@ const std::string kCubeHits = R"({"version": 2, "label_part": "core", "shapes": 
     {"part": "core", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.2, 0.4]}]})";
 const std::string kPostHits = R"({"version": 2, "shapes": [{"part": "wood", "kind": "box", "offset": [0, 1, 0], "half": [0.3, 1, 0.3]}]})";
 
-void WriteKind(const ContentFolder& folder, const std::string& name, const std::string& character, const std::string& hits) {
-    std::filesystem::create_directories(folder.root / "characters" / name);
-    folder.Write("characters/" + name + "/character.json", character);
-    folder.Write("characters/" + name + "/hitbox.json", hits);
-}
 void WriteKinds(const ContentFolder& folder) {
-    WriteKind(folder, "cube", kCubeCharacter, kCubeHits);
-    WriteKind(folder, "post", kPostCharacter, kPostHits);
+    folder.Kind("cube", kCubeCharacter, kCubeHits);
+    folder.Kind("post", kPostCharacter, kPostHits);
     folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["cube", "player", "post"]})");
+    // The spawns name kinds of the list: the shipped one's is not in it.
+    folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": ["post.json"]})");
+    folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
 }
 // The shipped content with the cube and the post beside the players' kind.
 std::shared_ptr<const PW::GameContent> ThreeKinds() {
