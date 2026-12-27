@@ -209,9 +209,9 @@ RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const
     });
     round.record = settled ? "記録しました" : "記録できません: " + SaveText(settled.error());
     round.recorded = settled.has_value();
-    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->carried);
-    if (settled && result == PW::RoundResult::Failed && sim.report) round.items = Without(ItemsOf(sim.report->lost), ItemsOf(settled->carried));
-    round.kept = settled && result == PW::RoundResult::Failed && !settled->carried.empty();
+    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->body.items);
+    if (settled && result == PW::RoundResult::Failed && sim.report) round.items = Without(ItemsOf(sim.report->lost), ItemsOf(settled->body.items));
+    round.kept = settled && result == PW::RoundResult::Failed && !settled->body.items.empty();
     return round;
 }
 
@@ -450,8 +450,8 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
             LeaveGame(request.Get(), "対戦に入れません: " + SaveText(save.error()));
             return {};
         }
-        if (save->entry && save->entry->request == entry.Read().request) {
-            const bool sameMatch = save->entry->match == sim->matchId;
+        if (save->body.match && save->body.match->request == entry.Read().request) {
+            const bool sameMatch = save->body.match->match == sim->matchId;
             if (!sameMatch && origin->resume) {
                 EndAttempt(*origin, entry.Read(), *deaths, state.Get(), request.Get(), "別の対戦になっていました（記録の対戦は終わっています）");
                 return {};
@@ -469,9 +469,9 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
             return {};
         } else {
             // A new entry: what is handed in is what the save carries now.
-            entry->items = save->carried;
+            entry->items = save->body.items;
             const SaveEntry written = EntryOf(*origin, entry.Read().request, sim->matchId);
-            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });
+            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.body.match = written; });
             if (!changed) {
                 LeaveGame(request.Get(), "対戦に入れません: " + SaveText(changed.error()));
                 return {};
@@ -561,13 +561,13 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     }
     entry->inSave = false;
     RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .cause = out.report.cause, .seconds = out.report.seconds,
-                       .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->carried),
+                       .playersKilled = out.report.playersKilled, .items = ItemsOf(failed ? out.report.lost : written->body.items),
                        .deaths = deaths->count, .record = "記録しました", .recorded = true};
     if (stays) {
         if (origin->takesCarried) {
             now.round = std::move(round);
         } else {
-            WearWritten(worn.Get(), written->carried);
+            WearWritten(worn.Get(), written->body.items);
             returned->round = std::move(round);
         }
         return {};

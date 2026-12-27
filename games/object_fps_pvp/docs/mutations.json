@@ -1857,8 +1857,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
-   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -7143,8 +7143,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashAll(save, split.refused);\n    save.carried = std::move(split.kept);",
-   "replace": "    save.carried = std::move(split.kept);",
+   "find": "    StashAll(save, split.refused);\n    save.body.items = std::move(split.kept);",
+   "replace": "    save.body.items = std::move(split.kept);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-refused-stashed"
@@ -7156,8 +7156,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n    save.carried.assign(now.begin(), now.end());\n",
-   "replace": "    save.carried.assign(now.begin(), now.end());\n",
+   "find": "    save.record.deaths += deaths;\n    save.body.items.assign(now.begin(), now.end());\n",
+   "replace": "    save.body.items.assign(now.begin(), now.end());\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-solo-record"
@@ -7208,7 +7208,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    game.carried = std::move(save->carried);",
+   "find": "    game.carried = std::move(save->body.items);",
    "replace": "    game.carried.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
@@ -7455,7 +7455,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });",
+   "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.body.match = written; });",
    "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: once the content check passes*",
@@ -7546,8 +7546,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);\n    save.carried.clear();",
-   "replace": "    save.carried.clear();",
+   "find": "    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);\n    save.body.items.clear();",
+   "replace": "    save.body.items.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the receipt empties*",
    "expect": "sv-receipt-refused-stashed"
@@ -7559,8 +7559,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    if (save.entry && save.entry->request == request) save.entry->received = true;",
-   "replace": "    if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "find": "    ++save.record.games;\n    if (save.body.match && save.body.match->request == request) save.body.match->received = true;",
+   "replace": "    if (save.body.match && save.body.match->request == request) save.body.match->received = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the receipt empties*",
    "expect": "sv-receipt-game"
@@ -7572,8 +7572,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    } else {\n        StashAll(save, save.carried);\n    }",
-   "replace": "    }\n    StashAll(save, save.carried);",
+   "find": "    } else {\n        StashAll(save, save.body.items);\n    }",
+   "replace": "    }\n    StashAll(save, save.body.items);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settlement whose receipt was not taken*",
    "expect": "sv-settle-without-receipt"
@@ -7585,7 +7585,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
+   "find": "    save.record.deaths += deaths;\n    save.body.match.reset();",
    "replace": "    save.record.deaths += deaths;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game written back*",
@@ -8076,7 +8076,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "const bool sameMatch = save->entry->match == sim->matchId;",
+   "find": "const bool sameMatch = save->body.match->match == sim->matchId;",
    "replace": "const bool sameMatch = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a Match other than*",
@@ -8146,8 +8146,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
-   "find": "EntryCarried{save->entry->request, save->entry->received",
-   "replace": "EntryCarried{save->entry->request + 1, save->entry->received",
+   "find": "EntryCarried{save->body.match->request, save->body.match->received",
+   "replace": "EntryCarried{save->body.match->request + 1, save->body.match->received",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: at the start an entry joins*",
    "expect": "ks-resume-entry-request"
@@ -8325,7 +8325,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {",
+   "find": "if (auto save = ReadSave(SavePath(dataDirectory)); save && save->body.match) {",
    "replace": "if (auto save = ReadSave(SavePath(dataDirectory)); save && false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: at the start an entry joins*",
@@ -8339,8 +8339,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "if (save.entry && save.entry->request == request) save.entry->received = true;",
-   "replace": "if (false) save.entry->received = true;",
+   "find": "if (save.body.match && save.body.match->request == request) save.body.match->received = true;",
+   "replace": "if (false) save.body.match->received = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the receipt empties*",
    "expect": "sv-receipt-entry"
@@ -8353,8 +8353,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;\n    save.entry.reset();\n",
-   "replace": "    if (save.entry->received) save.record.deaths += deaths + 1;\n",
+   "find": "    if (save.body.match->received) save.record.deaths += deaths + 1;\n    save.body.match.reset();\n",
+   "replace": "    if (save.body.match->received) save.record.deaths += deaths + 1;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
    "expect": "ks-leave-entry-cleared"
@@ -8367,7 +8367,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;",
+   "find": "    if (save.body.match->received) save.record.deaths += deaths + 1;",
    "replace": "    if (false) save.record.deaths += deaths + 1;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
@@ -9908,7 +9908,7 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            entry->items = save->carried;\n",
+   "find": "            entry->items = save->body.items;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: once the content check passes*",
@@ -11854,8 +11854,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "        save.carried = given.carried;\n",
-   "replace": "        save.carried = given.carried;\n        save.record = {};\n",
+   "find": "        save.body.items = given.carried;\n",
+   "replace": "        save.body.items = given.carried;\n        save.record = {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -16306,7 +16306,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
    "find": "    save.record.deaths += deaths;\n}\n\nvoid TakeReceipt",
-   "replace": "    save.record.deaths += deaths;\n    save.carried.clear();\n}\n\nvoid TakeReceipt",
+   "replace": "    save.record.deaths += deaths;\n    save.body.items.clear();\n}\n\nvoid TakeReceipt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who dies*",
    "expect": "pvp\\-extract\\-solo\\-kept"
@@ -16331,7 +16331,7 @@
     "pvp-extraction-loop declaration 5.1 J8"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->carried);\n",
+   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = ItemsOf(settled->body.items);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player goes round twice*",
@@ -18321,7 +18321,7 @@
     "pvp-safehouse-body-declaration J3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        WearWritten(worn, moved->save.carried);",
+   "find": "        WearWritten(worn, moved->save.body.items);",
    "replace": "        static_cast<void>(worn);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: a gun from the stash into the pack*",
@@ -18387,7 +18387,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
    "find": "    AddToStash(move.save, *taken);\n    move.item = move.save.stash.back();\n",
-   "replace": "    AddToStash(move.save, *taken);\n    move.save.carried = save.carried;\n    move.item = move.save.stash.back();\n",
+   "replace": "    AddToStash(move.save, *taken);\n    move.save.body.items = save.body.items;\n    move.item = move.save.stash.back();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: any order of moves*",
    "expect": "pvp\\-wear\\-conserved"
@@ -18802,8 +18802,8 @@
     "pvp-safehouse-body-declaration J3"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        WearWritten(worn, moved->save.carried);",
-   "replace": "        if (!moved->refused) WearWritten(worn, moved->save.carried);",
+   "find": "        WearWritten(worn, moved->save.body.items);",
+   "replace": "        if (!moved->refused) WearWritten(worn, moved->save.body.items);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: worn save: another list in the file*",
    "expect": "pvp\\-wear\\-way"
@@ -20843,7 +20843,7 @@
     "pvp-result-page declaration section 8 R3"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "Without(ItemsOf(sim.report->lost), ItemsOf(settled->carried))",
+   "find": "Without(ItemsOf(sim.report->lost), ItemsOf(settled->body.items))",
    "replace": "ItemsOf(sim.report->lost)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who gives*",
@@ -20856,8 +20856,8 @@
     "pvp-result-page declaration section 8 R2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "ItemsOf(failed ? out.report.lost : written->carried)",
-   "replace": "ItemsOf(written->carried)",
+   "find": "ItemsOf(failed ? out.report.lost : written->body.items)",
+   "replace": "ItemsOf(written->body.items)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: failed*",
    "expect": "pvp\\-result\\-lost\\-multi"
@@ -20960,7 +20960,7 @@
     "pvp-result-page declaration section 8 R3"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    round.kept = settled && result == PW::RoundResult::Failed && !settled->carried.empty();\n",
+   "find": "    round.kept = settled && result == PW::RoundResult::Failed && !settled->body.items.empty();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player still in the raid*",
@@ -23701,7 +23701,7 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            WearWritten(worn.Get(), written->carried);\n",
+   "find": "            WearWritten(worn.Get(), written->body.items);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: the settlement comes while*",
@@ -24091,8 +24091,8 @@
     "quest-core declaration 5.1 C4"
    ],
    "file": "games/object_fps_pvp/src/client/Quests.cpp",
-   "find": "    TakePieces(tables, save.carried, quest.objectives, left);\n    TakePieces(tables, save.stash, quest.objectives, left);\n",
-   "replace": "    TakePieces(tables, save.stash, quest.objectives, left);\n    TakePieces(tables, save.carried, quest.objectives, left);\n",
+   "find": "    TakePieces(tables, save.body.items, quest.objectives, left);\n    TakePieces(tables, save.stash, quest.objectives, left);\n",
+   "replace": "    TakePieces(tables, save.stash, quest.objectives, left);\n    TakePieces(tables, save.body.items, quest.objectives, left);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: quests: a delivery takes the carried items first*",
    "expect": "qc\\-take\\-order"

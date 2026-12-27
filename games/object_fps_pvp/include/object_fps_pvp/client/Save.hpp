@@ -107,11 +107,18 @@ struct SaveQuest final {
     friend bool operator==(const SaveQuest&, const SaveQuest&) = default;
 };
 
+// What the player carries, and whose it is: with no match it is at home, the save's to change; with one, the whole of it was
+// given to that multiplayer game (the file's carried and entry).
+struct SavedBody final {
+    std::vector<world::CarriedItem> items;
+    std::optional<SaveEntry> match;
+    friend bool operator==(const SavedBody&, const SavedBody&) = default;
+};
+
 struct PlayerSave final {
-    std::vector<world::CarriedItem> carried;
+    SavedBody body;
     std::vector<StashedItem> stash;
     PlayerRecord record;
-    std::optional<SaveEntry> entry;
     std::vector<SaveQuest> quests;
     friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
 };
