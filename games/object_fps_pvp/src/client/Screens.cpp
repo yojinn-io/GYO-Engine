@@ -20,6 +20,7 @@
 #include "client/Pages.hpp"
 #include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
+#include "gyo/GameConfig.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 

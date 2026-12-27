@@ -3948,7 +3948,7 @@ TEST_CASE("client: a font that does not load does not hold the start screen") {
         StartScreen screen(load, off);
         Setup& setup = *screen.setup;
         for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
-        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-font-failed] " << (missing ? "no file" : "not a font"));
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-font-failed] " << std::string(missing ? "no file" : "not a font"));
         CHECK_MESSAGE(notes.Lines().size() == 1, "[pvp-splash-font-told] the log says so once");
     }
 }
