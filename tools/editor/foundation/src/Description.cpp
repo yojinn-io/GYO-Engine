@@ -499,7 +499,8 @@ private:
           std::pair{"line_max_bytes", &field.lineMaxBytes}, std::pair{"when", &when});
         if (!rules) return Base::Err(rules.error());
         field.unit = unit.value_or("");
-        if (field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
+        // Of a type this editor does not know they may say something else.
+        if (field.type != FieldType::Raw && field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
         if (field.decimals > kMostDecimals) return Base::Err(Invalid("more decimals than a number has", Join(where, "decimals")));
         for (std::size_t from = 0, dot = 0; when && dot != std::string::npos; from = dot + 1) {
             dot = when->find('.', from);

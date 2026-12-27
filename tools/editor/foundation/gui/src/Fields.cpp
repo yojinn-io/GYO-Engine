@@ -157,7 +157,7 @@ private:
         }
         const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
         const float wide = each * static_cast<float>(back.size());
-        if (!shown_.reveal.empty() && path == shown_.reveal) ImGui::SetScrollHereY();
+        if (IsSaidAt(field, path, shown_.reveal)) ImGui::SetScrollHereY();
         const bool isThree = isUsable && (field.type == FieldType::Position || field.type == FieldType::Size);
         const auto drawBack = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -183,10 +183,7 @@ private:
             if (!back.empty()) drawBack();
         }
         for (const Problem& problem : shown_.problems) {
-            // What is inside one that is only shown has no row of its own.
-            const bool isInside = IsOnlyShown(field.type) && problem.member.size() > path.size() && problem.member.starts_with(path) &&
-                                  (problem.member[path.size()] == '.' || problem.member[path.size()] == '[');
-            if (problem.member == path || isInside) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
+            if (IsSaidAt(field, path, problem.member)) ColoredWrapped(ColorOf(problem.severity), problem.Message(speech_.words, speech_.language));
         }
     }
 
@@ -218,6 +215,12 @@ private:
 
     static bool IsOnlyShown(const FieldType type) {
         return type == FieldType::List || type == FieldType::OneOf || type == FieldType::Span || type == FieldType::Line || type == FieldType::Mark;
+    }
+
+    // Whether the field's row is where that member is: what is inside one that is only shown has no row of its own.
+    static bool IsSaidAt(const Field& field, const std::string& path, const std::string_view member) {
+        if (member == path) return true;
+        return IsOnlyShown(field.type) && member.size() > path.size() && member.starts_with(path) && (member[path.size()] == '.' || member[path.size()] == '[');
     }
 
     // Empty, or what the field cannot be, and what those that are can go on from.

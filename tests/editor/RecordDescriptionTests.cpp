@@ -210,6 +210,7 @@ TEST_CASE("records: what this editor does not know is left out, or shown as writ
     const Description titled = Written(R"("name", "type": "text", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},)",
                                        R"("name", "type": "newer", "label": {"ja": "名前", "en": "Name"}, "min_bytes": 1},)");
     CHECK(titled.FindRecord("merchants")->title.empty());
+    (void)Written(R"("type": "span", "label": {"ja": "引く回数", "en": "Rolls"}, "min": 0,)", R"("type": "newer", "label": {"ja": "引く回数", "en": "Rolls"}, "min": 65,)");
     const Description weighed = Written(R"({"name": "weight", "type": "integer")", R"({"name": "weight", "type": "share")");
     CHECK(FieldAt(FieldAt(weighed.FindRecord("loot_tables")->fields, "pools").fields.front().fields, "entries").chances.empty());
     const Description named = Written(R"({"name": "name", "type": "id")", R"({"name": "name", "type": "uuid")");

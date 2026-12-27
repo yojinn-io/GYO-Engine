@@ -2372,8 +2372,8 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "if (problem.member == path || isInside) ColoredWrapped",
-   "replace": "if (problem.member == field.name || isInside) ColoredWrapped",
+   "find": "if (IsSaidAt(field, path, problem.member)) ColoredWrapped",
+   "replace": "if (IsSaidAt(field, field.name, problem.member)) ColoredWrapped",
    "target": "gyo_editor_window_tests",
    "cases": "the properties show*",
    "expect": "0 より大きく"
