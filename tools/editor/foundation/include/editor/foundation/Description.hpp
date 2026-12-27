@@ -77,6 +77,7 @@ inline constexpr std::uint64_t kMaxObjectId = 99'999;
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
+    std::string icon; // a name of the editor's icons; none, or one it does not have, is drawn as "unknown"
     std::uint64_t firstId = 0;
     std::string at;
     std::string yaw;

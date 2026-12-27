@@ -30,6 +30,12 @@ double Rounded(const double value, const double places) {
     return std::round(value * places) / places + 0.0; // no -0.0
 }
 
+Placement AsWritten(Placement place) {
+    for (double& number : place.at) number = Rounded(number, kPlaces);
+    if (place.yaw) place.yaw = Rounded(*place.yaw, kAnglePlaces);
+    return place;
+}
+
 std::string TextOfPlace(const Three& at) {
     std::string text;
     Json::Writer writer(text);
@@ -75,7 +81,7 @@ const Words& AllWords() {
 Level::Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
              const FileVersion base, const FileVersion draft)
     : project_(std::move(project)), workspace_(std::move(workspace)), map_(std::move(map)), solid_(std::move(solid)),
-      file_(std::move(file)), base_(base), history_(file_.Objects(), !draft) {
+      file_(std::move(file)), base_(base), history_(file_.Objects(), !draft), backup_(Workspace::OneMoreOf(*map_.scene)) {
     if (draft) draft_ = Drafted{history_.Last().number, draft};
 }
 
@@ -112,7 +118,19 @@ Result<Level> Level::Open(std::shared_ptr<const Project> project, Workspace work
         file = std::move(kept);
         base = (*draft)->base;
     }
-    return Level(std::move(project), std::move(workspace), *entry, std::move(walls), std::move(*file), base, version);
+    Level level(std::move(project), std::move(workspace), *entry, std::move(walls), std::move(*file), base, version);
+    for (const std::string& name : level.workspace_.AllOf(KeptKind::Backup, *level.map_.scene)) {
+        auto left = level.workspace_.Read(KeptKind::Backup, name);
+        if (!left) {
+            level.unread_.push_back(level.workspace_.PathOf(KeptKind::Backup, name));
+        } else if (*left) {
+            const FileVersion kept = VersionOf((*left)->text);
+            // What is open has it all, or it has no change of its own.
+            if (kept == (version ? version : base) || kept == (*left)->base) static_cast<void>(level.workspace_.Drop(KeptKind::Backup, name));
+            else level.left_.push_back({name, std::move(**left)});
+        }
+    }
+    return level;
 }
 
 Result<Object> Level::Find(const std::uint64_t id) const {
@@ -133,19 +151,15 @@ Result<Object> Level::PutAt(const SceneObject& object, const Placement& place) c
     };
     // What is not another number stays as it was written.
     const auto now = PlaceOf(*kind, object.Data());
-    Three at = place.at;
-    for (double& number : at) number = Rounded(number, kPlaces);
-    if (!std::ranges::all_of(at, IsInReach) || !IsInReach(place.yaw.value_or(0))) {
+    const auto [at, yaw] = AsWritten(place);
+    if (!std::ranges::all_of(at, IsInReach) || !IsInReach(yaw.value_or(0))) {
         return Base::Err(Error::Make(ErrorCode::CannotPlace, "no map is that large", std::to_string(object.Id())));
     }
-    if (!now || now->at != at) {
+    if (!now || (now->at != at && now->at != place.at)) {
         if (auto written = write(kind->at, TextOfPlace(at)); !written) return Base::Err(std::move(written).error());
     }
-    if (place.yaw) {
-        const double yaw = Rounded(*place.yaw, kAnglePlaces);
-        if (!now || now->yaw != yaw) {
-            if (auto written = write(kind->yaw, TextOfAngle(yaw)); !written) return Base::Err(std::move(written).error());
-        }
+    if (yaw && (!now || (now->yaw != yaw && now->yaw != place.yaw))) {
+        if (auto written = write(kind->yaw, TextOfAngle(*yaw)); !written) return Base::Err(std::move(written).error());
     }
     return SceneObject::Read(std::move(text), std::to_string(object.Id()));
 }
@@ -164,9 +178,8 @@ Result<Object> Level::Placed(const SceneObject& object, const Placement& place) 
     return placed;
 }
 
-Result<Object> Level::Made(const std::string_view kind, const std::string_view data) const {
+Result<Object> Level::Made(const std::string_view kind, const std::string_view data, Scene all) const {
     // What a save has taken may be in the game's file before it says so.
-    Scene all = Objects();
     if (saving_) std::ranges::copy(saving_->step.state.objects, std::back_inserter(all.objects));
     const auto id = file_.NextId(project_->description, all, kind);
     if (!id) return Base::Err(Error::Make(ErrorCode::CannotPlace, "there is no id left", std::string(kind)));
@@ -191,14 +204,23 @@ Result<Object> Level::Made(const std::string_view kind, const std::string_view d
 Result<Object> Level::NewOne(const std::string_view kind, const Placement& place) const {
     const Kind* known = project_->description.FindKind(kind);
     if (known == nullptr) return Base::Err(UnknownOne("the game's description has no such kind", std::string(kind)));
-    const auto data = NewValues(*known, place, project_->lists);
-    return data ? Made(kind, *data) : Base::Err(data.error());
+    const auto data = NewValues(*known, AsWritten(place), project_->lists);
+    return data ? Made(kind, *data, Objects()) : Base::Err(data.error());
 }
 
-Result<Object> Level::CopyOf(const std::uint64_t id) const {
-    const auto object = Find(id);
-    // The members around the data are the original's own: what refers to it does not refer to the copy.
-    return object ? Made((*object)->Kind(), detail::TextOf(*(*object)->Root().AsObject()->Find("data"))) : object;
+Result<std::vector<Object>> Level::CopiesOf(const std::span<const std::uint64_t> ids) const {
+    std::vector<Object> copies;
+    Scene all = Objects();
+    for (const std::uint64_t id : ids) {
+        const auto object = Find(id);
+        if (!object) return Base::Err(object.error());
+        // The members around the data are the original's own: what refers to it does not refer to the copy.
+        auto copy = Made((*object)->Kind(), detail::TextOf(*(*object)->Root().AsObject()->Find("data")), all);
+        if (!copy) return Base::Err(std::move(copy).error());
+        all.objects.push_back(*copy);
+        copies.push_back(std::move(*copy));
+    }
+    return copies;
 }
 
 Result<std::uint64_t> Level::Append(const Result<Object>& made, const Placement& place) {
@@ -222,7 +244,8 @@ Result<std::uint64_t> Level::Add(const std::string_view kind, const Placement& p
 }
 
 Result<std::uint64_t> Level::Copy(const std::uint64_t id, const Placement& place) {
-    return Append(CopyOf(id), place);
+    auto copies = CopiesOf({&id, 1});
+    return copies ? Append(std::move(copies->front()), place) : Base::Err(std::move(copies).error());
 }
 
 Result<void> Level::Move(const std::uint64_t id, const Placement& place) {
@@ -377,7 +400,7 @@ Result<void> Level::KeepMine() {
         if (!aside) return Base::Err(std::move(aside).error());
         aside_ = std::move(*aside);
         // The ids they gave are used, also when what has them goes.
-        if (const auto file = SceneFile::Read(**theirs)) file_.UseMarksOf(*file);
+        if (const auto file = SceneFile::Read(**theirs)) file_.AddMarksOf(*file);
     }
     base_ = version;
     return {};
@@ -395,9 +418,89 @@ Result<Level> Level::TakeTheirs() const {
         if (const auto file = SceneFile::Read(*text); !file) return Base::Err(file.error());
         if (auto dropped = workspace_.Drop(KeptKind::Draft, *map_.scene); !dropped) return Base::Err(std::move(dropped).error());
     }
+    // Mine is set aside: the backup of it is not one that was left.
+    if (backedUp_) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
     auto theirs = Open(project_, workspace_, map_.id, solid_);
     if (theirs) theirs->aside_ = std::move(*aside);
     return theirs;
+}
+
+Result<void> Level::BackUp(const PendingSave::Clock::time_point now) {
+    if (WhereKept() != KeptIn::Nowhere) {
+        unkeptSince_.reset();
+        DropBackup();
+        return {};
+    }
+    if (!unkeptSince_) unkeptSince_ = now;
+    if (now - *unkeptSince_ < kBackupEvery) return {};
+    unkeptSince_ = now;
+    if (backedUp_ == StepNumber()) {
+        // Another window may have taken it up.
+        const auto there = VersionOfFile(workspace_.PathOf(KeptKind::Backup, backup_));
+        if (there && *there) return {};
+    }
+    auto text = Written();
+    if (!text) return Base::Err(std::move(text).error());
+    return KeepBackup({std::move(text->text), base_});
+}
+
+Result<void> Level::KeepBackup(const Kept& kept) {
+    if (auto done = workspace_.Keep(KeptKind::Backup, backup_, kept); !done) return done;
+    backedUp_ = StepNumber();
+    return {};
+}
+
+void Level::DropBackup() {
+    // One that stays is asked about the next time.
+    if (std::exchange(backedUp_, std::nullopt)) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
+}
+
+Result<Kept> Level::ReadLeft() const {
+    // The window it is of may have gone on since: the last there is of it goes away with the answer.
+    auto now = workspace_.Read(KeptKind::Backup, left_.front().name);
+    if (!now) return Base::Err(std::move(now).error());
+    return *now ? std::move(**now) : left_.front().kept;
+}
+
+Result<void> Level::TakeUpLeft() {
+    // It would end with a version for a document that is another by then.
+    if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "a save goes on"));
+    const auto left = ReadLeft();
+    if (!left) return Base::Err(left.error());
+    auto file = SceneFile::Read(left->text);
+    if (!file) return Base::Err(std::move(file).error());
+    if (WhereKept() != KeptIn::File) {
+        const auto here = Written();
+        if (!here) return Base::Err(here.error());
+        auto aside = SetAside({here->text, base_});
+        if (!aside) return Base::Err(std::move(aside).error());
+        aside_ = std::move(*aside);
+    }
+    // Before the one that was left goes: there is always one of the two.
+    if (auto done = KeepBackup(*left); !done) return done;
+    file->AddMarksOf(file_);
+    file_ = std::move(*file);
+    history_ = History<Scene>(file_.Objects(), false);
+    backedUp_ = StepNumber();
+    base_ = left->base;
+    if (draft_) draft_->step = 0; // of no step here
+    DropLeft();
+    return {};
+}
+
+Result<void> Level::SetLeftAside() {
+    const auto left = ReadLeft();
+    if (!left) return Base::Err(left.error());
+    auto aside = SetAside(*left);
+    if (!aside) return Base::Err(std::move(aside).error());
+    aside_ = std::move(*aside);
+    DropLeft();
+    return {};
+}
+
+void Level::DropLeft() {
+    static_cast<void>(workspace_.Drop(KeptKind::Backup, left_.front().name));
+    left_.erase(left_.begin());
 }
 
 } // namespace editor::level

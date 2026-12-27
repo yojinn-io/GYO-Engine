@@ -16,7 +16,7 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
     const Math::Vec3 high = low + size;
     Model::Mesh mesh;
     mesh.name = "box";
-    // Each face: its outward normal and its four corners counter-clockwise seen from outside.
+    // Each face: its outward normal and its four corners clockwise seen from outside.
     struct Face {
         present::BoxFace which;
         Math::Vec3 normal;
@@ -39,7 +39,8 @@ std::shared_ptr<const Model::ModelData> BoxModel(const Math::Vec3 size, const Ma
             mesh.normals.push_back(face.normal);
             mesh.uvs.push_back(uv);
         }
-        for (const std::uint32_t corner : {0U, 1U, 2U, 0U, 2U, 3U}) mesh.indices.push_back(first + corner);
+        // Turned round: a front face is counter-clockwise on the screen (Mesh::indices), and a light counts by it.
+        for (const std::uint32_t corner : {0U, 2U, 1U, 0U, 3U, 2U}) mesh.indices.push_back(first + corner);
     }
     auto model = std::make_shared<Model::ModelData>();
     model->nodes.push_back(Model::Node{.name = "box"});

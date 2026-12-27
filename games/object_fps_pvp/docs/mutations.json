@@ -5515,6 +5515,58 @@
    ]
   },
   {
+   "id": "pvp-splash-font-not-waited",
+   "what": "the next screen comes before the screens' font is loaded: its boxes without their words",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    (void)font;\n    (void)assets;\n    (void)generation;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-wait-font\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-failed-waited",
+   "what": "a font that does not load holds the start screen for ever",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    if (assets->Ready({font->font}).loaded == 0) generation->Hold();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-failed\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-not-kept",
+   "what": "only the start screen asks for the font: it goes with its World and the next screen loads it again",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "replace": "        w.SetResource(ScreenFont{});\n        if (w.Resource<GatewayClient>() == nullptr) w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-font-kept\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-failed-silent",
+   "what": "the screens come without their words and nothing says why",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, \"the screens' font did not load: \" + Base::Describe(*failure));\n",
+   "replace": "        (void)failure;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-told\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
    "id": "pvp-splash-not-filled",
    "what": "the loaded content is not given to the next screens' Worlds",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
@@ -5548,8 +5600,8 @@
    "id": "pvp-splash-next-fixed",
    "what": "the start screen always goes to the menu, not to the screen it was given (--connect)",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "    if (!request.Read().next && splash->content->game) request->next = splash->next;",
-   "replace": "    if (!request.Read().next && splash->content->game) request->next = ScreenChange{};",
+   "find": "    request->next = splash->next;",
+   "replace": "    request->next = ScreenChange{};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen goes on to the screen it was given",
    "expect": "\\[pvp-splash-after\\]",
@@ -19300,7 +19352,7 @@
    "replace": "if (kind->parts.list.empty() && !std::all_of(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: kinds: a kind that does not load*",
-   "expect": "mb\\-kinds\\-refused"
+   "expect": "mb\\-kinds\\-refused|GYO_ASSERT failed: box\\.kind"
   },
   {
    "id": "mb-default-weapon-players-only",
@@ -24722,264 +24774,43 @@
    "expect": "mb-training"
   },
   {
-   "id": "mm-step-none",
-   "what": "a kind's step height does not reach its walk",
+   "id": "mb-capsule-side-narrow",
+   "what": "a box beside a body's middle stands out of the capsule around it",
    "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
+    "pvp-monster-body-declaration 10.1 K9"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": ".stepHeight = movement.stepHeight}",
-   "replace": ".stepHeight = 0.0F * movement.stepHeight}",
+   "file": "games/object_fps_pvp/src/character/CharacterDefinition.cpp",
+   "find": "std::abs(box.offset.x) + box.half.x",
+   "replace": "std::abs(box.offset.x) - box.half.x",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a body walks up a step*",
-   "expect": "mm\\-step\\-up"
+   "cases": "world: monsters: a ray meets the same*",
+   "expect": "mb\\-capsule"
   },
   {
-   "id": "mm-step-double",
-   "what": "a step of twice the step height is walked up",
+   "id": "mb-body-same-by-x",
+   "what": "two bodies of one x are the same",
    "guards": [
-    "pvp-monster-brain-declaration 10.1 B3"
+    "pvp-monster-body-declaration 10.1 K8"
    ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "float HighestStep(const float floor, const float stepHeight) { return floor + stepHeight + kStepSlack; }",
-   "replace": "float HighestStep(const float floor, const float stepHeight) { return floor + 2.0F * stepHeight + kStepSlack; }",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Monsters.hpp",
+   "find": "return a.feet.x == b.feet.x && a.feet.y == b.feet.y",
+   "replace": "return a.feet.x == b.feet.x || a.feet.y == b.feet.y",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a body walks up a step*",
-   "expect": "mm\\-step\\-too\\-high"
+   "cases": "world: monsters: two bodies are the same*",
+   "expect": "mb\\-body\\-same"
   },
   {
-   "id": "mm-step-any-landing",
-   "what": "a climb comes down on an edge higher than the step",
+   "id": "mb-client-box-turned",
+   "what": "a box's front faces look inward: a light would fall on it from behind",
    "guards": [
-    "pvp-monster-brain-declaration 10.1 B3"
+    "model MD-6"
    ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "if (!(step.normal.y > kLeanNormalY) || step.point.y > highest) return held;",
-   "replace": "if (!(step.normal.y > kLeanNormalY)) return held;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a body walks up a step*",
-   "expect": "mm\\-step\\-too\\-high"
-  },
-  {
-   "id": "mm-step-from-feet",
-   "what": "a step is measured from where the feet are, so a climb begins again from a ledge",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B3"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "    if (*hit) floor = (*hit)->point.y;",
-   "replace": "    if (*hit) floor = feet.y;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a step is measured*",
-   "expect": "mm\\-step\\-measured"
-  },
-  {
-   "id": "mm-step-leans-not",
-   "what": "a body hangs in the air on the way up a step",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "leans = contact.normal2.y > kLeanNormalY &&",
-   "replace": "leans = contact.normal2.y > 1.0F + kLeanNormalY &&",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: on the way up*",
-   "expect": "mm\\-step\\-leans"
-  },
-  {
-   "id": "mm-step-graze",
-   "what": "a climb comes down on an edge it only grazes",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "!(step.normal.y > kLeanNormalY)",
-   "replace": "!(step.normal.y > 0.0F)",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a body whose step ends*",
-   "expect": "mm\\-step\\-graze"
-  },
-  {
-   "id": "mm-step-slow-short",
-   "what": "a slow body comes down in front of the edge it tries",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "atFoot ? std::max(distance, kLeastFirstForward) : distance",
-   "replace": "atFoot ? std::max(distance, 0.0F * kLeastFirstForward) : distance",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: on the way up*",
-   "expect": "mm\\-step\\-slow"
-  },
-  {
-   "id": "mm-step-leap",
-   "what": "a climb carries the body farther than it walks",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "constexpr float kLeastFirstForward = 0.03F;",
-   "replace": "constexpr float kLeastFirstForward = 0.3F;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: on the way up*",
-   "expect": "mm\\-step\\-pace"
-  },
-  {
-   "id": "mm-ceiling-through",
-   "what": "a climb lifts the body into a ceiling",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B4"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "if (*ceiling) lift = std::min(lift, (*ceiling)->distance);",
-   "replace": "if (*ceiling) lift = std::max(lift, (*ceiling)->distance);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a body is not lifted into a beam*",
-   "expect": "mm\\-ceiling\\-beam"
-  },
-  {
-   "id": "mm-crouch-unsaid",
-   "what": "a kind that does not say how it crouches crouches",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": " && movement.crouchSpeedScale > 0.0F",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a kind whose file says neither*",
-   "expect": "mm\\-no\\-crouch"
-  },
-  {
-   "id": "mm-character-digest-no-step",
-   "what": "the digest leaves the step height out",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
-   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"step_height\" ? 0.0F : v.*field.value);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the character digest follows the body*",
-   "expect": "pvp\\-character\\-digest\\-movement\\] the step height"
-  },
-  {
-   "id": "mm-character-digest-no-turn",
-   "what": "the digest leaves the turn out",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "for (const MovementField& field : kMovementFields) HashValue(h, v.*field.value);",
-   "replace": "for (const MovementField& field : kMovementFields) HashValue(h, field.name == \"turn_degrees_per_second\" ? 0.0F : v.*field.value);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the character digest follows the body*",
-   "expect": "pvp\\-character\\-digest\\-movement\\] the turn"
-  },
-  {
-   "id": "mm-movement-step-unread",
-   "what": "the step height is not read",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "            ability.*field.value = value;",
-   "replace": "            if (field.name != \"step_height\") ability.*field.value = value;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: a step height and a turn*",
-   "expect": "mm\\-movement\\-step"
-  },
-  {
-   "id": "mm-movement-turn-unread",
-   "what": "the turn is not read",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "            ability.*field.value = value;",
-   "replace": "            if (field.name != \"turn_degrees_per_second\") ability.*field.value = value;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: a step height and a turn*",
-   "expect": "mm\\-movement\\-turn"
-  },
-  {
-   "id": "mm-movement-players-step",
-   "what": "the players' character has a step height",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
-   "find": "if (use == MemberUse::Refused) throw",
-   "replace": "if (use == MemberUse::Refused && !player) throw",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: a step height and a turn*",
-   "expect": "mm\\-movement\\-players"
-  },
-  {
-   "id": "mm-movement-turn-unsaid",
-   "what": "a kind that moves need not say how fast it turns",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/MovementAbility.hpp",
-   "find": "&MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Required}",
-   "replace": "&MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Optional}",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: a step height and a turn*",
-   "expect": "mm\\-movement\\-turn"
-  },
-  {
-   "id": "mm-movement-jump-default",
-   "what": "a kind that does not say how it jumps jumps",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/MovementAbility.hpp",
-   "find": "float jumpSpeed = 0.0F;",
-   "replace": "float jumpSpeed = 4.64758F;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: what a character's movement says*",
-   "expect": "mm\\-movement\\-absent\\] no jump"
-  },
-  {
-   "id": "mm-movement-of-step",
-   "what": "the step height does not reach the movement a body has",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
-   "find": ".stepHeight = ability.stepHeight,",
-   "replace": ".stepHeight = 0.0F,",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement ability: a step height and a turn*",
-   "expect": "mm\\-movement\\-step"
-  },
-  {
-   "id": "mm-step-middle-line",
-   "what": "the floor under a body is only what is straight under its middle",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B2"
-   ],
-   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "constexpr float kMiddle = 0.03F;",
-   "replace": "constexpr float kMiddle = 0.0001F;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: stairs no deeper than*",
-   "expect": "mm\\-stairs\\-narrow"
-  },
-  {
-   "id": "mm-jump-unable-stands",
-   "what": "a kind that does not jump stands up when told to",
-   "guards": [
-    "pvp-monster-brain-declaration 10.1 B5"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": " && movement.jumpSpeed > 0.0F && body.grounded",
-   "replace": " && body.grounded",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: a kind that crouches and does not jump*",
-   "expect": "mm\\-crouch\\-kept"
+   "file": "games/object_fps_pvp/src/client/BoxModel.cpp",
+   "find": "{0U, 2U, 1U, 0U, 3U, 2U}",
+   "replace": "{0U, 1U, 2U, 0U, 2U, 3U}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: monsters: a monster is drawn as the boxes*",
+   "expect": "mb-client-box-front"
   }
  ]
 }

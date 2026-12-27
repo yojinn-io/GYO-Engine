@@ -5,6 +5,7 @@
 #include "engine/base/Log.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/orchestration/RegisteredUnits.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <memory>
 #include <string>
@@ -15,6 +16,7 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace O = GYO::Engine::Orchestration;
+namespace W = GYO::Plugins::ImguiToolWindow;
 
 void LogError(const std::string& text) { Base::Log(Base::LogLevel::Error, "editor", text); }
 
@@ -37,6 +39,7 @@ int RunEditorWindow(const EditorPaths& paths) {
         LogError(exit.reason);
         return 1;
     }
+    product->World(std::string(W::kDocumentWorld)).GetWorld().ResourceMut<EditorState>()->window->Closed();
     return 0;
 }
 

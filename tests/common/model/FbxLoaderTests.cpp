@@ -63,6 +63,68 @@ Base::Result<ModelData, Asset::LoaderFailure<FbxLoaderCode>> Load(const Bytes& b
     return loader.Load(bytes, settings, context);
 }
 
+// Below it a triangle has no area in uv, and so no tangent space of its own.
+constexpr float kLeastUvArea = 1.0e-6F;
+
+// Twice the signed area.
+float UvArea(const Math::Vec2 a, const Math::Vec2 b, const Math::Vec2 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+
+// Left-handed, y up: a triangle whose corners go counter-clockwise on the screen seen from the side its normals point to
+// (render's front face, CullMode) has a cross product that points against them.
+void CheckWinding(const ModelData& model) {
+    std::size_t triangles = 0;
+    for (const Model::Mesh& mesh : model.meshes) {
+        CAPTURE(mesh.name);
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3, ++triangles) {
+            const std::uint32_t a = mesh.indices[i];
+            const std::uint32_t b = mesh.indices[i + 1];
+            const std::uint32_t c = mesh.indices[i + 2];
+            const Vec3 cross = Math::Cross(mesh.positions[b] - mesh.positions[a], mesh.positions[c] - mesh.positions[a]);
+            const Vec3 normals = mesh.normals[a] + mesh.normals[b] + mesh.normals[c];
+            CHECK_MESSAGE(Math::Dot(cross, normals) < 0.0F, "[mf-winding] triangle " << i / 3);
+        }
+    }
+    CHECK(triangles > 0);
+}
+
+// One triangle in metres, right-handed and y up, counter-clockwise seen from +z; no normals.
+constexpr std::string_view kNoNormalsFbx = R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",100
+	}
+}
+Objects:  {
+	Geometry: 1, "Geometry::Face", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		GeometryVersion: 124
+	}
+	Model: 2, "Model::Face", "Mesh" {
+		Version: 232
+	}
+}
+Connections:  {
+	C: "OO",2,0
+	C: "OO",1,2
+}
+)";
+
 // The references the loader declares, through a context with no catalog.
 std::vector<Asset::DeclaredReference> DeclaredBy(const Bytes& bytes, const FbxSettings& settings) {
     const FbxLoader loader;
@@ -594,8 +656,7 @@ TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a m
             const Math::Vec2 a = mesh.uvs[mesh.indices[i]];
             const Math::Vec2 b = mesh.uvs[mesh.indices[i + 1]];
             const Math::Vec2 c = mesh.uvs[mesh.indices[i + 2]];
-            const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-            if (std::fabs(area) < 1.0e-6F) continue;
+            if (std::fabs(UvArea(a, b, c)) < kLeastUvArea) continue;
             for (std::size_t k = 0; k < 3; ++k) {
                 const std::uint32_t v = mesh.indices[i + k];
                 const auto& t = mesh.tangents[v];
@@ -613,6 +674,53 @@ TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a m
         CAPTURE(mesh.name);
         CHECK_MESSAGE(mesh.tangents.empty(), "[mf-tangents-off] tangents: false makes none");
     }
+}
+
+TEST_CASE("FbxLoader winds each triangle counter-clockwise seen from where its normals point") {
+    const auto loaded = Load(Bar());
+    REQUIRE(loaded.has_value());
+    CheckWinding(*loaded);
+}
+
+// ufbx makes the missing normals from the file's own faces and then mirrors both.
+TEST_CASE("FbxLoader winds a file without normals the same way: the normals it makes are the front's") {
+    const auto loaded = Load(Text(std::string(kNoNormalsFbx)));
+    REQUIRE(loaded.has_value());
+    CheckWinding(*loaded);
+    // The file's face looks at +z, towards the viewer: -z here.
+    const Vec3 normal = loaded->meshes.at(0).normals.at(0);
+    CHECK_MESSAGE(Math::Dot(normal, Vec3{0.0F, 0.0F, -1.0F}) > 0.999F, "[mf-winding-made-normals] " << Show(normal));
+}
+
+// MikkTSpace takes the bitangent's side from the order of the corners: wound the other way, a normal map's green points
+// down.
+TEST_CASE("FbxLoader's tangents: w * cross(normal, tangent) points where v falls") {
+    const auto loaded = Load(Bar());
+    REQUIRE(loaded.has_value());
+    std::size_t looked = 0;
+    for (const Model::Mesh& mesh : loaded->meshes) {
+        CAPTURE(mesh.name);
+        if (mesh.uvs.empty()) continue;
+        REQUIRE(mesh.tangents.size() == mesh.positions.size());
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const std::uint32_t a = mesh.indices[i];
+            const std::uint32_t b = mesh.indices[i + 1];
+            const std::uint32_t c = mesh.indices[i + 2];
+            const float area = UvArea(mesh.uvs[a], mesh.uvs[b], mesh.uvs[c]);
+            if (std::fabs(area) < kLeastUvArea) continue;
+            // How the position moves as v grows, u held.
+            const Vec3 alongV = ((mesh.positions[c] - mesh.positions[a]) * (mesh.uvs[b].x - mesh.uvs[a].x) -
+                                 (mesh.positions[b] - mesh.positions[a]) * (mesh.uvs[c].x - mesh.uvs[a].x)) *
+                                (1.0F / area);
+            for (const std::uint32_t vertex : {a, b, c}) {
+                const auto& t = mesh.tangents[vertex];
+                const Vec3 bitangent = Math::Cross(mesh.normals[vertex], Vec3{t[0], t[1], t[2]}) * t[3];
+                CHECK_MESSAGE(Math::Dot(bitangent, alongV) < 0.0F, "[mf-tangents-up] vertex " << vertex);
+                ++looked;
+            }
+        }
+    }
+    CHECK(looked > 0);
 }
 
 TEST_CASE("FbxLoader gives the same model for the same bytes on any thread (AS-3)") {
