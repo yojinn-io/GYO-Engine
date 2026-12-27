@@ -74,6 +74,7 @@
 | `render_world` | ○ | no | 描画の World の中心：抜き出しの Schedule、render のデータ | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `world_render` | ○ | no | source World 側：描けるもの（`Sprite`、`Shape2d`、`Mesh3d`、`SkinPose`、`RenderLayers`）の登録 | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `visibility` | ○ | no | 3D カメラごとの `VisibleEntities`（AABB による culling） | [render](../architecture/target/v2/render.zh-Hant.md) |
+| `portal_view` | ○ | no | `portal` の開口の向こうの絵：見るカメラと開口ごとに、向こう側のカメラ、絵、開口に貼る面。見えない間は描かない | [portal-view](../architecture/target/v2/portal-view.zh-Hant.md) |
 | `camera_render` | ○ | no | source のカメラを描画の World へ毎フレーム抜き出す | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `sprite_render` | ○ | no | sprite と 2D 図形を抜き出し、一つの 2D pass にする | [render](../architecture/target/v2/render.zh-Hant.md) |
 | `mesh_render` | ○ | no | `Mesh3d` と光を抜き出し、mesh を保持し、CPU で skin する | [render](../architecture/target/v2/render.zh-Hant.md) |
