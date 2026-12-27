@@ -3,15 +3,17 @@
 ミュータントを加える具体的な基準。Test の判定を変える場合は、`agents/navigator.md` の検証者（判定を変える変更の説明を確かめる）に従う。
 出所：`docs/architecture/target/v2/kernel-mutation-prune-report.zh-Hant.md` 第 6 節（使用者 2026-11-19 承認、`v8-arch-gyo2-move-bs-mutants`）。
 
-## 残す基準（使用者 2026-12-28、`v8-arch-gyo2-full-mutation-at-release`）
+## 残す基準（使用者 2026-12-28、`v8-arch-gyo2-mutation-keep-few`）
 
 ミュータントは、既定では清単に残さない。確かめたあとに残って守るのは Test である。
 
 - ふだんは、変更した行の自動生成（下の「選択」の auto）で確かめる。これは清単に入らない。
-- 宣言の条文を手書きのミュータントで示すときは、repo の外に置いた一時の清単に書き、`run_mutations.py --catalog <ファイルの絶対パス>` で走らせる。id、改変、結果を PR の承認ページに書き、清単は commit しない。
+- 宣言の条文を手書きのミュータントで示すときは、主 checkout の `build/evidence/mutation-temporary/<ブランチ名>/mutations.json`（git では追跡しない）に書き、コードを commit してから `run_mutations.py --catalog <ファイルの絶対パス>` で走らせる。結果はふだんどおり台帳に入り、生き残りは `ledger.py unclassified` に出る。id、改変、捕まえた Test、走らせた commit を PR の承認ページに書く。
 - 清単に加えるのは、次の二つがどちらも成り立つときだけ。承認ページに一つずつ理由を書く。
   - 自動生成では、その改変を作れない。
   - 壊れたときの害が大きい：保存データが読めなくなる、両端の Network protocol が合わなくなる、Kernel の Design Invariants が成り立たなくなる。
+
+決める人、総数の上限、この規則が覆わないものは `card-flow.zh-Hant.md` 第 4.3 節にある。
 
 下の「加える基準」は、清単に加えるものにだけ当てる。
 
