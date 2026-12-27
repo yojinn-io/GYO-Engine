@@ -156,6 +156,7 @@ TEST_CASE("a draft is taken up again, and the ids it gave were never the game's"
 
     Session again = Open(root);
     CHECK(again.level.WhereKept() == KeptIn::Draft);
+    CHECK_FALSE(again.level.ChangedOutside());
     REQUIRE(again.level.Remove(805).has_value());
     CHECK(Need(again.level.Written()).text.find("last_ids") == std::string::npos);
     CHECK(Need(again.level.Add("chests", {{2, 1, 12}, 0.0})) == 805);
@@ -175,6 +176,7 @@ TEST_CASE("a draft taken back is gone once saved, and one that says nothing new 
     REQUIRE(session.level.Undo());
     CHECK(session.level.WhereKept() == KeptIn::Nowhere); // the draft would come back
     CHECK(Save(session) == SaveState::Saved);            // nothing to ask the game about
+    CHECK(session.checked != session.level.StepNumber()); // and it was not asked
     CHECK(session.level.WhereKept() == KeptIn::File);
     CHECK(Open(root).level.Objects().Find(804) != nullptr);
 
@@ -559,6 +561,9 @@ TEST_CASE("the command line does one thing to a map, saves it through the game's
     CHECK(run("project.check", {}) == 5);
     CHECK(run("level.set", {"805", "slots", "7"}) == 5);
     CHECK(said.find("the draft is " + workspace.PathOf(KeptKind::Draft, kPath)) != std::string::npos);
+    fs::remove(workspace.Folder() + "/given_answer.json");
+    CHECK(run("level.set", {"805", "slots", "8"}) == 5);
+    CHECK(said.find("Kept as a draft. The game's check did not finish\nthe draft is ") != std::string::npos);
     CHECK(run("level.remove", {"42"}) == 4);
     CHECK(run("level.remove", {"many"}) == 2);
     CHECK(run("level.remove", {"0"}) == 2);
