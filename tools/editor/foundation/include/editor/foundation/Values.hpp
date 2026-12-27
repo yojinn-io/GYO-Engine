@@ -36,4 +36,8 @@ struct Placement final {
 // out. CannotPlace, naming the field, when WhyNoNew has a reason.
 [[nodiscard]] Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists);
 
+// What a field that is empty, or holds what it cannot, can be filled with to go on from, as JSON text. None for one the
+// editor only shows as written, and for a reference into an empty list.
+[[nodiscard]] std::optional<std::string> StartValue(const Field& field, const ListIds& lists);
+
 } // namespace editor

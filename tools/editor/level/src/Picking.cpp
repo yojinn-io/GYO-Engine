@@ -14,14 +14,14 @@ namespace Math = GYO::Engine::Math;
 // What a float leaves between a floor and what stands on it.
 constexpr float kOnFloor = 0.001F;
 
-std::optional<float> Meets(const Math::Ray& ray, const ObjectBox& box) {
-    const Math::Vec3 right{std::cos(box.yaw), 0, -std::sin(box.yaw)};
-    const Math::Vec3 forward{std::sin(box.yaw), 0, std::cos(box.yaw)};
+} // namespace
+
+std::optional<float> DistanceTo(const ObjectBox& box, const Math::Ray& ray) {
+    const Math::Vec3 right = box.Right();
+    const Math::Vec3 forward = box.Forward();
     const auto own = [&](const Math::Vec3 v) { return Math::Vec3{Math::Dot(v, right), v.y, Math::Dot(v, forward)}; };
     return Math::Intersect(Math::Ray{own(ray.origin - box.center), own(ray.direction)}, Math::Aabb{box.half * -1.0F, box.half});
 }
-
-} // namespace
 
 bool Shown(const ObjectBox& box, const float cut) {
     return box.center.y - box.half.y <= cut + kOnFloor;
@@ -35,7 +35,7 @@ std::vector<std::uint64_t> ThingsAt(const Scene& scene, const Description& descr
         const Kind* kind = description.FindKind(object->Kind());
         const auto box = kind != nullptr ? BoxOf(*kind, object->Data()) : std::nullopt;
         if (!box || !Shown(*box, cut)) continue;
-        const auto t = Meets(ray, *box);
+        const auto t = DistanceTo(*box, ray);
         if (t && *t > 0 && (!wall || *t <= *wall)) met.emplace_back(*t, object->Id());
     }
     std::ranges::sort(met);

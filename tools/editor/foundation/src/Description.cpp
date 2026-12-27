@@ -282,9 +282,16 @@ private:
 
 } // namespace
 
-const Field* Kind::FindField(const std::string_view name) const noexcept {
-    const auto found = std::ranges::find(fields, name, &Field::name);
-    return found == fields.end() ? nullptr : &*found;
+const Field* Kind::FindField(const std::string_view path) const noexcept {
+    const std::vector<Field>* in = &fields;
+    for (std::string_view rest = path;;) {
+        const std::size_t dot = rest.find('.');
+        const auto field = std::ranges::find(*in, rest.substr(0, dot), &Field::name);
+        if (field == in->end()) return nullptr;
+        if (dot == std::string_view::npos) return &*field;
+        in = &field->fields;
+        rest.remove_prefix(dot + 1);
+    }
 }
 
 const Kind* Description::FindKind(const std::string_view kind) const noexcept {
