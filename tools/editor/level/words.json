@@ -7,6 +7,7 @@
     {"word": "level.off_map", "ja": "マップの外です", "en": "It is off the map"},
     {"word": "level.snap", "ja": "{length} にそろえる", "en": "Snap to {length}"},
     {"word": "level.draft_open", "ja": "下書きを開いています。ゲームにはまだ入っていません", "en": "This is a draft. The game does not have it yet"},
+    {"word": "level.map_changed", "ja": "マップの設定が外で変わりました。保存すると、マップを読み直します", "en": "The map's settings changed outside the editor. The map is read again once you save"},
     {"word": "level.cannot", "ja": "できませんでした", "en": "That could not be done"},
     {"word": "level.not_there", "ja": "壁か地面の中には置けません", "en": "Nothing can be placed in a wall or in the ground"},
     {"word": "level.to_corner", "ja": "壁の角まで {length}", "en": "{length} to the corner"},
