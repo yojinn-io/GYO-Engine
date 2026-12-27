@@ -84,7 +84,8 @@ struct Kind final {
     bool againstWall = false;
     std::vector<Field> fields;
 
-    [[nodiscard]] const Field* FindField(std::string_view name) const noexcept;
+    // '.' goes into a group.
+    [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
 };
 
 // Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type.

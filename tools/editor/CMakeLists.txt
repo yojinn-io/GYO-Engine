@@ -60,7 +60,12 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Look.cpp)
     target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
 
-    add_library(gyo_editor_level_gui STATIC level/gui/src/LevelWindow.cpp level/gui/src/Models.cpp level/gui/src/Picture.cpp)
+    add_library(gyo_editor_level_gui STATIC
+        level/gui/src/Hand.cpp
+        level/gui/src/LevelWindow.cpp
+        level/gui/src/MapView.cpp
+        level/gui/src/Models.cpp
+        level/gui/src/Picture.cpp)
     target_include_directories(gyo_editor_level_gui
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/include"
         PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/level/gui/src")
