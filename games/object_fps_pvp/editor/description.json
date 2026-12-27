@@ -70,7 +70,7 @@
     {
       "kind": "pickups",
       "label": {
-        "ja": "拾う物",
+        "ja": "拾えるアイテム",
         "en": "Pickup"
       },
       "icon": "pickup",
