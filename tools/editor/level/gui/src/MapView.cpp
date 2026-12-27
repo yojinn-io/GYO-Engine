@@ -50,6 +50,10 @@ std::optional<ImVec2> MapView::Seen::OnScreen(const Math::Vec3 point) const {
     return ImVec2(corner.x + pixel->x / scale.x, corner.y + pixel->y / scale.y);
 }
 
+ImVec2 MapView::Seen::Within(const ImVec2 mouse) const {
+    return {std::clamp(mouse.x, corner.x, corner.x + size.x), std::clamp(mouse.y, corner.y, corner.y + size.y)};
+}
+
 std::optional<Math::Ray> MapView::Seen::RayAt(const ImVec2 mouse) const {
     if (mouse.x < corner.x || mouse.y < corner.y || mouse.x > corner.x + size.x || mouse.y > corner.y + size.y) return std::nullopt;
     const auto ray = C::ViewportToWorld(camera, eye, {(mouse.x - corner.x) * scale.x, (mouse.y - corner.y) * scale.y});

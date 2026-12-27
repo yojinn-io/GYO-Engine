@@ -129,6 +129,9 @@ private:
         auto label = Label(*object, "label", where, true);
         if (!label) return Base::Err(std::move(label).error());
         kind.label = std::move(*label);
+        std::optional<std::string> icon;
+        if (auto read = detail::Optional(*object, "icon", where, icon); !read) return read;
+        kind.icon = icon.value_or("");
         const auto first = detail::RequireUint(*object, "first_id", where);
         if (!first) return Base::Err(first.error());
         if (*first < 1 || *first > kMaxObjectId) return Base::Err(Invalid("not an id an object can have", Join(where, "first_id")));
