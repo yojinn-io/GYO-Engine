@@ -265,6 +265,9 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     }
     pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());
     pass.clearDepth = camera.clearDepth;
+    // Only where a nearClipPlane is in force, slanted or square to the view: the two projections differ. A plane that
+    // falls on nearClip itself may round either way, and then only what is nearer than nearClip is cut or clamped by it.
+    pass.clipDepth = camera.computed.clipFromView.values != camera.computed.ordinaryClipFromView.values;
     // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
     pass.lighting = ViewLightingOf(camera);
     // Its sky (C declaration 4.3 point 3), after the opaque depth-tested draws (group 0 below, drawsBefore at the end).
