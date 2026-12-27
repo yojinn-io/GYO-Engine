@@ -588,6 +588,19 @@
    "expect": "\\[pv\\-viewer\\-layers\\]"
   },
   {
+   "id": "pv-off-unnamed",
+   "what": "the surfaces are on the World's layer while the author names none",
+   "guards": [
+    "portal-view PV-3"
+   ],
+   "file": "engine/modules/portal_view/include/engine/portal_view/PortalViewModule.hpp",
+   "find": "std::uint32_t surfaceLayer = 0;",
+   "replace": "std::uint32_t surfaceLayer = 1;",
+   "target": "gyo_portal_tests",
+   "cases": "portal_view:*",
+   "expect": "\\[pv\\-default\\-surface\\]"
+  },
+  {
    "id": "pv-keep-picture",
    "what": "the pictures are not released",
    "guards": [

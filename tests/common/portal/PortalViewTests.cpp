@@ -285,7 +285,9 @@ R::Mesh3d MeshOf(std::shared_ptr<const GYO::Engine::Model::ModelData> model) {
 
 TEST_CASE("portal_view: a portal's camera sees the other side where the viewer would, in the frame the viewer moves in") {
     const Scene s;
-    s.Frames(2);
+    s.Frames();
+    CHECK_MESSAGE((!IsOn(s) && !IsOn(s, kInside)), "[pv-made-off] in the frame it is made in, not placed yet: off");
+    s.Frames();
     REQUIRE_MESSAGE(IsOn(s), "[pv-on] in front of it, looking at it");
     CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-place] the other side is where it would be behind the opening");
     const K::EntityId camera = ViewOf(kOutside).id;
@@ -316,21 +318,28 @@ TEST_CASE("portal_view: a portal's camera sees the other side where the viewer w
 
 TEST_CASE("portal_view: what stands between a portal's camera and the opening it looks out of is cut away, but near the opening") {
     const Scene s;
+    // Away from the World's origin and turned, as a map's door is.
+    const T::Transform door = At({12.0F, 1.0F, -7.0F}, 0.6F);
+    s.DoorAt(kOutside, kInside, door);
+    const auto stand = [&](const M::Vec3 fromDoor, const float yaw) {
+        s.Place(kViewer, At(door.translation + M::Rotate(door.rotation, fromDoor), 0.6F + yaw));
+    };
+    stand({0.0F, 1.6F, 3.0F}, M::Pi);
     s.Frames(2);
     // The room's door faces +X: behind it is a smaller x.
     const auto depth = [&](const float x) { return OnScreen(s, ViewOf(kOutside).id, {x, 1.0F, 0.1F}).z; };
     CHECK_MESSAGE(depth(199.9F) < 0.0F, "[pv-cut] just behind the opening: not drawn");
     CHECK_MESSAGE(depth(200.1F) > 0.0F, "[pv-cut-keeps] just in front of it: drawn");
     const auto cuts = [&] { return std::get<C::PerspectiveProjection>(*s.World().Get<C::Projection>(ViewOf(kOutside).id)).nearClipPlane.has_value(); };
-    s.Place(kViewer, At({0.0F, 1.6F, PV::kOrdinaryWithin + 0.01F}, M::Pi));
+    stand({0.0F, 1.6F, PV::kOrdinaryWithin + 0.01F}, M::Pi);
     s.Frames();
     CHECK_MESSAGE((IsOn(s) && cuts()), "[pv-cut-until] still so just past kOrdinaryWithin");
-    s.Place(kViewer, At({0.0F, 1.6F, PV::kOrdinaryWithin - 0.01F}, M::Pi));
+    stand({0.0F, 1.6F, PV::kOrdinaryWithin - 0.01F}, M::Pi);
     s.Frames();
     CHECK_MESSAGE((IsOn(s) && !cuts()), "[pv-ordinary] nearer: an ordinary near plane");
     CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-ordinary-place] at the same place");
     // Against the wall, 1 m beside the opening: the other side's wall stands between.
-    s.Place(kViewer, At({1.5F, 1.6F, 0.1F}, M::Pi * 1.25F));
+    stand({1.5F, 1.6F, 0.1F}, M::Pi * 1.25F);
     s.Frames();
     CHECK_MESSAGE((IsOn(s) && cuts()), "[pv-cut-beside] near the opening's plane but not the opening: still cut");
 }
@@ -435,6 +444,10 @@ TEST_CASE("portal_view: a viewer that does not draw the surfaces, or cannot, has
     camera.active = true;
     s.World().Insert(kViewer, camera);
     REQUIRE(on());
+    s.World().Remove<C::Camera>(kViewer);
+    CHECK_MESSAGE(!on(), "[pv-viewer-no-camera] no camera any more");
+    s.World().Insert(kViewer, camera);
+    REQUIRE(on());
     const C::Projection lens = *s.World().Get<C::Projection>(kViewer);
     s.World().Insert(kViewer, C::Projection{C::OrthographicProjection{}});
     CHECK_MESSAGE(!on(), "[pv-viewer-flat] an orthographic one");
@@ -446,6 +459,16 @@ TEST_CASE("portal_view: a viewer that does not draw the surfaces, or cannot, has
     REQUIRE(on());
     s.World().Insert(kInside, P::Portal{kOutside, 5.0F, 2.1F});
     CHECK_MESSAGE(!on(), "[pv-refused] a portal PassageFrom refuses");
+    s.DoorAt(kInside, kOutside, At({200.0F, 0.0F, 0.0F}, M::Pi / 2.0F));
+    REQUIRE(on());
+    // What an author did not fill in.
+    PV::PortalViewer viewer;
+    s.World().Insert(kViewer, viewer);
+    CHECK_MESSAGE(!on(), "[pv-default-surface] no layer named for the surfaces");
+    viewer.surfaceLayer = kSurfaceLayer;
+    s.World().Insert(kViewer, viewer);
+    REQUIRE(on());
+    CHECK_MESSAGE(s.World().Get<R::RenderLayers>(ViewOf(kOutside).id)->mask == 1U, "[pv-default-layers] the World's layer alone is seen through it");
 }
 
 TEST_CASE("portal_view: a viewer that is another entity's child is where its parents put it") {
@@ -481,7 +504,7 @@ TEST_CASE("portal_view: a portal's camera has the viewer's Msaa, clear and lette
 
     s.World().Insert(kViewer, R::Msaa{R::Msaa::Samples::Sample8});
     s.World().Insert(kViewer, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{1, 2, 4, 255}});
-    s.World().Insert(kViewer, C::Letterbox{1.0F, 2.0F});
+    s.World().Insert(kViewer, C::Letterbox{4.0F, 2.0F});
     s.Frames();
     CHECK_MESSAGE(ShowsTheOtherSide(s), "[pv-letterbox-changed] in the frame it changes in");
     CHECK_MESSAGE(s.World().Get<R::Msaa>(camera)->samples == R::Msaa::Samples::Sample8, "[pv-msaa-changed]");
