@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace object_fps_pvp::world {
+namespace object_fps_pvp::data {
 
 // Words the level editor shows, in both its languages.
 struct Words final {
@@ -10,4 +10,4 @@ struct Words final {
     std::string en;
 };
 
-} // namespace object_fps_pvp::world
+} // namespace object_fps_pvp::data

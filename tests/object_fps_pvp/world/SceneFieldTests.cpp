@@ -1,5 +1,5 @@
 // What the scene kinds read from an object's data (tools-level-objects declaration, judgment K-4): the values kept here
-// were read by the readers each kind had before its fields became a table (world/FieldTable.hpp), so a table that reads
+// were read by the readers each kind had before its fields became a table (data/FieldTable.hpp), so a table that reads
 // anything else -- a member in another order, a double as a float, an optional member taken as there -- is seen. A Match
 // and a Client of two builds compare the same digest. The items and the loot table are the test's own: the shipped
 // content may change without these values.

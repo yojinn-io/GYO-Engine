@@ -5996,9 +5996,9 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "milli != std::floor(milli)",
-   "replace": "false",
+   "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
+   "find": "if (units / unit != number || units < 0.0",
+   "replace": "if (units < 0.0",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
    "expect": "pvp\\-weapon\\-refused"
@@ -6010,8 +6010,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "if (capacity < 1 ||",
-   "replace": "if (false ||",
+   "find": "10, {.min = 1.0, .max = kMost32}",
+   "replace": "10, {.min = 0.0, .max = kMost32}",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
    "expect": "pvp\\-weapon\\-refused"
@@ -6022,9 +6022,9 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "    magazine.reloadSeconds = PositiveSeconds(data::Member(json, \"reload_seconds\"), \"magazine.reload_seconds\");",
-   "replace": "    magazine.reloadSeconds = data::HasMember(json, \"reload_seconds\") ? PositiveSeconds(data::Member(json, \"reload_seconds\"), \"magazine.reload_seconds\") : 1.0;",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (entry.note.optional && !written) continue;",
+   "replace": "if ((entry.note.optional || entry.note.name == \"reload_seconds\") && !written) continue;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
    "expect": "pvp\\-weapon\\-refused"
@@ -6035,9 +6035,9 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "        if (data::HasMember(json, \"world\")) weapon.world = data::ContentPath(data::Member(json, \"world\"), \"world\");",
-   "replace": "        weapon.world = data::ContentPath(data::Member(json, \"world\"), \"world\");",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (entry.note.optional && !written) continue;",
+   "replace": "if (entry.note.optional && !written && entry.note.name != \"world\") continue;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: a weapon without a magazine*",
    "expect": "pvp\\-weapon\\-world\\-optional"
@@ -6048,9 +6048,9 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "        if (data::HasMember(rules, \"magazine\")) weapon.rules.magazine = ReadMagazine(",
-   "replace": "        weapon.rules.magazine = ReadMagazine(",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (entry.note.optional && !written) continue;",
+   "replace": "if (entry.note.optional && !written && entry.note.name != \"magazine\") continue;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: a weapon without a magazine*",
    "expect": "pvp\\-weapon\\-no\\-magazine"
@@ -6062,8 +6062,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (item.ammoCaliber && !item.stack) throw",
-   "replace": "if (false) throw",
+   "find": "return read.stack.has_value();",
+   "replace": "return read.stack.has_value() || true;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp\\-item\\-refused"
@@ -6075,8 +6075,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (item.weaponPath && item.stack) throw",
-   "replace": "if (false) throw",
+   "find": "return read.weapon && read.stack ?",
+   "replace": "return false && read.stack ?",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp\\-item\\-refused"
@@ -8615,9 +8615,9 @@
    "guards": [
     "weapon-switch-declaration 3.3"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "        weapon.rules.automatic = data::Boolean(data::Member(rules, \"automatic\"), \"automatic\");",
-   "replace": "        weapon.rules.automatic = false;",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "{ return data::Boolean(value, at); }",
+   "replace": "{ return data::Boolean(value, at) && false; }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the shipped AK*",
    "expect": "ws-content"
@@ -8849,9 +8849,9 @@
    "guards": [
     "tp-holding-declaration 3.1"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "if (data::HasMember(table, \"shot_seconds\")) read.shotSeconds",
-   "replace": "if (data::HasMember(table, \"shot_seconds_unread\")) read.shotSeconds",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (entry.note.optional && !written) continue;",
+   "replace": "if (entry.note.optional && (!written || entry.note.name == \"shot_seconds\")) continue;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: the shipped weapon table*",
    "expect": "pvp-weapon-third-person-shot-seconds"
@@ -11487,8 +11487,8 @@
    "id": "pvp-i4d-container-empty-ok",
    "what": "an empty container is read (a container with no slot)",
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "            if (item.container.empty()) throw std::runtime_error(\"container names no slot\");\n",
-   "replace": "",
+   "find": "{.min = 1, .refusal = \"container names no slot\"",
+   "replace": "{.min = 0, .refusal = \"container names no slot\"",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing an item file may not say*",
    "expect": "pvp\\-item\\-refused",
@@ -11500,8 +11500,8 @@
    "id": "pvp-i4d-container-with-stack",
    "what": "a stack is read as a container too",
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "            if (item.stack) throw std::runtime_error(\"container with stack: a stack holds nothing\");\n",
-   "replace": "",
+   "find": "return read.container && read.stack ?",
+   "replace": "return false && read.stack ?",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing an item file may not say*",
    "expect": "pvp\\-item\\-refused",
@@ -13181,9 +13181,9 @@
    "guards": [
     "animation-profile-declaration 6.1 (M4)"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "if (data::HasMember(table, \"rules\")) read.rules",
-   "replace": "if (data::HasMember(table, \"rules_unread\")) read.rules",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "if (entry.note.optional && !written) continue;",
+   "replace": "if (entry.note.optional && (!written || entry.note.name == \"rules\")) continue;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: a weapon without a magazine*",
    "expect": "pvp-weapon-third-person-rules"
@@ -13194,9 +13194,9 @@
    "guards": [
     "animation-profile-declaration 6.1 (M4)"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "    if (name.empty()) throw std::runtime_error(std::string{what} + \" is empty\");\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
+   "find": "if (spec.notEmpty && text.empty()) throw",
+   "replace": "if (false) throw",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing a weapon file may not say*",
    "expect": "pvp-weapon-refused"
@@ -13207,9 +13207,9 @@
    "guards": [
     "animation-profile-declaration 6.1 (M4)"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "\"version\") != 2) throw std::runtime_error(\"unsupported version\");",
-   "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "\"version\") != *version_)",
+   "replace": "\"version\") > *version_)",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing a weapon file may not say*",
    "expect": "pvp-weapon-refused"
@@ -13233,9 +13233,9 @@
    "guards": [
     "animation-profile-declaration 6.1 (M4)"
    ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "    data::OnlyMembers(table, {\"hold\", \"rules\", \"shot_seconds\"}, \"third_person\");\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "        OnlyFields(data, names, what, under);\n",
+   "replace": "        if (what != \"third_person\") OnlyFields(data, names, what, under);\n",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing a weapon file may not say*",
    "expect": "third_person takes no 'rule'"
@@ -14407,8 +14407,8 @@
     "focus-card-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "item.name = ReadLine(data::Member(json, \"name\"), \"name\", kMaxItemNameBytes);",
-   "replace": "(void)ReadLine(data::Member(json, \"name\"), \"name\", kMaxItemNameBytes);",
+   "find": "        item.name = std::move(read.name);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: the shipped item table*",
    "expect": "pvp-item-name-read"
@@ -14420,8 +14420,8 @@
     "focus-card-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (data::HasMember(json, \"description\")) item.description = ReadLine(",
-   "replace": "if (data::HasMember(json, \"description\")) (void)ReadLine(",
+   "find": "        item.description = std::move(read.description);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp-item-description-read"
@@ -14432,22 +14432,22 @@
    "guards": [
     "focus-card-declaration 3.1"
    ],
-   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "ReadBounded(object, \"line\", what + \".line\", kMaxLineBytes)",
-   "replace": "ReadBounded(object, \"line\", what + \".line\", 4096)",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": ".maxBytes = spec.lineMaxBytes})",
+   "replace": ".maxBytes = 4096})",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp-item-refused"
   },
   {
    "id": "fc-item-old-version-read",
-   "what": "an item file of version 2 or 3 reads",
+   "what": "an item file of version 3 reads, and of its own does not",
    "guards": [
     "focus-card-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (data::Integer(data::Member(json, \"version\"), \"version\") != kItemVersion) throw",
-   "replace": "if (data::Integer(data::Member(json, \"version\"), \"version\") < 2) throw",
+   "find": ".Version(4)",
+   "replace": ".Version(3)",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp-item-refused"
@@ -14459,8 +14459,8 @@
     "focus-card-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (data::HasMember(object, \"color\")) look.color = data::Vector3(",
-   "replace": "if (data::HasMember(object, \"color\")) (void)data::Vector3(",
+   "find": "        if (read.look && read.look->color) look.color = *read.look->color;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: an item file's look*",
    "expect": "pvp-item-look-color-read"
@@ -14471,9 +14471,9 @@
    "guards": [
     "focus-card-declaration 3.1"
    ],
-   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error(\"a look.color channel is not 0 to 1\");",
-   "replace": "(void)channel;",
+   "file": "games/object_fps_pvp/src/data/JsonFields.cpp",
+   "find": "if (channel < 0.0F || channel > 1.0F) throw",
+   "replace": "if (channel < 0.0F && channel > 1.0F) throw",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: an item file's look*",
    "expect": "pvp-item-look-refused"
@@ -14809,9 +14809,9 @@
    "guards": [
     "focus-card-declaration 3.1"
    ],
-   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "    data::OnlyMembers(json, {\"version\", \"id\", \"name\", \"description\", \"slots\", \"weapon\", \"stack\", \"ammo\", \"container\", \"ground\", \"look\"}, \"the item\");\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
+   "find": "        OnlyFields(data, names, what, under);\n",
+   "replace": "        if (what != \"the item\") OnlyFields(data, names, what, under);\n",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing*",
    "expect": "pvp-item-unknown-member"
@@ -18607,8 +18607,8 @@
     "pvp-pack-rules-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
-   "find": "                if (slot.wear) throw",
-   "replace": "                if (false) throw",
+   "find": "kMaxSlotBytes, \"slot_1\")",
+   "replace": "kMaxSlotBytes, \"slot_1\")\n                              .Boolean(\"wear\", &EquipmentSlot::wear, {\"\", \"\"}, false)",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP items: each thing an item file may not say*",
    "expect": "pvp\\-item\\-refused"
@@ -22495,9 +22495,9 @@
    "guards": [
     "tools-level-objects-declaration K-3"
    ],
-   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
-   "find": "return range.above ? data::Positive(value, at) : data::Finite(value, at);",
-   "replace": "return data::Finite(value, at);",
+   "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
+   "find": "return range.above ? Positive(value, at) : Finite(value, at);",
+   "replace": "return Finite(value, at);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: description: what it says*",
    "expect": "pvp\\-description\\-range"
@@ -22508,7 +22508,7 @@
    "guards": [
     "tools-level-objects-declaration K-3"
    ],
-   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
+   "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
    "find": "value <= static_cast<Value>(*range.max)",
    "replace": "value < static_cast<Value>(*range.max)",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -22521,9 +22521,9 @@
    "guards": [
     "tools-level-objects-declaration K-3"
    ],
-   "file": "games/object_fps_pvp/src/world/FieldTable.cpp",
-   "find": "if (text.size() > maxBytes) throw",
-   "replace": "if (false) throw",
+   "file": "games/object_fps_pvp/src/data/FieldTable.cpp",
+   "find": "const bool tooLong = spec.maxBytes && text.size() > *spec.maxBytes;",
+   "replace": "const bool tooLong = false;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: description: what it says*",
    "expect": "pvp\\-description\\-range"
@@ -24324,7 +24324,7 @@
    "guards": [
     "pvp-monster-body-declaration 10.1 K3"
    ],
-   "file": "games/object_fps_pvp/src/world/FieldTable.hpp",
+   "file": "games/object_fps_pvp/src/data/FieldTable.hpp",
    "find": "        OnlyFields(data, names, what, under);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",

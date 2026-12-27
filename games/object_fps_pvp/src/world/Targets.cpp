@@ -2,7 +2,7 @@
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -131,7 +131,7 @@ const FieldTable<TargetFields>& TargetTable() {
                     {.range = {.min = 0.0}, .initial = 3.0, .unit = "s", .refusal = "reset_seconds is negative"})
             .Choice("overhead", &TargetFields::bar, {"頭の上の体力", "Health bar"},
                     {{"engaged", TargetBar::Engaged, {"撃たれたとき", "When shot"}}, {"always", TargetBar::Always, {"いつも", "Always"}}})
-            .Text("name", &TargetFields::name, {"名前", "Name"}, kMaxTargetNameBytes)
+            .Text("name", &TargetFields::name, {"名前", "Name"}, {.maxBytes = kMaxTargetNameBytes})
             .Color("color", &TargetFields::color, {"色", "Color"}, {0.8, 0.2, 0.2});
     return table;
 }

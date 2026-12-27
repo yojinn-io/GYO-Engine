@@ -4,7 +4,7 @@
 // drawn and placed, and its fields. Told apart from SceneKind, which is what the game does with an object; GameKinds has
 // both of every kind.
 
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 
 #include <array>
 #include <cstdint>

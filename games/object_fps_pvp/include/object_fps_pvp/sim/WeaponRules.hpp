@@ -80,15 +80,9 @@ inline constexpr std::size_t kMaxCaliberBytes = 32;
 // entry twice, or no weapon.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseWeaponList(std::string_view text, std::string& error);
 
-// Reads a weapon file (path left empty: the table's entry is the caller's). nullopt with error: not version 2; a member
-// of rules missing or of the wrong kind; a damage not a whole number of milli-points from 0 to 2^32 - 1; shot_range not
-// a finite positive number; cooldown_seconds, hide_seconds or draw_seconds not a finite positive number; automatic not a
-// boolean; magazine not an object, or one of its three members missing or of the wrong kind,
-// reload_seconds not a finite positive number, capacity not a whole number from 1
-// to 2^32 - 1, caliber not of 1 to 32 bytes; third_person not an object or with a member but hold, rules and shot_seconds, its hold missing or not a string of 1
-// byte or more, its rules not a string of 1 byte or more, its shot_seconds not a finite positive number (which holds
-// there are is the character's: character/CharacterRig.hpp); viewmodel missing, viewmodel or world not a path inside the
-// content.
+// Reads a weapon file (path left empty: the table's entry is the caller's). What each member may be is its fields' table's
+// (WeaponRules.cpp), which the level editor is told of; which holds there are is the character's
+// (character/CharacterRig.hpp). nullopt with error: the first member that is not that, one no weapon has included.
 [[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
 
 } // namespace object_fps_pvp::sim

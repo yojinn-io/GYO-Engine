@@ -4,7 +4,7 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/Placeables.hpp"
 #include "world/Respawn.hpp"
 

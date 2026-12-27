@@ -7,7 +7,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "object_fps_pvp/world/Sight.hpp"
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 #include "world/ItemContentJson.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"

@@ -3,7 +3,7 @@
 // The optional "respawn" of a point's data, one for every kind of point that brings out something again (Pickups.cpp,
 // Monsters.cpp). From when the time runs is the kind's to say.
 
-#include "world/FieldTable.hpp"
+#include "world/SceneFields.hpp"
 
 namespace object_fps_pvp::world {
 
