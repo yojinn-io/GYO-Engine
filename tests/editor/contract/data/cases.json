@@ -12,22 +12,26 @@
     {"why": "can be added to, and says no way to register", "written": "\"register\": {\"type\": \"text\", \"id\": \"example.loot.{id}\"},", "instead": "", "reads": false},
     {"why": "its id is no field", "written": "\"id\": \"id\",\n      \"title\": \"name\",\n      \"register\"", "instead": "\"id\": \"code\",\n      \"title\": \"name\",\n      \"register\"", "reads": false},
     {"why": "its title is no field", "written": "\"title\": \"name\",\n      \"register\"", "instead": "\"title\": \"called\",\n      \"register\"", "reads": false},
-    {"why": "both title and title_of", "written": "\"title_of\"", "instead": "\"title\": \"viewmodel\", \"title_of\"", "reads": false},
+    {"why": "both title and title_of", "written": "\"title_of\": {\"record\": \"items\", \"field\": \"weapon\"},\n      \"fields\": [", "instead": "\"title\": \"note\", \"title_of\": {\"record\": \"items\", \"field\": \"weapon\"},\n      \"fields\": [{\"name\": \"note\", \"type\": \"text\", \"label\": {\"ja\": \"メモ\", \"en\": \"Note\"}, \"optional\": true},", "reads": false},
     {"why": "titled by a field that does not refer to it", "written": "\"field\": \"weapon\"", "instead": "\"field\": \"stack\"", "reads": false},
-    {"why": "an order this reader does not know", "written": "\"referenced_first\"", "instead": "\"by_name\"", "reads": false},
-    {"why": "a list of nothing said", "written": "\"min\": 1, \"of\": {\"type\": \"choice\"", "instead": "\"min\": 1, \"off\": {\"type\": \"choice\"", "reads": false},
+    {"why": "an order this reader does not know: that kind is left out", "written": "\"referenced_first\"", "instead": "\"by_name\"", "reads": true},
+    {"why": "a list of nothing said", "written": "\"min\": 1, \"of\": {\"type\": \"text\"", "instead": "\"min\": 1, \"off\": {\"type\": \"text\"", "reads": false},
     {"why": "at least more than at most", "written": "\"unique\": \"id\"", "instead": "\"max\": 0, \"unique\": \"id\"", "reads": false},
     {"why": "unique names no field of the group", "written": "\"unique\": \"id\"", "instead": "\"unique\": \"code\"", "reads": false},
     {"why": "the chance is no integer of the rows", "written": "\"chances\": \"weight\"", "instead": "\"chances\": \"table\"", "reads": false},
-    {"why": "two cases known by one member", "written": "{\"by\": \"nothing\"", "instead": "{\"by\": \"table\"", "reads": false},
+    {"why": "two cases known by one member", "written": "{\"by\": \"nothing\", \"label\": {\"ja\": \"何も出ない\", \"en\": \"Nothing\"}, \"fields\": [", "instead": "{\"by\": \"table\", \"label\": {\"ja\": \"何も出ない\", \"en\": \"Nothing\"}, \"fields\": [{\"name\": \"table\", \"type\": \"mark\", \"label\": {\"ja\": \"表\", \"en\": \"Table\"}},", "reads": false},
     {"why": "a case known by a field it does not have", "written": "{\"by\": \"nothing\"", "instead": "{\"by\": \"none\"", "reads": false},
-    {"why": "a reference to a kind that is not there", "written": "\"list\": \"weapons\"", "instead": "\"list\": \"arms\"", "reads": false},
+    {"why": "a reference to a kind that is not there", "written": "{\"name\": \"table\", \"type\": \"reference\", \"label\": {\"ja\": \"ドロップ表\", \"en\": \"Loot table\"}, \"list\": \"loot_tables\"}\n            ]},\n            {\"by\": \"nothing\"", "instead": "{\"name\": \"table\", \"type\": \"reference\", \"label\": {\"ja\": \"ドロップ表\", \"en\": \"Loot table\"}, \"list\": \"tables\"}\n            ]},\n            {\"by\": \"nothing\"", "reads": false},
     {"why": "a kind without an id, referred to by id", "written": "\"written\": \"file\", ", "instead": "", "reads": false},
-    {"why": "a way of writing this reader does not know", "written": "\"written\": \"file\"", "instead": "\"written\": \"number\"", "reads": false},
+    {"why": "a way of writing this reader does not know: the field is shown as raw", "written": "\"written\": \"file\"", "instead": "\"written\": \"number\"", "reads": true},
     {"why": "when goes through a field that is not there", "written": "[1, 1], \"when\": \"item.stack\"", "instead": "[1, 1], \"when\": \"item.piles\"", "reads": false},
     {"why": "when goes through a list", "written": "[1, 1], \"when\": \"item.stack\"", "instead": "[1, 1], \"when\": \"item.container.name\"", "reads": false},
     {"why": "a span that starts with the larger number", "written": "\"initial\": [1, 1]},", "instead": "\"initial\": [2, 1]},", "reads": false},
-    {"why": "the start has more decimals than the field", "written": "\"decimals\": 3, \"initial\": 10}", "instead": "\"decimals\": 3, \"initial\": 0.0001}", "reads": false}
+    {"why": "the start has more decimals than the field", "written": "\"decimals\": 3, \"initial\": 10}", "instead": "\"decimals\": 3, \"initial\": 0.0001}", "reads": false},
+    {"why": "a kind without an index: that kind is left out", "written": "\"files\": {\"index\": \"merchants/merchants.json\", \"member\": \"merchants\"}", "instead": "\"files\": {\"named_by\": \"scenes\"}", "reads": true},
+    {"why": "can be added to, and has no id", "written": "\"id\": \"id\",\n      \"register\"", "instead": "\"register\"", "reads": false},
+    {"why": "a weight that need not be there", "written": "\"max\": 1000000, \"initial\": 1}", "instead": "\"max\": 1000000, \"initial\": 1, \"optional\": true}", "reads": false},
+    {"why": "decimals that are no number of places", "written": "\"decimals\": 3", "instead": "\"decimals\": -1", "reads": false}
   ],
   "values": [
     {"why": "a tenth", "record": "weapons", "file": "weapons/nailer/weapon.json", "written": "16.125", "instead": "16.1", "tool": true, "game": true},
@@ -56,14 +60,25 @@
     {"why": "a table that gives itself: only the game knows", "record": "loot_tables", "file": "loot/kit.json", "written": "\"item\": \"nailer\", \"rounds\": [2, 10]", "instead": "\"table\": \"kit\"", "tool": true, "game": false},
     {"why": "two offers of one id", "record": "merchants", "file": "merchants/smith/merchant.json", "written": "\"id\": \"pack\"", "instead": "\"id\": \"nailer_kit\"", "tool": false, "member": "offers[1].id", "game": false},
     {"why": "an offer of nothing", "record": "merchants", "file": "merchants/smith/merchant.json", "written": "[{\"item\": \"pack\"}]", "instead": "[]", "tool": false, "member": "offers[1].items", "game": false},
-    {"why": "one line said twice: only the game knows", "record": "merchants", "file": "merchants/smith/merchant.json", "written": "\"line\": \"smith.no_room\"", "instead": "\"line\": \"smith.greeting\"", "tool": true, "game": false}
+    {"why": "one line said twice: only the game knows", "record": "merchants", "file": "merchants/smith/merchant.json", "written": "\"line\": \"smith.no_room\"", "instead": "\"line\": \"smith.greeting\"", "tool": true, "game": false},
+    {"why": "the same number written longer", "record": "weapons", "file": "weapons/nailer/weapon.json", "written": "16.125", "instead": "1.61250e1", "tool": true, "game": true},
+    {"why": "a slot of another name: the kinds of slots are the content's, only the game knows them", "record": "items", "file": "items/nails/item.json", "written": "[\"pocket\", \"pack\"]", "instead": "[\"bag\"]", "tool": true, "game": false},
+    {"why": "a count on a table", "record": "loot_tables", "file": "loot/crate.json", "written": "\"table\": \"kit\"", "instead": "\"table\": \"kit\", \"count\": [1, 2]", "tool": false, "member": "pools[0].entries[1].count", "game": false},
+    {"why": "rounds for what is no weapon", "record": "loot_tables", "file": "loot/crate.json", "written": "\"item\": \"pack\"", "instead": "\"item\": \"pack\", \"rounds\": [0, 0]", "tool": false, "member": "pools[0].entries[2].rounds", "game": false},
+    {"why": "a line's id too long", "record": "items", "file": "items/nails/item.json", "written": "\"item.nails.name\"", "instead": "\"item.nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"", "tool": false, "member": "name.line", "game": false},
+    {"why": "a line's id of another pattern", "record": "items", "file": "items/nails/item.json", "written": "\"item.nails.name\"", "instead": "\"ammo.nails\"", "tool": true, "game": true},
+    {"why": "a weight with a point", "record": "loot_tables", "file": "loot/crate.json", "written": "\"weight\": 60", "instead": "\"weight\": 60.0", "tool": false, "member": "pools[0].entries[0].weight", "game": false},
+    {"why": "an id in capitals", "record": "loot_tables", "file": "loot/crate.json", "written": "\"id\": \"crate\"", "instead": "\"id\": \"Crate\"", "tool": false, "member": "id", "game": false}
   ],
   "requests": [
     {"why": "a table and its index together: the file is not on the disk yet", "reads": true, "text": {"schema": "gyo.check_request", "version": 1, "content": "/repo/content", "replace": [{"path": "loot/loot.json", "file": "/work/1.json"}, {"path": "loot/crate_inn.json", "file": "/work/2.json"}, {"path": "scenes/inn.json", "file": "/work/3.json"}]}},
-    {"why": "one path twice", "reads": false, "text": {"schema": "gyo.check_request", "version": 1, "content": "/repo/content", "replace": [{"path": "loot/loot.json", "file": "/work/1.json"}, {"path": "loot/loot.json", "file": "/work/2.json"}]}}
+    {"why": "one path twice", "reads": false, "text": {"schema": "gyo.check_request", "version": 1, "content": "/repo/content", "replace": [{"path": "loot/loot.json", "file": "/work/1.json"}, {"path": "loot/loot.json", "file": "/work/2.json"}]}},
+    {"why": "nothing replaced: what is on the disk now", "reads": true, "text": {"schema": "gyo.check_request", "version": 1, "content": "/repo/content", "replace": []}}
   ],
   "answers": [
     {"why": "a file nobody replaced does not read any more, with the place inside its lists", "reads": true, "text": {"schema": "gyo.check_answer", "version": 1, "checked": ["weapons/nailer/weapon.json"], "problems": [{"path": "loot/kit.json", "member": "pools[0].entries[0].rounds", "detail": "pools[0].entries[0]: more rounds than the magazine holds"}]}},
-    {"why": "an item does not read: the table that gives it was not checked", "reads": true, "text": {"schema": "gyo.check_answer", "version": 1, "checked": ["items/nails/item.json"], "problems": [{"path": "items/nails/item.json", "member": "stack", "detail": "stack is not a whole number from 1 to 2^32 - 1"}]}}
+    {"why": "an item does not read: the table that gives it was not read to its end", "reads": true, "text": {"schema": "gyo.check_answer", "version": 1, "checked": ["items/nails/item.json"], "problems": [{"path": "items/nails/item.json", "member": "stack", "detail": "stack is not a whole number from 1 to 2^32 - 1"}], "unread": [{"path": "loot/crate.json", "because": "items/nails/item.json"}]}},
+    {"why": "an index names a file that is not there", "reads": true, "text": {"schema": "gyo.check_answer", "version": 1, "checked": ["loot/loot.json"], "problems": [{"path": "loot/loot.json", "member": "tables[2]", "detail": "loot/crate_inn.json: no such file"}]}},
+    {"why": "unread, and does not say because of what", "reads": false, "text": {"schema": "gyo.check_answer", "version": 1, "checked": [], "problems": [], "unread": [{"path": "loot/crate.json"}]}}
   ]
 }
