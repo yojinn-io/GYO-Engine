@@ -1557,7 +1557,7 @@
     "port declaration segment 6 (PV17, recoil)"
    ],
    "file": "games/object_fps_pvp/src/present/Interpolation.cpp",
-   "find": "    if (a.life != b.life) return a;\n",
+   "find": "a.life != b.life || ",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "interpolation: a pose blends*",
@@ -1610,8 +1610,8 @@
     "port declaration segment 6 (PV17, recoil); design review"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, sample.combat ? sample.combat->lifeTick : 0};\n",
-   "replace": "        return present::RemotePose{sample.body->feet, sample.body->yaw, sample.body->pitch, 0};\n",
+   "find": "sample.combat ? sample.combat->lifeTick : 0,",
+   "replace": "0,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player's new life*",
    "expect": "pvp-interp-life"
@@ -2856,7 +2856,7 @@
    "id": "pvp-bounds-open",
    "what": "the arena's bounds hold nobody: a body walks out",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        end = InsideBounds(arena, size.radius, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});",
+   "find": "        end = InsideBounds(rules, size.radius, start, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});",
    "replace": "        end = moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the arena's bounds*",
@@ -6128,8 +6128,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        shot.range = weapon->rules.shotRange;",
-   "replace": "        shot.range = 100.0F;",
+   "find": "        const float reach = weapon->rules.shotRange;",
+   "replace": "        const float reach = 100.0F;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a second weapon*",
    "expect": "pvp\\-weapon\\-table\\-range"
@@ -10103,8 +10103,8 @@
     "unarmed-punch-declaration 9.8"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        shot.range = weapon->rules.shotRange;",
-   "replace": "        if (auto late = weapons.timings.GetMut<WeaponTiming>(weapon->state)) late->nextShotTick += ShotClipOf(*players.motions.Get<Owner>(shooter), *fired) % 2U;\n        shot.range = weapon->rules.shotRange;",
+   "find": "        const float reach = weapon->rules.shotRange;",
+   "replace": "        if (auto late = weapons.timings.GetMut<WeaponTiming>(weapon->state)) late->nextShotTick += ShotClipOf(*players.motions.Get<Owner>(shooter), *fired) % 2U;\n        const float reach = weapon->rules.shotRange;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the shot's clip picks an animation only*",
    "expect": "pvp\\-shot\\-clip\\-only"
@@ -13952,8 +13952,8 @@
     "inventory-i4-move-declaration 4.3.4"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;",
-   "replace": "bool blocked = false;",
+   "find": "bool blocked = outside || ",
+   "replace": "bool blocked = ",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a drop puts the item*",
    "expect": "pvp-i4m-drop-bounds"
@@ -24291,6 +24291,409 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: monsters: a point*data is checked*",
    "expect": "mb\\-point\\-digest"
+  },
+  {
+   "id": "portal-walk-never-through",
+   "what": "a body never goes through a doorway",
+   "guards": [
+    "pvp-portal-declaration 5.5 (a)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    GoThrough(rules.portalRooms, start, height, body);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a player walks into the shell*",
+   "expect": "\\[portal\\-walk\\-in"
+  },
+  {
+   "id": "portal-walk-feet-cross",
+   "what": "a body goes through by its feet, not its middle",
+   "guards": [
+    "pvp-portal-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "rooms.WalkedThrough(start + middle, body.feet + middle)",
+   "replace": "rooms.WalkedThrough(start, body.feet)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: however a player goes through*",
+   "expect": "\\[portal\\-ways"
+  },
+  {
+   "id": "portal-walk-no-count",
+   "what": "a portal gone through is not counted",
+   "guards": [
+    "pvp-portal-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    ++body.crossings;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a player walks into the shell*",
+   "expect": "\\[portal\\-walk\\-in"
+  },
+  {
+   "id": "portal-walk-no-basis",
+   "what": "the turn of a portal is lost with the next input",
+   "guards": [
+    "pvp-portal-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    body.viewBasis = Math::WrapRadians(body.viewBasis + way->Yaw());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: between two of other yaws*",
+   "expect": "\\[portal\\-turn"
+  },
+  {
+   "id": "portal-walk-basis-not-on-wire",
+   "what": "the basis is not sent: a corrected Client keeps its own",
+   "guards": [
+    "pvp-portal-declaration 5.5 (b)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                w.Value(v.viewBasis);\n",
+   "replace": "                w.Value(0.0F);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: however a player goes through*",
+   "expect": "\\[portal\\-ways"
+  },
+  {
+   "id": "portal-walk-crossings-not-on-wire",
+   "what": "the count is not sent: a corrected Client keeps its own",
+   "guards": [
+    "pvp-portal-declaration 5.5 (b)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                w.Value(v.crossings);\n",
+   "replace": "                w.Value(std::uint32_t{0});\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: however a player goes through*",
+   "expect": "\\[portal\\-ways"
+  },
+  {
+   "id": "portal-walk-room-out-of-bounds",
+   "what": "a body in the room is pulled back by the map's bounds",
+   "guards": [
+    "pvp-portal-declaration 5.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (const RoomSpace* room = rules.portalRooms.At(start)) return room->Kept(feet, radius);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a player walks into the shell*",
+   "expect": "\\[portal\\-walk\\-in"
+  },
+  {
+   "id": "portal-walk-room-not-kept",
+   "what": "a body leaves the room where no wall stops it",
+   "guards": [
+    "pvp-portal-declaration 5.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalRooms.cpp",
+   "find": "std::clamp(at.x, -side, side), at.y, std::clamp(at.z, radius - behind, size.z - radius)",
+   "replace": "at.x, at.y, at.z",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a body in the room is kept*",
+   "expect": "\\[portal\\-room\\-kept"
+  },
+  {
+   "id": "portal-walk-shot-stops",
+   "what": "a shot ends at the doorway",
+   "guards": [
+    "pvp-portal-declaration 5.5 (d)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (doorway && met->kind == sim::ShotHitKind::Miss) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a shot goes through the doorway once*",
+   "expect": "\\[portal\\-shot"
+  },
+  {
+   "id": "portal-walk-shot-past-doorway",
+   "what": "a shot's first way does not end at the doorway: the shell's back stops it",
+   "guards": [
+    "pvp-portal-declaration 5.5 (d)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": ".range = doorway ? doorway->distance : reach}",
+   "replace": ".range = reach}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a shot goes through the doorway once*",
+   "expect": "\\[portal\\-shot"
+  },
+  {
+   "id": "portal-walk-shot-fresh-range",
+   "what": "a shot has its whole range again on the other side",
+   "guards": [
+    "pvp-portal-declaration 5.5 (d)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "way.Vector(sight.direction)}, .range = reach - before}",
+   "replace": "way.Vector(sight.direction)}, .range = reach}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a shot's range is of both*",
+   "expect": "\\[portal\\-shot\\-range"
+  },
+  {
+   "id": "portal-walk-shot-distance-second",
+   "what": "a shot's distance is of its second way only",
+   "guards": [
+    "pvp-portal-declaration 5.5 (d)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        record.distance = before + outcome.distance;",
+   "replace": "        record.distance = outcome.distance;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a shot goes through the doorway once*",
+   "expect": "\\[portal\\-shot\\-wall"
+  },
+  {
+   "id": "portal-walk-drop-through",
+   "what": "what is dropped before a doorway lands past it",
+   "guards": [
+    "pvp-portal-declaration 5.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": " || rules.portalRooms.Ahead(way, distance).has_value()",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what is dropped before a doorway*",
+   "expect": "\\[portal\\-drop\\-doorway"
+  },
+  {
+   "id": "portal-walk-drop-room-is-outside",
+   "what": "what is dropped in the room lands at the feet: it is off the map",
+   "guards": [
+    "pvp-portal-declaration 5.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "room != nullptr ? !room->Holds(at) : ",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what is dropped before a doorway*",
+   "expect": "\\[portal\\-drop\\-room"
+  },
+  {
+   "id": "portal-walk-hit-from-as-is",
+   "what": "a hit through a doorway comes from where the attacker stands",
+   "guards": [
+    "pvp-portal-declaration 5.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalRooms.cpp",
+   "find": "== mine) return way.Point(point);",
+   "replace": "== mine) return point;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: where a hit came from*",
+   "expect": "\\[portal\\-hit\\-from"
+  },
+  {
+   "id": "portal-walk-blended",
+   "what": "a pose is blended across a portal",
+   "guards": [
+    "pvp-portal-declaration 5.5 (c)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Interpolation.cpp",
+   "find": " || a.crossings != b.crossings",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "interpolation: a pose is not blended across a portal*",
+   "expect": "\\[pvp\\-interp\\-portal"
+  },
+  {
+   "id": "portal-walk-crossings-not-blend-input",
+   "what": "the count is not passed to the blend: another player glides across the map",
+   "guards": [
+    "pvp-portal-declaration 5.5 (c)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "sample.body->crossings};",
+   "replace": "0};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: portal rooms: another player*",
+   "expect": "\\[portal\\-interp"
+  },
+  {
+   "id": "portal-walk-camera-mouse-yaw",
+   "what": "the camera looks by the mouse's yaw alone",
+   "guards": [
+    "pvp-portal-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "ViewRotation(PW::FacingOf(body, controls->controls.Yaw())",
+   "replace": "ViewRotation(controls->controls.Yaw()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: portal rooms: one turned by a portal*",
+   "expect": "\\[portal\\-view"
+  },
+  {
+   "id": "portal-walk-arc-mouse-yaw",
+   "what": "the hit's arc is turned by the mouse's yaw alone",
+   "guards": [
+    "pvp-portal-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "h.feedback.Sample(now, PW::FacingOf(*body, controls->controls.Yaw())",
+   "replace": "h.feedback.Sample(now, controls->controls.Yaw()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: portal rooms: one turned by a portal*",
+   "expect": "\\[portal\\-hit\\-arc"
+  },
+  {
+   "id": "portal-walk-rejoin-faces-twice",
+   "what": "a player who comes back turns by the basis once more",
+   "guards": [
+    "pvp-portal-declaration 5.5 (f)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "c.controls.Face(PW::InputYawOf(body)",
+   "replace": "c.controls.Face(body.yaw",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: portal rooms: a player who comes back*",
+   "expect": "\\[portal\\-rejoin"
+  },
+  {
+   "id": "portal-walk-name-through-shell",
+   "what": "a name shows through a shell",
+   "guards": [
+    "pvp-portal-declaration 5.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    for (const PW::ShellBox& shell : rules->portalRooms.shells) boxes.push_back(OccluderBox{shell.box, shell.pose, shell.entity});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: portal rooms: the name of a player behind*",
+   "expect": "\\[portal\\-name"
+  },
+  {
+   "id": "portal-walk-load-not-linked",
+   "what": "a content is loaded without its scenes linked",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (!LinkScene(scene, kinds, ",
+   "replace": "if (false && !LinkScene(scene, kinds, ",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a content whose scene links*",
+   "expect": "\\[portal\\-load"
+  },
+  {
+   "id": "portal-walk-any-room",
+   "what": "a shell may lead to what is no room",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "        if (room == nullptr) return Fault(i, \"to \" + std::to_string(shell->to) + \" is no portal room of this scene\");\n",
+   "replace": "        if (room == nullptr) continue;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-room-shared",
+   "what": "two shells may lead to one room",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "if (taken != pairs.end()) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-room-alone",
+   "what": "a room no shell leads into is let by",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "return pair.roomAt == i; })) return Fault(i, \"no portal shell leads into it\");",
+   "replace": "return pair.roomAt == i; })) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-opening-small",
+   "what": "an opening no player fits through is let by",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "if (shell.openingWidth < 2.0F * player.radius || shell.openingHeight < player.height) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-shell-shallow",
+   "what": "a shell too shallow for half a body is let by",
+   "guards": [
+    "pvp-portal-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "if (shell.size.z < least) return",
+   "replace": "if (false) return",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-room-near-map",
+   "what": "a room seen from the map is let by",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "if (FromMap(own, arena) < kApart) return",
+   "replace": "if (false) return",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-room-below-kill",
+   "what": "a room below the kill height is let by",
+   "guards": [
+    "pvp-portal-declaration 5.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "if (!(pair.room.at.y > arena.killHeight)) return",
+   "replace": "if (false) return",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: what a scene may not say*",
+   "expect": "\\[portal\\-scene"
+  },
+  {
+   "id": "portal-walk-digest-no-to",
+   "what": "the scene digest leaves out which room a shell leads into",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "    HashValue(h, shell.to);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: the scene digest counts*",
+   "expect": "\\[portal\\-digest"
+  },
+  {
+   "id": "portal-walk-digest-no-place",
+   "what": "the scene digest leaves out where they are",
+   "guards": [
+    "pvp-portal-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
+   "find": "    for (const float value : {at.x, at.y, at.z, yaw, size.x, size.y, size.z}) HashValue(h, value);",
+   "replace": "    for (const float value : {size.x, size.y, size.z}) HashValue(h, value);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: the scene digest counts*",
+   "expect": "\\[portal\\-digest"
   }
  ]
 }

@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "../world/ChestTestSupport.hpp"
+#include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -16009,4 +16010,114 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+namespace {
+
+// Which way from straight ahead the hit feedback's arc of dots points (none: not shown), to the right positive.
+std::optional<float> HitArcAngle(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* shape = world.Get<R::Shape2d>(id);
+        if (shape == nullptr || world.Get<R::Sprite>(id) != nullptr || shape->vertices.size() != 7 * 4) continue;
+        GYO::Engine::Math::Vec2 middle{};
+        for (const auto& vertex : shape->vertices) middle = middle + vertex.position;
+        return std::atan2(middle.x, middle.y);
+    }
+    return std::nullopt;
+}
+float Apart(const float a, const float b) { return std::abs(GYO::Engine::Math::WrapRadians(a - b)); }
+
+} // namespace
+
+// Portal declaration 5.2: the mouse's yaw stays the input's; what the player sees by it is turned as its body is.
+TEST_CASE("client: portal rooms: one turned by a portal looks as its body faces, and a hit through the doorway comes from behind the doorway") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE(rival != 0);
+    REQUIRE(TurnTo(setup, match, own, 2.0F));
+    {
+        auto body = match.GetMut<PW::PlayerBody>(own);
+        body->feet = {5.0F, 0.0F, 13.0F};
+        body->viewBasis = 1.0F;
+        body->crossings = 1;
+    }
+    match.GetMut<PW::PlayerBody>(rival)->feet = {405.0F, 0.0F, -3.0F};
+    setup.Frames(30);
+    CHECK_MESSAGE(Apart(match.Get<PW::PlayerBody>(own)->yaw, 3.0F) < 2e-3F, "[portal-view] the same input, turned: " << match.Get<PW::PlayerBody>(own)->yaw);
+    const GYO::Engine::Math::Vec3 ahead = GroundForward(setup.Client());
+    CHECK_MESSAGE(Apart(std::atan2(ahead.x, ahead.z), 3.0F) < 2e-3F, "[portal-view] the camera with it");
+    match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::test::PartNamed("body")});
+    setup.Frames(4);
+    const std::optional<float> arc = HitArcAngle(setup.Client());
+    REQUIRE_MESSAGE(arc.has_value(), "[portal-hit-arc]");
+    // The room's (405, -3) is (10, 7) behind the shell's doorway.
+    CHECK_MESSAGE(Apart(*arc, std::atan2(5.0F, -6.0F) - 3.0F) < 0.05F, "[portal-hit-arc] " << *arc);
+}
+
+TEST_CASE("client: portal rooms: a player who comes back to a body a portal has turned leaves it facing as it does") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    std::optional<float> facing;
+    setup.afterMatchFrame = [&] {
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PlayerOf(match, 1);
+        if (facing || own == 0) return;
+        auto body = match.GetMut<PW::PlayerBody>(own);
+        body->viewBasis = 1.0F;
+        body->crossings = 1;
+        body->yaw = GYO::Engine::Math::WrapRadians(body->yaw + 1.0F);
+        facing = body->yaw;
+    };
+    setup.Shown();
+    setup.Frames(60);
+    REQUIRE(facing.has_value());
+    K::World& match = GameWorld(*setup.match);
+    CHECK_MESSAGE(Apart(match.Get<PW::PlayerBody>(PlayerOf(match, 1))->yaw, *facing) < 1e-3F, "[portal-rejoin]");
+}
+
+TEST_CASE("client: portal rooms: another player who goes through is seen on one side or the other, never on the way between") {
+    Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Loaded();
+    setup.Frames(480);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE((rival != 0 && setup.Client().Get<PW::PlayerBody>(rival) != nullptr));
+    const GYO::Engine::Math::Vec3 from = match.Get<PW::PlayerBody>(rival)->feet, to{400.0F, 0.0F, -1.0F};
+    {
+        auto body = match.GetMut<PW::PlayerBody>(rival);
+        body->feet = to;
+        body->crossings = 1;
+    }
+    int between = 0, there = 0;
+    for (int i = 0; i < 4 * 20; ++i) {
+        setup.Frame();
+        const GYO::Engine::Math::Vec3 shown = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+        const bool old = GYO::Engine::Math::Length(shown - from) < 0.05F, fresh = GYO::Engine::Math::Length(shown - to) < 0.05F;
+        between += !old && !fresh ? 1 : 0;
+        there += fresh ? 1 : 0;
+    }
+    CHECK_MESSAGE(between == 0, "[portal-interp] frames between the two sides: " << between);
+    CHECK(there > 0);
+}
+
+TEST_CASE("client: portal rooms: the name of a player behind a shell does not show through it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    match.GetMut<PW::PlayerBody>(own)->feet = {5.0F, 0.0F, 5.0F};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    // The shell's back is at 8.4, its doorway at 10.
+    const auto shows = [&](const float z) {
+        const K::EntityId rival = PlayerOf(match, 2);
+        REQUIRE(rival != 0);
+        match.GetMut<PW::PlayerBody>(rival)->feet = {5.0F, 0.0F, z};
+        setup.Frames(120);
+        const LabelParts parts = PartsOf(setup.Client(), rival);
+        return parts.name != 0 && NameShows(setup.Client(), parts.name);
+    };
+    CHECK_MESSAGE(shows(7.5F), "[portal-name] before the shell");
+    CHECK_MESSAGE(!shows(12.0F), "[portal-name] behind it");
 }
