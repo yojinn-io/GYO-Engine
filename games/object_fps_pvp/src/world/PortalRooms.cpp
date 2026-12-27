@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 
 namespace object_fps_pvp::world {
 
@@ -14,6 +13,19 @@ namespace {
 // In the doorway's own axes: +Z into the room.
 Math::Vec3 FromDoor(const PT::Opening& door, const Math::Vec3 point) noexcept {
     return Math::Rotate(Math::Conjugate(door.rotation), point - door.position);
+}
+
+// Of every way of the pairs, the one along which the doorway is met first (no way: none is), and how far along.
+template <class Along>
+DoorwayAhead FirstOf(const std::vector<PortalPair>& pairs, const Along& along) noexcept {
+    DoorwayAhead first;
+    for (const PortalPair& pair : pairs) {
+        for (const PT::Passage* way : {&pair.in, &pair.out}) {
+            const std::optional<float> at = along(*way);
+            if (at && (first.way == nullptr || *at < first.distance)) first = DoorwayAhead{way, *at};
+        }
+    }
+    return first;
 }
 
 } // namespace
@@ -33,37 +45,28 @@ Math::Vec3 RoomSpace::Kept(const Math::Vec3 feet, const float radius) const noex
     return Math::Vec3{moved.x, feet.y, moved.z};
 }
 
-const RoomSpace* PortalRooms::At(const Math::Vec3 point) const noexcept {
-    const auto found = std::find_if(rooms.begin(), rooms.end(), [&](const RoomSpace& room) { return room.Holds(point); });
-    return found != rooms.end() ? &*found : nullptr;
+const PortalPair* PortalRooms::At(const Math::Vec3 point) const noexcept {
+    const auto found = std::find_if(pairs.begin(), pairs.end(), [&](const PortalPair& pair) { return pair.room.Holds(point); });
+    return found != pairs.end() ? &*found : nullptr;
 }
 
 const PT::Passage* PortalRooms::WalkedThrough(const Math::Vec3 a, const Math::Vec3 b) const noexcept {
-    const PT::Passage* first = nullptr;
-    float at = 0.0F;
-    for (std::size_t i = 0; i < doorways.size(); ++i) {
-        const std::optional<float> along = PT::Crosses(doorways[i], a, b);
-        if (!along || (first != nullptr && *along >= at)) continue;
-        first = &ways[i];
-        at = *along;
-    }
-    return first;
+    return FirstOf(pairs, [&](const PT::Passage& way) { return PT::Crosses(way.from, a, b); }).way;
 }
 
 std::optional<DoorwayAhead> PortalRooms::Ahead(const Math::Ray& ray, const float range) const noexcept {
-    const std::optional<PT::PortalHit> met = PT::NearestPortal(doorways, ray, range);
-    if (!met) return std::nullopt;
-    return DoorwayAhead{&ways[met->index], met->distance};
+    const DoorwayAhead first = FirstOf(pairs, [&](const PT::Passage& way) -> std::optional<float> {
+        const std::optional<PT::PortalHit> met = PT::NearestPortal({&way.from, 1}, ray, range);
+        return met ? std::optional<float>(met->distance) : std::nullopt;
+    });
+    return first.way != nullptr ? std::optional<DoorwayAhead>(first) : std::nullopt;
 }
 
 Math::Vec3 PortalRooms::SeenFrom(const Math::Vec3 here, const Math::Vec3 point) const noexcept {
-    const RoomSpace* mine = At(here);
-    const RoomSpace* theirs = At(point);
-    if (mine == theirs) return point;
-    for (const PT::Passage& way : ways) {
-        if (At(way.from.position) == theirs && At(way.to.position) == mine) return way.Point(point);
-    }
-    return point;
+    const PortalPair* mine = At(here);
+    const PortalPair* theirs = At(point);
+    if ((mine == nullptr) == (theirs == nullptr)) return point;
+    return theirs != nullptr ? theirs->out.Point(point) : mine->in.Point(point);
 }
 
 } // namespace object_fps_pvp::world

@@ -1758,7 +1758,7 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
         const T::Transform pose = PW::FixturePose(shown.fixture.shape);
         boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
-    for (const PW::ShellBox& shell : rules->portalRooms.shells) boxes.push_back(OccluderBox{shell.box, shell.pose, shell.entity});
+    for (const PW::PortalPair& pair : rules->portalRooms.pairs) boxes.push_back(OccluderBox{pair.shell.box, pair.shell.pose, pair.shell.entity});
     occluders->boxes = std::move(boxes);
     return {};
 }

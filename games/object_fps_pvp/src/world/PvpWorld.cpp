@@ -450,7 +450,7 @@ K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
 // keeps its other axis: the body slides along it). A step begun in a portal's room is kept in that room instead: it
 // stands outside the arena's bounds.
 Math::Vec3 InsideBounds(const GameRules& rules, const float radius, const Math::Vec3 start, Math::Vec3 feet) {
-    if (const RoomSpace* room = rules.portalRooms.At(start)) return room->Kept(feet, radius);
+    if (const PortalPair* in = rules.portalRooms.At(start)) return in->room.Kept(feet, radius);
     const sim::ArenaContent& arena = rules.arena;
     feet.x = std::clamp(feet.x, radius, arena.width - radius);
     feet.z = std::clamp(feet.z, radius, arena.depth - radius);
@@ -458,12 +458,16 @@ Math::Vec3 InsideBounds(const GameRules& rules, const float radius, const Math::
 }
 
 // A body whose middle went through a doorway in this step comes out of the other one: by its middle, as its feet are on the
-// doorway's edge, and after the walls have stopped it, so what goes through is where the step really ended.
-void GoThrough(const PortalRooms& rooms, const Math::Vec3 start, const float height, PlayerBody& body) {
+// doorway's edge, and after the walls have stopped it, so what goes through is where the step really ended. One that stood
+// stands on the other side too: on a collider the feet are the physics' skin above it, on the arena's floor plane they
+// are on it, and that difference would be a fall of a step or two (a landing's sound, no jump).
+void GoThrough(const GameRules& rules, const Math::Vec3 start, const float height, PlayerBody& body) {
     const Math::Vec3 middle{0.0F, 0.5F * height, 0.0F};
-    const PT::Passage* way = rooms.WalkedThrough(start + middle, body.feet + middle);
+    const PT::Passage* way = rules.portalRooms.WalkedThrough(start + middle, body.feet + middle);
     if (way == nullptr) return;
     body.feet = way->Emerge(body.feet);
+    const std::optional<float>& floor = rules.arena.floor;
+    if (body.grounded != 0 && floor && body.feet.y <= *floor + MoveConfig().depenetration.skinWidth + kGroundProbe) body.feet.y = *floor;
     body.viewBasis = Math::WrapRadians(body.viewBasis + way->Yaw());
     body.yaw = Math::WrapRadians(body.yaw + way->Yaw());
     ++body.crossings;
@@ -535,7 +539,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     }
     body.feet = end;
     if (std::abs(end.y - desiredY) > 0.0001F) body.verticalVelocity = 0.0F;
-    GoThrough(rules.portalRooms, start, height, body);
+    GoThrough(rules, start, height, body);
     if (body.verticalVelocity <= 0.0F) {
         auto ground = StandsOnGround(walls, arena, body.feet, height, size.radius);
         if (!ground) return Base::Err(std::move(ground).error());

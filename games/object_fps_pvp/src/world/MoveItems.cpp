@@ -49,8 +49,8 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, radius, 0.0F};
     Math::Vec3 at = body.feet + ahead * distance;
     const Math::Ray way{raised, ahead};
-    const RoomSpace* room = rules.portalRooms.At(body.feet);
-    const bool outside = room != nullptr ? !room->Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    const PortalPair* in = rules.portalRooms.At(body.feet);
+    const bool outside = in != nullptr ? !in->room.Holds(at) : at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
     bool blocked = outside || rules.portalRooms.Ahead(way, distance).has_value();
     if (!blocked) {
         auto wall = P::CastRay(walls, way, distance);

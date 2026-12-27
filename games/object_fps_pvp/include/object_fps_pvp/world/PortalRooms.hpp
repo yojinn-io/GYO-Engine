@@ -2,8 +2,9 @@
 
 // The rooms behind portals (portal declaration section 5): a box on the map with a doorway (a shell), and a room larger
 // than the box, away from the map, that the doorway leads into. What a match asks of them -- a step, a shot, a drop, the
-// place a hit came from -- is asked here, of an arena's PortalRooms (GameRules): both ends read the same scene, so the
-// answers are the same, and an arena without any has an empty one, which changes nothing.
+// place a hit came from -- is asked here, of an arena's PortalRooms (GameRules), which both ends build from the same scene
+// (where a yaw is not 0, by their own sine and cosine: two platforms may differ in the last bit, which costs a prediction
+// one correction at most). An arena without any has an empty one, which changes nothing.
 //
 // The arithmetic of going through is the portal Module's (engine/portal/Portal.hpp); the kinds of scene object they are
 // read from are world/PortalScene.hpp's.
@@ -48,21 +49,25 @@ struct DoorwayAhead final {
     float distance = 0.0F;
 };
 
-struct PortalRooms final {
-    // Every doorway, the shells' and the rooms', and the way each leads (ways[i] from doorways[i]).
-    std::vector<GYO::Engine::Portal::Opening> doorways;
-    std::vector<GYO::Engine::Portal::Passage> ways;
-    std::vector<RoomSpace> rooms;
-    std::vector<ShellBox> shells;
+// A shell and the room it leads into.
+struct PortalPair final {
+    GYO::Engine::Portal::Passage in{};
+    GYO::Engine::Portal::Passage out{};
+    RoomSpace room{};
+    ShellBox shell{};
+};
 
-    // The room a point is in (nullptr: none, it is on the map).
-    [[nodiscard]] const RoomSpace* At(GYO::Engine::Math::Vec3 point) const noexcept;
+struct PortalRooms final {
+    std::vector<PortalPair> pairs;
+
+    // The pair whose room a point is in (nullptr: none, it is on the map).
+    [[nodiscard]] const PortalPair* At(GYO::Engine::Math::Vec3 point) const noexcept;
     // The way a body took whose middle went from a to b (nullptr: it went through no doorway).
     [[nodiscard]] const GYO::Engine::Portal::Passage* WalkedThrough(GYO::Engine::Math::Vec3 a, GYO::Engine::Math::Vec3 b) const noexcept;
-    // The first doorway a ray goes into within range.
+    // The first doorway a ray (a direction of unit length) goes into within range.
     [[nodiscard]] std::optional<DoorwayAhead> Ahead(const GYO::Engine::Math::Ray& ray, float range) const noexcept;
-    // Where a point is as seen from another: behind the doorway between the two when they are on its two sides, else the
-    // point itself.
+    // Where a point is as seen from another: behind the doorway between the two when one is on the map and the other in a
+    // room, else the point itself.
     [[nodiscard]] GYO::Engine::Math::Vec3 SeenFrom(GYO::Engine::Math::Vec3 here, GYO::Engine::Math::Vec3 point) const noexcept;
 };
 

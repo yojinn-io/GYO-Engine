@@ -94,6 +94,7 @@ TEST_CASE("world: portal rooms: a player walks into the shell and on into the ro
     // Back: out of the shell, onto the map.
     const std::vector<PW::PlayerBody> out = match.Walk(id, Look(0.0F, 1.0F), 90);
     CHECK_MESSAGE(out.back().crossings == 2U, "[portal-walk-out]");
+    CHECK_MESSAGE(std::all_of(out.begin(), out.end(), [](const PW::PlayerBody& body) { return body.grounded == 1; }), "[portal-walk-floor] never in the air");
     CHECK_MESSAGE(std::abs(out.back().feet.x - 5.0F) < 1e-2F, "[portal-walk-out]");
     CHECK_MESSAGE(out.back().feet.z > 10.5F, "[portal-walk-out] in front of the shell");
 }
@@ -147,7 +148,7 @@ TEST_CASE("world: portal rooms: however a player goes through, the step its Clie
         const K::EntityId id = PlayerOf(session.Match(), 1);
         REQUIRE(id != 0);
         const PW::PortalRooms& rooms = session.Match().Resource<PW::GameRules>()->portalRooms;
-        const GYO::Engine::Portal::Opening& door = rooms.doorways.at(way.out ? 1 : 0);
+        const GYO::Engine::Portal::Opening& door = (way.out ? rooms.pairs.front().out : rooms.pairs.front().in).from;
         const Math::Vec3 outward = GYO::Engine::Portal::OutwardOf(door);
         const float straightIn = Math::WrapRadians(std::atan2(outward.x, outward.z) + kPi);
         PW::PlayerBody& body = *session.Match().GetMut<PW::PlayerBody>(id);
@@ -170,6 +171,9 @@ TEST_CASE("world: portal rooms: however a player goes through, the step its Clie
             note();
         }
         CHECK_MESSAGE(played.rbegin()->second.crossings == 1U, "[portal-ways] it went through once");
+        const auto crossed = std::find_if(played.begin(), played.end(), [](const auto& at) { return at.second.crossings != 0; });
+        REQUIRE(crossed != played.end());
+        CHECK_MESSAGE(crossed->second.crouched == input.Held(PW::kHoldCrouch), "[portal-ways] as it went");
         std::size_t compared = 0;
         for (const auto& [tick, now] : played) {
             const auto found = predicted.find(tick);
@@ -179,6 +183,13 @@ TEST_CASE("world: portal rooms: however a player goes through, the step its Clie
         }
         CHECK(compared > 90U);
     }
+}
+
+TEST_CASE("world: portal rooms: a doorway a little above the ground is gone through all the same: by the middle, not the feet") {
+    PortalMatch match(ShellAndRoom({.at = {5.0F, 0.02F, 10.0F}}));
+    const K::EntityId id = match.AddPlayer({5.0F, 0.0F, 11.0F}, kIn);
+    match.Run(4);
+    CHECK_MESSAGE(match.Walk(id, Look(kIn, 1.0F), 60).back().crossings == 1U, "[portal-sill]");
 }
 
 // Declaration 5.5 (b): the Client's own body put wrong just before the doorway, so its prediction goes through a few steps
@@ -191,7 +202,7 @@ TEST_CASE("world: portal rooms: a prediction that goes through at another step t
         session.Frames(90);
         const K::EntityId id = PlayerOf(session.Match(), 1);
         REQUIRE(id != 0);
-        const GYO::Engine::Portal::Opening door = session.Match().Resource<PW::GameRules>()->portalRooms.doorways.front();
+        const GYO::Engine::Portal::Opening door = session.Match().Resource<PW::GameRules>()->portalRooms.pairs.front().in.from;
         const Math::Vec3 outward = GYO::Engine::Portal::OutwardOf(door);
         const float in = Math::WrapRadians(std::atan2(outward.x, outward.z) + kPi);
         session.Match().GetMut<PW::PlayerBody>(id)->feet = door.position + outward * 0.12F;
@@ -280,6 +291,22 @@ TEST_CASE("world: portal rooms: a shot goes through the doorway once, with what 
     CHECK_MESSAGE(match.Fire(shooter, {400.0F, 1.2F, 3.0F}).target == target, "[portal-shot-out]");
 }
 
+TEST_CASE("world: portal rooms: of two shells each leads into its own room, and a shot out of one does not go into the other") {
+    // The second faces the first, 4 m before it.
+    PortalMatch match(ShellAndRoom() + ", " + ShellObject({.at = {5.0F, 0.0F, 14.0F}, .yaw = kPi, .to = 952}, 902) + ", " +
+                      RoomObject({.at = {400.0F, 0.0F, 300.0F}}, 952));
+    const K::EntityId id = match.AddPlayer({5.0F, 0.0F, 13.0F}, 0.0F);
+    match.Run(4);
+    CHECK_MESSAGE(match.Walk(id, Look(0.0F, 1.0F), 60).back().feet.z > 200.0F, "[portal-two] the second's room");
+    match.World().GetMut<PW::PlayerBody>(id)->feet = {400.0F, 0.0F, -3.0F};
+    match.World().GetMut<PW::PlayerBody>(id)->viewBasis = 0.0F;
+    const PW::ShotRecord shot = match.Fire(id, {400.0F, 1.6F, 5.0F});
+    CHECK_MESSAGE(shot.kind == sim::ShotHitKind::World, "[portal-shot-once]");
+    CHECK_MESSAGE(shot.distance == doctest::Approx(3.0F + 5.5F).epsilon(1e-3), "[portal-shot-once] the second shell's back: " << shot.distance);
+    const Math::Vec3 other{400.0F, 0.0F, 295.0F};
+    CHECK_MESSAGE(Math::Length(match.Rooms().SeenFrom({400.0F, 0.0F, -3.0F}, other) - other) == 0.0F, "[portal-two] no doorway between the rooms");
+}
+
 TEST_CASE("world: portal rooms: a shot's range is of both its ways together") {
     for (const auto& [range, reached] : {std::pair{8.5F, true}, std::pair{7.0F, false}}) {
         CAPTURE(range);
@@ -298,7 +325,7 @@ TEST_CASE("world: portal rooms: a shot's range is of both its ways together") {
 // Declaration 5.5 (e): the same players do the same things on the bare arena and where a portal stands out of their way.
 TEST_CASE("world: portal rooms: away from a portal nothing is other than without one, bit for bit") {
     PortalMatch with(ShellAndRoom({.at = {10.0F, 0.0F, 5.0F}})), without(std::make_shared<PW::GameContent>(*ShippedContent()));
-    REQUIRE(without.Rooms().rooms.empty());
+    REQUIRE(without.Rooms().pairs.empty());
     std::vector<K::EntityId> ids;
     for (PortalMatch* match : {&with, &without}) {
         ids = {match->AddPlayer({6.0F, 0.0F, 14.0F}, 0.3F), match->AddPlayer({8.0F, 0.0F, 15.5F}, -2.0F)};
@@ -341,10 +368,14 @@ TEST_CASE("world: portal rooms: one who dies in the room lies there, and its nex
     for (int i = 0; i < 64 * 20 && match.Combat(id).life == sim::LifeState::Dead; ++i) match.Run(1);
     REQUIRE(match.Combat(id).life == sim::LifeState::Alive);
     CHECK_MESSAGE(!InRoom(match.Body(id).feet), "[portal-respawn]");
+    const auto& spawns = ShippedContent()->arenas.at(BareArena()).spawns;
+    CHECK_MESSAGE(std::any_of(spawns.begin(), spawns.end(), [&](const sim::SpawnPoint& spawn) {
+                      return Math::Length(spawn.position - match.Body(id).feet) < 0.1F && std::abs(Math::WrapRadians(spawn.yaw - match.Body(id).yaw)) < 1e-3F;
+                  }), "[portal-respawn] as its spawn says: " << match.Body(id).yaw);
     CHECK_MESSAGE(match.Body(id).viewBasis == 0.0F, "[portal-respawn] its view is its mouse's");
     CHECK_MESSAGE(match.Body(id).crossings == 0U, "[portal-respawn]");
-    // Another arena has none of this one's rooms.
-    CHECK_MESSAGE(MatchRules(*FurnishedWith(ShellAndRoom())).portalRooms.rooms.empty(), "[portal-other-arena]");
+    // The rules of another arena have none of this one's rooms.
+    CHECK_MESSAGE(MatchRules(*FurnishedWith(ShellAndRoom())).portalRooms.pairs.empty(), "[portal-other-arena]");
 }
 
 // Declaration 5.5 (g): half of it in the doorway, its middle still on the map.
@@ -363,6 +394,8 @@ TEST_CASE("world: portal rooms: one who dies in the doorway lies on its middle's
     const T::Transform* box = match.World().Get<T::Transform>(corpse);
     REQUIRE(box != nullptr);
     CHECK_MESSAGE(!InRoom(box->translation), "[portal-death-doorway] its box too");
+    // Within reach of it, on the map.
+    match.World().GetMut<PW::PlayerBody>(other)->feet = {5.6F, 0.0F, 10.8F};
     PW::PlayerInput look = LookFrom(match.Eye(other), box->translation);
     look.Press(PW::kPressInteract, true);
     match.Walk(other, look, 1);
@@ -419,7 +452,7 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
     says(ShellAndRoom({.opening = {0.49F, 2.1F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {0.9F, 1.79F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {1.4F, 2.1F}}), shell + "opening leaves nothing of the front");
-    says(ShellAndRoom({.opening = {0.9F, 2.6F}}), shell + "opening leaves nothing of the front");
+    says(ShellAndRoom({.opening = {0.9F, 2.65F}}), shell + "opening leaves nothing of the front");
     says(ShellAndRoom({}, {.size = {0.9F, 6.0F, 16.0F}}), shell + "opening is not smaller than the wall of its room");
     says(ShellAndRoom({}, {.size = {16.0F, 2.1F, 16.0F}}), shell + "opening is not smaller than the wall of its room");
     says(ShellAndRoom({.size = {1.6F, 2.7F, 0.69F}}), shell + "size is less than 0.70 m deep");

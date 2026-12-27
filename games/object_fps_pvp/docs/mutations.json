@@ -24299,7 +24299,7 @@
     "pvp-portal-declaration 5.5 (a)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    GoThrough(rules.portalRooms, start, height, body);\n",
+   "find": "    GoThrough(rules, start, height, body);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: a player walks into the shell*",
@@ -24312,11 +24312,24 @@
     "pvp-portal-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "rooms.WalkedThrough(start + middle, body.feet + middle)",
-   "replace": "rooms.WalkedThrough(start, body.feet)",
+   "find": "rules.portalRooms.WalkedThrough(start + middle, body.feet + middle)",
+   "replace": "rules.portalRooms.WalkedThrough(start, body.feet)",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: portal rooms: however a player goes through*",
-   "expect": "\\[portal\\-ways"
+   "cases": "world: portal rooms: a doorway a little above*",
+   "expect": "\\[portal\\-sill"
+  },
+  {
+   "id": "portal-walk-lands-again",
+   "what": "one who walks out of the room falls the skin of its floor and lands",
+   "guards": [
+    "pvp-portal-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (body.grounded != 0 && floor && body.feet.y <= *floor + MoveConfig().depenetration.skinWidth + kGroundProbe) body.feet.y = *floor;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: portal rooms: a player walks into the shell*",
+   "expect": "\\[portal\\-walk\\-floor"
   },
   {
    "id": "portal-walk-no-count",
@@ -24377,11 +24390,11 @@
     "pvp-portal-declaration 5.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (const RoomSpace* room = rules.portalRooms.At(start)) return room->Kept(feet, radius);\n",
+   "find": "    if (const PortalPair* in = rules.portalRooms.At(start)) return in->room.Kept(feet, radius);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: a player walks into the shell*",
-   "expect": "\\[portal\\-walk\\-in"
+   "expect": "\\[portal\\-walk\\-"
   },
   {
    "id": "portal-walk-room-not-kept",
@@ -24468,7 +24481,7 @@
     "pvp-portal-declaration 5.3"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "room != nullptr ? !room->Holds(at) : ",
+   "find": "in != nullptr ? !in->room.Holds(at) : ",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: what is dropped before a doorway*",
@@ -24481,8 +24494,8 @@
     "pvp-portal-declaration 5.4"
    ],
    "file": "games/object_fps_pvp/src/world/PortalRooms.cpp",
-   "find": "== mine) return way.Point(point);",
-   "replace": "== mine) return point;",
+   "find": "theirs != nullptr ? theirs->out.Point(point) : mine->in.Point(point)",
+   "replace": "point",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: where a hit came from*",
    "expect": "\\[portal\\-hit\\-from"
@@ -24559,7 +24572,7 @@
     "pvp-portal-declaration 5.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    for (const PW::ShellBox& shell : rules->portalRooms.shells) boxes.push_back(OccluderBox{shell.box, shell.pose, shell.entity});\n",
+   "find": "    for (const PW::PortalPair& pair : rules->portalRooms.pairs) boxes.push_back(OccluderBox{pair.shell.box, pair.shell.pose, pair.shell.entity});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: portal rooms: the name of a player behind*",
@@ -24624,7 +24637,7 @@
     "pvp-portal-declaration 6.1"
    ],
    "file": "games/object_fps_pvp/src/world/PortalScene.cpp",
-   "find": "if (shell.openingWidth < 2.0F * player.radius || shell.openingHeight < player.height) {",
+   "find": "if (shell.opening.width < 2.0F * player.radius || shell.opening.height < player.height) {",
    "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: portal rooms: what a scene may not say*",

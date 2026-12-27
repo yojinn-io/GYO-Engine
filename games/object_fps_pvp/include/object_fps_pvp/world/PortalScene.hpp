@@ -16,16 +16,20 @@
 
 namespace object_fps_pvp::world {
 
+struct DoorwaySize final {
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
 struct PortalShell final {
     GYO::Engine::Math::Vec3 at{};
     float yaw = 0.0F;
     // Outside: its walls are within.
     GYO::Engine::Math::Vec3 size{};
-    float openingWidth = 0.0F;
-    float openingHeight = 0.0F;
+    DoorwaySize opening{};
     GYO::Engine::Math::Vec3 color{};
     // The room it leads into: that object's id in the scene.
-    std::uint32_t to = 0;
+    std::int64_t to = 0;
 };
 
 struct PortalRoom final {
