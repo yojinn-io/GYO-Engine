@@ -163,6 +163,9 @@ TEST_CASE("an empty field is filled with a value of its own type and range, or n
     };
     Field number = field(FieldType::Number);
     CHECK(StartValue(number, {}) == "0");
+    number.above = 4;
+    CHECK(StartValue(number, {}) == "5");
+    number.above.reset();
     number.nonzero = true;
     CHECK(StartValue(number, {}) == "1");
     number.min = 3;
@@ -175,6 +178,7 @@ TEST_CASE("an empty field is filled with a value of its own type and range, or n
     Field table = field(FieldType::Reference);
     table.list = "loot_tables";
     CHECK_FALSE(StartValue(table, {}).has_value());
+    CHECK_FALSE(StartValue(table, {{"loot_tables", {}}}).has_value());
     CHECK(StartValue(table, {{"loot_tables", {"crate", "rare"}}}) == "\"crate\"");
     CHECK_FALSE(StartValue(field(FieldType::Raw), {}).has_value());
     // In a group, what need not be there is left out.

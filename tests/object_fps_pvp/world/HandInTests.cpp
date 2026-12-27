@@ -196,9 +196,23 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     N::NetReader failedReader(bytes);
     REQUIRE(PW::CarriedOutCodec().decode(failedReader, outBack));
     CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
-    bytes.back() = std::byte{2};
-    N::NetReader unknownReader(bytes);
+    // The result is followed by the report: its cause, two numbers of four bytes and an empty list's count.
+    const std::size_t cause = bytes.size() - 11;
+    std::vector<std::byte> unknown = bytes;
+    unknown[cause - 1] = std::byte{2};
+    N::NetReader unknownReader(unknown);
     CHECK_MESSAGE(!PW::CarriedOutCodec().decode(unknownReader, outBack), "[pvp-extract-wire] a result it does not know");
+    unknown = bytes;
+    unknown[cause] = std::byte{3};
+    N::NetReader causeReader(unknown);
+    CHECK_MESSAGE(!PW::CarriedOutCodec().decode(causeReader, outBack), "[pvp-result-wire] a cause it does not know");
+    failed.report = {PW::RoundCause::Died, 136, 2, PlayerLoadout()};
+    bytes.clear();
+    N::NetWriter reportWriter(bytes);
+    PW::CarriedOutCodec().encode(reportWriter, failed);
+    N::NetReader reportReader(bytes);
+    REQUIRE(PW::CarriedOutCodec().decode(reportReader, outBack));
+    CHECK_MESSAGE(outBack.report == failed.report, "[pvp-result-wire] the report as it was written");
 
     bytes.clear();
     N::NetWriter longWriter(bytes);
@@ -253,7 +267,7 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 3U, "[pvp-i4d-wire-version] 3: how the round ended");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 4U, "[pvp-i4d-wire-version] 4: what the round came to");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -892,6 +906,31 @@ TEST_CASE("world: keep seat: a player that extracts in the very frame its connec
     CHECK_MESSAGE(PlayerOf(match, 1) == 0, "[pvp-extract-line-dropped] nothing seated again");
 }
 
+TEST_CASE("world: keep seat: a player that extracts in the very frame its connection ends is settled for its own user only: the other plays on") {
+    HandInSession session(2);
+    const K::EntityId stays = SeatUser(session, 0, 1, 185);
+    const K::EntityId goes = SeatUser(session, 1, 2, 186);
+    K::World& match = session.Match();
+    const K::EntityId peer = PeerOf(match, 1);
+    REQUIRE(peer != 0);
+    REQUIRE(Seated(match).byPeer.at(peer) == stays);
+    match.Insert(goes, PW::RoundOver{PW::RoundResult::Extracted, TickOf(match)});
+    session.Close(1);
+    session.Frames(20);
+    REQUIRE(!match.Alive(goes));
+    const PW::CarriedOut& kept = Seated(match).settled.at(2).at(186);
+    REQUIRE_MESSAGE(kept.result == PW::RoundResult::Extracted, "[pvp-extract-line-dropped-own] settled");
+    // By its address too: a wrong one is not always a connection's, and what nobody received shows nothing.
+    CHECK_MESSAGE(kept.peer == 0, "[pvp-extract-line-dropped-own] kept for its user, addressed to no connection");
+    CHECK_MESSAGE(session.Driver(0).outs.empty(), "[pvp-extract-line-dropped-own] nobody else is told of the settlement");
+    CHECK_MESSAGE(match.Alive(stays), "[pvp-extract-line-dropped-own]");
+    REQUIRE_MESSAGE(Seated(match).byPeer.size() == 1U, "[pvp-extract-line-dropped-own] the other keeps its seat");
+    CHECK_MESSAGE(Seated(match).byPeer.begin()->second == stays, "[pvp-extract-line-dropped-own]");
+    const auto* controls = match.Get<N::PeerControls>(peer);
+    REQUIRE_MESSAGE(controls != nullptr, "[pvp-extract-line-dropped-own] its connection still controls its player");
+    CHECK_MESSAGE(controls->entity == stays, "[pvp-extract-line-dropped-own]");
+}
+
 TEST_CASE("world: hand-in: one of two extracts and goes: the other plays on in its seat; the last one gone, no seat is taken") {
     HandInSession session(2);
     const K::EntityId one = SeatUser(session, 0, 1, 183);
@@ -937,6 +976,33 @@ TEST_CASE("world: hand-in: a failed round is settled with nothing: what the play
         CHECK_MESSAGE(out.items.empty(), "[pvp-extract-failed-empty] nothing is carried out");
         CHECK_MESSAGE(Seated(match).settled.at(1).at(195).result == PW::RoundResult::Failed, "[pvp-extract-failed-settled] kept for a hand-in of it");
     }
+}
+
+TEST_CASE("world: hand-in: the report of a death says what the player had as it died, whatever became of it; handed in again, the same report") {
+    HandInSession session(2, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 197);
+    K::World& match = session.Match();
+    session.Frames(80);
+    match.GetMut<PW::PlayerBody>(player)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    REQUIRE(session.FramesUntil([&] { return match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Dead; }, 10));
+    const std::uint64_t died = match.Get<PW::PlayerCombat>(player)->lifeTick;
+    // A second and a half later nothing is on it any more: it is on its corpse, for who comes by.
+    session.Frames(90);
+    REQUIRE(match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Dead);
+    REQUIRE(HeldSet(match, player).empty());
+    const std::uint64_t started = match.Resource<PW::MatchInfo>()->startTick;
+    match.ResourceMut<EndRounds>()->failed.push_back(1);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+    const PW::RoundReport report = session.Driver(0).outs.front().report;
+    CHECK_MESSAGE(report.cause == PW::RoundCause::Died, "[pvp-result-died]");
+    CHECK_MESSAGE(report.lost == PlayerLoadout(), "[pvp-result-lost] what it had as it died");
+    CHECK_MESSAGE(report.seconds == (died - started) / 64, "[pvp-result-died-time] until the death, not the wait after it: " << report.seconds);
+    session.Close(0);
+    session.Connect(1, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(1); }));
+    session.HandIn(1, 197);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(1).outs.empty(); }, 60));
+    CHECK_MESSAGE(session.Driver(1).outs.front().report == report, "[pvp-result-again]");
 }
 
 TEST_CASE("world: keep seat: a round that fails while its player is away: it leaves as dead, its items on a corpse, its user has left") {

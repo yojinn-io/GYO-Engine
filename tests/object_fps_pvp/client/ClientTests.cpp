@@ -10,6 +10,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -32,9 +33,11 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "engine/asset/AssetStore.hpp"
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/Clip.hpp"
@@ -45,6 +48,8 @@
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
+#include "engine/image/Ktx2Loader.hpp"
+#include "engine/image/PngLoader.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/net/NetService.hpp"
@@ -74,6 +79,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -121,6 +127,8 @@ std::function<PC::ClientContent::Loaded()> setupLoad;
 std::function<void(PC::PresentationContent&)> setupPresentation;
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
+// What a test adds to the Product after the game's own configure (none: nothing).
+std::function<void(O::ProductSetup&)> setupConfigure;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -452,6 +460,7 @@ struct Setup final {
             REQUIRE(static_cast<bool>(mixer));
             setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
             PC::ConfigureClient(setup);
+            if (setupConfigure) setupConfigure(setup);
         };
         WA::AssetOptions assets;
         assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
@@ -2533,10 +2542,10 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 }
 
 // The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
-// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+// and the shipped sounds' folder, the interface's files, the skies, the controls and the content's index.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
-    for (const char* sub : {"audio", "ui", "controls"}) {
+    for (const char* sub : {"audio", "ui", "skies", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
@@ -4329,7 +4338,7 @@ private:
     }
     std::pair<int, std::string> Route(const std::string& method, const std::string& target, const std::string& body) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"t" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
+        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"session-token-" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
@@ -4680,7 +4689,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     // Every call after the session's carried its token; every change its own key.
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (seen.target == "/v1/session") continue;
-        CHECK_MESSAGE(seen.authorization == "Bearer t1", "[pvp-gw-token] " << seen.method << " " << seen.target);
+        CHECK_MESSAGE(seen.authorization == "Bearer session-token-1", "[pvp-gw-token] " << seen.method << " " << seen.target);
         if (seen.method == "POST") CHECK_MESSAGE(!seen.key.empty(), "[pvp-gw-keys] " << seen.target);
     }
     // Give up (the loading screen's 中止, the focused button: this test's Match never answers, so the game never
@@ -4824,7 +4833,7 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
                         "[pvp-gw-reopen] the session is opened again");
         CHECK_MESSAGE(FramesUntil(setup, [&] {
                           const auto all = gateway.Requests();
-                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer t2";
+                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer session-token-2";
                       }),
                       "[pvp-gw-reopen] the list is asked again with the new token");
         // Join: Enter on the first row.
@@ -6055,6 +6064,10 @@ struct LogNotes {
         const std::lock_guard lock(mutex);
         return lines.empty() ? std::string() : lines.back();
     }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
+    }
 };
 // The pages' lines ("items: ...").
 struct ItemNotes final : LogNotes {
@@ -6885,6 +6898,8 @@ void ControlsTab(Setup& setup) {
     setup.Frames(1);
     REQUIRE(setup.Binding("tab") == "controls");
 }
+// Defined with the inventory's page.
+GYO::Engine::Math::Rect PixelsOf(Setup& setup, std::string_view id, std::optional<std::size_t> row);
 // The element with the focus (empty: none).
 std::string FocusedElement(Setup& setup) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
@@ -7247,7 +7262,7 @@ TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the
         CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-carried]");
         CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.05))), "[pvp-settings-picture-carried]");
     }
-    CHECK(cameras == 4);
+    CHECK_MESSAGE(cameras == 5, "[pvp-settings-picture-every] the round's page's among them: " << cameras);
 }
 
 TEST_CASE("client: settings: the anti-aliasing and the brightness are on every camera of the game's world, and off it again; at the defaults on none") {
@@ -7261,7 +7276,7 @@ TEST_CASE("client: settings: the anti-aliasing and the brightness are on every c
     for (const K::EntityId id : setup.Client().Entities()) {
         if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) cameras.push_back(id);
     }
-    REQUIRE_MESSAGE(cameras.size() == 4, "the world's, the held weapon's, the cutscene's and the one of the colour around it");
+    REQUIRE_MESSAGE(cameras.size() == 5, "the world's, the held weapon's, the cutscene's, the one of the colour around it and the round's page's");
     for (const K::EntityId id : cameras) {
         CAPTURE(id);
         const auto* msaa = setup.Client().Get<R::Msaa>(id);
@@ -7550,6 +7565,88 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     setup.Frames(1);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
     CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+TEST_CASE("client: settings: turning the developer mode on says that it records from the next start, and where; whole on the page") {
+    const auto status = [](Setup& setup) {
+        ApplySettings(setup);
+        return setup.Binding("settings_status");
+    };
+    TempDirectory directory;
+    // As long as a player's own may be.
+    const std::string place = directory.Utf8() + "/Library/Application Support/GYO/object_fps_pvp";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/settings.json"; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    const std::string on = status(setup);
+    CHECK_MESSAGE(on == "適用しました。次の起動から記録を残します（送信なし）\n" + place + "/logs", "[pvp-dev-note] " << on);
+    // Every character of it is drawn, its middle inside its place.
+    const GYO::Engine::Math::Rect in = PixelsOf(setup, "settings_status", std::nullopt);
+    std::ptrdiff_t drawn = 0;
+    for (const auto& command : setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands) {
+        const auto* glyph = std::get_if<GYO::Engine::Ui::UiGlyphDraw>(&command);
+        if (glyph == nullptr) continue;
+        const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+        const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+        drawn += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+    }
+    const std::ptrdiff_t characters = std::count_if(on.begin(), on.end(), [](const char c) { return (c & 0xC0) != 0x80 && c != ' ' && c != '\n'; });
+    CHECK_MESSAGE(drawn == characters, "[pvp-dev-note-whole] " << drawn << " of " << characters);
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] it was on already");
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] turned off");
+
+    // Not saved, it is off at the next start.
+    Setup nowhere(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(nowhere);
+    ControlsTab(nowhere);
+    ClickAt(nowhere, ElementCentre(nowhere, "value_4"));
+    CHECK_MESSAGE(status(nowhere) == "適用しました（保存先がないため、保存していません）", "[pvp-dev-note-unsaved]");
+
+    // From a game's pause too.
+    Setup game(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/of-a-game.json"; });
+    REQUIRE(FramesUntil(game, [&] { return PC::StatusOf(game.Client()).started && PC::StatusOf(game.Client()).ready; }));
+    game.Frames(3);
+    OpenPause(game);
+    OpenPauseSettings(game);
+    ControlsTab(game);
+    ClickAt(game, ElementCentre(game, "value_4"));
+    CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+}
+
+TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    const LogNotes notes("");
+    std::string logged;
+    {
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address(), {}, 0,
+                    [](PC::ClientStart& start) { start.name = "KUROKO-PC"; });
+        setup.Load();
+        ReadyInRoom(setup, gateway);
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
+        setup.Frames(5);
+        // As client_main's WatchFrame logs each exchange.
+        for (const PC::GatewayCallRecord& call : setup.Client().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
+            logged += PC::Describe(call) + "\n";
+        }
+    }
+    CHECK_MESSAGE(logged.starts_with("POST /v1/session (room, its session) -> 200\n"), "[pvp-gw-call-line] " << logged);
+    {
+        const std::lock_guard lock(LogNotes::mutex);
+        for (const std::string& line : LogNotes::lines) logged += line + "\n";
+    }
+    const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
+    REQUIRE((device && device->has_value()));
+    std::vector<std::string> secrets{**device, "session-token", "00ff", "KUROKO"};
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (!seen.key.empty()) secrets.push_back(seen.key);
+    }
+    CHECK(secrets.size() > 4);
+    for (const std::string& secret : secrets) CHECK_MESSAGE(logged.find(secret) == std::string::npos, "[pvp-dev-log-secrets] " << secret);
 }
 
 TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; the focus is on the first row, which the arrow keys then change") {
@@ -10344,14 +10441,38 @@ struct TestCutsceneOptions final {
     std::optional<std::string> timeline = std::nullopt;
 };
 
-// A content root of the test's own, the shipped one with kTestCutscene in its catalog, the Client's assets read from it
-// while this lives; and the shipped content with the safehouse's gate naming it.
-struct TestCutscene final {
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
     TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.
+struct TestCutscene final : TestContentRoot {
     std::shared_ptr<const PW::GameContent> game;
     explicit TestCutscene(const TestCutsceneOptions& options = {}) {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        std::filesystem::copy(shipped, root.path, std::filesystem::copy_options::recursive);
         Catalog(R"({"id": ")" + std::string(kTestCutscene) + R"(", "type": "timeline", "path": "timelines/test_cutscene.json"})");
         Write("timelines/test_cutscene.json", options.timeline.value_or(TestCutsceneText()));
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
@@ -10368,24 +10489,6 @@ struct TestCutscene final {
         copy->scenes[SafehouseArena()] = std::move(*read);
         copy->rules.teamRules[Survival()].layer.tables.departure.together = options.together;
         game = std::move(copy);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestCutscene() { setupContentRoot.reset(); }
-    TestCutscene(const TestCutscene&) = delete;
-    TestCutscene& operator=(const TestCutscene&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
     }
 };
 
@@ -13556,13 +13659,89 @@ void HomeWithBox(Setup& setup) {
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-box] shown: " << Canvas(setup));
 }
 
-// The lines of the box's list.
+// The rows of the page's list, each its name and its quantity.
 std::vector<std::string> BoxItems(Setup& setup) {
     std::vector<std::string> lines;
     const auto* value = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_items");
     REQUIRE(value != nullptr);
-    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) lines.push_back(std::get<std::string>(item.fields.at("line")));
+    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) {
+        lines.push_back(std::get<std::string>(item.fields.at("name")) + " " + std::get<std::string>(item.fields.at("quantity")));
+    }
     return lines;
+}
+// What the page calls the round, in its document's words for the cause it was given.
+const GYO::Engine::Ui::UiElement* ElementOf(const std::vector<GYO::Engine::Ui::UiElement>& elements, const std::string_view id) {
+    for (const auto& element : elements) {
+        if (element.id == id) return &element;
+        if (const auto* inside = ElementOf(element.children, id)) return inside;
+    }
+    return nullptr;
+}
+std::string Headline(Setup& setup) {
+    const auto& root = *setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+    const auto* asset = setup.Client().Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset>>(root.document));
+    REQUIRE(asset != nullptr);
+    const auto* canvas = GYO::Engine::Ui::FindCanvas(*asset->document, root.canvas);
+    REQUIRE(canvas != nullptr);
+    const auto* element = ElementOf(canvas->children, "round_result");
+    REQUIRE(element != nullptr);
+    REQUIRE(element->text.kind == GYO::Engine::Ui::UiTextSourceKind::Select);
+    return element->text.cases.at(setup.Binding(element->text.selection.id));
+}
+bool SaysKept(Setup& setup) { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_kept")); }
+
+// What the cameras draw: the figure (its meshes, on a layer only its camera sees) alone, or the game alone.
+void CheckFigure(Setup& setup, const bool shown) {
+    K::World& client = setup.Client();
+    std::size_t meshes = 0;
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        meshes += client.Get<R::Mesh3d>(id) != nullptr && layers != nullptr && layers->mask == 1U << 4U ? 1 : 0;
+    }
+    CHECK_MESSAGE((meshes > 0) == shown, "[pvp-result-figure] its meshes: " << meshes);
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'041)->active == shown, "[pvp-result-figure] its camera");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'010)->active == !shown, "[pvp-result-world-hidden] the world");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'018)->active == !shown, "[pvp-result-world-hidden] the weapon in hand");
+    CHECK_MESSAGE((client.Get<R::RenderLayers>(3'000'011)->mask == 0U) == shown, "[pvp-result-hud-hidden]");
+}
+
+// The figure's rectangle in the window, in logical pixels: every vertex as it is posed, where its camera shows it.
+GYO::Engine::Math::Rect FigureInWindow(Setup& setup) {
+    namespace Math = GYO::Engine::Math;
+    K::World& client = setup.Client();
+    const auto& computed = *client.Get<GYO::Engine::Camera::ComputedCamera>(3'000'041);
+    const auto& view = *client.Get<T::GlobalTransform>(3'000'041);
+    REQUIRE(computed.valid);
+    Math::Vec2 low{1.0e9F, 1.0e9F};
+    Math::Vec2 high{-1.0e9F, -1.0e9F};
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        const auto* drawn = client.Get<R::Mesh3d>(id);
+        if (drawn == nullptr || layers == nullptr || layers->mask != 1U << 4U) continue;
+        const auto* model = client.Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(drawn->model));
+        REQUIRE(model != nullptr);
+        const auto& mesh = model->meshes.at(drawn->mesh);
+        REQUIRE_MESSAGE(mesh.skin != GYO::Engine::Model::kNoSkin, "the premise: the body is skinned");
+        const auto& skin = model->skins.at(mesh.skin);
+        const auto& nodes = client.Get<R::SkinPose>(id)->nodes;
+        const Math::Matrix4& world = client.Get<T::GlobalTransform>(id)->matrix;
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            Math::Vec3 at{};
+            for (std::size_t j = 0; j < 4; ++j) {
+                const std::uint16_t joint = mesh.vertexJoints[v][j];
+                const float weight = mesh.vertexWeights[v][j];
+                if (weight == 0.0F) continue;
+                const Math::Vec3 moved = Math::TransformPoint(Math::Multiply(nodes.at(skin.joints[joint]), skin.inverseBindMatrices[joint]), mesh.positions[v]);
+                at = {at.x + moved.x * weight, at.y + moved.y * weight, at.z + moved.z * weight};
+            }
+            const auto shown = GYO::Engine::Camera::WorldToViewport(computed, view, Math::TransformPoint(world, at));
+            REQUIRE(shown.has_value());
+            low = {std::min(low.x, shown->x), std::min(low.y, shown->y)};
+            high = {std::max(high.x, shown->x), std::max(high.y, shown->y)};
+        }
+    }
+    REQUIRE_MESSAGE(high.x > low.x, "the premise: there is a figure");
+    return {low.x, low.y, high.x - low.x, high.y - low.y};
 }
 
 // Whether the box shows its pager.
@@ -13576,16 +13755,26 @@ bool RoundTimeShown(Setup& setup) {
 }
 
 // After a round that took nothing out: the save carries what the player entered with, one more game and its deaths; the
-// box says so and holds no item.
-void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title) {
+// page says how it ended and lists what is gone: of what the player set out with nothing is.
+void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title, const std::string& cause,
+                     const std::string& headline, const std::vector<std::string>& lost = {}) {
     HomeWithBox(setup);
     const PC::PlayerSave save = SaveAt(path);
     CHECK_MESSAGE(save.carried == RaidSave().carried, "[pvp-extract-solo-kept] [pvp-pack-full-carried] what the save carries is as it was: " << FileText(path));
     CHECK_MESSAGE(save.stash == RaidSave().stash, "[pvp-extract-solo-kept]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{2, 4 + deaths}), "[pvp-extract-solo-record] " << save.record.games << ", " << save.record.deaths);
-    CHECK_MESSAGE(setup.Binding("title") == title, "[pvp-extract-box] " << setup.Binding("title"));
-    CHECK_MESSAGE(BoxItems(setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-box-items] nothing taken out");
-    CHECK_MESSAGE(setup.Binding("result") == "死亡 " + std::to_string(deaths) + " 回。記録しました", "[pvp-extract-box] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("round_cause") == cause, "[pvp-extract-box] " << setup.Binding("round_cause"));
+    CHECK_MESSAGE(Headline(setup) == headline, "[pvp-result-headline] " << Headline(setup));
+    CHECK_MESSAGE(BoxItems(setup) == lost, "[pvp-result-lost-solo] only what the save does not carry: " << BoxItems(setup).size());
+    CHECK_MESSAGE(setup.Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-extract-box] " << setup.Binding("round_record"));
+    CHECK_MESSAGE(setup.Binding("round_record_tone") == "bad", "[pvp-result-record-tone] written, but nothing came home: " << setup.Binding("round_record_tone"));
+    CHECK_MESSAGE(SaysKept(setup), "[pvp-result-kept]");
+    // Not on the page: what the round was called and its deaths come home with it.
+    const auto& round = setup.Screen().round;
+    REQUIRE_MESSAGE(round.has_value(), "[pvp-extract-box]");
+    CHECK_MESSAGE(round->title == title, "[pvp-extract-box] " << round->title);
+    CHECK_MESSAGE(round->deaths == deaths, "[pvp-extract-box] " << round->deaths);
+    CHECK_MESSAGE(round->record == "記録しました", "[pvp-extract-box] " << round->record);
 }
 
 } // namespace
@@ -13628,14 +13817,25 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         const PC::PlayerSave save = SaveAt(path);
         CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] [pvp-pack-full-carried] " << FileText(path));
         CHECK_MESSAGE(save.record == (PC::PlayerRecord{1 + lap, 4}), "[pvp-extract-solo-record] " << save.record.games);
-        CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-box] " << setup.Binding("title"));
-        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー（" + std::to_string(7 - lap) + "）", "釘 ×30", "バックパック", "　釘 ×12"}),
+        CHECK_MESSAGE(setup.Binding("round_cause") == "extracted", "[pvp-extract-box] " << setup.Binding("round_cause"));
+        CHECK_MESSAGE(Headline(setup) == "撤離成功", "[pvp-result-headline] " << Headline(setup));
+        REQUIRE_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-box]");
+        CHECK_MESSAGE(setup.Screen().round->title == "撤離しました", "[pvp-extract-box] " << setup.Screen().round->title);
+        CHECK_MESSAGE(setup.Screen().round->deaths == 0, "[pvp-extract-box] " << setup.Screen().round->deaths);
+        // The nails in the pack are with those in the pocket.
+        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 42", "バックパック × 1"}),
                       "[pvp-extract-box-items] what the save was written with");
+        CHECK_MESSAGE(setup.Binding("round_items_count") == "4 個", "[pvp-result-count] a stack is one: " << setup.Binding("round_items_count"));
+        CHECK_MESSAGE(setup.Binding("round_record") == "記録しました", "[pvp-extract-box] " << setup.Binding("round_record"));
+        CHECK_MESSAGE(setup.Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup.Binding("round_record_tone"));
+        CHECK_MESSAGE(!SaysKept(setup), "[pvp-result-kept] nothing was lost");
+        CheckFigure(setup, true);
         CHECK_MESSAGE(!Paged(setup), "[pvp-extract-box-pages] one page: no pager");
         // 閉じる: the safehouse, played.
         PressOn(setup, "round");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
                         "[pvp-extract-box] closed, the game goes on: " << Canvas(setup));
+        CheckFigure(setup, false);
     }
 }
 
@@ -13648,7 +13848,13 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     REQUIRE(FramesUntil(setup, [&] { return setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Dead; }, 60));
-    CheckNothingOut(setup, path, 1, "撤離できませんでした");
+    SUBCASE("it waits for the round to end") { CheckNothingOut(setup, path, 1, "撤離できませんでした", "died", "死亡"); }
+    SUBCASE("it gives the round up as it lies dead: it died all the same") {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 100));
+        PressWayOut(setup);
+        CheckNothingOut(setup, path, 1, "撤離せずに戻りました", "died", "死亡");
+    }
 }
 
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
@@ -13658,7 +13864,8 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
     SoloSafehouse(setup);
     static_cast<void>(IntoRaid(setup));
-    CheckNothingOut(setup, path, 0, "撤離できませんでした");
+    CheckNothingOut(setup, path, 0, "撤離できませんでした", "time_up", "時間切れ");
+    CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
 
 TEST_CASE("client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room") {
@@ -13669,6 +13876,15 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     SoloSafehouse(setup);
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::Magazine>(PW::ItemInSlot(setup.Solo(), own, 1))->rounds = 1;
+    // Nails found in the raid, on the stack it came with.
+    const auto stack = [&]() -> K::EntityId {
+        for (const K::EntityId item : *setup.Solo().Get<PW::HeldItems>(own)) {
+            if (const auto* nails = setup.Solo().Get<PW::Stack>(item); nails != nullptr && nails->count == 30) return item;
+        }
+        return 0;
+    }();
+    REQUIRE(stack != 0);
+    setup.Solo().GetMut<PW::Stack>(stack)->count = 45;
     setup.Frames(2);
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
@@ -13680,7 +13896,8 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
     CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
     PressWayOut(setup);
-    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還", {"釘 × 15"});
+    CHECK_MESSAGE(setup.Binding("round_items_count") == "1 個", "[pvp-result-count] " << setup.Binding("round_items_count"));
     PressOn(setup, "round");
     REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60));
     const std::string before = FileText(path);
@@ -14040,37 +14257,92 @@ TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, and the l
 }
 
 // However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
+TEST_CASE("client: extraction: the figure stands clear of what the page writes, whatever the window's shape") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
+    HomeWithBox(setup);
+    // 16:9, 16:10, 21:9, 4:3.
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1920, 1080}, {1920, 1200}, {2520, 1080}, {1440, 1080}}) {
+        CAPTURE(window.x);
+        CAPTURE(window.y);
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(3);
+        const GYO::Engine::Math::Rect figure = FigureInWindow(setup);
+        const GYO::Engine::Math::Vec2 name = ElementCentre(setup, "round_player");
+        // In the page's units (a window wider than 16:9 has its height's, another its width's).
+        const float unit = std::min(static_cast<float>(window.x) / 1920.0F, static_cast<float>(window.y) / 1080.0F);
+        CHECK_MESSAGE(figure.y + figure.height <= name.y - 26.0F * unit, "[pvp-result-figure-clear] its feet at " << figure.y + figure.height << ", the name's box at " << name.y - 26.0F * unit);
+        CHECK_MESSAGE(name.y + 26.0F * unit <= ElementCentre(setup, "round_bar").y - 40.0F * unit, "[pvp-result-figure-clear] the name above the bar");
+        CHECK_MESSAGE(figure.y >= ElementCentre(setup, "round_head_line").y, "[pvp-result-figure-clear] its head under the heading");
+        CHECK_MESSAGE(figure.x >= ElementCentre(setup, "round_end_line").x + 204.0F * unit, "[pvp-result-figure-clear] right of the results");
+        CHECK_MESSAGE(figure.x + figure.width <= ElementCentre(setup, "round_items_line").x - 204.0F * unit, "[pvp-result-figure-clear] left of the items");
+    }
+}
+
+TEST_CASE("client: extraction: the page's buttons take the pointer: the pages, and both ways to close it") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    for (std::uint32_t i = 1; i <= 27; ++i) back.round->items.push_back({"item_" + std::to_string(i), i, 1});
+    Setup setup(1, 4, 0, back, directory.Utf8());
+    HomeWithBox(setup);
+    const auto click = [&](const std::string_view button) {
+        ClickAt(setup, ElementCentre(setup, button));
+        setup.Frames(2);
+    };
+    click("round_next");
+    CHECK_MESSAGE(setup.Binding("round_page") == "2 / 5", "[pvp-result-click] the next page: " << setup.Binding("round_page"));
+    click("round_prev");
+    click("round_prev");
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-result-click] the page before: " << setup.Binding("round_page"));
+    std::string closes;
+    SUBCASE("the button") { closes = "round_close"; }
+    SUBCASE("the bar's Esc") { closes = "round_esc"; }
+    click(closes);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                  "[pvp-result-click] closed, the game goes on: " << closes);
+}
+
 TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
     TempDirectory directory;
-    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました"};
+    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました", .recorded = true};
     std::vector<std::string> expected;
     for (std::uint32_t i = 1; i <= 27; ++i) {
-        round.items.push_back({"nail_ammo", "pack_" + std::to_string(i), 0, i});
-        expected.push_back("釘 ×" + std::to_string(i));
+        // Kinds the game does not have are shown by their ids.
+        const std::string id = "item_" + std::to_string(i);
+        round.items.push_back({id, i, 1});
+        expected.push_back(id + " × " + std::to_string(i));
     }
     PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
     back.round = round;
-    Setup setup(1, 4, 0, back, directory.Utf8());
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
     HomeWithBox(setup);
+    CHECK_MESSAGE(setup.Binding("round_player") == "小林", "[pvp-result-name] " << setup.Binding("round_player"));
     CHECK_MESSAGE(Paged(setup), "[pvp-extract-box-pages] the pager is shown");
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
     std::vector<std::string> seen;
     // Close, ▲, ▼: the third button turns to the next page.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
-    for (int page = 0; page < 3; ++page) {
-        for (std::string& line : BoxItems(setup)) seen.push_back(std::move(line));
+    for (int page = 0; page < 5; ++page) {
+        std::vector<std::string> lines = BoxItems(setup);
+        // A first page that held everything, the others nothing, would show every item once too.
+        CHECK_MESSAGE(lines.size() == (page < 4 ? 6U : 3U), "[pvp-extract-box-pages] page " << page + 1 << " holds " << lines.size());
+        for (std::string& line : lines) seen.push_back(std::move(line));
         setup.Press(I::KeyCode::Enter);
         setup.Frames(2);
     }
     CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] past the last, the first again");
-    // ▲, two on from ▼ (past the last button, the first again): from the first page, the last.
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] past the last, the first again");
+    // ▲, three on from ▼ (Esc's button, past the last the first again): from the first page, the last.
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
 }
@@ -14139,9 +14411,14 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
     HomeWithBox(*setup);
     CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
-    CHECK_MESSAGE(setup->Binding("title") == "撤離しました", "[pvp-extract-survival-box] " << setup->Binding("title"));
-    CHECK_MESSAGE(setup->Binding("result") == "死亡 0 回。記録しました", "[pvp-extract-survival-box] " << setup->Binding("result"));
-    CHECK_MESSAGE(BoxItems(*setup).size() == PlayerLoadout().size(), "[pvp-extract-survival-box] what the save was written with");
+    CHECK_MESSAGE(setup->Binding("round_cause") == "extracted", "[pvp-extract-survival-box] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(Headline(*setup) == "撤離成功", "[pvp-result-headline] " << Headline(*setup));
+    REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-box]");
+    CHECK_MESSAGE(setup->Screen().round->title == "撤離しました", "[pvp-extract-survival-box] " << setup->Screen().round->title);
+    CHECK_MESSAGE(setup->Screen().round->deaths == 0, "[pvp-extract-survival-box] " << setup->Screen().round->deaths);
+    CHECK_MESSAGE(setup->Binding("round_record") == "記録しました", "[pvp-extract-survival-box] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(setup->Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup->Binding("round_record_tone"));
+    CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-survival-box] what the save was written with");
     PlayHome(*setup);
     CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
     gateway.Release();
@@ -14361,17 +14638,48 @@ TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, o
 TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
     TempDirectory directory;
     auto setup = RoomGame(directory);
-    KillAtMatch(*setup);
-    setup->Frames(60);
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+    K::World& match = GameWorld(*setup->match);
+    const auto life = [&] { return match.Get<PW::PlayerCombat>(PlayerOf(match, 1))->life; };
+    std::string cause;
+    std::string headline;
+    std::optional<std::string> played;
+    std::optional<std::vector<std::string>> lost;
+    SUBCASE("lying dead") {
+        // Played for some seconds, then dead for one: only the first count.
+        setup->Frames(130);
+        match.GetMut<PW::PlayerBody>(PlayerOf(match, 1))->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+        setup->Frames(60);
+        REQUIRE(life() == sim::LifeState::Dead);
+        const std::uint64_t died = match.Get<PW::PlayerCombat>(PlayerOf(match, 1))->lifeTick;
+        played = object_fps_pvp::present::PlayedText(static_cast<std::uint32_t>((died - match.Resource<PW::MatchInfo>()->startTick) / 64));
+        REQUIRE(*played != "00:00");
+        lost = std::vector<std::string>{"ネイラー × 1", "釘 × 240"};
+        cause = "died";
+        headline = "死亡";
+    }
+    SUBCASE("died once, alive again as the time is up") {
+        KillAtMatch(*setup);
+        setup->Frames(60);
+        REQUIRE(life() == sim::LifeState::Alive);
+        cause = "time_up";
+        headline = "時間切れ";
+    }
+    match.ResourceMut<EndRounds>()->failed.push_back(1);
     HomeWithBox(*setup);
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
     CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
-    CHECK_MESSAGE(setup->Binding("title") == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Binding("title"));
-    CHECK_MESSAGE(setup->Binding("result") == "死亡 1 回。記録しました", "[pvp-extract-survival-failed] " << setup->Binding("result"));
-    CHECK_MESSAGE(BoxItems(*setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-survival-failed]");
+    REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(setup->Screen().round->title == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Screen().round->title);
+    CHECK_MESSAGE(setup->Screen().round->deaths == 1, "[pvp-extract-survival-failed] " << setup->Screen().round->deaths);
+    CHECK_MESSAGE(setup->Screen().round->record == "記録しました", "[pvp-extract-survival-failed] " << setup->Screen().round->record);
+    CHECK_MESSAGE(setup->Binding("round_cause") == cause, "[pvp-result-cause-multi] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(setup->Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-result-record-multi] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(Headline(*setup) == headline, "[pvp-result-headline] " << Headline(*setup));
+    if (played) CHECK_MESSAGE(setup->Binding("round_time") == *played, "[pvp-result-time] " << setup->Binding("round_time") << ", not " << *played);
+    if (lost) CHECK_MESSAGE(BoxItems(*setup) == *lost, "[pvp-result-lost-multi] all it had as it died is gone");
+    CHECK_MESSAGE(!SaysKept(*setup), "[pvp-result-kept] handed in, it is lost");
     PlayHome(*setup);
 }
 
@@ -14414,7 +14722,7 @@ TEST_CASE("client: extraction: survival: from the safehouse the player sets off 
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     PressWayOut(setup);
-    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還");
     PlayHome(setup);
     HomeToLobby(setup);
 }
@@ -14509,6 +14817,154 @@ TEST_CASE("client: resume: an attempt that meets another game counts the deaths 
     CutLink(*setup, false);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000));
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
+}
+
+// The leave from an attempt of ResumeMatch (disconnect-keep-seat declaration 4.11): before the Match has said which leg it
+// plays, the attempt's World plays the first installed stage, which takes nothing from the save; the entry is there all
+// the same.
+namespace {
+
+// The loading screen's 中止 pressed once it is shown, and the leave's confirmation it opens.
+void AskLeaveWhileLoading(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && CanvasShown(setup, "loading"); }, 2000),
+                    setup.Screen().status);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 120));
+}
+
+// A game handed in whose link was cut, on its way back: an attempt of ResumeMatch that reaches nobody, its connection
+// ended by the handshake's timeout (seconds) unless the link is mended. The entry's rules give the game up at no time.
+std::unique_ptr<Setup> CutOffGame(const TempDirectory& directory, const std::int64_t handshake, const double leaveWait) {
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(std::nullopt);
+    auto setup = MultiSetup(directory, 0, content, content, [=](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(handshake);
+        start.config.reconnect.leaveWait = leaveWait;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    return setup;
+}
+
+// The leave's confirmation answered with going back (やめる has the focus as it opens).
+void GoBackFromLeave(Setup& setup) { setup.Press(I::KeyCode::Enter); }
+
+} // namespace
+
+TEST_CASE("client: resume: an attempt left before it connects gives the game up in the save, its deaths counted once") {
+    // What the attempt's World plays before the Match says its leg; one that took the carried items would show nothing here.
+    REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The entry's hold runs out while the leave still waits for the Match's answer.
+    const auto content = HoldContent(8.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(60);
+        start.config.reconnect.leaveWait = 9.0;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(setup->Screen().deaths == 1);
+    AskLeaveWhileLoading(*setup);
+    CHECK(ReadBack(directory).entry.has_value());
+    ConfirmLeave(*setup);
+    setup->Frames(2);
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written] the entry cleared: the next start joins nothing");
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-written] the death and the leaving: " << ReadBack(directory).record.deaths);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 12));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-once] " << ReadBack(directory).record.deaths);
+}
+
+TEST_CASE("client: resume: the leave's confirmation stays when the attempt's connection ends; what is answered then is done") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 2, 60.0);
+    AskLeaveWhileLoading(*setup);
+    const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
+    REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::ClientView>()->ended, "the connection ended meanwhile");
+    CHECK(ReadBack(directory).entry.has_value());
+    SUBCASE("離れる: the game is left at once, there is nobody to answer") {
+        ConfirmLeave(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 60), "[ks-leave-ended-goes]");
+        CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written]");
+    }
+    SUBCASE("back: the game is tried again") {
+        GoBackFromLeave(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
+        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-cancel-resumes] the entry kept");
+    }
+}
+
+TEST_CASE("client: resume: a leave confirmed before the attempt's connection ends is not joined again") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 2, 60.0);
+    AskLeaveWhileLoading(*setup);
+    ConfirmLeave(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 4), "[ks-leave-ended-goes]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << static_cast<int>(setup->Screen().screen));
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: the Match's leg is followed while the leave is being confirmed: the others there wait for the player") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 60, 60.0);
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    AskLeaveWhileLoading(*setup);
+    // The Match may not have found the first connection gone yet: joined is another one's.
+    const K::EntityId cut = ControllerAtMatch(*setup, player);
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+        const K::EntityId controller = ControllerAtMatch(*setup, player);
+        return controller != 0 && controller != cut;
+    }, 2000), "[ks-leave-asked-leg] joined, the same player");
+    CHECK(ReadBack(directory).entry.has_value());
+}
+
+TEST_CASE("client: resume: a leave confirmed before the attempt connects does not join the game when it does") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 60, 4.0);
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    AskLeaveWhileLoading(*setup);
+    ConfirmLeave(*setup);
+    setup->Frames(2);
+    CutLink(*setup, false);
+    bool moved = false;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+        // A screen with no game has no view of one.
+        const auto* view = setup->Client().Resource<PC::ClientView>();
+        moved = moved || (view != nullptr && view->movedTo.has_value());
+        return setup->Screen().screen != PC::Screen::MultiGame;
+    }, 64 * 6), "[ks-leave-begun-stays]");
+    CHECK_MESSAGE(moved, "the attempt connected, and the Match said its leg, before the game was left");
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-begun-stays] " << setup->Screen().status);
+    CHECK_MESSAGE(ControllerAtMatch(*setup, player) == 0, "[ks-leave-begun-stays] the player is not taken over");
+}
+
+TEST_CASE("client: multiplayer: the leave's confirmation stays when the hand-in is given up; back, the game is joined again") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    AskLeaveWhileLoading(*setup);
+    const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
+    REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
+    GoBackFromLeave(*setup);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
 }
 
 // Before a Client leaves a Match of other content it may be told a kind of character its own content does not have: that
@@ -14782,4 +15238,302 @@ TEST_CASE("client: inventory: a split's count box shows the count alone: no numb
     }
     CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
                       << counts[0] << ", " << counts[1] << ", " << counts[2]);
+}
+
+// The sky (pvp-map-sky declaration 6.1): the arena the game plays names one, skies/skies.json says what it looks like.
+namespace {
+
+namespace IM = GYO::Engine::Image;
+
+// An image that finishes loading once it is let go: a sky slower than everything else the game loads.
+std::shared_ptr<std::latch> heldImage;
+struct HeldImageLoader final {
+    using Output = IM::ImageData;
+    using Settings = IM::PngSettings;
+    using Code = IM::PngLoaderCode;
+    static constexpr std::string_view kTypeName = "image";
+    static constexpr std::array<std::string_view, 1> kFormats{"held"};
+    static constexpr std::size_t kDefaultMaxBytes = 1024;
+    [[nodiscard]] GYO::Engine::Base::Result<Settings, GYO::Engine::Asset::LoaderFailure<Code>> ParseSettings(std::optional<std::string_view>) const {
+        return Settings{};
+    }
+    [[nodiscard]] GYO::Engine::Base::Result<IM::ImageData, GYO::Engine::Asset::LoaderFailure<Code>> Load(std::span<const std::byte>, const Settings&,
+                                                                                                       GYO::Engine::Asset::LoadContext&) const {
+        heldImage->wait();
+        return IM::ImageData(1, 1, IM::ColorSpace::Srgb, std::vector<std::uint8_t>(4, 255));
+    }
+};
+
+// The skies of the test's own: "first" and "second", each a cube of one texel a face (KTX 2.0, as the sky's processor
+// writes), "unread" (a file no loader reads, as a sky's recipe is before it is processed) and "held" (HeldImageLoader).
+struct TestSkies final : TestContentRoot {
+    TestSkies() {
+        const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
+                                 IM::ImageShape::Cube);
+        const std::vector<std::byte> bytes = IM::WriteKtx2(cube);
+        const std::string file(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
+                 {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
+            Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
+            Write(path, text);
+        }
+        setupPresentation = [](PC::PresentationContent& presentation) {
+            presentation.skies.skies = {{"first", "test.sky.first", 250.0F, 90.0F},
+                                        {"second", "test.sky.second", std::nullopt, 0.0F},
+                                        {"unread", "test.sky.unread", std::nullopt, 0.0F},
+                                        {"held", "test.sky.held", std::nullopt, 0.0F}};
+        };
+    }
+    ~TestSkies() { setupPresentation = nullptr; }
+};
+
+// The Setups made while it lives can read "held", which waits until LetGo (at the latest when this goes).
+struct HeldImage final {
+    HeldImage() {
+        heldImage = std::make_shared<std::latch>(1);
+        setupConfigure = [](O::ProductSetup& setup) {
+            const auto* registry = setup.Buffer().Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+            REQUIRE(registry != nullptr);
+            REQUIRE(registry->Register<HeldImageLoader>().has_value());
+        };
+    }
+    ~HeldImage() {
+        setupConfigure = nullptr;
+        LetGo();
+    }
+    void LetGo() {
+        if (!heldImage->try_wait()) heldImage->count_down();
+    }
+    HeldImage(const HeldImage&) = delete;
+    HeldImage& operator=(const HeldImage&) = delete;
+};
+
+// The shipped content with these arenas (by id) under these skies, the others under none.
+std::shared_ptr<const PW::GameContent> UnderSkies(const std::map<std::string, std::string>& skies) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ArenaContent& arena : content->arenas) arena.sky.reset();
+    for (const auto& [arena, sky] : skies) {
+        const auto index = content->FindArena(arena);
+        REQUIRE(index.has_value());
+        content->arenas[*index].sky = sky;
+    }
+    return content;
+}
+
+// The arena a Setup plays when it is told no other.
+std::shared_ptr<const PW::GameContent> TrainingUnder(const std::string& sky) { return UnderSkies({{"pvp_training_v1", sky}}); }
+
+std::unique_ptr<Setup> SkyGame(std::shared_ptr<const PW::GameContent> content) {
+    return std::make_unique<Setup>(1, 4, 0, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+}
+
+// The world camera: of the cameras at the own player's eye, the one that draws first (0: none yet).
+K::EntityId WorldCamera(K::World& world) {
+    for (const K::EntityId id : EyeCameras(world)) {
+        if (world.Get<GYO::Engine::Camera::Camera>(id)->order == 0) return id;
+    }
+    return 0;
+}
+
+// The departure's cutscene's camera, before it plays too (Bound finds it only then): the one with a letterbox (0: none).
+K::EntityId CutsceneCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Letterbox>(id) != nullptr) return id;
+    }
+    return 0;
+}
+
+std::vector<K::EntityId> WithSkybox(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::Skybox>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+// The asset a camera's sky shows (empty: it has no sky, or one without a picture).
+std::string SkyOn(K::World& world, const K::EntityId camera) {
+    const auto* sky = camera != 0 ? world.Get<R::Skybox>(camera) : nullptr;
+    const auto* image = sky != nullptr ? std::get_if<GYO::Engine::Asset::Handle<IM::ImageData>>(&sky->image) : nullptr;
+    return image != nullptr ? image->Id().Text() : std::string();
+}
+
+GYO::Engine::Asset::AssetState SkyState(Setup& setup, const std::string& id) {
+    const auto handle = setup.Client().Resource<WA::AssetRequests>()->Load<IM::ImageData>(GYO::Engine::Asset::AssetId(id));
+    setup.Frames(2);
+    return setup.Client().Resource<WA::AssetView>()->State(handle);
+}
+
+bool ClearsTo(K::World& world, const K::EntityId camera, const R::Color8 color) {
+    const auto* clear = world.Get<R::ClearColorConfig>(camera);
+    return clear != nullptr && clear->mode == R::ClearColorConfig::Mode::Custom && clear->color == color;
+}
+
+// The world's clear colour before the loading screen covers it, and after.
+constexpr R::Color8 kCoveredBlack{0, 0, 0, 255};
+constexpr R::Color8 kNoSkyColor{120, 150, 180, 255};
+
+} // namespace
+
+TEST_CASE("client: sky: the arena's sky is on the world camera and the cutscene's, never the weapon's or the HUD's, its picture once the loading screen covers the game") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("first"));
+    K::EntityId camera = 0;
+    int before = 0;
+    const bool revealed = FramesUntil(*setup, [&] {
+        camera = WorldCamera(setup->Client());
+        if (camera == 0) return false;
+        if (!ClearsTo(setup->Client(), camera, kCoveredBlack)) return true;
+        ++before;
+        REQUIRE_MESSAGE(setup->Client().Get<R::Skybox>(camera) != nullptr, "[pvp-sky-covered]");
+        CHECK_MESSAGE(SkyOn(setup->Client(), camera).empty(), "[pvp-sky-covered] no picture before the loading screen covers the game");
+        return false;
+    }, 4000);
+    REQUIRE_MESSAGE((revealed && before > 0), "[pvp-sky-covered] frames before it was covered: " << before);
+    setup->Shown();
+    K::World& world = setup->Client();
+    camera = WorldCamera(world);
+    const K::EntityId cutscene = CutsceneCamera(world);
+    REQUIRE(cutscene != 0);
+    std::vector<K::EntityId> expected{camera, cutscene};
+    std::ranges::sort(expected);
+    std::vector<K::EntityId> with = WithSkybox(world);
+    std::ranges::sort(with);
+    CHECK_MESSAGE(with == expected, "[pvp-sky-cameras] only the cameras that draw the world: " << with.size());
+    for (const K::EntityId id : expected) {
+        CAPTURE(id);
+        const auto* sky = world.Get<R::Skybox>(id);
+        REQUIRE_MESSAGE(sky != nullptr, "[pvp-sky-cameras]");
+        CHECK_MESSAGE(SkyOn(world, id) == "test.sky.first", "[pvp-sky-shown] " << SkyOn(world, id));
+        CHECK_MESSAGE(sky->brightness == 250.0F, "[pvp-sky-brightness] " << sky->brightness);
+        // A quarter turn about +Y takes +Z to +X.
+        const GYO::Engine::Math::Vec3 turned = GYO::Engine::Math::Rotate(sky->rotation, {0, 0, 1});
+        CHECK_MESSAGE(GYO::Engine::Math::Length(turned - GYO::Engine::Math::Vec3{1, 0, 0}) < 1e-5F, "[pvp-sky-rotation] " << turned.x << ", " << turned.z);
+    }
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.first") == GYO::Engine::Asset::AssetState::Loaded, "[pvp-sky-loads] the game reads a processed sky");
+}
+
+TEST_CASE("client: sky: a sky that does not write its brightness has render's; an arena that names none, or one that is not there, shows the clear colour") {
+    const TestSkies skies;
+    {
+        const auto setup = SkyGame(TrainingUnder("second"));
+        setup->Shown();
+        const auto* sky = setup->Client().Get<R::Skybox>(WorldCamera(setup->Client()));
+        REQUIRE(sky != nullptr);
+        CHECK_MESSAGE(sky->brightness == R::kDefaultEnvironmentLuminance, "[pvp-sky-default-brightness] " << sky->brightness);
+    }
+    for (const bool named : {false, true}) {
+        CAPTURE(named);
+        const auto setup = SkyGame(named ? TrainingUnder("no_such_sky") : UnderSkies({}));
+        setup->Shown();
+        CHECK_MESSAGE(WithSkybox(setup->Client()).empty(), "[pvp-sky-none]");
+        CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-none] the clear colour");
+    }
+}
+
+TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, over the clear colour, and it is told once") {
+    const TestSkies skies;
+    LogNotes notes("the sky ");
+    const auto setup = SkyGame(TrainingUnder("unread"));
+    setup->Shown();
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.unread") == GYO::Engine::Asset::AssetState::Failed, "[pvp-sky-failed]");
+    CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-failed] the clear colour under it");
+    setup->Frames(10);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-sky-failed-told] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with("test.sky.unread did not load ("), "[pvp-sky-failed-told] " << notes.Last());
+}
+
+TEST_CASE("client: sky: the loading screen waits for the sky") {
+    const TestSkies skies;
+    std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
+    HeldImage held;
+    setup = SkyGame(TrainingUnder("held"));
+    setup->Loaded();
+    const auto reading = [&] {
+        const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
+        REQUIRE(store != nullptr);
+        return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
+    };
+    const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
+    // More frames than the game takes to show once its assets are there, as the end of the case checks.
+    constexpr int kFrames = 60;
+    CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
+    held.LetGo();
+    REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
+    CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
+}
+
+TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to one, and one to none") {
+    const TestSkies skies;
+    for (const bool toSky : {true, false}) {
+        CAPTURE(toSky);
+        TempDirectory directory;
+        REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
+                    UnderSkies({{toSky ? "kiriyu_extraction_250m" : "safehouse_team", "first"}}));
+        SoloSafehouse(setup);
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "" : "test.sky.first"), "[pvp-sky-leg] in the safehouse");
+        static_cast<void>(IntoRaid(setup));
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "test.sky.first" : ""), "[pvp-sky-leg] in the raid");
+        CHECK_MESSAGE(WithSkybox(setup.Client()).size() == (toSky ? 2U : 0U), "[pvp-sky-leg] nothing left of the leg before");
+    }
+}
+
+TEST_CASE("client: sky: without skies.json the presentation reads, told once; a file there that is wrong is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "skies" / "skies.json");
+    std::string error;
+    const auto without = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(without.has_value(), "[pvp-sky-file-absent] " << error);
+    CHECK(without->skies.skies.empty());
+    REQUIRE_MESSAGE(without->leftOut.size() == 1, "[pvp-sky-file-absent]");
+    CHECK_MESSAGE(without->leftOut.front() == folder.root.string() + "/skies/skies.json is not there (the skies are left out)",
+                  "[pvp-sky-file-absent] " << without->leftOut.front());
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a", "image": "a"}]})");
+    const auto with = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(with.has_value(), error);
+    CHECK_MESSAGE((with->skies.skies.size() == 1 && with->leftOut.empty()), "[pvp-sky-file-read]");
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a"}]})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[pvp-sky-file-wrong]");
+    CHECK_MESSAGE(error.find("skies/skies.json") != std::string::npos, "[pvp-sky-file-wrong] " << error);
+}
+
+// Both ways to lose the sky look like an arena that has none: an arena that names none, and an image the catalog does not
+// have. The arenas without a floor of their own to look at (the sky would show under the feet) and the trial map have none.
+TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its image is the catalog's; the arenas that draw no floor name none") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const PW::GameContent& content = *ShippedContent();
+    CHECK_MESSAGE(object_fps_pvp::present::SkyProblems(content.arenas, presentation->skies).empty(), "[pvp-sky-shipped]");
+    for (const char* id : {"kiriyu_extraction_250m", "kiriyu_incident_250m", "kiriyu_town_graybox"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        CAPTURE(sky.id);
+        const GYO::Engine::Asset::CatalogEntry* image = nullptr;
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == sky.image) image = &entry;
+            }
+        }
+        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << sky.image);
+        CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
+        CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
+    }
+    for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "safehouse_team"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
 }

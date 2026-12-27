@@ -89,8 +89,8 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 void BuildScreenCommon(O::WorldSetup& setup);
 
 // The screens' own parts.
-// player: the players' kind of character (the figures on the menu and in the rooms).
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player);
+// player: the players' kind of character (the figures on the menu and in the rooms); lines: the interface's texts.
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player, const present::UiLines& lines);
 // The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
 // holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
 // content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the

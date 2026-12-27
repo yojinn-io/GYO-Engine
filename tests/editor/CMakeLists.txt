@@ -1,7 +1,8 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
 # for it), saving and undo. The objects of a map (LevelTests.cpp). What a
-# window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp). No game is linked.
+# window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
+# game is linked.
 add_executable(gyo_editor_tests DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_level GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
@@ -36,6 +37,20 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_test(NAME gyo_editor_window_tests COMMAND gyo_editor_window_tests)
     set_tests_properties(gyo_editor_window_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
     list(APPEND _gyo_editor_test_targets gyo_editor_window_tests)
+    # The same Product drawn by sdl_gpu's device on a picture, through the adapter's interface as sdl_gpu's own tests: no
+    # window. Label gpu: L1 runs it on Lavapipe and WARP, a machine with a GPU elsewhere.
+    add_executable(gyo_editor_gpu_tests TestMain.cpp WindowGpuTests.cpp)
+    target_link_libraries(gyo_editor_gpu_tests PRIVATE
+        gyo_editor_window GYO::Camera GYO::Render GYO::RenderWorld GYO::SDLGPU GYO::WorldImgui gyo_sdl_unattended_assertions
+        gyo_test_support doctest::doctest)
+    target_include_directories(gyo_editor_gpu_tests PRIVATE "${GYO_REPOSITORY_ROOT}/plugins/sdl_gpu/src")
+    gyo_tool_product_units(gyo_editor_gpu_tests MODULES mesh_render) # not the Plugin: it wants a window
+    target_compile_definitions(gyo_editor_gpu_tests PRIVATE
+        GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+        GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gpu-work")
+    add_test(NAME gyo_editor_gpu_tests COMMAND gyo_editor_gpu_tests)
+    set_tests_properties(gyo_editor_gpu_tests PROPERTIES LABELS "gpu" TIMEOUT 120)
+    list(APPEND _gyo_editor_test_targets gyo_editor_gpu_tests)
 endif()
 foreach(_target IN LISTS _gyo_editor_test_targets)
     if(MSVC)
