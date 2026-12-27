@@ -30,6 +30,10 @@ struct Kept final {
     FileVersion base;
 };
 
+// A folder as the system spells it, so that a link or another case is the same folder; as given when the system does not
+// say.
+[[nodiscard]] std::string OneSpelling(const std::string& folder);
+
 // The editor's own files for one project: <user folder>/projects/<product>-<hash of the project's path>, so that two
 // checkouts of a game keep their drafts apart. The game and the repository see none of it.
 class Workspace final {

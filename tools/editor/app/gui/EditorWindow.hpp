@@ -1,0 +1,119 @@
+#pragma once
+
+#include "editor/foundation/Project.hpp"
+#include "editor/foundation/Saving.hpp"
+#include "editor/foundation/Settings.hpp"
+#include "editor/level/gui/LevelWindow.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Product.hpp"
+#include "engine/window/Window.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+// The editor's window: which game is open, what this computer remembers, and the places of a workspace's parts (the
+// tools' design, section 4.1). The one workspace there is is the maps'.
+namespace editor::app {
+
+struct EditorPaths final {
+    std::string userFolder;
+    // The game to open; empty: the one opened last.
+    std::string game;
+};
+
+class EditorWindow final {
+public:
+    struct Frame final {
+        GYO::Kernel::MessageWriter<GYO::Engine::Window::ShowFileDialog>& dialogs;
+        GYO::Plugins::ImguiToolWindow::DialogTags& tags;
+        level::gui::Picture& picture;
+    };
+
+    explicit EditorWindow(EditorPaths paths);
+    EditorWindow(const EditorWindow&) = delete;
+    EditorWindow& operator=(const EditorWindow&) = delete;
+    ~EditorWindow() { Remember(); }
+
+    void Draw(Frame& frame);
+    void Answer(const GYO::Engine::Window::FileDialogResult& result);
+
+    // What does not open is said on the window. The game that was open stays then; the map that was does not.
+    void OpenGame(const std::string& folder);
+    void OpenMap(std::string id);
+    void Speak(Language language);
+
+    [[nodiscard]] Language Spoken() const noexcept { return settings_.language; }
+    [[nodiscard]] const Project* Game() const noexcept { return project_.get(); }
+    // None while none is open.
+    [[nodiscard]] level::gui::LevelWindow* Map() noexcept { return map_ ? &*map_ : nullptr; }
+    // The game found above a folder that is none.
+    [[nodiscard]] const std::optional<Project>& Found() const noexcept { return found_; }
+
+private:
+    enum class Purpose : std::uint8_t { GameFolder };
+    struct Refused final {
+        bool isNoGame = false;
+        std::string detail;
+    };
+    // A map is read after a frame that says so.
+    struct Wanted final {
+        std::string map;
+        bool said = false;
+    };
+    struct NotOpened final {
+        std::string map;
+        std::string why;
+    };
+
+    void ReadWanted(level::gui::Picture& picture);
+    // Keeps where the map was looked at from.
+    void Remember();
+    // Settings that were not read are put aside first: they may be a newer editor's.
+    void KeepSettings();
+    void AskFolder(Frame& frame);
+
+    void DrawStart(const gui::Speech& speech, Frame& frame);
+    void DrawBar(const gui::Speech& speech, Frame& frame);
+    void DrawState(const gui::Speech& speech);
+    [[nodiscard]] std::string SettingsTrouble(const gui::Speech& speech) const;
+    void DrawProjectProblems(const gui::Speech& speech) const;
+    void DrawGameMenu(const gui::Speech& speech, Frame& frame);
+    void DrawLanguages();
+    void DrawPlaces(const gui::Speech& speech, Frame& frame);
+    void DrawMaps(const gui::Speech& speech);
+    void DrawNoMap(const gui::Speech& speech) const;
+
+    EditorPaths paths_;
+    Settings settings_;
+    std::string settingsError_;
+    std::string settingsUnread_; // why; said until the window closes
+    std::optional<std::string> settingsAside_; // where they are kept
+    GYO::Plugins::ImguiToolWindow::DialogBook<Purpose> dialogs_;
+    std::optional<std::string> dialogError_;
+
+    std::shared_ptr<const Project> project_;
+    std::optional<Workspace> workspace_;
+    std::optional<Refused> refused_;
+    std::optional<Project> found_;
+
+    std::optional<Wanted> wanted_;
+    std::optional<level::gui::LevelWindow> map_;
+    std::optional<NotOpened> notOpened_;
+    bool looks_ = false; // the look is on
+};
+
+struct EditorState final {
+    static constexpr bool kInSummary = false;
+    std::unique_ptr<EditorWindow> window;
+};
+
+// windowed adds the backends (sdl_window, sdl_gpu); without them it runs frame by frame, for a test.
+[[nodiscard]] GYO::Engine::Orchestration::ProductDescription DescribeEditor(const EditorPaths& paths, bool windowed);
+// Until the window closes. The exit status: 0 closed, 1 it did not start or a frame failed.
+[[nodiscard]] int RunEditorWindow(const EditorPaths& paths);
+
+} // namespace editor::app

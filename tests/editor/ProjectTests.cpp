@@ -64,6 +64,19 @@ TEST_CASE("a game opens from its content files: maps, lists, the player's size")
     CHECK(project.player->radius == 0.35);
 }
 
+TEST_CASE("from a folder inside a game the game is found, the nearest one above") {
+    const auto root = MakeProject("project-above");
+    const std::string game = ProjectFolder(root);
+    const auto found = ProjectAbove(game + "/editor/deeper/than/that");
+    REQUIRE(found.has_value());
+    CHECK(found->folder == Need(OpenProject(game)).folder);
+    // The folder itself is not above it.
+    CHECK_FALSE(ProjectAbove(game).has_value());
+    // One that is a game but does not read is not passed over for another above it.
+    WriteFile(root / "games/object_fps_pvp/inner/editor/description.json", "{}");
+    CHECK_FALSE(ProjectAbove(game + "/inner/editor").has_value());
+}
+
 TEST_CASE("what cannot be read is said, and the rest of the game opens") {
     const auto root = MakeProject("project-broken");
     const auto content = ContentFolder(root);

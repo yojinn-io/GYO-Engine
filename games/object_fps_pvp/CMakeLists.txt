@@ -48,6 +48,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
+    src/present/Skies.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/AfterExtractRules.cpp
@@ -135,8 +136,8 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
-    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay GYO::Logging
+    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
@@ -146,6 +147,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/DepartureView.cpp
     src/client/Console.cpp
     src/client/DeveloperConsole.cpp
+    src/client/DeveloperMode.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
     src/client/GameEnd.cpp
@@ -177,6 +179,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SettingsInForce.cpp
     src/client/SettingsPage.cpp
     src/client/Settings.cpp
+    src/client/SkyView.cpp
     src/client/SoloScreen.cpp
     src/client/WireShapes.cpp
     src/client/WornSave.cpp)
