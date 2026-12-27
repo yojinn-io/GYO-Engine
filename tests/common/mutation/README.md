@@ -8,14 +8,14 @@
 ミュータントは、既定では清単に残さない。確かめたあとに残って守るのは Test である。
 
 - ふだんは、変更した行の自動生成（下の「選択」の auto）で確かめる。これは清単に入らない。
-- 宣言の条文を手書きのミュータントで示すときは、主 checkout の `build/evidence/mutation-temporary/<ブランチ名>/mutations.json`（git では追跡しない）に書き、コードを commit してから `run_mutations.py --catalog <ファイルの絶対パス>` で走らせる。結果はふだんどおり台帳に入り、生き残りは `ledger.py unclassified` に出る。id、改変、捕まえた Test、走らせた commit を PR の承認ページに書く。
+- 宣言の条文を手書きのミュータントで示すときは、主 checkout の `build/evidence/mutation-temporary/<ブランチ名>/mutations.json`（git では追跡しない）に書き、コードを commit してから 本機で `run_mutations.py --build-dir <ビルドのディレクトリ> --catalog <ファイルの絶対パス>` で走らせる（`container_run.py` は commit した清単しか読まない）。結果はふだんどおり台帳に入り、生き残りは `ledger.py unclassified` に出る。id、改変、捕まえた Test、走らせた commit を PR の承認ページに書く。
 - 清単に加えるのは、次の二つがどちらも成り立つときだけ。承認ページに一つずつ理由を書く。
-  - 自動生成では、その改変を作れない。
-  - 壊れたときの害が大きい：保存データが読めなくなる、両端の Network protocol が合わなくなる、Kernel の Design Invariants が成り立たなくなる。
+  - 自動生成の演算子では、その改変を作れない（今回の上限で切られただけのものは当たらない）。例：版の番号の定数、行の削除。
+  - 壊れたときの害が大きい。次の三つに限る：保存データが読めなくなるか失われる、両端の Network protocol が合わなくなる、Kernel の Design Invariants が成り立たなくなる。
 
 決める人、総数の上限、この規則が覆わないものは `card-flow.zh-Hant.md` 第 4.3 節にある。
 
-下の「加える基準」は、清単に加えるものにだけ当てる。
+下の「加える基準」は、清単に加えるものにだけ当てる。守衛の Script（基準 4）も、まず上の二つを満たすものだけを残す。
 
 ## 加える基準
 
@@ -40,7 +40,7 @@
    Design Invariants の条文、判定、機構を取り除く・書き換えるときは、その条番号を `git grep` で `guards`（9）から探し、
    見つかったミュータントを一つずつ退けるか、`guards` の指し先を新しい対象に変える。
 8. **バッチごとの確認**：合併の前に、そのバッチで加えたミュータントを 1〜4 と 9 に照らして確かめ、数と理由を PR の説明に書く。
-   一つのバッチで加える数が「変えた Design Invariants の条文の数 × 5」を超えるときは、合併前の承認で理由を説明する。
+   加えたものは一つずつ、「残す基準」の二つの条件を承認ページに書く。
 9. **守る対象（`guards`）**：ミュータントを加えるときは、`guards`（文字列の配列）に守る対象を書く。必須。
    対象は Design Invariants の条文、判定、宣言の節で、複数でもよい。
    形式は「文書名（`.zh-Hant.md`／`.md` を除く） 条番号」で、条番号はその文書の書き方のまま（例：`"world-time WT-3"`、`"kernel DI-KS 18"`、`"time-events-declaration 判定 3"`）。
