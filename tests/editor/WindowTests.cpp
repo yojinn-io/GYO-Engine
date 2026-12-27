@@ -254,6 +254,12 @@ public:
         at_.y += down;
         Send(I::CursorMoved{at_});
     }
+    // From the mouse, which is on it, to its left end: how far it can be pressed.
+    int WidthOf(const ImGuiID widget) {
+        int width = 0;
+        for (; context->HoveredId == widget; ++width) MoveBy(-1);
+        return width;
+    }
     void Wheel(const float lines) { Send(I::MouseWheel{{0, lines}}); }
     void Key(const KeyCode key, const ButtonState state) {
         I::KeyboardInput input;
@@ -364,7 +370,11 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
 
+// Of a button that is only an icon, but for a part of a pixel.
+int SquareSide() { return static_cast<int>(context->FontSize + context->Style.FramePadding.y * 2) - 1; }
+
 constexpr ImU32 kXColor = IM_COL32(214, 62, 62, 255); // of the arrow along it
+constexpr ImU32 kRingColor = IM_COL32(150, 84, 190, 255);
 
 // How far off the middle of the view a point is, as the sine of the angle.
 float OffMiddle(const Gui::FlyView& view, const Math::Vec3 point) {
@@ -1261,6 +1271,46 @@ TEST_CASE("a handle that points at the eye, and a ring seen from the side, are n
     CHECK_FALSE(under(fromTheSide, {-115, 0}).has_value());
 }
 
+TEST_CASE("an arrow has its tip at its end; the one under the mouse is in another color and thicker") {
+    User user(MakeTown("window-handles-drawn"));
+    user.Settle();
+    alsoDraw = [] {
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({900, 600});
+        ImGui::Begin("handles");
+        // From above, X to the right of (500, 300); what is left of that is not seen.
+        const auto seen = [](const Math::Vec3 at) { return at.x > -0.01F ? std::optional(ImVec2{500 + at.x * 100, 300 - at.z * 100}) : std::nullopt; };
+        const Gui::Handles handles({}, 1, true, seen);
+        const ImVector<ImDrawVert>& all = ImGui::GetWindowDrawList()->VtxBuffer;
+        // Around what is of that color from there on.
+        const auto drawn = [&](const std::optional<Gui::Handle> lit, const ImU32 color, const float from) {
+            const int first = all.Size;
+            handles.Draw(lit);
+            ImRect around(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+            for (int i = first; i < all.Size; ++i) {
+                if (all[i].col == color && all[i].pos.x >= from) around.Add(all[i].pos);
+            }
+            return around;
+        };
+        const ImRect arrow = drawn(std::nullopt, kXColor, 0);
+        CHECK(arrow.Min.x > 520);
+        CHECK(arrow.Max.x > 605);
+        CHECK(arrow.Max.x < 612);
+        CHECK(arrow.GetHeight() > 8);
+        CHECK(arrow.GetHeight() < 16);
+        CHECK(arrow.GetCenter().y == doctest::Approx(300).epsilon(0.002));
+        const auto thick = [&](const std::optional<Gui::Handle> lit, const ImU32 color) {
+            const ImRect ring = drawn(lit, color, 0);
+            CHECK(ring.Min.x > 490); // nor a line to what is not seen
+            return ring.GetHeight();
+        };
+        CHECK(thick(Gui::Handle::Turn, Gui::color::kChosen) > thick(std::nullopt, kRingColor) + 1);
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
 TEST_CASE("two names cover each other where both are, not where one ends") {
     ImGuiContext* before = ImGui::GetCurrentContext();
     ImGuiContext* own = ImGui::CreateContext();
@@ -1575,7 +1625,6 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     // What the roof's slider hides is not in it, and has no handles.
     user.Map().Choose({801});
     user.Settle();
-    constexpr ImU32 kRingColor = IM_COL32(150, 84, 190, 255);
     CHECK(Has(kRingColor));
     CHECK(Has(kXColor));
     user.Map().CutAt(0);
@@ -2017,9 +2066,7 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
         const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
         user.MoveOver({"properties", "1", "respawn", "###field.take_out"});
         for (int left = 0; left < 60 && context->HoveredId != back; ++left) user.MoveBy(-1);
-        int width = 0;
-        for (; context->HoveredId == back; ++width) user.MoveBy(-1);
-        CHECK(width >= static_cast<int>(context->FontSize + context->Style.FramePadding.y * 2) - 1); // the whole square
+        CHECK(user.WidthOf(back) >= SquareSide());
     }
     user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
@@ -2093,6 +2140,7 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     std::string scene = kScene;
     scene.replace(scene.find("\"slots\": 6"), 10, "\"reach\": 2, \"slots\": 99999999999999999999");
     std::string description = ReadFile(kContract / "description.json");
+    scene.replace(scene.find("[1.2, 2.4, 1.2]"), 15, "[1.2]");
     const std::string reach = "\"name\": \"reach\", \"type\": \"number\"";
     description.replace(description.rfind(reach), reach.size(), "\"name\": \"reach\", \"type\": \"distance\"");
     WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
@@ -2117,6 +2165,9 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     user.Settle();
     CHECK(Data(user, 201).find("\"respawn\":{\"seconds\":30}") != std::string::npos);
     CHECK(Says("何秒後"));
+    user.Map().Choose({804}); // a place and no size: it is nowhere to be seen, so nothing to take hold of is either
+    user.Settle();
+    CHECK_FALSE(Has(kXColor));
 }
 
 TEST_CASE("the game is asked once nothing changed for a while, and a click on what it says goes there") {
@@ -2456,6 +2507,11 @@ TEST_CASE("the sides are put away and brought back; what there is no room for is
     const float width = PartOf({"view"}).Size.x;
     for (const char* const side : {"##list", "##properties"}) {
         user.MoveOver({"view", side});
+        const ImGuiID button = context->HoveredId;
+        while (context->HoveredId == button) user.MoveBy(1);
+        user.MoveBy(-1);
+        CHECK(user.WidthOf(button) >= SquareSide());
+        user.MoveBy(2);
         user.Click();
     }
     user.Settle();
