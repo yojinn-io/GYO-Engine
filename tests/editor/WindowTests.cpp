@@ -1917,6 +1917,26 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     CHECK(Data(user, 803) == before);
     user.Map().Choose({1, 2});
     user.Settle();
+    // There is a button to fill it in and, once the first is changed, two to take that back: none lies on another.
+    user.Map().Choose({1});
+    user.Settle();
+    user.Enter({"properties", "1", "respawn", "seconds", "##value"}, "6");
+    user.Tap(KeyCode::Enter);
+    user.Map().Choose({1, 2});
+    for (const Language language : {Language::English, Language::Japanese}) {
+        user.Window().Speak(language);
+        user.Settle();
+        const ImGuiID back = IdOf({"properties", "1", "respawn", "###field.back"});
+        user.MoveOver({"properties", "1", "respawn", "###field.back"});
+        while (context->HoveredId == back) user.MoveBy(1);
+        int width = -1;
+        do {
+            user.MoveBy(-1);
+            ++width;
+        } while (context->HoveredId == back);
+        CHECK(width >= static_cast<int>(context->FontSize)); // it is a square with some space around its icon
+    }
+    user.Command(KeyCode::Z);
     user.Activate({"properties", "1", "respawn", "###field.fill"});
     CHECK(Data(user, 1).find("\"seconds\":5}") != std::string::npos);
     CHECK(Data(user, 2).find("\"respawn\":{\"seconds\":30}") != std::string::npos);

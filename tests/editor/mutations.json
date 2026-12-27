@@ -4353,6 +4353,19 @@
    "target": "gyo_editor_window_tests",
    "cases": "what the game says about a version*",
    "expect": "slots"
+  },
+  {
+   "id": "editor-fill-covered",
+   "what": "the button that fills a value in lies under those that take it back",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "            ImGui::NewLine();\n            ImGui::SetCursorPosX(at);\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "of several, one that has not*",
+   "expect": "FontSize"
   }
  ]
 }

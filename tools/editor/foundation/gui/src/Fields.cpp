@@ -179,7 +179,7 @@ private:
             ToValue();
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide);
             if (isUsable && field.type != FieldType::Group) Edit(field, *value, path);
-            else AsWritten(field, cells, path);
+            else AsWritten(field, cells, path, right - wide);
             if (!back.empty()) drawBack();
         }
         for (const Problem& problem : shown_.problems) {
@@ -209,13 +209,20 @@ private:
     }
 
     // Empty, or what the field cannot be, and what those that are can go on from.
-    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path) {
+    void AsWritten(const Field& field, const std::vector<Cell>& cells, const std::string& path, const float right) {
         const Value& value = cells.front().now;
+        const float at = ImGui::GetCursorPosX();
         ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
         const auto start = StartValue(field, shown_.lists);
         if (!start) return;
+        const std::string fill = speech_("field.fill");
         ImGui::SameLine();
-        if (ImGui::Button((speech_("field.fill") + "###field.fill").c_str())) {
+        // Under what is too long for it to go beside.
+        if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(fill.c_str()).x + ImGui::GetStyle().FramePadding.x * 2 > right) {
+            ImGui::NewLine();
+            ImGui::SetCursorPosX(at);
+        }
+        if (ImGui::Button((fill + "###field.fill").c_str())) {
             FieldEdits::Edit edit{path, {}};
             for (const Cell& one : cells) edit.values.push_back(Holds(field, one.now) ? std::nullopt : start);
             edits.made.push_back(std::move(edit));
