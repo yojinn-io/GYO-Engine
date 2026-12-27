@@ -1,0 +1,37 @@
+#pragma once
+
+// How a changing sky (Skies.hpp, Sky::course) looks at a moment of the round (v8-product-pvp-black-hole-sky declaration
+// 2.1 and 3): how much of the leg's time limit is gone says which two looks it is between, and everything a look has is
+// mixed by how far between them it is. The data knows no seconds: a shorter limit goes through the same looks faster.
+
+#include "object_fps_pvp/present/Skies.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace object_fps_pvp::present {
+
+// The share of the time limit that is gone: 0 up to the start, 1 from the limit on; 0 where there is no limit.
+[[nodiscard]] float CourseProgress(std::uint64_t tick, std::uint64_t startTick, std::optional<std::uint64_t> limitTick) noexcept;
+
+// Two looks of a course, by index, and the share of the second (0: the first alone). Past the last look: that one, twice.
+struct CoursePlace final {
+    std::size_t from = 0;
+    std::size_t to = 0;
+    float share = 0.0F;
+
+    friend bool operator==(const CoursePlace&, const CoursePlace&) = default;
+};
+
+// The course has at least one look (ParseSkySettings).
+[[nodiscard]] CoursePlace PlaceIn(std::span<const SkyLook> course, float progress) noexcept;
+
+// The numbers and the fog there. Where one of the two looks has no fog, the other's colour thins out: its colour is not
+// mixed with that of none.
+[[nodiscard]] std::vector<SkyNumbers> NumbersAt(std::span<const SkyLook> course, const CoursePlace& place);
+[[nodiscard]] std::optional<SkyFog> FogAt(std::span<const SkyLook> course, const CoursePlace& place) noexcept;
+
+} // namespace object_fps_pvp::present

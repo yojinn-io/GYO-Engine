@@ -75,8 +75,7 @@ maps/kiriyu_extraction_250m.json   "sky": "kiriyu_black_hole"      ← 只改這
 skies/skies.json
   { "id": "kiriyu_mist", … }                                       ← 不動，另外兩張圖繼續用
   { "id": "kiriyu_black_hole",
-    "rotation_degrees": 0,
-    "material": "object_fps_pvp.sky.black_hole",                   ← 材質檔：shader、圖、不變的數字
+    "material": "object_fps_pvp.sky.kiriyu_black_hole",            ← 材質檔：shader、圖、不變的數字
     "course": [
       { "at": 0.0,  "parameters": {…}, "light": {…} },
       { "at": 0.5,  "parameters": {…}, "light": {…} },
@@ -86,7 +85,7 @@ skies/skies.json
 
 - `at` 是進度。**0／0.5／0.8／0.95 是我提的起始值**，不是使用者定的；900 秒時是開場、剩 7 分 30 秒、剩 3 分、剩 45 秒。看過畫面再調，只改資料。
 - `parameters` 是「名字 → 一個數字或一組數字」（顏色是三個），名字由材質的 shader 決定。`light` 沿用現有的格式。`fog` 是顏色與濃度（衰減固定用指數平方，和定案圖相同），沒寫就是沒有霧。
-- 一個天空寫 `image`（固定的）或 `material` 加 `course`（會變的），不能都寫。舊的寫法不變，檔案的 `version` 維持 1。
+- 一個天空寫 `image`（固定的）或 `material` 加 `course`（會變的），不能都寫。會變的天空不收 `brightness`、`rotation_degrees` 與自己的 `light`：亮度和方位是材質的數字，光寫在每一個樣子裡，收了也不會有作用（動工時改；原本的例子有 `rotation_degrees`）。舊的寫法不變，檔案的 `version` 維持 1。
 - `course` 的規則：第一個 `at` 是 0、遞增、不超過 1；每一個的 `parameters` 名字與數字的個數要相同；每一個都有 `light`。違反就讀取失敗並指出是哪個天空。
 - 不進內容的 hash，Match 不讀，和現有的天空相同。
 
