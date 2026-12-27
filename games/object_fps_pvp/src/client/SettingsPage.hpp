@@ -39,6 +39,8 @@ struct SettingsPage final {
     GYO::Kernel::EntityId camera = 0;
     // Over a game the game shows beside the page.
     bool overGame = false;
+    // What it says once the developer mode was turned on (DeveloperModeNote; empty: nothing more).
+    std::string developerNote;
 
     // What the player is choosing, and where.
     ClientSettings edited;
@@ -55,6 +57,6 @@ struct SettingsActionsSystem final {
 
 // enter, exit: the schedules of the state that shows the page; shown: in that state.
 void BuildSettingsPage(GYO::Engine::Orchestration::WorldSetup& setup, std::string enter, std::string exit, const GYO::Kernel::ConditionRef& shown);
-void PlaceSettingsPage(GYO::Kernel::World& world, GYO::Kernel::EntityId root, GYO::Kernel::EntityId camera, bool overGame);
+void PlaceSettingsPage(GYO::Kernel::World& world, GYO::Kernel::EntityId root, GYO::Kernel::EntityId camera, bool overGame, std::string developerNote);
 
 } // namespace object_fps_pvp::client
