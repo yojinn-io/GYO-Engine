@@ -6,10 +6,16 @@
 #include "engine/os/Console.hpp"
 #include "engine/os/Files.hpp"
 
+#ifdef GYO_EDITOR_GUI
+#include "gui/EditorWindow.hpp"
+#endif
+
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -17,6 +23,8 @@ namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
+    "  gyo_editor                      the window, with the game opened last\n"
+    "  gyo_editor open <game folder>   the window, with this game\n"
     "  gyo_editor info <game folder>\n"
     "  gyo_editor --help\n"
     "\n"
@@ -29,8 +37,9 @@ constexpr std::string_view kHelpEnd =
     "\n"
     "A map is saved into the game's file when the game has read it and found nothing wrong.\n"
     "Anything else is kept as a draft in your user folder; the next command goes on from it.\n"
-    "Exit status: 0 done, 2 usage, 3 the game or the map cannot be opened, 4 it cannot be\n"
-    "done or written, 5 the game did not take it (errors, or a draft).\n";
+    "Exit status: 0 done, 1 the window did not start or stopped, 2 usage, 3 the game or the\n"
+    "map cannot be opened, 4 it cannot be done or written, 5 the game did not take it\n"
+    "(errors, or a draft).\n";
 
 void PrintHelp(std::ostream& out) {
     out << kHelp << editor::level::CommandsHelp() << kHelpEnd;
@@ -67,21 +76,37 @@ int Info(const std::string& folder) {
     return 0;
 }
 
+// Where the settings, the drafts and the backups are.
+std::optional<std::string> UserFolder() {
+    auto folder = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
+    if (folder) return std::move(*folder);
+    std::cerr << "error: " << Base::Describe(folder.error()) << '\n';
+    return std::nullopt;
+}
+
+int Window([[maybe_unused]] const std::string& game) {
+#ifdef GYO_EDITOR_GUI
+    const auto user = UserFolder();
+    return user ? editor::app::RunEditorWindow({*user, game}) : 3;
+#else
+    return Usage("this build of the editor has no window");
+#endif
+}
+
 int Run(const std::span<const std::string> arguments) {
+    if (arguments.size() == 1) return Window({});
+    if (arguments.size() == 3 && arguments[1] == "open") return Window(arguments[2]);
     if (arguments.size() == 2 && arguments[1] == "--help") {
         PrintHelp(std::cout);
         return 0;
     }
     if (arguments.size() == 3 && arguments[1] == "info") return Info(arguments[2]);
     if (arguments.size() >= 2 && editor::level::Operations().Find(arguments[1]) != nullptr) {
-        const auto user = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
-        if (!user) {
-            std::cerr << "error: " << Base::Describe(user.error()) << '\n';
-            return 3;
-        }
+        const auto user = UserFolder();
+        if (!user) return 3;
         return editor::level::RunCommand(arguments.subspan(1), *user, std::cout, std::cerr);
     }
-    return Usage(arguments.size() < 2 ? "no command" : "not a command of the editor");
+    return Usage("not a command of the editor");
 }
 
 } // namespace
