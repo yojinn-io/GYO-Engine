@@ -24267,6 +24267,45 @@
    "expect": "pvp\\-mark\\-match\\-after"
   },
   {
+   "id": "pvp-mark-unwritten-reason-on-line",
+   "what": "what was taken out and not written says why, not what to do",
+   "guards": [
+    "save-mark declaration 2.4, 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (!written && !failed) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-mark\\-unwritten\\-said"
+  },
+  {
+   "id": "pvp-mark-unwritten-failed-too",
+   "what": "a failed round that is not written says to start again too",
+   "guards": [
+    "save-mark declaration 2.4, 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "if (!written && !failed) {",
+   "replace": "if (!written) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-mark\\-unwritten\\-said"
+  },
+  {
+   "id": "pvp-mark-unwritten-not-logged",
+   "what": "why what was taken out was not written is said nowhere",
+   "guards": [
+    "save-mark declaration 2.4, 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            LogSaveFailure(\"what was taken out\", written.error());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-extract\\-survival\\-unwritten"
+  },
+  {
    "id": "pvp-mark-hand-in-keeps-other",
    "what": "an entry written over another match does not give that one up",
    "guards": [

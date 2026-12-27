@@ -15092,7 +15092,7 @@ TEST_CASE("client: extraction: survival: failed: nothing carried, the entry clea
     PlayHome(*setup);
 }
 
-TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says why, once; the room is kept for the next try") {
+TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says so, once, and of what was taken out how to have it written; the room is kept for the next try") {
     TempDirectory directory;
     FakeGateway gateway;
     auto setup = RoomGame(directory, gateway.Address());
@@ -15102,14 +15102,33 @@ TEST_CASE("client: extraction: survival: a settlement that cannot be written: th
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
     { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    bool failed = false;
+    SUBCASE("taken out") { GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1); }
+    SUBCASE("failed: nothing to have written again") {
+        failed = true;
+        GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+    }
+    const LogNotes notes("the save was not written (");
     const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200);
     const std::string status = setup->Screen().status;
     std::filesystem::remove(directory.path);
     std::filesystem::rename(moved, directory.path);
     REQUIRE(left);
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-unwritten]");
-    CHECK_MESSAGE(status.starts_with("対戦が終わりました。記録できません: "), "[pvp-extract-survival-unwritten] " << status);
+    if (failed) {
+        CHECK_MESSAGE(status.starts_with("撤離できませんでした。記録できません: 記録を"), "[pvp-mark-unwritten-said] " << status);
+        CHECK_MESSAGE(status.find("再起動") == std::string::npos, "[pvp-mark-unwritten-said] " << status);
+    } else {
+        CHECK_MESSAGE(status.starts_with("記録できません。"), "[pvp-extract-survival-unwritten] " << status);
+        CHECK_MESSAGE(notes.Last().find("記録を") != std::string::npos, "[pvp-extract-survival-unwritten] the log says why: " << notes.Last());
+        CHECK_MESSAGE(status == "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます", "[pvp-mark-unwritten-said] " << status);
+        // Whole on the lobby's line, in the font and at the point size (24) it is drawn in.
+        REQUIRE(RunUntil(*setup, [&] { return CanvasShown(*setup, "lobby") && setup->Client().Resource<GYO::Engine::Ui::UiText>()->HasFont("object_fps_pvp.font.ui"); }));
+        const float scale = GYO::Engine::Ui::CanvasFitOf(*setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root()))->scale;
+        const float room = BoxesOf(*setup, setup->Root()).at("status").first.width;
+        const float width = setup->Client().ResourceMut<GYO::Engine::Ui::UiText>()->Layout("object_fps_pvp.font.ui", 24.0F * scale, status)->width;
+        CHECK_MESSAGE((width > 0.0F && width <= room), "[pvp-mark-unwritten-said] " << width / scale << " of " << room / scale);
+    }
     CHECK_MESSAGE(status.find("死亡数") == std::string::npos, "[pvp-extract-survival-unwritten] the deaths are not tried again: " << status);
     REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
     CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-unwritten] the room is kept");

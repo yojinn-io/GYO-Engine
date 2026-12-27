@@ -37,7 +37,7 @@
    - 以後：直接進。房間一開始，上一場就回不去了，戰績多記一次死亡，和按「放棄する」（放棄）相同。
 6. **撤離成功，但存檔寫不進去**（例如磁碟滿了），你被送回大廳
    - 以前：只說「記録できません」（無法記錄）和原因。
-   - 以後：後面多一句「ゲームを起動し直すと、対戦が残っていれば記録し直します。新しく始めると失われます」（重新啟動遊戲，那場對局還在就再記錄一次；開始新的一局就會消失）。
+   - 以後：改成「記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます」（無法記錄。那場對局還在的話，重新啟動遊戲就能再記錄一次；開始新的一局就會消失）。原因只寫進 log，因為大廳那一行放不下兩者（主會話 2026-12-28 選定）。
 
 存檔沒記到「對局收到了」時，東西都還在身上。平常是人沒進去過；有一種少見的例外會變兩份，見第 4 節。
 
@@ -89,7 +89,9 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
 
 ### 2.4 撤離成功但寫不進檔時的說明
 
-`GameEnd.cpp:558-559`，只在撤離成功、寫檔失敗時，後面加第 1 節第 6 項那一句。原因：重開遊戲時，`ResumeMatch` 會再去問那場對局，對局會再送一次結局。**對局已經結束就問不到**，所以寫「対戦が残っていれば」（對局還在的話），不保證拿得回來。
+`GameEnd.cpp` 的 `WriteOutcome`，只在撤離成功、寫檔失敗時，改用第 1 節第 6 項那一句，原因用現有的寫檔失敗那條寫進 log（`LogSaveFailure`）。其他寫檔失敗的文字照舊。
+
+為什麼這樣說：重開遊戲時，`ResumeMatch` 會再去問那場對局，對局會再送一次結局。**對局已經結束就問不到**，所以寫「対戦が残っていれば」（對局還在的話），不保證拿得回來。
 
 ### 2.5 不做的
 
@@ -141,7 +143,7 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
 
 - `[pvp-mark-solo-after]`、`[pvp-mark-match-after]`、`[pvp-mark-training-keeps]`、`[pvp-mark-after-unwritten]`：第 5 節。
 - `[pvp-mark-body-locked]` 沒收到收據時，跟商人拿被拒、檔案不變，畫面說出原因；收到過之後可以。倉庫與納品由既有的 `[qc-unsettled-stash]`、`[qc-unsettled-deliver]` 守。
-- `[pvp-mark-unwritten-said]` 撤離成功、寫檔失敗：大廳那一行有第 1 節第 6 項的句子，而且放得下；失敗的一場沒有這一句。
+- `[pvp-mark-unwritten-said]` 撤離成功、寫檔失敗：大廳那一行有第 1 節第 6 項的句子，而且用真的字型量過放得下；失敗的一場沒有這一句。
 - `[pvp-mark-stash-untouched]` 死亡、放棄、回不去、開始新的一局，各一次：倉庫的內容不變。
 - `[pvp-mark-file-same]` 五種存檔寫出來的檔案，和寫死的期望字串相同，讀回來相同：沒有 `entry`、沒收到、收到過、有任務、收到過而 `carried` 又有東西。
 - `[pvp-solo-leave]` 撿了、用了、死過一次再離開，`carried` 與 `stash` 和進場前相同，場數 +1、死亡 +1；字與回到哪裡照第 2.3 節。有撤離點與沒有撤離點的圖各跑一次，結果相同。
@@ -167,6 +169,12 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
   - 誰續守：`[pvp-mark-solo-after]`、`[pvp-mark-training-keeps]`。變兩份的那一面是已知、接受的情況，沒有測試守；測試的說明要寫明不含它，不寫成「不會發生」。
   - 根據：使用者 2026-12-28：「可以玩呀，就是存檔沒了而已。」
 - `[qc-unsettled-stash]`、`[qc-unsettled-deliver]`、`[qc-unsettled-conserved]` 照舊（鎖的條件沒變）。
+- **`[pvp-extract-survival-unwritten]`**（聯機的結局寫不進檔）
+  - 守的性質：寫不進檔時，告訴玩家沒有記錄到，並留住再試的機會（不離開房間，存檔裡的 `entry` 還在）。
+  - 放寬的面：撤離成功時，畫面不再寫原因，改寫進 log。失敗的一場照舊寫原因。
+  - 收緊的面：畫面要說出玩家能做什麼、什麼會讓東西消失；log 裡要有原因。
+  - 誰續守：同一條測試（期望字串改成新句子的開頭，加上 log 的判定），整句與寬度由 `[pvp-mark-unwritten-said]` 守。
+  - 根據：主會話 2026-12-28 選定。大廳那一行約 48 個全形字，原因加說明會被截掉句尾。
 - **單人離開後回單人房間的測試**：`ClientTests.cpp` 的 `EvacuateSolo`（寫死回主選單，三處在用），與一圈的 `[pvp-solo-saved]`、`[pvp-solo-games]`、`[pvp-solo-deaths]`、`[pvp-solo-record]`、`[sv-solo-record]`。守的性質不變，改離開後到哪個畫面。
 - 改由撤離驅動的測試要換成有撤離點、死了會重生的圖（`kiriyu_extraction_250m` 配 `field`）；現在用的 `pvp_training_v1` 沒有撤離點。
 - **換欄位名字的測試**：`save.carried`、`save.entry` 改成 `save.body.items`、`save.body.match`，判定不變。

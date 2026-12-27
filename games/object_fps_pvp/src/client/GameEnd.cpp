@@ -554,8 +554,12 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     if (!written || (!stays && !home)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
         std::string said = ended + (written ? std::string("記録しました") : "記録できません: " + SaveText(written.error()));
-        // What was taken out is not lost yet: the entry is still in the save, so the next start asks the Match again.
-        if (!written && !failed) said = WithNote(std::move(said), "ゲームを起動し直すと、対戦が残っていれば記録し直します。新しく始めると失われます");
+        if (!written && !failed) {
+            // What was taken out is not lost yet: the entry is still in the save, so the next start asks the Match again. The
+            // lobby's one line has room for what the player can do, not for why as well.
+            LogSaveFailure("what was taken out", written.error());
+            said = "記録できません。対戦が残っていれば、ゲームの再起動で記録し直せます。新しく始めると失われます";
+        }
         LeaveGame(request.Get(), std::move(said));
         return {};
     }
