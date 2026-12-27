@@ -1,14 +1,14 @@
 #include "editor/foundation/gui/Icons.hpp"
 
-#include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Look.hpp"
-#include "IconsText.hpp"
+#include "IconsFont.hpp"
 
-#include "engine/base/Assert.hpp"
+#include "plugins/imgui/ImguiFont.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <map>
+#include <iterator>
+#include <span>
 #include <utility>
 
 namespace editor::gui {
@@ -21,43 +21,13 @@ constexpr float kBetweenTiles = 5;
 constexpr float kOverName = 4;
 constexpr std::size_t kMostLines = 2;
 
-struct Shape final {
-    struct Line final {
-        bool isClosed = false;
-        std::vector<ImVec2> points;
-    };
-    bool isFilled = false;
-    std::vector<Line> lines;
-};
-
-struct Icons final {
-    float grid = 0;
-    float stroke = 0;
-    std::map<std::string, Shape, std::less<>> shapes;
-};
-
-// The file is part of the program: a broken one is a Programmer Error (the tests draw every icon).
-Icons Read() {
-    const auto document = detail::ReadFormat(detail::IconsText(), "gyo.editor_icons", "icons");
-    GYO_ASSERT(document.has_value());
-    const auto root = *document->Root().AsObject();
-    const auto number = [](const std::optional<detail::Json::Value>& value) { return static_cast<float>(value->AsDouble().value()); };
-    Icons icons{number(root.Find("grid")), number(root.Find("stroke")), {}};
-    for (const detail::Json::Member& icon : *root.Find("icons")->AsObject()) {
-        const auto object = *icon.value.AsObject();
-        Shape& shape = icons.shapes[std::string(icon.key)];
-        shape.isFilled = object.Find("filled")->AsBool().value();
-        for (const detail::Json::Value one : *object.Find("lines")->AsArray()) {
-            Shape::Line& line = shape.lines.emplace_back();
-            line.isClosed = one.AsObject()->Find("closed")->AsBool().value();
-            for (const detail::Json::Value point : *one.AsObject()->Find("points")->AsArray()) {
-                auto part = point.AsArray()->begin();
-                const float x = number(*part);
-                line.points.push_back({x, number(*++part)});
-            }
-        }
-    }
-    return icons;
+// Dear ImGui's font of the icons. Not merged into the text's: some of its characters are also Chinese ones.
+ImFont& Font() {
+    const std::string_view bytes = detail::IconsFont();
+    ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
+    const auto font = std::ranges::find(atlas.Fonts, static_cast<const void*>(bytes.data()), [](const ImFont* one) { return one->Sources[0]->FontData; });
+    if (font != atlas.Fonts.end()) return **font;
+    return *GYO::Plugins::Imgui::AddFontFromBytes(atlas, std::as_bytes(std::span(bytes)), kInLine);
 }
 
 // The name in lines of that width, and whether no word of letters is cut.
@@ -79,27 +49,11 @@ std::pair<std::vector<std::string>, bool> InLines(const std::string& name, const
 } // namespace
 
 void DrawIcon(const std::string_view name, const ImVec2 at, const float size, const ImU32 color) {
-    static const Icons icons = Read();
-    auto icon = icons.shapes.find(name);
-    if (icon == icons.shapes.end()) icon = icons.shapes.find("unknown");
-    const float scale = size / icons.grid;
-    const float wide = icons.stroke * scale;
-    ImDrawList& list = *ImGui::GetWindowDrawList();
-    for (const Shape::Line& line : icon->second.lines) {
-        std::vector<ImVec2> points;
-        for (const ImVec2 point : line.points) points.push_back({at.x + point.x * scale, at.y + point.y * scale});
-        const int count = static_cast<int>(points.size());
-        if (icon->second.isFilled) {
-            list.AddConvexPolyFilled(points.data(), count, color);
-            continue;
-        }
-        list.AddPolyline(points.data(), count, color, line.isClosed ? ImDrawFlags_Closed : ImDrawFlags_None, wide);
-        if (line.isClosed) continue;
-        // ImGui ends a line flat; a point is a very short one.
-        for (const ImVec2 last : {points.front(), points.back()}) list.AddCircleFilled(last, wide / 2, color);
-    }
+    const auto named = [](const std::string_view one) { return std::ranges::find(kIcons, one, &NamedIcon::name); };
+    const NamedIcon& icon = named(name) != std::end(kIcons) ? *named(name) : *named("unknown");
+    Font().RenderChar(ImGui::GetWindowDrawList(), size, at, color, icon.codepoint);
     // Into ImGui's log, as its own widgets' text goes.
-    ImGui::LogText("<%s>", icon->first.c_str());
+    ImGui::LogText("<%s>", std::string(icon.name).c_str());
 }
 
 void Icon(const std::string_view name, const float height) {

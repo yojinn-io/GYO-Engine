@@ -1172,7 +1172,7 @@ TEST_CASE("the next time the last game opens, its map seen from where it was") {
     CHECK(user.Map().View().yaw == doctest::Approx(left.yaw));
 }
 
-TEST_CASE("every icon is lines of its own in its square; a name there is none of is the unknown one") {
+TEST_CASE("every icon is a character of its own in its square; a name there is none of is the unknown one") {
     User user(MakeTown("window-icons"));
     user.Settle();
     alsoDraw = [] {
@@ -1180,33 +1180,27 @@ TEST_CASE("every icon is lines of its own in its square; a name there is none of
             const ImVector<ImDrawVert>& all = ImGui::GetWindowDrawList()->VtxBuffer;
             const int first = all.Size;
             Gui::DrawIcon(name, {0, 0}, size, IM_COL32_BLACK);
-            std::vector<std::pair<float, float>> points;
-            for (int i = first; i < all.Size; ++i) {
-                if (all[i].col == IM_COL32_BLACK) points.emplace_back(all[i].pos.x, all[i].pos.y); // no edge that fades
+            return std::vector<ImDrawVert>(all.begin() + first, all.end());
+        };
+        const auto pictureOf = [](const std::vector<ImDrawVert>& corners) { return std::pair(corners.front().uv.x, corners.front().uv.y); };
+        std::vector<std::pair<float, float>> pictures;
+        for (const Gui::NamedIcon& icon : Gui::kIcons) {
+            CAPTURE(icon.name);
+            CHECK(icon.codepoint < 0xF900); // from there on they are also Chinese ones
+            for (const float size : {16.0F, 22.0F}) {
+                const auto corners = drawn(icon.name, size);
+                REQUIRE(corners.size() == 4);
+                CHECK(std::ranges::all_of(corners, [&](const ImDrawVert& at) {
+                    return at.col == IM_COL32_BLACK && at.pos.x >= -1 && at.pos.y >= -1 && at.pos.x <= size + 1 && at.pos.y <= size + 1;
+                }));
+                CHECK(std::max(corners[2].pos.x - corners[0].pos.x, corners[2].pos.y - corners[0].pos.y) > size / 2);
             }
-            return points;
-        };
-        const auto file = Need(GYO::Engine::Json::Parse(ReadFile(kContract / "../../../tools/editor/foundation/icons/icons.json")));
-        std::vector<std::vector<std::pair<float, float>>> shapes;
-        for (const auto& icon : *file.Root().AsObject()->Find("icons")->AsObject()) {
-            CAPTURE(icon.key);
-            const auto points = drawn(icon.key, 22);
-            CHECK(points.size() >= 3);
-            CHECK(std::ranges::all_of(points, [](const auto& at) { return at.first > 0 && at.second > 0 && at.first < 22 && at.second < 22; }));
-            CHECK(std::ranges::find(shapes, points) == shapes.end());
-            CHECK((drawn("no such icon", 22) == points) == (icon.key == "unknown"));
-            shapes.push_back(points);
+            const auto picture = pictureOf(drawn(icon.name, 22));
+            CHECK(std::ranges::find(pictures, picture) == pictures.end());
+            CHECK((pictureOf(drawn("no such icon", 22)) == picture) == (icon.name == "unknown"));
+            pictures.push_back(picture);
         }
-        // The end of a line is round; one that is filled is one piece.
-        CHECK(std::ranges::max(drawn("back", 22)).first > 18);
-        CHECK(drawn("play", 22).size() == 3);
-        // Twice as large, its lines too.
-        const auto width = [&](const float size) {
-            const auto points = drawn("door", size);
-            const auto [low, high] = std::ranges::minmax_element(points);
-            return high->first - low->first;
-        };
-        CHECK(width(44) + 1 == doctest::Approx(2 * (width(22) + 1))); // half a pixel at each side fades
+        CHECK(ImGui::GetIO().Fonts->Fonts.Size == 2); // the text's, and the icons' only once
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);

@@ -60,10 +60,11 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
     target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp
         foundation/gui/src/Icons.cpp foundation/gui/src/Look.cpp)
-    gyo_embed_text(gyo_editor_foundation_gui FILE foundation/icons/icons.json NAMESPACE editor::detail
-        FUNCTION IconsText HEADER IconsText.hpp)
+    gyo_embed_text(gyo_editor_foundation_gui FILE foundation/icons/bootstrap-icons.ttf NAMESPACE editor::detail
+        FUNCTION IconsFont HEADER IconsFont.hpp)
+    gyo_third_party_license(gyo_editor_foundation_gui NAME "Bootstrap Icons (font)" FILES foundation/icons/bootstrap-icons-LICENSE.txt)
     target_include_directories(gyo_editor_foundation_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/gui/src")
-    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
+    target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui)
 
     add_library(gyo_editor_level_gui STATIC
         level/gui/src/Hand.cpp
