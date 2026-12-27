@@ -14,7 +14,7 @@
     {"word": "level.chosen", "ja": "{count} 個を選んでいます", "en": "{count} chosen"},
     {"word": "level.kinds", "ja": "種類が違う物は、まとめて直せません", "en": "Things of different kinds cannot be changed together"},
     {"word": "level.count", "ja": "物が {count} 個", "en": "{count} things"},
-    {"word": "level.filter", "ja": "名前か番号で探す", "en": "Find by name or number"},
+    {"word": "level.filter", "ja": "名前か番号で探す", "en": "Name or number"},
     {"word": "level.loading", "ja": "マップを読んでいます…", "en": "Reading the map…"},
     {"word": "level.no_map", "ja": "物を置けるマップがありません", "en": "There is no map to place things in"},
     {"word": "level.not_opened", "ja": "マップ「{map}」を開けません", "en": "The map \"{map}\" cannot be opened"},

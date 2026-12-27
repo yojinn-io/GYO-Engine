@@ -1,6 +1,7 @@
 #include "editor/foundation/gui/Fields.hpp"
 
 #include "editor/foundation/JsonRead.hpp"
+#include "editor/foundation/gui/Icons.hpp"
 
 #include "engine/json/Writer.hpp"
 
@@ -140,7 +141,8 @@ private:
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         Label(anyChanged ? color::kInk : color::kMuted, speech_(field.label), speech_(field.help));
         // At the right end: back to the file's value, or to none.
-        std::vector<std::pair<const char*, std::vector<std::optional<std::string>>>> back;
+        constexpr std::string_view kBack = "field.back";
+        std::vector<std::pair<std::string_view, std::vector<std::optional<std::string>>>> back;
         if (anyChanged && !isGroup) {
             std::vector<std::optional<std::string>> before;
             bool can = true;
@@ -148,23 +150,21 @@ private:
                 before.push_back(isChanged(one) ? std::optional(TextOf(one.saved)) : std::nullopt);
                 can &= !isChanged(one) || one.saved || !field.optional; // else it is taken out
             }
-            if (can) back.emplace_back("field.back", std::move(before));
+            if (can) back.emplace_back(kBack, std::move(before));
         }
         if (field.optional && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); })) {
             back.emplace_back("field.take_out", std::vector<std::optional<std::string>>(cells.size(), "null"));
         }
-        float wide = 0;
-        for (const auto& [word, to] : back) {
-            wide += ImGui::CalcTextSize(speech_(word).c_str()).x + 2 * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemInnerSpacing.x;
-        }
+        const float each = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+        const float wide = each * static_cast<float>(back.size());
         if (!shown_.reveal.empty() && path == shown_.reveal) ImGui::SetScrollHereY();
         const bool isThree = isUsable && (field.type == FieldType::Position || field.type == FieldType::Size);
         const auto drawBack = [&] {
             float at = right - wide + ImGui::GetStyle().ItemInnerSpacing.x;
             for (const auto& [word, to] : back) {
                 ImGui::SameLine(at);
-                if (ImGui::Button((speech_(word) + "###" + word).c_str())) edits.made.push_back({path, to});
-                at += ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemInnerSpacing.x;
+                if (IconButton(word == kBack ? "reset" : "close", speech_(word), "###" + std::string(word))) edits.made.push_back({path, to});
+                at += each;
             }
         };
         if (isGroup) {

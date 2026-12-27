@@ -2671,8 +2671,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "back.emplace_back(\"field.back\", std::move(before));",
-   "replace": "back.emplace_back(\"field.back\", std::vector<std::optional<std::string>>(cells.size(), TextOf(value)));",
+   "find": "back.emplace_back(kBack, std::move(before));",
+   "replace": "back.emplace_back(kBack, std::vector<std::optional<std::string>>(cells.size(), TextOf(value)));",
    "target": "gyo_editor_window_tests",
    "cases": "a value that is typed*",
    "expect": "before"
@@ -3672,8 +3672,8 @@
     "tools-level-objects-declaration tools-design 第 4.2 節"
    ],
    "file": "tools/editor/foundation/gui/src/Fields.cpp",
-   "find": "if (ImGui::Button((speech_(word) + \"###\" + word).c_str())) edits.made.push_back({path, to});",
-   "replace": "if (ImGui::Button((speech_(word) + \"###\" + word).c_str())) Change(path, to.front().value_or(\"null\"));",
+   "find": "speech_(word), \"###\" + std::string(word))) edits.made.push_back({path, to});",
+   "replace": "speech_(word), \"###\" + std::string(word))) Change(path, to.front().value_or(\"null\"));",
    "target": "gyo_editor_window_tests",
    "cases": "where several differ*",
    "expect": "other"
@@ -3989,6 +3989,175 @@
    "target": "gyo_editor_tests",
    "cases": "another's version*",
    "expect": "809"
+  },
+  {
+   "id": "editor-icon-not-a-name",
+   "what": "an icon that is not a name is taken",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/src/Description.cpp",
+   "find": "if (auto read = detail::Optional(*object, \"icon\", where, icon); !read) return read;",
+   "replace": "(void)detail::Optional(*object, \"icon\", where, icon);",
+   "target": "gyo_editor_tests",
+   "cases": "the contract's examples read\\, or do not\\, as its list says",
+   "expect": "ParseDescription\\(text\\)\\.has_value\\(\\) == [\\s\\S]*?logged: file := bad/description_icon"
+  },
+  {
+   "id": "editor-icon-of-kind",
+   "what": "the tray does not draw the game's icon",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "tiles.Draw(kind.icon, ",
+   "replace": "tiles.Draw(\"\", ",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds a thing in either language*",
+   "expect": "<chest>\\[ 宝箱 \\]"
+  },
+  {
+   "id": "editor-icon-in-list",
+   "what": "the list does not draw the game's icon",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "Gui::Icon(kind != nullptr ? kind->icon : \"\", ",
+   "replace": "Gui::Icon(\"\", ",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds a thing in either language*",
+   "expect": "<chest>"
+  },
+  {
+   "id": "editor-icon-unknown",
+   "what": "a name there is no icon of is another icon",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "icon = icons.shapes.find(\"unknown\");",
+   "replace": "icon = icons.shapes.begin();",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds a thing in either language*",
+   "expect": "<unknown>"
+  },
+  {
+   "id": "editor-icon-round-end",
+   "what": "a line ends flat",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "if (line.isClosed) continue;",
+   "replace": "continue;",
+   "target": "gyo_editor_window_tests",
+   "cases": "every icon is lines*",
+   "expect": "back"
+  },
+  {
+   "id": "editor-icon-filled",
+   "what": "a filled icon is only its outline",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "if (icon->second.isFilled) {",
+   "replace": "if (false) {",
+   "target": "gyo_editor_window_tests",
+   "cases": "every icon is lines*",
+   "expect": "play"
+  },
+  {
+   "id": "editor-icon-stroke",
+   "what": "an icon's lines do not grow with it",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "const float wide = icons.stroke * scale;",
+   "replace": "const float wide = icons.stroke;",
+   "target": "gyo_editor_window_tests",
+   "cases": "every icon is lines*",
+   "expect": "width\\(44\\)"
+  },
+  {
+   "id": "editor-icon-cut-word",
+   "what": "a word is cut to keep three in a line",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "if ((isWhole && most <= kMostLines)",
+   "replace": "if ((most <= kMostLines)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the names under the tray*",
+   "expect": "== 2"
+  },
+  {
+   "id": "editor-icon-three-lines",
+   "what": "a name takes three lines",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "if ((isWhole && most <= kMostLines)",
+   "replace": "if ((isWhole)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the names under the tray*",
+   "expect": "< 3"
+  },
+  {
+   "id": "editor-icon-swapped",
+   "what": "putting back and taking out look alike",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "word == kBack ? \"reset\" : \"close\"",
+   "replace": "\"close\"",
+   "target": "gyo_editor_window_tests",
+   "cases": "what a button of an icon*",
+   "expect": "<reset>"
+  },
+  {
+   "id": "editor-icon-no-tip",
+   "what": "what an icon's button does is not said",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "ImGui::SetItemTooltip(\"%s\", does.c_str());",
+   "replace": "(void)does;",
+   "target": "gyo_editor_window_tests",
+   "cases": "what a button of an icon*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-icon-check",
+   "what": "that nothing is wrong has no icon",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "if (count == 0 ? gui::IconTextButton(\"check\", shown) : ImGui::Button(shown.c_str()))",
+   "replace": "if (ImGui::Button(shown.c_str()))",
+   "target": "gyo_editor_window_tests",
+   "cases": "the language changes*",
+   "expect": "<check>"
+  },
+  {
+   "id": "editor-roof-slider",
+   "what": "the roof's slider is not followed",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "&height, low_, high_, \"\")) CutAt(height);",
+   "replace": "&height, low_, high_, \"\")) {}",
+   "target": "gyo_editor_window_tests",
+   "cases": "the roof is cut where*",
+   "expect": "kAll"
   }
  ]
 }

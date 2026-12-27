@@ -1,5 +1,6 @@
 #include "EditorWindow.hpp"
 
+#include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
 #include "engine/base/Error.hpp"
@@ -296,7 +297,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     ImGui::BeginGroup();
     const bool isSevere = severe(project_->problems) || (map_ && severe(map_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
-    if (ImGui::Button((problems + "###problems").c_str())) showsProblems_ = !showsProblems_;
+    const std::string shown = problems + "###problems";
+    if (count == 0 ? gui::IconTextButton("check", shown) : ImGui::Button(shown.c_str())) showsProblems_ = !showsProblems_;
     ImGui::PopStyleColor();
     if (map_) {
         ImGui::SameLine(0, kApart);

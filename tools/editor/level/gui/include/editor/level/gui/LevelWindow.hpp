@@ -88,12 +88,6 @@ private:
         bool isGood = false;
     };
 
-    // A kind that can be placed, in the description's order.
-    struct TrayItem final {
-        std::optional<Problem> why; // it cannot
-        GYO::Engine::Render::Color8 color;
-    };
-
     LevelWindow(Session session, MapView view);
 
     // Follows the document, the cut and the hand.
@@ -149,7 +143,7 @@ private:
 
     Session session_;
     MapView view_;
-    std::vector<TrayItem> tray_;
+    std::vector<std::optional<Problem>> whyNoNew_; // of each kind the description has
     bool trayPressed_ = false;
 
     // The things as they were last looked at.

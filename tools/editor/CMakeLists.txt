@@ -58,7 +58,10 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: Dear ImGui in imgui_tool_window's Product, the map a 3D camera's picture of Mesh3ds. The libraries have
     # no backend; the executable carries sdl_window and sdl_gpu, the window's test none (tests/editor).
     target_sources(gyo_editor_foundation_gui PRIVATE foundation/gui/src/Fields.cpp foundation/gui/src/Handles.cpp
-        foundation/gui/src/Look.cpp)
+        foundation/gui/src/Icons.cpp foundation/gui/src/Look.cpp)
+    gyo_embed_text(gyo_editor_foundation_gui FILE foundation/icons/icons.json NAMESPACE editor::detail
+        FUNCTION IconsText HEADER IconsText.hpp)
+    target_include_directories(gyo_editor_foundation_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/foundation/gui/src")
     target_link_libraries(gyo_editor_foundation_gui PUBLIC GYO::Imgui GYO::Json)
 
     add_library(gyo_editor_level_gui STATIC

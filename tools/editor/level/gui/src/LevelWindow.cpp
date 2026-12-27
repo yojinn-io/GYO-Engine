@@ -4,6 +4,7 @@
 
 #include "editor/foundation/JsonRead.hpp"
 #include "editor/foundation/gui/Fields.hpp"
+#include "editor/foundation/gui/Icons.hpp"
 #include "editor/level/Picking.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -71,10 +72,7 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
 }
 
 LevelWindow::LevelWindow(Session session, MapView view) : session_(std::move(session)), view_(std::move(view)) {
-    for (const Kind& kind : Document().Game().description.kinds) {
-        const auto sample = Document().NewOne(kind.kind, {});
-        tray_.push_back({WhyNoNew(kind, Document().Game().lists), sample ? ColorOf(kind, (*sample)->Data()) : kNoColor});
-    }
+    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
     if (Document().WhereKept() == KeptIn::Draft) {
         if (Document().ChangedOutside()) twoVersions_ = Phrase{"save.changed_outside", {}};
         else notice_ = Notice{{"level.draft_open", {}}, {}};
@@ -693,29 +691,19 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
 
 void LevelWindow::DrawTray(const Gui::Speech& speech) {
     Gui::ColoredWrapped(color::kMuted, speech("level.tray"));
-    constexpr float kSwatch = 12;
-    constexpr float kNameAt = 28;
-    // Two beside each other when every name fits, in the language of the moment.
-    const float room = ImGui::GetContentRegionAvail().x;
-    const float half = (room - ImGui::GetStyle().ItemSpacing.x) / 2;
-    const bool isPaired = std::ranges::all_of(Document().Game().description.kinds, [&](const Kind& kind) {
-        return kNameAt + ImGui::CalcTextSize(speech(kind.label).c_str()).x <= half;
-    });
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {kNameAt, ImGui::GetStyle().FramePadding.y});
-    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, 0.5F});
-    for (std::size_t i = 0; i < tray_.size(); ++i) {
-        const Kind& kind = Document().Game().description.kinds[i];
-        const auto& [why, rgba] = tray_[i];
-        if (isPaired && i % 2 != 0) ImGui::SameLine();
+    const std::vector<Kind>& kinds = Document().Game().description.kinds;
+    std::vector<std::string> names;
+    for (const Kind& kind : kinds) names.push_back(speech(kind.label));
+    Gui::Tiles tiles(names);
+    for (std::size_t i = 0; i < kinds.size(); ++i) {
+        const Kind& kind = kinds[i];
+        const auto& why = whyNoNew_[i];
         ImGui::BeginDisabled(why.has_value());
-        ImGui::Button((speech(kind.label) + "###new " + kind.kind).c_str(), {isPaired ? half : room, 0});
+        tiles.Draw(kind.icon, "###new " + kind.kind);
         // Once a press: one that was stopped is not taken again while the button is still down.
         trayPressed_ |= ImGui::IsItemActivated();
         const bool isTaken = trayPressed_ && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
         ImGui::EndDisabled();
-        const ImVec2 low = ImGui::GetItemRectMin();
-        const float top = (low.y + ImGui::GetItemRectMax().y - kSwatch) / 2;
-        ImGui::GetWindowDrawList()->AddRectFilled({low.x + 8, top}, {low.x + 8 + kSwatch, top + kSwatch}, IM_COL32(rgba.r, rgba.g, rgba.b, 255), 3);
         if (why && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why->Message(speech.words, speech.language).c_str());
         if (!isTaken) continue;
         trayPressed_ = false;
@@ -723,12 +711,13 @@ void LevelWindow::DrawTray(const Gui::Speech& speech) {
         if (made) hand_.emplace(Hand::Does::Add, std::vector{Hand::Thing{std::move(*made)}}, Math::Vec3{});
         else Refused(made.error());
     }
-    ImGui::PopStyleVar(2);
 }
 
 void LevelWindow::DrawList(const Gui::Speech& speech) {
     DrawTray(speech);
     Gui::Colored(color::kMuted, speech("level.things"));
+    Gui::Icon("search", ImGui::GetFrameHeight());
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##filter", speech("level.filter").c_str(), &filter_);
     const Description& description = Document().Game().description;
@@ -748,7 +737,11 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
         if (!filter_.empty() || (reveal_ && last && last->Kind() == name)) ImGui::SetNextItemOpen(true);
         const Kind* kind = description.FindKind(name);
         const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        const bool open = ImGui::TreeNodeEx((((kind != nullptr) ? speech(kind->label) : name) + "###" + name).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+        const bool open = ImGui::TreeNodeEx(("###" + name).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+        ImGui::SameLine(0, 0);
+        Gui::Icon(kind != nullptr ? kind->icon : "", ImGui::GetTextLineHeight());
+        ImGui::SameLine();
+        ImGui::TextUnformatted((kind != nullptr ? speech(kind->label) : name).c_str());
         const std::string count = std::to_string(listed.size());
         ImGui::SameLine(right - ImGui::CalcTextSize(count.c_str()).x);
         Gui::Colored(color::kMuted, count);

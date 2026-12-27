@@ -5,6 +5,7 @@
 #include "TownMap.hpp"
 
 #include "AssertTestSupport.hpp"
+#include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
@@ -59,6 +60,7 @@ using Ids = std::vector<std::uint64_t>;
 // A widget by the part of the window it is in, and its name after those it is under.
 using Widget = std::vector<std::string>;
 Widget toPress; // as the keyboard would
+std::function<void()> alsoDraw; // once, before the window
 ImGuiContext* context = nullptr; // the window's; it is the current one while its frame is made
 
 const ImGuiWindow* FindPart(const std::string& wanted) {
@@ -98,6 +100,7 @@ K::SystemResult SendEvents(K::MessageWriter<I::CursorMoved> moved, K::MessageWri
 K::SystemResult BeforeWindow() {
     context = ImGui::GetCurrentContext();
     if (const auto press = std::exchange(toPress, {}); !press.empty()) ImGui::ActivateItemByID(IdOf(press));
+    if (const auto draw = std::exchange(alsoDraw, nullptr)) draw();
     ImGui::LogToBuffer(0);
     return {};
 }
@@ -245,8 +248,9 @@ public:
         MoveTo(right, down);
         Release(button);
     }
-    void MoveBy(const float right) {
+    void MoveBy(const float right, const float down = 0) {
         at_.x += right;
+        at_.y += down;
         Send(I::CursorMoved{at_});
     }
     void Wheel(const float lines) { Send(I::MouseWheel{{0, lines}}); }
@@ -714,7 +718,10 @@ TEST_CASE("the list finds a thing in either language, and choosing in it is choo
     user.Map().CutAt(0); // no names in the view
     user.Settle();
     CHECK(Says("宝箱"));
-    CHECK(Says("portals")); // only the scene has it
+    CHECK(Says("<unknown>\n> portals")); // only the scene has it
+    CHECK(Says("<chest>\n> 宝箱"));
+    CHECK(Says("<chest>[ 宝箱 ]"));
+    CHECK(Says("<unknown>[ 拾う物 ]")); // the game names none
     CHECK(Says("804"));
     const auto eye = user.Map().View().eye;
     user.Activate({"list", "##filter"});
@@ -778,7 +785,7 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     CHECK(Drawn(Gui::color::kWarning).empty());
     CHECK(Says("{ 幅\u00a01 } { 高さ\u00a00.6 } { 奥行\u00a00.6 }"));
     CHECK_FALSE(Says("0.45")); // a color is shown, not written
-    CHECK_FALSE(Says("[ 戻す ]")); // nothing was changed
+    CHECK_FALSE(Says("<reset>")); // nothing was changed
     CHECK_FALSE(Says("左クリック"));
     // What a field is for, under the mouse.
     const std::string_view help = "空なら、ルールの距離を使います";
@@ -963,6 +970,7 @@ TEST_CASE("the language changes the window's text and nothing of the game's, and
         user.Settle();
         CHECK(Says("宝箱 801"));
         CHECK(Says("問題なし"));
+        CHECK(Says("<check>"));
         CHECK(Says("右ボタン"));
         const auto objects = user.Map().Document().Objects().objects;
         user.Window().Speak(Language::English);
@@ -1015,6 +1023,126 @@ TEST_CASE("the next time the last game opens, its map seen from where it was") {
     user.Window().OpenMap("town");
     user.Settle();
     CHECK(user.Map().View().yaw == doctest::Approx(left.yaw));
+}
+
+TEST_CASE("every icon is lines of its own in its square; a name there is none of is the unknown one") {
+    User user(MakeTown("window-icons"));
+    user.Settle();
+    alsoDraw = [] {
+        const auto drawn = [](const std::string_view name, const float size) {
+            const ImVector<ImDrawVert>& all = ImGui::GetWindowDrawList()->VtxBuffer;
+            const int first = all.Size;
+            Gui::DrawIcon(name, {0, 0}, size, IM_COL32_BLACK);
+            std::vector<std::pair<float, float>> points;
+            for (int i = first; i < all.Size; ++i) {
+                if (all[i].col == IM_COL32_BLACK) points.emplace_back(all[i].pos.x, all[i].pos.y); // no edge that fades
+            }
+            return points;
+        };
+        const auto file = Need(GYO::Engine::Json::Parse(ReadFile(kContract / "../../../tools/editor/foundation/icons/icons.json")));
+        std::vector<std::vector<std::pair<float, float>>> shapes;
+        for (const auto& icon : *file.Root().AsObject()->Find("icons")->AsObject()) {
+            CAPTURE(icon.key);
+            const auto points = drawn(icon.key, 22);
+            CHECK(points.size() >= 3);
+            CHECK(std::ranges::all_of(points, [](const auto& at) { return at.first > 0 && at.second > 0 && at.first < 22 && at.second < 22; }));
+            CHECK(std::ranges::find(shapes, points) == shapes.end());
+            CHECK((drawn("no such icon", 22) == points) == (icon.key == "unknown"));
+            shapes.push_back(points);
+        }
+        // The end of a line is round; one that is filled is one piece.
+        CHECK(std::ranges::max(drawn("back", 22)).first > 18);
+        CHECK(drawn("play", 22).size() == 3);
+        // Twice as large, its lines too.
+        const auto width = [&](const float size) {
+            const auto points = drawn("door", size);
+            const auto [low, high] = std::ranges::minmax_element(points);
+            return high->first - low->first;
+        };
+        CHECK(width(44) + 1 == doctest::Approx(2 * (width(22) + 1))); // half a pixel at each side fades
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
+    User user(MakeTown("window-tiles"));
+    user.Settle(); // in the window's own look
+    alsoDraw = [] {
+        // As the list is, with a scroll bar.
+        ImGui::SetNextWindowSize({310 - ImGui::GetStyle().ScrollbarSize, 600});
+        ImGui::Begin("tray");
+        const auto tiles = [](const std::vector<std::string>& names) {
+            const Gui::Tiles all(names);
+            ImGui::PushFont(nullptr, Gui::kSmallSize);
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                std::string whole;
+                for (const std::string& line : all.LinesOf(i)) {
+                    CHECK(ImGui::CalcTextSize(line.c_str()).x < all.Size().x);
+                    whole += line;
+                }
+                std::string name = names[i];
+                std::erase(name, ' ');
+                std::erase(whole, ' ');
+                CHECK(whole == name);
+            }
+            ImGui::PopFont();
+            return all.Columns();
+        };
+        const Description description = Need(ParseDescription(ReadFile(kContract / "description.json")));
+        for (const Language language : {Language::Japanese, Language::English}) {
+            std::vector<std::string> names;
+            for (const Kind& kind : description.kinds) names.push_back(kind.label.In(language));
+            CHECK(tiles(names) == 3);
+        }
+        CHECK(tiles({"Chest", "Straightforward"}) == 2);
+        CHECK(tiles({"Chest", "A name that goes on for more than two lines of a third"}) < 3);
+        CHECK(tiles({"Chest", "A name that goes on and on, so that not even two beside each other have the room for it in two lines"}) == 1);
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("what a button of an icon does is said under the mouse") {
+    const auto root = MakeTown("window-icon-buttons");
+    User user(root, ProjectFolder(root));
+    user.Window().Speak(Language::English);
+    user.Settle();
+    user.Map().Choose({801});
+    user.Settle();
+    user.Activate({"properties", "801", "reach", "###field.fill"});
+    user.Enter({"properties", "801", "slots", "##value"}, "9");
+    user.Tap(KeyCode::Enter);
+    CHECK(Says("<reset>"));
+    CHECK(Says("<close>"));
+    CHECK_FALSE(Says("Revert"));
+    user.MoveOver({"properties", "801", "slots", "###field.back"});
+    user.Until([] { return Says("Revert"); });
+    CHECK_FALSE(Says("Clear"));
+    user.MoveOver({"properties", "801", "reach", "###field.take_out"});
+    user.Until([] { return Says("Clear"); });
+}
+
+TEST_CASE("the roof is cut where its slider is pulled to") {
+    const auto root = MakeTown("window-roof-slider");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    CHECK(Says("全部見せる"));
+    user.MoveOver({"roof", "##roof"});
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, 500);
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK_FALSE(Says("全部見せる"));
+    CHECK(piecesDrawn < kAll);
+    user.MoveOver({"roof", "##roof"});
+    user.Press(MouseButton::Left);
+    user.MoveBy(0, -500);
+    user.Release(MouseButton::Left);
+    user.Settle();
+    CHECK(Says("全部見せる"));
+    CHECK(piecesDrawn == kAll);
 }
 
 TEST_CASE("two names cover each other where both are, not where one ends") {
@@ -1512,7 +1640,7 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     const auto has = [&](const std::string& text) { return Data(user, 801).find(text) != std::string::npos; };
     user.Enter({"properties", "801", "slots", "##value"}, "99");
     CHECK(has("\"slots\":99"));
-    CHECK(Says("[ 戻す ]"));
+    CHECK(Says("<reset>"));
     CHECK(Says("24 以下にしてください"));
     // Saved while it is typed: the draft has it.
     user.Command(KeyCode::S);
