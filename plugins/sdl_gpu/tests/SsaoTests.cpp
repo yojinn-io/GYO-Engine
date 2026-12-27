@@ -191,6 +191,9 @@ R::Pass2D Clear(const R::Color8 colour) {
     return clear;
 }
 
+// Whether the camera's passes cut at its near plane, as Queue3d's do: it was made with one of its own.
+bool Clips(const R::ExtractedCamera& camera) { return camera.computed.clipFromView.values != camera.computed.ordinaryClipFromView.values; }
+
 // The prepass of the floor and the wall on depth (and normals).
 R::PassDepth Prepass(const R::ExtractedCamera& camera, const R::TextureId depth, const std::optional<R::TextureId> normals, const bool turned = false,
                      const float wallShift = 0.0F) {
@@ -198,6 +201,7 @@ R::PassDepth Prepass(const R::ExtractedCamera& camera, const R::TextureId depth,
     prepass.target = depth;
     prepass.normals = normals;
     prepass.clipFromWorld = camera.view.clipFromWorld;
+    prepass.clipDepth = Clips(camera);
     FloorAndWall(prepass, prepass.draws, wallShift);
     if (turned) Turned(prepass, prepass.draws);
     return prepass;
@@ -210,6 +214,7 @@ R::Pass3D Scene(const R::ExtractedCamera& camera, const R::TextureId colour, con
     scene.target = colour;
     scene.depth = depth;
     scene.clipFromWorld = camera.view.clipFromWorld;
+    scene.clipDepth = Clips(camera);
     scene.materials.push_back(UnlitOf(R::TextureId{}));
     FloorAndWall(scene, scene.draws, wallShift);
     if (turned) Turned(scene, scene.draws);
