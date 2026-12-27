@@ -615,6 +615,48 @@ TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a m
     }
 }
 
+// Left-handed, y up: a triangle whose corners go counter-clockwise on the screen seen from the side its normals point to
+// (render's front face, CullMode) has a cross product that points against them.
+TEST_CASE("FbxLoader winds each triangle counter-clockwise seen from where its normals point") {
+    const auto loaded = Load(Bar());
+    REQUIRE(loaded.has_value());
+    std::size_t triangles = 0;
+    for (const Model::Mesh& mesh : loaded->meshes) {
+        CAPTURE(mesh.name);
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3, ++triangles) {
+            const std::uint32_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+            const Vec3 cross = Math::Cross(mesh.positions[b] - mesh.positions[a], mesh.positions[c] - mesh.positions[a]);
+            CHECK_MESSAGE(Math::Dot(cross, mesh.normals[a] + mesh.normals[b] + mesh.normals[c]) < 0.0F, "[mf-winding] triangle " << i / 3);
+        }
+    }
+    CHECK(triangles == 23);
+}
+
+// MikkTSpace takes the bitangent's side from the order of the corners: wound the other way, a normal map's green points down.
+TEST_CASE("FbxLoader's tangents: w * cross(normal, tangent) points where v falls") {
+    const auto loaded = Load(Bar());
+    REQUIRE(loaded.has_value());
+    std::size_t looked = 0;
+    for (const Model::Mesh& mesh : loaded->meshes) {
+        CAPTURE(mesh.name);
+        for (std::size_t i = 0; !mesh.uvs.empty() && i + 2 < mesh.indices.size(); i += 3) {
+            const std::uint32_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+            const Math::Vec2 p = mesh.uvs[b] - mesh.uvs[a];
+            const Math::Vec2 q = mesh.uvs[c] - mesh.uvs[a];
+            const float area = p.x * q.y - p.y * q.x;
+            if (std::fabs(area) < 1.0e-6F) continue;
+            const Vec3 downTexture = ((mesh.positions[c] - mesh.positions[a]) * p.x - (mesh.positions[b] - mesh.positions[a]) * q.x) * (1.0F / area);
+            for (const std::uint32_t v : {a, b, c}) {
+                const auto& t = mesh.tangents.at(v);
+                const Vec3 bitangent = Math::Cross(mesh.normals[v], Vec3{t[0], t[1], t[2]}) * t[3];
+                CHECK_MESSAGE(Math::Dot(bitangent, downTexture) < 0.0F, "[mf-tangents-up] vertex " << v);
+                ++looked;
+            }
+        }
+    }
+    CHECK(looked > 0);
+}
+
 TEST_CASE("FbxLoader gives the same model for the same bytes on any thread (AS-3)") {
     const auto first = Load(Bar());
     REQUIRE(first.has_value());
