@@ -29,6 +29,8 @@ struct Placeable final {
     // The scene kind's name (SceneKind::name).
     std::string kind;
     Words label;
+    // Its picture in the editor, by its name there (tools/editor/docs/game-contract.zh-Hant.md 2.2).
+    std::string icon;
     // A new object's id is the first free one from here (world/Scene.hpp: 1 to kMaxSceneObjectId).
     std::uint32_t firstId = 1;
     // The fields that say where it is and which way it faces.

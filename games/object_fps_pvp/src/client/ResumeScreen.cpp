@@ -80,7 +80,7 @@ void ShowStatus(const ResumeFlow& flow, Ui::UiBindings& bindings) {
 
 // The game is over for this Client (EndResume: the entry cleared, the leaving counted, before the screen is left).
 ScreenChange End(const ResumeFlow& flow, std::string why) {
-    return EndResume(flow.savePath, flow.carried.request, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
+    return EndResume(flow.savePath, flow.carried.inSave ? std::optional(flow.carried.request) : std::nullopt, flow.deaths, flow.state.atStart, flow.afterStart, std::move(why));
 }
 
 // An attempt: the game, connected to target as the entry's user, with the entry's request and list (ScreenChange::entry:
@@ -89,7 +89,10 @@ ScreenChange Attempt(const ResumeFlow& flow, N::NetConnectTarget target, const s
     target.userId = flow.state.entry.user;
     ResumeState resume = flow.state;
     resume.spent = now;
-    return ScreenChange{.screen = Screen::MultiGame, .connect = std::move(target), .room = flow.room, .entry = flow.carried,
+    // Nothing in the save: a new entry is made if the leg it comes to takes one.
+    std::optional<EntryCarried> entry;
+    if (flow.carried.inSave) entry = flow.carried;
+    return ScreenChange{.screen = Screen::MultiGame, .connect = std::move(target), .room = flow.room, .entry = std::move(entry),
                         .deaths = flow.deaths, .deathSeen = flow.deathSeen, .resume = std::move(resume)};
 }
 
@@ -196,7 +199,9 @@ K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<
             state->confirming = true;
             // The cancel's confirmation, on its own root while it is asked (the waiting's root is taken away meanwhile).
             TakePageRoot(roots, kScreenRoot);
-            PutPageRoot(roots, kCancelRoot, state.Read().document, "resume_cancel", {});
+            Ui::UiBindings bindings;
+            bindings.Set("at_stake", state.Read().carried.inSave);
+            PutPageRoot(roots, kCancelRoot, state.Read().document, "resume_cancel", std::move(bindings));
         } else if (id == "pvp.resume_wait" && state.Read().confirming) {
             state->confirming = false;
             TakePageRoot(roots, kCancelRoot);
@@ -219,10 +224,12 @@ ScreenChange AfterResume(const bool atStart, const ScreenChange& afterStart, std
     return next;
 }
 
-ScreenChange EndResume(const std::string& savePath, const std::uint64_t request, const std::uint64_t deaths, const bool atStart,
+ScreenChange EndResume(const std::string& savePath, const std::optional<std::uint64_t> request, const std::uint64_t deaths, const bool atStart,
                        const ScreenChange& afterStart, std::string why) {
-    const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, request, deaths); });
-    if (!written) why += "（記録を書けません: " + SaveText(written.error()) + "）";
+    if (request) {
+        const auto written = RewriteSave(savePath, [&](PlayerSave& save) { AbandonEntry(save, *request, deaths); });
+        if (!written) why += "（記録を書けません: " + SaveText(written.error()) + "）";
+    }
     return AfterResume(atStart, afterStart, std::move(why));
 }
 
@@ -242,9 +249,12 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
         flow.seconds = start.config.reconnect;
         flow.afterStart = start.afterSplash;
         flow.said = change.status;
-        // The entry joined again is the save's as it is now (another Client of this directory may have ended it).
-        auto save = ReadSave(flow.savePath);
-        if (!save) {
+        // The entry joined again is the save's as it is now (another Client of this directory may have ended it). A player
+        // cut off with nothing in the save: the game it was in is known by the flow alone, and the save is not read.
+        const bool fromSave = flow.state.atStart || (change.entry && change.entry->inSave);
+        if (!fromSave) {
+            flow.carried = change.entry.value_or(EntryCarried{});
+        } else if (const auto save = ReadSave(flow.savePath); !save) {
             flow.over = "対戦に戻れません: " + SaveText(save.error());
         } else if (!save->entry || (change.entry && change.entry->request != save->entry->request)) {
             flow.over = "対戦は終わっています";
@@ -253,8 +263,10 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
             // At the start the list is the save's: still the carried list before the receipt was written, in the Match
             // after.
             flow.carried = change.entry.value_or(
-                EntryCarried{save->entry->request, save->entry->received ? std::vector<world::CarriedItem>{} : save->carried, save->entry->received});
-            if (const auto* room = std::get_if<EntryRoom>(&save->entry->where)) {
+                EntryCarried{save->entry->request, save->entry->received ? std::vector<world::CarriedItem>{} : save->carried, save->entry->received, true});
+        }
+        if (!flow.over) {
+            if (const auto* room = std::get_if<EntryRoom>(&flow.state.entry.where)) {
                 flow.room = room->room;
                 // The entry's Gateway (the one the game came through, not --gateway's), signed in with this player's
                 // device id.

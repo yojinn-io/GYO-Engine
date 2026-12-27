@@ -18,6 +18,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/MonsterSpawns.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -78,7 +79,7 @@ struct PlayerCombat final {
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
-// A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
+// A collider a shot answers for (a target; later a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
 // not replicated: put at both ends from the scene; the authority's set takes it away while its thing answers for no
@@ -89,8 +90,8 @@ struct Shootable final {
     friend void HashValue(K::Hasher&, const Shootable&) {}
 };
 
-// The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
-// core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
+// The Match's judgement of a player's last shot (written only at the Match): kind Body, target the character hit, a
+// player or a monster (the core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
 // the number means); distance, how far the shot first met the target; kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
 // damage; kind Miss, target 0.
 struct ShotRecord final {
@@ -386,8 +387,8 @@ struct Corpse final {
 void HashValue(K::Hasher& h, const Corpse& v);
 
 // What each part of a character has left of its own HP, in milli-points, by the part's number less one (0 too for a part
-// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at its
-// respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers).
+// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at a
+// player's respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers), never rolled back.
 struct PartHealth final {
     std::vector<std::uint32_t> hp;
     friend bool operator==(const PartHealth&, const PartHealth&) = default;
@@ -410,6 +411,8 @@ struct GameRules final {
     // The kinds of character. What is asked of an entity is asked of its own kind (KindOf); what is asked before there
     // is one, or only of a player, of the players' (characters.Player()).
     character::CharacterTable characters;
+    // What the monster points bring out (spawns/spawns.json, in its order). A MonsterPoint names an index into it.
+    std::vector<MonsterSpawn> monsterSpawns;
     // The players' default weapon (GameContent::defaultWeapon, an index into weapons: what ActiveItem 0 holds,
     // FinalWeaponRules).
     std::uint32_t defaultWeapon = 0;
@@ -457,6 +460,10 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
+    // Where the players wait for each other after their rounds (sim::AfterExtract::Wait): the users connected, and of them
+    // those whose round is settled (both 0 elsewhere).
+    std::uint32_t connected = 0;
+    std::uint32_t settled = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

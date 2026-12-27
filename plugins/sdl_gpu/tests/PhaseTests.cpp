@@ -1,7 +1,7 @@
 // Full-screen and depth-only passes on a GPU (render-pipeline declaration section 14, A2; label gpu, ctest sdl_gpu.phases
 // and sdl_gpu.unwritten). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
 // (GPUDevice::Capture), each pixel compared with its colour; the full-screen passes' shaders are the tests' own
-// (shaders/, processed as a game's shaders, TestShaders.hpp). Tags "[gf-...]", "[gd-...]" and "[gt-unwritten-...]" are the mutants' expectations.
+// (shaders/, processed as a game's shaders, TestShaders.hpp). Tags "[gf-...]", "[gd-...]", "[gn-...]" and "[gt-unwritten-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -18,8 +18,15 @@
 #include <vector>
 
 #include "engine/base/Assert.hpp"
+#include "engine/camera/Camera.hpp"
+#include "engine/math/geometry/Plane.hpp"
+#include "engine/math/linear/Vec3.hpp"
+#include "engine/math/scalar/Constants.hpp"
+#include "engine/render/Pipeline3d.hpp"
+#include "engine/render/Prepass.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/transform/Transform.hpp"
 
 #include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
@@ -30,7 +37,9 @@
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
 
+namespace C = GYO::Engine::Camera;
 namespace G = GYO::Plugins::SDLGPU;
+namespace M = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 using GYO::Engine::Math::Rect;
 
@@ -209,6 +218,29 @@ TEST_CASE("sdl_gpu phases: two full-screen passes in a chain: the first inverts 
     CHECK_MESSAGE((r.All(0, 0, 2, 4, kCyan) && r.All(0, 4, 2, 8, kYellow)), "[gf-uv-down] uv (0, 0) is the target's top-left");
 }
 
+TEST_CASE("sdl_gpu phases: a pass that does not clear draws over a retained target: the last frame's picture stays where it draws nothing") {
+    PhaseCase c;
+    const R::TextureId target = c.Target(Fixed());
+    R::RenderCommands drew;
+    drew.passes.push_back(On(target, kRed));
+    static_cast<void>(c.Frame(drew));
+    // The next frame: a camera that does not clear draws on the target's left half, then the main picture samples it.
+    R::RenderCommands next;
+    next.retained.push_back(target);
+    R::Pass2D over;
+    over.target = target;
+    Quad(over, Rect{0, 0, 4, 8}, kCyan);
+    next.passes.push_back(std::move(over));
+    R::Pass2D sampling = On(std::nullopt, kBlue);
+    Quad(sampling, Rect{0, 0, 8, 8}, kWhite, target);
+    next.passes.push_back(std::move(sampling));
+    CHECK_MESSAGE(!R::FirstUnwrittenRead(next, c.textures).has_value(), "[gf-retained-over-written] a retained target is one to sample");
+    const Picture p = c.Frame(next);
+    REQUIRE_MESSAGE((p.tally.skippedDraws == 0 && p.tally.unmappedPasses == 0), p.tally.lastRefusal);
+    CHECK_MESSAGE(p.All(0, 0, 4, 8, kCyan), "[gf-retained-over-new] what this frame drew over it");
+    CHECK_MESSAGE(p.All(4, 0, 8, 8, kRed), "[gf-retained-over-kept] beside it the last frame's picture");
+}
+
 TEST_CASE("sdl_gpu phases: a full-screen pass whose shader the device does not carry draws nothing and is counted") {
     PhaseCase c;
     R::RenderCommands commands;
@@ -260,6 +292,73 @@ TEST_CASE("sdl_gpu phases: a depth-only pass writes a Depth target; a 3D pass te
     loop.passes.push_back(std::move(own));
     const Picture q = c.Frame(loop);
     CHECK_MESSAGE(q.tally.skippedDraws == 1, "[gd-own-depth-skipped] the draw sampling its pass's depth target is skipped and counted");
+}
+
+TEST_CASE("sdl_gpu phases: a wall between the eye and a camera's nearClipPlane does not hide what stands past the plane; without the plane it does") {
+    PhaseCase c;
+    const R::TextureId depth = c.Target(Fixed(R::RenderTargetFormat::Depth));
+    // Across the whole view, at a distance along it.
+    const auto wall = [](const std::uint64_t entity, const float z, const R::Color8 colour) {
+        R::Extracted3dItem item;
+        item.entity = entity;
+        item.color = colour;
+        item.vertices = {{{-9, -9, z}, {}, {}}, {{9, -9, z}, {}, {}}, {{9, 9, z}, {}, {}}, {{-9, 9, z}, {}, {}}};
+        item.indices = {0, 1, 2, 0, 2, 3};
+        return item;
+    };
+    const std::vector<R::Extracted3dItem> walls{wall(1, 2.0F, kRed), wall(2, 6.0F, kCyan)};
+    // A floor 1 below the eye, from before the eye to far past every plane, and a wall at its end.
+    R::Extracted3dItem ground = wall(1, 0.0F, kYellow);
+    ground.vertices = {{{-90, -1, 0.5F}, {}, {}}, {{90, -1, 0.5F}, {}, {}}, {{90, -1, 90}, {}, {}}, {{-90, -1, 90}, {}, {}}};
+    R::Extracted3dItem end = wall(2, 90.0F, kCyan);
+    for (R::Vertex3D& v : end.vertices) v.position = {v.position.x * 20.0F, v.position.y * 20.0F, v.position.z};
+    const std::vector<R::Extracted3dItem> floor{ground, end};
+    const std::vector<R::ExtractedMaterial> materials{UnlitOf(R::TextureId{})};
+    // The passes render makes of a camera at the origin along +Z, a quarter turn of view.
+    const auto seen = [&](const std::vector<R::Extracted3dItem>& items, const std::optional<M::Plane>& nearPlane, const float nearClip, const bool withPrepass) {
+        const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
+        C::PerspectiveProjection perspective;
+        perspective.verticalFov = M::Pi / 2.0F;
+        perspective.nearClip = nearClip;
+        perspective.nearClipPlane = nearPlane;
+        R::ExtractedCamera camera;
+        camera.computed = C::Compute(C::Camera{}, C::Projection{perspective}, &size);
+        camera.view = C::ViewOf(camera.computed, GYO::Engine::Transform::GlobalTransform{});
+        camera.is3d = true;
+        if (withPrepass) {
+            camera.prepass = true;
+            camera.depth = depth;
+        }
+        std::optional<R::Pass3D> pass = R::Queue3d(camera, items, materials, {});
+        REQUIRE((pass.has_value() && pass->draws.size() == 2));
+        R::RenderCommands commands;
+        commands.passes.push_back(On(std::nullopt, kBlue));
+        if (withPrepass) {
+            std::optional<R::PassDepth> prepass = R::PrepassOf(camera, *pass);
+            REQUIRE((prepass.has_value() && prepass->draws.size() == 2));
+            commands.passes.push_back(std::move(*prepass));
+            pass->clearDepth = false;
+        }
+        commands.passes.push_back(std::move(*pass));
+        const Picture picture = c.Frame(commands);
+        REQUIRE_MESSAGE(picture.tally.skippedDraws == 0, picture.tally.lastRefusal);
+        return picture;
+    };
+    const M::Plane square = M::MakePlane(M::Vec3{0.0F, 0.0F, 4.0F}, M::Vec3{0.0F, 0.0F, 1.0F});
+    const M::Plane slanted = M::MakePlane(M::Vec3{0.0F, 0.0F, 4.0F}, M::Vec3{0.28F, 0.0F, 0.96F});
+    for (const bool withPrepass : {false, true}) {
+        CAPTURE(withPrepass);
+        CHECK_MESSAGE(seen(walls, square, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gn-square] a plane square to the view");
+        CHECK_MESSAGE(seen(walls, slanted, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gn-slanted] a slanted plane");
+        CHECK_MESSAGE(seen(walls, std::nullopt, 0.1F, withPrepass).All(0, 0, 8, 8, kRed), "[gn-none] no plane: the wall hides it");
+        CHECK_MESSAGE(seen(walls, std::nullopt, 4.0F, withPrepass).All(0, 0, 8, 8, kRed), "[gn-ordinary-clamps] a wall before an ordinary near plane is drawn at it");
+        // Of a mesh across the plane only the part past it is left. Row 4's middle meets the floor 8 away, row 5's 2.7.
+        const Picture whole = seen(floor, std::nullopt, 0.1F, withPrepass);
+        CHECK_MESSAGE((whole.All(0, 0, 8, 4, kCyan) && whole.All(0, 4, 8, 8, kYellow)), "[gn-across-control] the floor from below the eye to the wall at its end");
+        const Picture cut = seen(floor, square, 0.1F, withPrepass);
+        CHECK_MESSAGE((cut.All(0, 0, 8, 4, kCyan) && cut.All(0, 4, 8, 5, kYellow)), "[gn-across-kept] the floor past the plane stays");
+        CHECK_MESSAGE(cut.All(0, 5, 8, 8, kCyan), "[gn-across-cut] before it the floor is gone: the wall behind shows");
+    }
 }
 
 TEST_CASE("sdl_gpu phases: a 3D pass on the main target, its depth target following the main target at the data side's size, the picture another: draws skipped, counted") {

@@ -25,6 +25,7 @@
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargetCache.hpp"
+#include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -99,6 +100,17 @@ SystemResult ExtractCameraEnvironment(Kernel::Extract<Kernel::Read<Render::Skybo
     return {};
 }
 
+// What a mesh's material is extracted with (Render::ExtractMaterial), as one parameter (a named struct; target/kernel
+// DI-KS 1).
+struct MaterialTables final {
+    using ParamFields = Kernel::TypeList<Kernel::ResMut<Render::RenderImages>, Kernel::ResMut<Render::RenderTextures>,
+                                         Kernel::Res<Render::TargetTextures>, Kernel::ResMut<Render::RenderShaders>>;
+    Kernel::ResMut<Render::RenderImages> images;
+    Kernel::ResMut<Render::RenderTextures> textures;
+    Kernel::Res<Render::TargetTextures> targets;
+    Kernel::ResMut<Render::RenderShaders> shaders;
+};
+
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
                              Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,
                              Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
@@ -109,8 +121,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
                              Kernel::Extract<Kernel::Read<Render::Aabb>> bounds,
                              Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted3dItems> out,
                              Kernel::ResMut<Render::RenderModelMeshes> modelMeshes, Kernel::ResMut<Render::RenderMeshes> renderMeshes,
-                             Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
-                             Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<MeshRenderStatusLink> link) {
+                             MaterialTables tables, Kernel::Res<MeshRenderStatusLink> link) {
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     std::vector<Render::Extracted3dItem> items;
     std::vector<Render::ExtractedMaterial> materials;
@@ -132,7 +143,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         if (!found) return;
         const Render::Material3d& material = *found;
         std::optional<Render::ExtractedMaterial> extracted =
-            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get(), report);
+            Render::ExtractMaterial(material, view, tables.images.Get(), tables.textures.Get(), *tables.targets, tables.shaders.Get(), report);
         if (!extracted) return;
         extracted->fromContent = extracted->fromContent || fromContent;
         Render::Extracted3dItem item;
@@ -395,6 +406,8 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount extractMount;
     extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
     extractMount.stage = std::string(RenderWorld::kExtractSchedule);
+    // The source's render targets have their textures (TargetTextures).
+    extractMount.after.push_back(CameraRender::ExtractCameraSettingsSystem{});
     extract.mounts.push_back(std::move(extractMount));
     r.AddSystem<&ExtractMeshes3d>(std::move(extract));
 

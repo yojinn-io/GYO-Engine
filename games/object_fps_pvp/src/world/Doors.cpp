@@ -178,6 +178,7 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTable
 Placeable PlaceableDoor() {
     return {.kind = kDoorsKind,
             .label = {"扉", "Door"},
+            .icon = "door",
             .firstId = 1,
             .at = "hinge",
             .yaw = "yaw",

@@ -170,6 +170,19 @@
    "target": "gyo_imgui_tool_window_tests",
    "cases": "ReplacePrompt's Save goes on only once*",
    "expect": "\\[tools-window-prompt-save-as-ignored\\]"
+  },
+  {
+   "id": "tools-window-prompt-text",
+   "what": "the prompt keeps its English whatever the tool says",
+   "guards": [
+    "tools-level-objects-declaration 第 7.2 節"
+   ],
+   "file": "plugins/imgui_tool_window/src/ImguiToolWindowPlugin.cpp",
+   "find": "(text.discard + \"###discard\").c_str()",
+   "replace": "\"Don't Save\"",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "A prompt that is up speaks*",
+   "expect": "\\[tools-window-prompt-text\\]"
   }
  ]
 }
