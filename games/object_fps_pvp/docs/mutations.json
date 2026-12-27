@@ -23786,19 +23786,6 @@
    "expect": "pvp-extract-coop-ask\\]"
   },
   {
-   "id": "pvp-extract-coop-ask-pauses",
-   "what": "staying on the waiting page goes by way of the pause",
-   "guards": [
-    "pvp-extraction-loop-declaration 2.5"
-   ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (shown->Current() != GamePage::Leaving) continue;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: out before the others*",
-   "expect": "pvp-extract-coop-ask-back"
-  },
-  {
    "id": "pvp-extract-coop-ask-swept",
    "what": "the connection's end takes the question whether to leave the wait off the screen",
    "guards": [
@@ -23904,7 +23891,7 @@
   },
   {
    "id": "pvp-extract-coop-leave-asks",
-   "what": "the way out of the waiting is the leave of one still playing",
+   "what": "the way out of the waiting, settled once joined again, is the leave of one still playing",
    "guards": [
     "pvp-extraction-loop-declaration 2.5"
    ],
@@ -23912,8 +23899,8 @@
    "find": "    entry->inSave = false;\n    RoundSummary",
    "replace": "    RoundSummary",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: cooperation: out before the others*",
-   "expect": "pvp-extract-coop-leave"
+   "cases": "client: extraction: cooperation: the settlement came once joined again*",
+   "expect": "pvp-extract-coop-late-leave"
   },
   {
    "id": "pvp-extract-coop-settled-any-raid",

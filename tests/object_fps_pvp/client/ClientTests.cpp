@@ -14960,6 +14960,22 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came: 
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late] once");
 }
 
+TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {
+    TempDirectory directory;
+    CoopGame game(directory, 3);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-late-leave] " << setup.Binding("loading"));
+    const std::string before = game.File();
+    CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-late-leave] " << Canvas(setup));
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late-leave] " << game.File());
+}
+
 TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the safehouse: back each time, the save untouched") {
     TempDirectory directory;
     CoopGame game(directory);
