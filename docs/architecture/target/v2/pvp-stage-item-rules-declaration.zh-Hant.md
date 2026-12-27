@@ -53,9 +53,9 @@
 | # | 位置 | 現在的判定 | 種類 | 理由 |
 |---|---|---|---|---|
 | C1 | `src/client/WornSave.cpp:38`（旗標在 `ClientWorld.cpp:3186`、`GameOrigin.hpp:34`） | 只在 `worn` 送「身上」的清單 | **必然** | 和 W8 同一件事的另一端 |
-| C2 | `src/client/InventoryScreen.cpp:937-938`、`:964-977` | Tab 開的是存檔的頁面，不是場上的 | **必然** | 能改的是存檔；拖場上的副本沒有作用（W3） |
+| C2 | `src/client/InventoryScreen.cpp:937-938`、`:964-974` | Tab 開的是存檔的頁面，不是場上的 | **必然** | 能改的是存檔；拖場上的副本沒有作用（W3） |
 | C3 | 同檔 `:905-908`；字在 `:511` | 按 X 是放進倉庫 | **跟著「能不能丟」走** | 使用者 12-23 選的 Q2-A。前提是不能丟；能丟時 X 該不該變回丟，見 Q1 |
-| C4 | 同檔 `:894`、`:358` | 拖到畫面外不動，紅字「枠の上で離してください」 | **跟著「能不能丟」走** | 使用者 12-23「拖到畫面外兩邊都不動」。不動是對的，字不對（第 4 節） |
+| C4 | 同檔 `:892`、`:358` | 拖到畫面外不動，紅字「枠の上で離してください」 | **跟著「能不能丟」走** | 使用者 12-23「拖到畫面外兩邊都不動」。不動是對的，字不對（第 4 節） |
 | C5 | `src/client/InventoryView.cpp:349-360` | 存檔的頁面不能拆疊 | 不是規則 | 是我 12-23 自己判的簡化，不屬於場地。不在這批 |
 | C6 | `src/client/RoomChoices.cpp:33` | 房間畫面顯示「帶身上的東西」 | **必然** | 說的就是東西從哪裡來 |
 
@@ -75,7 +75,7 @@
   └▶ 開的是場上的頁面 → 送出 Drop → MoveItems → 掉在地上
 ```
 
-所以 `WornFromSave` 的那句話「ここでは動かせない」（`ui/lines.json:41`）**在出貨的遊戲裡不會出現**：送請求的只有 `AskItemOps`，它只在場上的頁面跑（`InventoryScreen.cpp:974`）。只有直接對權威端送請求時才會回這個理由（測試就是這樣做的）。
+所以 `WornFromSave` 的那句話「ここでは動かせない」（`ui/lines.json:41`）**在出貨的遊戲裡不會出現**：送請求的只有 `AskItemOps`，它只在場上的頁面跑（`InventoryScreen.cpp:971`）。只有直接對權威端送請求時才會回這個理由（測試就是這樣做的）。
 
 ---
 
@@ -120,7 +120,7 @@ rules/player_actions_none.json
 | `MoveItems.cpp:360` | 丟：問 `drop_and_take_items`，不行回新的理由 `NotAllowedHere`。搬動、拆疊：照舊問 `worn`，回 `WornFromSave` |
 | `PvpWorld.cpp:714` | 擊發與空槍聲問 `fire_guns`。`worn` 只決定兩件事：不扣彈匣、不裝彈 |
 | `PvpWorld.cpp:989`、`WearItems.cpp:136` | 不動（必然） |
-| `InventoryScreen.cpp:894` | 紅字，見第 4 節 |
+| `InventoryScreen.cpp:892` | 紅字，見第 4 節 |
 | `Rules.cpp` | 規則種類多一列；`LoadRules` 檢查組合的地方多一個檢查（第 3.1 節）；`kRulesDigestTag` 取合併當時的下一號（現在 16，#653 用 17） |
 
 - `NotAllowedHere` 加在 `ItemRefusal` 最後（14），既有編號不變。舊 Client 不認得它，所以兩端要一起出；規則的 digest 換號本來就會讓新舊連不上。
