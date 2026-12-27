@@ -374,6 +374,7 @@ Engine 機制
 | **補一個測試：沒有 git 的 head 時的分步檢查**：`run_mutations.py` 的 `related_to_run` 在 `head` 是 `None` 時不讀清單；把 `mutants and head` 改成 `or`（`1ee5cdc600fc`）會以 `TypeError` 中止，沒有測試跑這個情形。現在的程式是對的，只缺測試（`test-gap`） | #654 的突變分類（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後（和上一列同一個小 PR） |
 | **場景編輯器的地圖顏色和遊戲不同**：天空的光做完後，遊戲裡的牆是打光後的顏色，工具仍畫不受光的顏色（明暗由調色盤畫好）。要不要在工具加「用遊戲的光看」，等用過工具再定；之前改地圖顏色要進遊戲看 | 天空的光的宣告第 7 節（`v8-product-pvp-map-sky`，2026-12-27） | `v8-product-pvp-map-sky-light` 合併後 |
 | **安全屋可以丟東西，隊友也能撿**（場地規則宣告 Q1 的 C）：存檔多一份「放在地上的」，再加換手的協議；估 B 1,700～2,300 行＋C 1,200～1,800 行，另寫宣告。使用者 12-27 選 A（維持不能丟），等玩過合作撤離再問 | 場地規則的宣告第 3.2、7 節（`v8-product-pvp-stage-item-rules`，2026-12-27） | `v8-product-pvp-stage-item-rules` 合併後 |
+| 停電時存檔可能變兩份或遺失：`WriteFileAtomically` 加「確定寫到碟上才回來」的選項，Go 端 `services/internal/store/store.go` 補同樣的事（估 150～300 行）。動 Engine 公開介面，動工前問使用者 | `v8-product-pvp-save-flow` 設計第 6.4 節 | 存檔新設計第 3 個 PR（聯機交接）合併前 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
