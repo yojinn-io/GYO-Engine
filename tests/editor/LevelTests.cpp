@@ -279,6 +279,7 @@ TEST_CASE("a draft that is not there any more keeps nothing") {
         Session session = Open(root);
         REQUIRE(session.level.Set(801, "slots", "99").has_value());
         REQUIRE(Save(session) == SaveState::Draft);
+        CHECK_FALSE(Need(session.level.LookOutside()).has_value()); // it is there
         CHECK(session.level.WhereKept() == KeptIn::Draft);
         if (isGone) REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
         else REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {R"({"version": 1, "objects": []})", VersionOf(kScene)}).has_value());
