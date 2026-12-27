@@ -284,6 +284,9 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
    - 選單的人物（`ScreenFigures.cpp`）與戰鬥報告頁的人物（`RoundFigure.cpp`）**不打光**：它們不在這張地圖裡，相機也不掛光。
    - 兩面都畫（`cull` `None`），和現在相同，不會因為換材質而破洞。
    - **地圖的調色盤**：有光時，每種顏色的六個面都用「上」的顏色。這只適用於明暗由工具照固定比例畫進去的圖；出貨內容的測試檢查有光的地圖都符合那組比例（L8），以後有「上面是草、側面是土」的顏色時會失敗，提醒要改做法。
+   - **怪物（這個 PR 後合併時才由這張卡接，見第 7 節）**：`MonsterView.cpp` 的 `ShowMonsters` 生成方塊時，放上這個函式給的材質。有光時，方塊的六個面都用「上」的顏色：怪物的面本來就畫了深淺，不改會算兩次明暗。沒有光時照舊。接的時候要注意兩點（對過 `4948cfb2c`）：
+     - 完好、中彈、死亡是三張不同的圖，`ShowMonsters` 換樣子時只換 `Mesh3d` 的 `image`。有材質時要連材質一起換，否則中彈的閃亮與死亡的變暗看不到。
+     - 怪物的「上」是資料裡顏色的 1.25 倍（超過 1 會截掉），「側」才是 1.0 倍（`ui/block_bodies.json`）；地圖的「上」則是 1.0 倍。照「上」做，怪物會比資料寫的顏色亮。接的時候附一張怪物在有光的圖裡的離屏圖，太亮就回報主會話。
 3. **相機**：世界、第一人稱武器、過場三台掛 `EnvironmentMapLight`，並把 `AmbientLight` 設成 0（天空的光已經包含各方向，再加引擎預設的 80 是重複）。`kCutsceneSurround`、戰鬥報告頁、選單的相機不掛。
    - 武器相機可以掛光，不能掛 `Skybox`（第 3.3 節）：光只影響材質，不會蓋住世界。
 4. **讀不到時的退路**：兩張圖有任何一張失敗，三台相機拿掉 `EnvironmentMapLight`，`AmbientLight` 改成 `intensity` 約 1.5 倍的亮度（和 `intensity` 相同時，離屏圖明顯比現在暗；倍率在正式做時附前後對照圖定案），記一次警告。畫面變成均勻的亮，沒有方向，但看得見、能玩。
@@ -424,7 +427,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 - **第 2 個 PR**（以 master `d2868a1c3` 對過）會改的檔：
   - `ClientWorld.cpp`（`ShowArena`、`AddCharacters`、`AddViewmodel`、`PaletteOf`、`TrackReadiness`、`BuildGame` 的準備、`LoadPresentation`），預估 60 行；`ModelDraw.*`、`SkyView.*`、`Skies.*`、`DepartureView.*`、`SettingsInForce.cpp`、`GroundView.cpp`、`FixtureView.cpp`、`TargetView.cpp`、`InteractionView.cpp`、`CMakeLists.txt`、`asset_catalog.json`。
   - 開著的 PR 裡只有 #653（協力撤離）碰到同樣的檔：`ClientWorld.cpp` 28 行、`asset_catalog.json` 5 行、`ClientWorld.hpp` 12 行。#628、#630、#655 只有 `mutations.json` 相同。**#653 合併後才動工**（主會話 2026-12-27，遊戲層一次一個）。和怪物本體第 2、3 個 PR 誰先，由主會話看哪個先備好再定；第 6.2 節的離屏圖那一步，核准後可以先做，不佔合併順序。
-  - 還沒開 PR 的怪物本體（畫面的那一個）會多一個生成 `Mesh3d` 的地方。誰後合併，誰讓怪物經過第 4.4 節的函式；漏掉時，怪物在撤離圖會是不受光的平面顏色。
+  - 怪物本體第 3 個 PR（畫面）會多一個生成 `Mesh3d` 的地方。它已寫到可審，在本機 `claude/pvp-monster-body-client` `4948cfb2c`（主會話 2026-12-28 轉來的交接）。**誰後合併，誰讓怪物經過第 4.4 節的函式**：光先合併，由怪物本體的卡接；怪物先合併，由這張卡接，做法在第 4.4 節第 2 點。怪物現在只放在沒有天空的訓練場，所以不管誰先，畫面都不受影響；漏接時，要等怪物放進有光的圖才看得出來（怪物會是不受光的平面顏色）。
 
 **停下回報的條件**（第 2 個 PR 的行數改看 1,900，`ClientWorld.cpp` 改看 90 行；其餘共用）：
 
