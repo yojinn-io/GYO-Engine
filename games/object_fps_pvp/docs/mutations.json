@@ -2013,7 +2013,7 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/Sight.cpp",
-   "find": "    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;",
+   "find": "    return IsPlaying(info, tick) ? input : none;",
    "replace": "    return info.phase == MatchPhase::Playing || tick >= 0 ? input : none;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
@@ -18250,6 +18250,188 @@
    "expect": "pvp\\-wear\\-respawn"
   },
   {
+   "id": "pvp-act-not-first",
+   "what": "a rule after the one that refuses gives the reason",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) return refused;\n    }\n    return std::nullopt;",
+   "replace": "    std::optional<ItemRefusal> last;\n    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) last = refused;\n    }\n    return last;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-first"
+  },
+  {
+   "id": "pvp-act-stage-first",
+   "what": "the stage's rules are asked before what holds in every game",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n    return FirstRefusal(asked.rules.actionRules, asked);",
+   "replace": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(asked.rules.actionRules, asked)) return refused;\n    return FirstRefusal(kAlways, asked);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-always"
+  },
+  {
+   "id": "pvp-act-any-action",
+   "what": "a rule is asked of every action",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the rules are asked in order*",
+   "expect": "pvp-act-own"
+  },
+  {
+   "id": "pvp-act-always-unasked",
+   "what": "what holds in every game is not asked",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n",
+   "replace": "    static_cast<void>(kAlways);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always"
+  },
+  {
+   "id": "pvp-act-stage-unasked",
+   "what": "the stage's rules are not asked",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": "    return FirstRefusal(asked.rules.actionRules, asked);\n",
+   "replace": "    return std::nullopt;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-drop"
+  },
+  {
+   "id": "pvp-act-fists-silent",
+   "what": "the fists do not punch where the save's items are worn",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
+   "find": " && asked.weapon->magazine.has_value(), ItemRefusal",
+   "replace": ", ItemRefusal",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the shipped rules answer*",
+   "expect": "pvp-act-table-fists"
+  },
+  {
+   "id": "pvp-act-reload-unasked",
+   "what": "a reload begins without asking the rules",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " || !may(PlayerAction::Reload)) return false;",
+   "replace": ") return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always-match"
+  },
+  {
+   "id": "pvp-act-fire-unasked",
+   "what": "a gun fires without asking the rules",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {",
+   "replace": "                } else if (trigger && now >= timing.nextShotTick) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-fire"
+  },
+  {
+   "id": "pvp-act-fire-itemless",
+   "what": "the rules are not told which gun fires",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": ".item = items.Get<Item>(wielded->state), ",
+   "replace": ".item = nullptr, ",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: a Client that has the rule too*",
+   "expect": "pvp-act-predict"
+  },
+  {
+   "id": "pvp-act-use-unasked",
+   "what": "E asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            if (mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)) Interact(step, tree, *used);",
+   "replace": "            static_cast<void>(searches);\n            Interact(step, tree, *used);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: E at an item on the ground*",
+   "expect": "pvp-act-pickup-item"
+  },
+  {
+   "id": "pvp-act-search-as-pickup",
+   "what": "E at a pack is asked about as a pickup",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)",
+   "replace": "mayAt(searches ? PlayerAction::PickUp : PlayerAction::PickUp, used->target)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: at a pack on the ground*",
+   "expect": "pvp-act-search"
+  },
+  {
+   "id": "pvp-act-pickup-unasked",
+   "what": "E held at a pack asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(",
+   "replace": "            PickUp(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: at a pack on the ground*",
+   "expect": "pvp-act-pickup"
+  },
+  {
+   "id": "pvp-act-split-as-drop",
+   "what": "a split is asked about as a drop",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    case ItemOpKind::Move:\n    case ItemOpKind::Split: return PlayerAction::Move;\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "replace": "    case ItemOpKind::Move: return PlayerAction::Move;\n    case ItemOpKind::Split:\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: with no rule of the stage*",
+   "expect": "pvp-act-always-match"
+  },
+  {
+   "id": "pvp-act-request-itemless",
+   "what": "the rules are not told which item a request names",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    if (const HeldEntry* entry = own.Find(item)) return &entry->item;\n",
+   "replace": "    if (own.Find(item) != nullptr) return nullptr;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: in a Match a rule only the test has*",
+   "expect": "pvp-act-added-drop"
+  },
+  {
    "id": "pvp-wear-rounds-seen",
    "what": "every Client is told every magazine's rounds",
    "guards": [
@@ -24018,188 +24200,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the after-extract rules read strictly*",
    "expect": "pvp-extract-away-digest"
-  },
-  {
-   "id": "pvp-act-not-first",
-   "what": "a rule after the one that refuses gives the reason",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.2"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) return refused;\n    }\n    return std::nullopt;",
-   "replace": "    std::optional<ItemRefusal> last;\n    for (const ActionRule& rule : rules) {\n        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n        if (const std::optional<ItemRefusal> refused = rule.refuses(asked)) last = refused;\n    }\n    return last;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: the rules are asked in order*",
-   "expect": "pvp-act-first"
-  },
-  {
-   "id": "pvp-act-stage-first",
-   "what": "the stage's rules are asked before what holds in every game",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.2"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n    return FirstRefusal(asked.rules.actionRules, asked);",
-   "replace": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(asked.rules.actionRules, asked)) return refused;\n    return FirstRefusal(kAlways, asked);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: the rules are asked in order*",
-   "expect": "pvp-act-always"
-  },
-  {
-   "id": "pvp-act-any-action",
-   "what": "a rule is asked of every action",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "        if ((rule.actions & ActionSet({asked.action})) == 0) continue;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: the rules are asked in order*",
-   "expect": "pvp-act-own"
-  },
-  {
-   "id": "pvp-act-always-unasked",
-   "what": "what holds in every game is not asked",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "    if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;\n",
-   "replace": "    static_cast<void>(kAlways);\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: with no rule of the stage*",
-   "expect": "pvp-act-always"
-  },
-  {
-   "id": "pvp-act-stage-unasked",
-   "what": "the stage's rules are not asked",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "    return FirstRefusal(asked.rules.actionRules, asked);\n",
-   "replace": "    return std::nullopt;\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: in a Match a rule only the test has*",
-   "expect": "pvp-act-added-drop"
-  },
-  {
-   "id": "pvp-act-fists-silent",
-   "what": "the fists do not punch where the save's items are worn",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.7"
-   ],
-   "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": " && asked.weapon->magazine.has_value(), ItemRefusal",
-   "replace": ", ItemRefusal",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: the shipped rules answer*",
-   "expect": "pvp-act-table-fists"
-  },
-  {
-   "id": "pvp-act-reload-unasked",
-   "what": "a reload begins without asking the rules",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": " || !may(PlayerAction::Reload)) return false;",
-   "replace": ") return false;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: with no rule of the stage*",
-   "expect": "pvp-act-always-match"
-  },
-  {
-   "id": "pvp-act-fire-unasked",
-   "what": "a gun fires without asking the rules",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                } else if (trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) {",
-   "replace": "                } else if (trigger && now >= timing.nextShotTick) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: in a Match a rule only the test has*",
-   "expect": "pvp-act-added-fire"
-  },
-  {
-   "id": "pvp-act-fire-itemless",
-   "what": "the rules are not told which gun fires",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": ".item = items.Get<Item>(wielded->state), ",
-   "replace": ".item = nullptr, ",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: a Client that has the rule too*",
-   "expect": "pvp-act-predict"
-  },
-  {
-   "id": "pvp-act-use-unasked",
-   "what": "E asks no rule",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            if (mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)) Interact(step, tree, *used);",
-   "replace": "            static_cast<void>(searches);\n            Interact(step, tree, *used);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: E at an item on the ground*",
-   "expect": "pvp-act-pickup-item"
-  },
-  {
-   "id": "pvp-act-search-as-pickup",
-   "what": "E at a pack is asked about as a pickup",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)",
-   "replace": "mayAt(searches ? PlayerAction::PickUp : PlayerAction::PickUp, used->target)",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: at a pack on the ground*",
-   "expect": "pvp-act-search"
-  },
-  {
-   "id": "pvp-act-pickup-unasked",
-   "what": "E held at a pack asks no rule",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            if (mayAt(PlayerAction::PickUp, asked->target)) PickUp(",
-   "replace": "            PickUp(",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: at a pack on the ground*",
-   "expect": "pvp-act-pickup"
-  },
-  {
-   "id": "pvp-act-split-as-drop",
-   "what": "a split is asked about as a drop",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    case ItemOpKind::Move:\n    case ItemOpKind::Split: return PlayerAction::Move;\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
-   "replace": "    case ItemOpKind::Move: return PlayerAction::Move;\n    case ItemOpKind::Split:\n    case ItemOpKind::Drop: return PlayerAction::Drop;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: with no rule of the stage*",
-   "expect": "pvp-act-always-match"
-  },
-  {
-   "id": "pvp-act-request-itemless",
-   "what": "the rules are not told which item a request names",
-   "guards": [
-    "pvp-stage-item-rules-declaration 2.1"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (const HeldEntry* entry = own.Find(item)) return &entry->item;\n",
-   "replace": "    if (own.Find(item) != nullptr) return nullptr;\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: player actions: in a Match a rule only the test has*",
-   "expect": "pvp-act-added-drop"
   }
  ]
 }
