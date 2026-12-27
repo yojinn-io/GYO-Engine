@@ -1269,17 +1269,17 @@ def generated(path, text, lines, operators):
 
 
 def recorded(ledger_root):
-    """Every line of the run ledgers under ledger_root; none without one."""
+    """Every line of the run ledgers under ledger_root that can be read; none without one."""
     if ledger_root is None or not Path(ledger_root).is_dir():
         return []
-    return [record for path in ledger.run_files(ledger_root) for record in ledger.read_lines(path)]
+    return [record for path in ledger.run_files(ledger_root) for record in ledger.readable_lines(path)]
 
 
 def first_cases(kills, names):
     """Few of the cases `names` that between them killed every mutant of `kills` ([the cases that killed one]) that a
     case of `names` killed: the one that killed most, then the one that killed most of the rest, and so on. All of them
     would take longer than they save: 45.4 h against 43.5 h on 990 recorded mutants of the pvp client."""
-    named = {name.strip(): name for name in names}  # doctest's report, where a killer is read, drops outer spaces
+    named = {name.rstrip(): name for name in names}  # as run_mutations.CASE_NAME reads a killer
     left, chosen = [killed for killed in (named.keys() & set(kill) for kill in kills) if killed], []
     while left:
         count = collections.Counter(name for killed in left for name in killed)

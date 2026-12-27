@@ -22,8 +22,8 @@ not is reported no_case and not run. A mutant whose find is not in its file
 exactly once is reported stale (see find_replace for line breaks). The
 unmutated tree must pass every used check first; every
 file is restored afterwards. A doctest mutant that any failure kills and that names no cases (a generated one) runs
-the cases the catalogs name for its file first and stops at the first failure; the whole executable runs only when
-those passed, so a mutant survives only a whole run (v8-arch-gyo2-mutation-speed 2). Python only, with subprocess timeouts, so it runs
+the cases the catalogs name for its file, and its "first_cases", first and stops at the first failure; the whole
+executable runs only when those passed, so a mutant survives only a whole run (v8-arch-gyo2-mutation-speed 2). Python only, with subprocess timeouts, so it runs
 the same on Windows, Linux and macOS.
 
 Each mutant run (skipped, stale and no_case included) appends one JSON line to a ledger: the head, the catalog and

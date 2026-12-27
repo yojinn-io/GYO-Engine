@@ -138,8 +138,8 @@ def measured(root):
         for catalog, seconds in json.loads(path.read_text(encoding="utf-8")).get("seconds", {}).items():
             for identifier, value in seconds.items():
                 seen.setdefault((catalog, identifier), []).append(value)
-    records = [record for path in ledger.run_files(root / "mutation-history") for record in ledger.read_lines(path)
-               if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
+    records = [record for path in ledger.run_files(root / "mutation-history")
+               for record in ledger.readable_lines(path) if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
     newest = {(GENERATED if catalog == ledger.AUTO else catalog, identifier): record
               for (catalog, identifier), record in ledger.latest(records).items()}
     seconds = {key: statistics.median(values) for key, values in seen.items()} | {
@@ -845,13 +845,11 @@ def gather_ledger(state, plan, records):
 
 
 def stages(path):
-    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage"); none of a ledger
-    that cannot be read, such as one cut off in a line: it never decides."""
-    try:
-        records = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()] if path else ()
-    except ValueError:
-        return {}
-    return dict(collections.Counter(r["stage"] for r in records if r.get("stage") and r["outcome"] == "killed"))
+    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage"), by its lines that can
+    be read: it never decides."""
+    import ledger  # as in measured
+    records = ledger.readable_lines(path) if path else ()
+    return dict(collections.Counter(r["stage"] for r in records if r.get("stage") and r.get("outcome") == "killed"))
 
 
 def summary_text(plan, summary):
