@@ -1817,7 +1817,7 @@ TEST_CASE("what the editor only shows is not started again, and what is wrong in
           {"by": "table", "label": {"ja": "表", "en": "A table"}, "fields": [{"name": "table", "type": "reference", "label": {"ja": "表", "en": "Table"}, "list": "loot_tables"}]}]})");
     WriteFile(root / "games/object_fps_pvp/editor/description.json", description);
     std::string scene = kScene;
-    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "yaw": 0.0, "content": {"table": "gone"}, "respawn": {"seconds": 5}}},
+    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "yaw": 0.0, "content": {"table": "gone"}, "respawn": {"seconds": 0}}},
     {"id": 202, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0], "yaw": 0.0, "respawn": {"seconds": 5}}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
@@ -1829,6 +1829,9 @@ TEST_CASE("what the editor only shows is not started again, and what is wrong in
     };
     choose({201});
     CHECK(Says("「gone」が見つかりません"));
+    const std::string above = "0 より大きく"; // of another field: said there and not here too
+    CHECK(Says(above));
+    CHECK(said.find(above) == said.rfind(above));
     CHECK_FALSE(Says("入れる"));
     choose({201, 202});
     CHECK_FALSE(Says("入れる"));

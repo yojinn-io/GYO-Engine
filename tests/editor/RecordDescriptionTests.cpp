@@ -221,6 +221,22 @@ TEST_CASE("records: what this editor does not know is left out, or shown as writ
           std::vector<std::string>{"weapons.rules.magazine.caliber.label.en"});
 }
 
+TEST_CASE("records: what is wrong in a part of a kind is refused, and what comes after a part is read") {
+    const std::string good = ReadFile(kData / "description.json");
+    const auto refusedAt = [&](const std::string& written, const std::string& instead) {
+        const auto read = ParseDescription(Instead(good, written, instead));
+        return read ? "read" : read.error().detail;
+    };
+    const std::string title = R"("title_of": {"record": "items", "field": "weapon"},)";
+    CHECK(refusedAt(title, R"("title_of": {"record": "items", "field": "gone"},)") == "weapons.title_of");
+    const Description registered = Written(title, title + R"( "register": {"type": "text", "id": "example.weapon.{id}"},)");
+    CHECK(registered.FindRecord("weapons")->registerId == "example.weapon.{id}");
+    CHECK(refusedAt(R"("initial": [1, 1], "when": "item.stack")", R"("initial": [0, 1], "when": "item.stack")") != "read");
+    CHECK(refusedAt(R"(, "line": "{id}.greeting")", "") != "read");
+    CHECK(StartValue(FieldAt(Written(R"("line": "{id}.greeting")", R"("line": "{id}.greeting", "initial": {"line": "a", "text": "b"})")
+                                 .FindRecord("merchants")->fields, "greeting"), {}).has_value());
+}
+
 TEST_CASE("records: what an older editor could not read is refused in a map's fields") {
     const std::string good = ReadFile(kData / "description.json");
     const std::string table = R"({"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "list": "loot_tables"}
@@ -235,6 +251,12 @@ TEST_CASE("records: what an older editor could not read is refused in a map's fi
     CHECK(refusedAt(R"("list": "items")") == "chests.table");
     CHECK(refusedAt(R"("list": "weapons", "written": "file")") == "chests.table");
     CHECK(refusedAt(R"("list": "loot_tables", "when": "yaw")") == "chests.table");
+    const auto inGroup = ParseDescription(Instead(good, table, R"({"name": "table", "type": "reference", "label": {"ja": "a", "en": "a"}, "list": "loot_tables"},
+        {"name": "more", "type": "group", "label": {"ja": "a", "en": "a"}, "fields": [{"name": "item", "type": "reference", "label": {"ja": "a", "en": "a"}, "list": "items"}]}
+      ]
+    })"));
+    REQUIRE_FALSE(inGroup.has_value());
+    CHECK(inGroup.error().detail == "chests.more.item");
 }
 
 TEST_CASE("records: a value that is more than one is checked in each of its parts") {
