@@ -31,7 +31,7 @@ struct OwnTables final {
         loot[1].id = "supply";
         loot[1].maxItems = 1;
     }
-    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot}; }
+    [[nodiscard]] object_fps_pvp::world::SceneTables Named() const { return {.items = {weapons, items}, .loot = loot, .monsterSpawns = {}}; }
 };
 
 inline std::string SceneOf(const std::string& objects) { return R"({"version": 1, "id": "kept", "objects": [)" + objects + "]}"; }

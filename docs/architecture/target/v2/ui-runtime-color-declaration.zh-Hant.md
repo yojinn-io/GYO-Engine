@@ -789,7 +789,7 @@ select      {"select": {"binding": "state", "cases": {"ready": "green", "idle": 
 | 背包 tooltip 色塊接上（背包線） | `v8-arch-gyo2-ui-runtime-color` 合併後 |
 | 清單每一列各自 `select`（`select` 的鍵收 `item_field`） | 已併進 v8：顏色在動工前核准、文字在合併前核准頁之後（見「文字的 `select` 也收 `item_field`」）。不再開卡 |
 | 素材參照型別（貼圖、字型的值來源；`world_ui` 的請求與釋放） | FROSTLINE 結算頁的卡（`v8-product-pvp-extraction-loop` 之後）或大廳的卡開卡時，若使用者已提供物資圖示或地圖圖檔 |
-| 數值屬性、`backdrop_color` 收值來源（Q2 沒選 C 時） | 下一個里程碑：清點有沒有點名的用例 |
+| 數值屬性、`backdrop_color` 收值來源（Q2 沒選 C 時） | 下一次發 release：清點有沒有點名的用例 |
 
 ### 12.3 〈後續小事〉裡和本卡有關的列（card-flow 第 2 節）
 
