@@ -108,6 +108,7 @@ K::SystemResult BeforeWindow() {
 
 K::SystemResult AfterWindow() {
     said = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    std::erase(said, '\r'); // on Windows ImGui ends a line of its log with both
     ImGui::LogFinish();
     return {};
 }
@@ -1511,6 +1512,7 @@ TEST_CASE("an arrow moves what is chosen along itself, in steps from where it st
         user.Press(MouseButton::Left);
         if (freely) user.Key(KeyCode::ControlLeft, ButtonState::Pressed);
         user.MoveTo(from + by * 0.5F);
+        CHECK_FALSE(Says("壁の角まで")); // it was put to no wall
         user.MoveTo(from + by);
         user.Release(MouseButton::Left);
         user.Key(KeyCode::ControlLeft, ButtonState::Released);
