@@ -26,7 +26,6 @@ struct FileWrite final {
 // removal that fails, its detail naming what was written and removed before it, and for what does not read back as
 // written; the errors of reading a file again.
 [[nodiscard]] Result<std::vector<std::string>> WriteContent(const std::string& root,
-                                                            const GYO::Engine::Asset::Content& content,
                                                             std::span<const FileWrite> files,
                                                             std::span<const CatalogEdit> edits,
                                                             std::span<const std::string> deletions,

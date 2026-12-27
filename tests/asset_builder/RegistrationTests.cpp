@@ -319,7 +319,7 @@ TEST_CASE("Entries added and taken out again leave the catalog's bytes as they w
     REQUIRE(added.has_value());
     CHECK(added->registrations.size() == 2);
     REQUIRE(added->edits.size() == 1); // the catalog nothing goes to has no edit
-    CHECK(added->edits[0].catalog == 0);
+    CHECK(added->edits[0].contentPath == "a.json");
     CHECK(added->edits[0].text == Appended("{\"id\": \"game.loot.inn\", \"type\": \"text\", \"path\": \"loot/inn.json\"},\n"
                                            "    {\"id\": \"game.loot.attic\", \"type\": \"text\", \"path\": \"loot/attic.json\"}"));
     CHECK(Read(added->edits[0].text) == added->planned.catalogs[0]);
@@ -336,6 +336,26 @@ TEST_CASE("Entries added and taken out again leave the catalog's bytes as they w
     REQUIRE(again.has_value());
     REQUIRE(again->edits.size() == 1);
     CHECK(again->edits[0].text == Appended("{\"id\": \"game.loot.attic\", \"type\": \"text\", \"path\": \"loot/attic.json\"}"));
+
+    // One to each catalog: an edit each, in content.json's order.
+    std::vector<RegistrationRequest> apart = two;
+    apart[0].catalog = "b.json";
+    const auto both = PlanCatalogEdits(content, apart);
+    REQUIRE(both.has_value());
+    REQUIRE(both->edits.size() == 2);
+    CHECK(both->edits[0].contentPath == "a.json");
+    CHECK(both->edits[1].contentPath == "b.json");
+    CHECK(Read(both->edits[1].text).assets[0].id.Text() == "game.loot.inn");
+
+    // An id someone else took is seen in the plan: it had another path.
+    const std::vector<RegistrationRequest> elsewhere{Request("game.loot.inn", "text", "loot/upstairs/inn.json")};
+    const auto theirs = PlanCatalogEdits(added->planned, elsewhere);
+    REQUIRE(theirs.has_value());
+    CHECK(theirs->registrations[0].previousPath == std::optional<std::string>("loot/inn.json"));
+    const auto own = PlanCatalogEdits(added->planned, two);
+    REQUIRE(own.has_value());
+    CHECK(own->registrations[0].update);
+    CHECK_FALSE(own->registrations[0].previousPath.has_value());
 
     // Nothing to do is no edit, and one request that is refused refuses them all.
     CHECK(PlanCatalogEdits(content, {})->edits.empty());

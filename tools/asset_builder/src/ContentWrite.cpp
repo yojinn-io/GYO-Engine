@@ -21,8 +21,7 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
-Result<std::vector<std::string>> WriteContent(const std::string& root, const Asset::Content& content,
-                                              const std::span<const FileWrite> files,
+Result<std::vector<std::string>> WriteContent(const std::string& root, const std::span<const FileWrite> files,
                                               const std::span<const CatalogEdit> edits,
                                               const std::span<const std::string> deletions, const Asset::Content& planned,
                                               const FileWrite* const last) {
@@ -40,7 +39,7 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
         if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());
     }
     for (const CatalogEdit& edit : edits) {
-        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {
+        if (auto done = write(edit.contentPath, AsBytes(edit.text)); !done) {
             return Base::Err(std::move(done).error());
         }
     }

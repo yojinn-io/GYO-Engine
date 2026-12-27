@@ -573,8 +573,8 @@ Result<BuildReport> Build(const BuildRequest& request) {
     // one says.
     std::optional<detail::FileWrite> record;
     if (plan->record) record = detail::FileWrite{std::string(kOutputRecordName), detail::AsBytes(*plan->record)};
-    auto written = detail::WriteContent(request.contentRoot, plan->content, files, plan->catalogs.edits, report.removed,
-                                        plan->catalogs.planned, record ? &*record : nullptr);
+    auto written = detail::WriteContent(request.contentRoot, files, plan->catalogs.edits, report.removed, plan->catalogs.planned,
+                                        record ? &*record : nullptr);
     if (!written) return Base::Err(std::move(written).error());
     report.written = std::move(written).value();
     for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);

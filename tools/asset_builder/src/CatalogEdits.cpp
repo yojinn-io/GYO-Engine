@@ -42,7 +42,7 @@ Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::s
             return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog cannot be written",
                                          content.manifest.catalogs[catalog] + ": " + Base::Describe(text.error())));
         }
-        plan.edits.push_back({catalog, std::move(text).value()});
+        plan.edits.push_back({content.manifest.catalogs[catalog], std::move(text).value()});
     }
     return plan;
 }
