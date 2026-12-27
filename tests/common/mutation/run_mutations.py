@@ -21,12 +21,15 @@ variables, with that build's environment. Each comma-separated filter of
 not is reported no_case and not run. A mutant whose find is not in its file
 exactly once is reported stale (see find_replace for line breaks). The
 unmutated tree must pass every used check first; every
-file is restored afterwards. Python only, with subprocess timeouts, so it runs
+file is restored afterwards. A doctest mutant that any failure kills and that names no cases (a generated one) runs
+the cases the catalogs name for its file first and stops at the first failure; the whole executable runs only when
+those passed, so a mutant survives only a whole run (v8-arch-gyo2-mutation-speed 2). Python only, with subprocess timeouts, so it runs
 the same on Windows, Linux and macOS.
 
 Each mutant run (skipped, stale and no_case included) appends one JSON line to a ledger: the head, the catalog and
 its hash, the id, the file, the build, the platform, the outcome, the doctest test cases that failed when it was killed
-("killed_by"), the build and test seconds, and whether the checkout was exactly the head while it ran ("clean": true, false, or null
+("killed_by"; only the first where the run stopped there), what decided it ("stage": "related", "whole" or "again", null where
+the check has no such steps), the build and test seconds, and whether the checkout was exactly the head while it ran ("clean": true, false, or null
 when git does not say; only true makes it a result of the head, v8-arch-gyo2-harness-mutation-tool-fixes 7). The
 ledger is for counting (ledger.py), never for the outcome: one that cannot be written is warned about and the run
 goes on. By default it is
@@ -64,7 +67,7 @@ from pathlib import Path
 import typing
 
 import find_replace
-from catalogs import DEFAULT_BUILD
+from catalogs import DEFAULT_BUILD, catalogs_at
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
@@ -194,6 +197,27 @@ class Check(typing.NamedTuple):
     output: str
     build_seconds: float = 0.0
     test_seconds: float = 0.0
+    stage: str | None = None  # what decided a check in steps: "related" cases, the "whole" executable, or it "again"
+
+
+STOP_AT_FIRST = "--abort-after=1"
+STOPPED = "Aborting - too many failed asserts"
+
+
+def any_failure_kills(mutant):
+    """Whether a mutant's check may run in steps and stop at its first failure: a doctest run of a whole executable
+    whose "expect" takes any output. Another "expect" may name a later failure than the first."""
+    return "command" not in mutant and not mutant.get("cases") and not mutant.get("expect_build_failure") \
+        and mutant.get("expect") == ""
+
+
+def related_cases(mutant, catalogs):
+    """The -tc value of the cases the catalogs ({path: mutants}) name for this mutant's file in its executable ("" for
+    none)."""
+    named = {case_filter for mutants in catalogs.values() for other in mutants
+             if other.get("file") == mutant["file"] and other.get("target") == mutant["target"]
+             and "command" not in other for case_filter in case_filters(other.get("cases") or "")}
+    return ",".join(sorted(named))
 
 
 def timed(command, timeout):
@@ -202,12 +226,41 @@ def timed(command, timeout):
     return status, output, round(time.monotonic() - started, 3)
 
 
-def check(mutant, build_dir, cmake):
+def check_in_steps(program, related, timeout):
+    """(status, output, seconds, stage) of a check any failure decides (any_failure_kills): the related cases, then,
+    unless one failed, the whole executable, each stopped at its first failure. Only the whole executable lets a
+    mutant survive. The executable runs once more, not stopped, and decides, when stopping may have changed the result:
+    - a run timed out: doctest stops by an exception, and a test that would have let a thread go after the failed
+      check waits for it for ever instead;
+    - it reported success though it stopped: a case marked should_fail or may_fail failed as it may, and the cases
+      after it did not run."""
+    spent = 0.0
+    for stage, cases in (("related", ["-tc=" + related]), ("whole", []))[0 if related else 1:]:
+        status, output, seconds = timed([program, *cases, STOP_AT_FIRST], timeout)
+        spent += seconds
+        if status == "failed":
+            return status, output, round(spent, 3), stage
+        if status == "timeout":
+            break
+    if status != "passed" or STOPPED in output:
+        status, output, seconds = timed([program], timeout)
+        spent += seconds
+        stage = "again"
+    return status, output, round(spent, 3), stage
+
+
+def check(mutant, build_dir, cmake, related=None):
+    """Build and test a mutant; related: its related_cases that pass unmutated, for a check in steps ("" for none),
+    or None to run its command as the catalog gives it."""
     build_seconds = 0.0
     if mutant.get("target"):
         status, output, build_seconds = timed([cmake, "--build", str(build_dir), "--target", mutant["target"]], 1800)
         if status != "passed":
             return Check("build_failed", output, build_seconds)
+    if related is not None:
+        status, output, test_seconds, stage = check_in_steps(
+            str(executable(build_dir, mutant["target"])), related, mutant.get("timeout", 300))
+        return Check(status, output, build_seconds, test_seconds, stage)
     if "command" in mutant:
         commands = [[command_part(part, build_dir, cmake) for part in command]
                     for command in (mutant["command"], *mutant.get("then", ()))]
@@ -262,6 +315,32 @@ def git_line(*arguments):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def related_to_run(mutants, build_dir, head):
+    """{id: related_cases} of the mutants to check in steps. Related cases must pass on their own unmutated, in the
+    tree the baseline just built: ones that do not would kill every mutant of the file, so none are used for it. They
+    only make a kill quicker: catalogs that cannot be read name none."""
+    try:
+        catalogs = catalogs_at(head, root=REPOSITORY) if mutants and head else {}
+    except (ValueError, subprocess.CalledProcessError) as error:
+        print(f"related cases: the catalogs cannot be read ({error}), none used")
+        catalogs = {}
+
+    @functools.cache
+    def usable(file, program, related, timeout):
+        status, output, _ = timed([program, "-tc=" + related, STOP_AT_FIRST], timeout)
+        status = "stopped" if status == "passed" and STOPPED in output else status  # some of them did not run
+        if status != "passed":
+            print(f"related cases of {file}: {status} unmutated, not used")
+        return status == "passed"
+
+    found = {}
+    for mutant in mutants:
+        related = related_cases(mutant, catalogs)
+        found[mutant["id"]] = related if related and usable(
+            mutant["file"], str(executable(build_dir, mutant["target"])), related, mutant.get("timeout", 300)) else ""
+    return found
+
+
 def clean_at(head):
     """Whether the checkout is exactly commit `head` (files not added count, ignored ones do not): True, False, or
     None when git does not say."""
@@ -313,7 +392,7 @@ class Ledger:
         killed_by = (failed_cases(result.output) if outcome == "killed" and result is not None
                      and "command" not in mutant and not mutant.get("expect_build_failure") else [])
         record = {**self.common, "id": mutant["id"], "file": mutant.get("file"), "outcome": outcome, "clean": clean,
-                  "killed_by": killed_by,
+                  "killed_by": killed_by, "stage": result.stage if result else None,
                   "build_seconds": result.build_seconds if result else 0.0,
                   "test_seconds": result.test_seconds if result else 0.0,
                   "operator": mutant.get("operator"), "line_sha": mutant.get("line_sha"),
@@ -418,8 +497,13 @@ def main():
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
         ledger.write(mutant, "skipped", clean=clean)
     mutants = file_by_file([m for m in mutants if m not in skipped])
-    for mutant in {check_key(m): m for m in mutants}.values():
-        status, output, *_ = check(mutant, build_dir, args.cmake)
+    in_steps = [m for m in mutants if any_failure_kills(m)]
+    whole_only = set()  # targets a stop at a failure keeps from passing unmutated in one run (expected_failures)
+    for mutant in {(check_key(m), m in in_steps): m for m in mutants}.values():
+        status, output, *_, stage = check(mutant, build_dir, args.cmake, "" if mutant in in_steps else None)
+        if mutant in in_steps and (status, stage) != ("passed", "whole"):
+            whole_only.add(mutant["target"])
+            status, output, *_ = check(mutant, build_dir, args.cmake)
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
             return 2
@@ -430,6 +514,7 @@ def main():
     except NoCount as error:
         print(f"baseline {error}")
         return 2
+    related = related_to_run([m for m in in_steps if m["target"] not in whole_only], build_dir, head)
     killed = 0
     for mutant in mutants:
         if mutant["id"] in unmatched:
@@ -447,7 +532,7 @@ def main():
             continue
         try:
             path.write_bytes(mutated)
-            result = check(mutant, build_dir, args.cmake)
+            result = check(mutant, build_dir, args.cmake, related.get(mutant["id"]))
             status, output = result.status, result.output
         finally:
             path.write_bytes(original)
