@@ -1336,20 +1336,20 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
     // A place may be on either side of 0, a side has some length.
-    const auto dragDown = [&](const Widget& number, const int steps) {
+    const auto dragDown = [&](const Widget& number, const int pixels) {
         user.MoveOver(number);
         user.MoveBy(8); // not a second click at the same point
         user.Press(MouseButton::Left);
-        for (int i = 0; i < steps; ++i) user.MoveBy(-5);
+        for (int i = 0; i < pixels; ++i) user.MoveBy(-1); // each, but the first two, a little more than 0.05 m
         user.Release(MouseButton::Left);
     };
-    dragDown({"properties", "801", "at", "##0"}, 8);
+    dragDown({"properties", "801", "at", "##0"}, 42);
     CHECK(has("\"at\":[0,1,3.0]")); // not -0
     user.Command(KeyCode::Z);
-    dragDown({"properties", "801", "size", "##1"}, 12);
+    dragDown({"properties", "801", "size", "##1"}, 60);
     CHECK(has("\"size\":[1.0,0.01,0.6]"));
     user.Command(KeyCode::Z);
-    dragDown({"properties", "801", "at", "##0"}, 12);
+    dragDown({"properties", "801", "at", "##0"}, 60);
     CHECK(PlaceOf(user, 801).at[0] < 0);
     user.Command(KeyCode::Z);
 
