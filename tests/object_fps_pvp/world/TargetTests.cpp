@@ -136,7 +136,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         const K::EntityId rival = match.AddPlayer({2.5F, 0.0F, 14.5F}, std::numbers::pi_v<float>);
         match.Run(2);
         match.Tap(shooter, PW::kPressFire);
-        CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Player);
+        CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Body);
         CHECK(match.Shot(shooter).target == rival);
         CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->characters.Player().stats.maximumHp);
         CHECK_MESSAGE(match.State().hp == match.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-target-damage] the target behind is not hit");

@@ -94,20 +94,21 @@ bool SameTransform(const Model::LocalTransform& a, const Model::LocalTransform& 
            a.scale.x == b.scale.x && a.scale.y == b.scale.y && a.scale.z == b.scale.z;
 }
 
-// A copy of the character's files (and the models they name) under a temporary root.
+// A copy of the player's character's files (and the models they name) under a temporary root, the only character there.
 struct CharacterFolder {
     std::filesystem::path root;
     CharacterFolder() {
         std::random_device random;
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_character_" + std::to_string(random()));
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        for (const char* file : {"asset_catalog.json", "characters/characters.json", "characters/player/character.json", "characters/player/presentation.json",
+        for (const char* file : {"asset_catalog.json", "characters/player/character.json", "characters/player/presentation.json",
                                  "characters/player/hitbox.json", "characters/player/animation_profile.json",
                                  "characters/player/bone_masks.json", "characters/player/models/Player_V20.fbx",
                                  "characters/player/animations/boxing_guard.fbx", "animations/ual_mannequin/UAL1_Standard.fbx"}) {
             std::filesystem::create_directories((root / file).parent_path());
             std::filesystem::copy_file(shipped / file, root / file);
         }
+        std::ofstream(root / "characters/characters.json", std::ios::binary) << R"({"version": 1, "player": "player", "characters": ["player"]})";
     }
     // character.json's animation_binding.unanimated_nodes replaced (the text of the member's value).
     void Unanimated(const std::string& nodes) const {
