@@ -568,8 +568,8 @@
     "portal-view PV-3"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "seen ? settings.surfaceLayer : 0",
-   "replace": "settings.surfaceLayer",
+   "find": "seen ? viewer->settings.surfaceLayer : 0",
+   "replace": "std::uint32_t{1U << 5U}",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-surface\\-with\\-camera\\]"
@@ -698,8 +698,8 @@
     "portal-view PV-4"
    ],
    "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "settings.layers & ~settings.surfaceLayer",
-   "replace": "settings.layers",
+   "find": "viewer->settings.layers & ~viewer->settings.surfaceLayer",
+   "replace": "viewer->settings.layers",
    "target": "gyo_portal_tests",
    "cases": "portal_view:*",
    "expect": "\\[pv\\-layers\\-no\\-surface\\]"

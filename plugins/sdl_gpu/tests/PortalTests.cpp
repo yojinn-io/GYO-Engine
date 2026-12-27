@@ -226,6 +226,19 @@ TEST_CASE("sdl_gpu portal: the other side through the opening, from afar and aga
         }
     }
 
+    // At the opening's edges, where the surface's sides come nearer: the jamb is 0.45 from the middle, the eye 1 cm from it.
+    for (const float distance : {0.15F, 0.05F, 0.01F, 0.0F}) {
+        for (const float side : {-0.44F, 0.44F}) {
+            for (const float aside : {0.0F, 0.5F, -0.5F}) {
+                CAPTURE(distance);
+                CAPTURE(side);
+                CAPTURE(aside);
+                look({side, 1.05F, distance}, M::Pi + aside);
+                CHECK_MESSAGE((Count(kGreen) == 0 && Count(kMagenta) == 0), "[gv-edge] nothing from behind the surface");
+            }
+        }
+    }
+
     // Looking down at the opening's foot: the ground goes on behind the opening, in the plane of its lower edge. Its middle
     // is farther than the surface's origin, so it is drawn after the surface: of two depths alike the later one is seen.
     {

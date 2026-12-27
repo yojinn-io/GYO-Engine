@@ -265,16 +265,16 @@ void LetGo(const View& view, const Components& c, Render::RenderTargets& targets
 }
 
 // Places the view's camera and surface for this frame, or turns both off.
-void Place(const View& view, const PortalViewer& settings, const std::optional<Viewer>& viewer, const Portal::PortalResult<Portal::Passage>& passage,
-           Components& c, Transforms& transforms) {
+void Place(const View& view, const std::optional<Viewer>& viewer, const Portal::PortalResult<Portal::Passage>& passage, Components& c,
+           Transforms& transforms) {
     const bool seen = viewer && passage && SeesThrough(*viewer, passage->from);
     if (c.cameras.Get<Camera::Camera>(view.camera)->active != seen) c.cameras.GetMut<Camera::Camera>(view.camera).Get().active = seen;
     // Off, the surface goes with the camera: from behind the opening it would show the last picture.
-    SetLayers(c.layers, view.surface, seen ? settings.surfaceLayer : 0);
+    SetLayers(c.layers, view.surface, seen ? viewer->settings.surfaceLayer : 0);
     if (!seen) return;
     const Pose at{passage->Point(viewer->pose.position), passage->Rotation(viewer->pose.rotation)};
     SetPlace(transforms, view.camera, Transform::Transform{at.position, at.rotation});
-    SetPlace(transforms, view.surface, SurfaceAt(passage->from, settings.surfaceDepth));
+    SetPlace(transforms, view.surface, SurfaceAt(passage->from, viewer->settings.surfaceDepth));
     c.projections.GetMut<Camera::Projection>(view.camera).Get() = ProjectionThrough(*viewer, *passage, at);
     Camera::Camera& camera = c.cameras.GetMut<Camera::Camera>(view.camera).Get();
     // A picture is shown once it is drawn (RP-3): before the camera that looks at it.
@@ -282,52 +282,64 @@ void Place(const View& view, const PortalViewer& settings, const std::optional<V
     camera.viewport = viewer->camera.viewport;
     // Never the surfaces, whatever the viewer asked for: they are made for the viewer's place, one of them to show this very
     // picture.
-    SetLayers(c.layers, view.camera, settings.layers & ~settings.surfaceLayer);
+    SetLayers(c.layers, view.camera, viewer->settings.layers & ~viewer->settings.surfaceLayer);
 }
 
-// Makes, places, switches and lets go the views. What it makes is there from the stage's end, so it is first placed and
-// drawn in the next frame.
+// The camera, the picture and the surface for a viewer and a portal, off: there from the stage's end. An error (no id left)
+// leaves none of the three behind: the System may run again in the next frame, and would add to them each time.
+Base::Result<View, Kernel::KernelError> Make(const EntityId viewer, const EntityId portal, const Camera::CameraTarget shownOn,
+                                          const std::shared_ptr<const Model::ModelData>& surfaceModel, Render::RenderTargets& targets,
+                                          SpawnSurface& spawnSurface, SpawnCamera& spawnCamera, Kernel::Despawn& despawn) {
+    const Camera::CameraTarget picture = targets.Create(Render::SourceTargetDesc{shownOn});
+    Render::Mesh3d mesh;
+    mesh.model = surfaceModel;
+    Render::MeshMaterial3d material;
+    material.material = std::make_shared<const Render::Material3d>(Render::ScreenTextureMaterial(picture));
+    auto surface = spawnSurface.New(PortalSurface{viewer, portal}, Transform::Transform{}, std::move(mesh), std::move(material),
+                                    Render::RenderLayers{0}, {});
+    if (!surface) {
+        targets.Release(picture);
+        return Base::Err(std::move(surface).error());
+    }
+    Camera::Camera off;
+    off.active = false;
+    auto camera = spawnCamera.New(PortalCamera{viewer, portal, *surface}, Transform::Transform{}, {}, std::move(off), picture,
+                                  Camera::PerspectiveProjection{}, Render::RenderLayers{0});
+    if (!camera) {
+        despawn.Entity(*surface);
+        targets.Release(picture);
+        return Base::Err(std::move(camera).error());
+    }
+    return View{viewer, portal, *camera, *surface, picture};
+}
+
+// Makes, places, switches and lets go the views: one is made in one frame, and first placed and drawn in the next.
 SystemResult UpdatePortalViews(Components c, Kernel::ParamSet<Portal::Portals, Transforms> places, Kernel::ResMut<Render::RenderTargets> targets,
                                Kernel::ResMut<Views> views, SpawnSurface spawnSurface, SpawnCamera spawnCamera, Following following,
                                Kernel::Despawn despawn) {
     auto& portals = places.Get<0>();
     auto& transforms = places.Get<1>();
     std::vector<View>& made = views.Get().made;
-    made.erase(std::remove_if(made.begin(), made.end(),
-                              [&](const View& view) {
-                                  if (Stands(view, c, portals, transforms, *targets)) return false;
-                                  LetGo(view, c, targets.Get(), despawn);
-                                  return true;
-                              }),
-               made.end());
+    const auto gone = std::stable_partition(made.begin(), made.end(),
+                                            [&](const View& view) { return Stands(view, c, portals, transforms, *targets); });
+    for (auto view = gone; view != made.end(); ++view) LetGo(*view, c, targets.Get(), despawn);
+    made.erase(gone, made.end());
 
     for (const EntityId entity : c.viewers.Entities()) {
-        const PortalViewer settings = *c.viewers.Get<PortalViewer>(entity);
         const Camera::CameraTarget* shownOn = c.cameraTargets.Get<Camera::CameraTarget>(entity);
         if (shownOn == nullptr) continue;
-        const std::optional<Viewer> viewer = ViewerNow(entity, settings, c, transforms);
+        const std::optional<Viewer> viewer = ViewerNow(entity, *c.viewers.Get<PortalViewer>(entity), c, transforms);
         for (const EntityId portal : portals.Entities()) {
             const auto view = std::find_if(made.begin(), made.end(), [&](const View& v) { return v.viewer == entity && v.portal == portal; });
             if (view != made.end()) {
                 FollowViewer(entity, view->camera, c, following);
-                Place(*view, settings, viewer, Portal::PassageFrom(portals, portal), c, transforms);
+                Place(*view, viewer, Portal::PassageFrom(portals, portal), c, transforms);
                 continue;
             }
-            const Camera::CameraTarget picture = targets.Get().Create(Render::SourceTargetDesc{*shownOn});
-            Render::Mesh3d mesh;
-            mesh.model = views->surfaceModel;
-            Render::MeshMaterial3d material;
-            material.material = std::make_shared<const Render::Material3d>(Render::ScreenTextureMaterial(picture));
-            auto surface = spawnSurface.New(PortalSurface{entity, portal}, Transform::Transform{}, std::move(mesh), std::move(material),
-                                            Render::RenderLayers{0}, {});
-            if (!surface) return Base::Err(std::move(surface).error());
-            Camera::Camera off;
-            off.active = false;
-            auto camera = spawnCamera.New(PortalCamera{entity, portal, *surface}, Transform::Transform{}, {}, std::move(off), picture,
-                                          Camera::PerspectiveProjection{}, Render::RenderLayers{0});
-            if (!camera) return Base::Err(std::move(camera).error());
-            FollowViewer(entity, *camera, c, following);
-            made.push_back({entity, portal, *camera, *surface, picture});
+            auto fresh = Make(entity, portal, *shownOn, views->surfaceModel, targets.Get(), spawnSurface, spawnCamera, despawn);
+            if (!fresh) return Base::Err(std::move(fresh).error());
+            FollowViewer(entity, fresh->camera, c, following);
+            made.push_back(*fresh);
         }
     }
     return {};

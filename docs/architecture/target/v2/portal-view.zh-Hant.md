@@ -31,7 +31,7 @@ GYO::Portal、GYO::Camera、GYO::Transform、GYO::Render、GYO::WorldRender ◄�
 
 在一台透視的 `Camera3d` 上放 `PortalViewer`：
 
-- `layers`：另一邊要看到的層。不含只屬於玩家的東西，例如手上的槍。門面那一層寫了也不畫。
+- `layers`：另一邊要看到的層。不含只屬於玩家的東西，例如手上的槍。自己的門面層寫了也不畫；別台 `PortalViewer` 的門面層不能寫。
 - `surfaceLayer`：門面專用的一層。玩家的相機的 `RenderLayers` 要有它，別的相機不能有，因為圖是照這位玩家的位置畫的。
 - `surfaceDepth`：門面往門洞裡做多深，預設 0.2 m。要大於相機近平面的角落伸到的距離；比近平面還近的東西深度都一樣，門面背後的板子就可能蓋過門面。
 
@@ -77,7 +77,7 @@ gyo_portal_tests "--test-case=portal_view: the regions*" -s
 ## Design Invariants
 
 <a id="pv-1"></a>
-**PV-1 職責。** 每個 `PortalViewer` 和每扇門，剛好有一台門相機、一張圖、一個門面。`PortalViewer` 或門不在了，就一起收掉；目標換成別的大小，或三樣裡有一樣被別人拿掉，就整套收掉重做，不留下剩的，也不刪別人的實體。只依賴 `portal`、`camera`、`transform`、`render`、`world_render`，不連渲染 World 的單位。守衛：`portal_view.module`「a portal or a viewer that goes…」「what someone else takes away…」「a World put in the place…」、`gyo_expect_links(gyo_portal_view …)`，突變 `pv-keep-*`。
+**PV-1 職責。** 每個 `PortalViewer` 和每扇門，剛好有一台門相機、一張圖、一個門面。`PortalViewer` 或門不在了，就一起收掉；目標換成別的大小，或三樣裡有一樣被別人拿掉，就整套收掉重做，不留下剩的，也不刪別人的實體。只依賴 `portal`、`camera`、`transform`、`render`、`world_render`，不連渲染 World 的單位。守衛：`portal_view.module`「a portal or a viewer that goes…」「what someone else takes away…」「a World put in the place…」「with no id left…」、`gyo_expect_links(gyo_portal_view …)`，突變 `pv-keep-*`。
 
 <a id="pv-2"></a>
 **PV-2 看到的是另一邊。** 門相機的位置，是帶 `PortalViewer` 的相機這一幀的位置經過 `Passage` 換算的結果，鏡頭、viewport、letterbox 相同，所以另一邊的每一點，都出現在「直接接在門洞後面」時會出現的地方。它在那台相機之前畫。它和那邊門洞之間的東西不出現；眼睛離門洞不到 `kOrdinaryWithin` 時不切，由作者保持空的。守衛：`portal_view.module` 位置、切掉、父實體三案，`sdl_gpu.portal`，突變 `pv-place-*`、`pv-cut-*`。
