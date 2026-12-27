@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
-   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "find": "    LeaveRoom(origin, gateway);\n    request.next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "    request.next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -2208,7 +2208,7 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        page->Request(returned->round ? GamePage::Round : GamePage::Playing);\n",
+   "find": "        page->Request(handIn->round ? GamePage::Waiting : returned->round ? GamePage::Round : GamePage::Playing);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen covers*",
@@ -7429,7 +7429,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (tick->value - since >= limit) {",
+   "find": "            if (!waits && tick->value - since >= limit) {",
    "replace": "            if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a connection whose hand-in does not come*",
@@ -7442,8 +7442,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                settlements.Send(std::move(again));",
-   "replace": "                static_cast<void>(again);",
+   "find": "                CarriedOut again = out->second;\n                again.peer = handIn->peer;\n                settlements.Send(std::move(again));",
+   "replace": "                CarriedOut again = out->second;\n                again.peer = handIn->peer;\n                static_cast<void>(again);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a settled request handed in again*",
    "expect": "sv-settled-again"
@@ -7533,7 +7533,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
+   "find": "    if (origin->takesCarried && now - asked.firstSent >= SecondsOf(origin->handIn.giveUp) && page->Current() != GamePage::Leaving) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: no receipt within*",
@@ -7774,7 +7774,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (left_.contains(userId)) return match::AdmissionRefusal::LeftMatch;\n",
+   "find": "    if (HasLeft(userId) && (left_.contains(userId) || !settled_.contains(userId))) return match::AdmissionRefusal::LeftMatch;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: the seats count*",
@@ -8016,8 +8016,8 @@
     "save-loadout-declaration 17.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                      .holdSeconds = tables.seat.holdSeconds, .reconnect",
-   "replace": "                      .holdSeconds = tables.seat.holdSeconds.value_or(0.0), .reconnect",
+   "find": "                      .holdSeconds = tables.seat.holdSeconds, .staysTogether",
+   "replace": "                      .holdSeconds = tables.seat.holdSeconds.value_or(0.0), .staysTogether",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: the shipped seat rules keep*",
    "expect": "ks-entry-until-end"
@@ -8058,8 +8058,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};",
-   "replace": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};",
+   "find": "SaveEntry entry{request, match, origin.user, EntryAddress{}, origin.holdSeconds, false};",
+   "replace": "SaveEntry entry{request, match, origin.user, EntryAddress{}, 0.0, false};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: the entry keeps how long*",
    "expect": "ks-entry-hold"
@@ -8072,8 +8072,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout",
-   "replace": "EntryInSave(from, handIn.Read()) && sim->endCause != N::DisconnectReason::Refused",
+   "find": "(entry->inSave || from.staysTogether) && sim->endCause == N::DisconnectReason::Timeout",
+   "replace": "(entry->inSave || from.staysTogether) && sim->endCause != N::DisconnectReason::Refused",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a Match that closes the connection*",
    "expect": "ks-closed-not-resumed"
@@ -8086,8 +8086,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause",
-   "replace": "if (false && EntryInSave(from, handIn.Read()) && sim->endCause",
+   "find": "if (from.screen == Screen::MultiGame && (entry->inSave || from.staysTogether) && sim->endCause",
+   "replace": "if (false && sim->endCause",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a connection that times out*",
    "expect": "ks-timeout-resumes"
@@ -8100,7 +8100,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, now, \"Match から受け取りの返事がありません\");",
+   "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, *sim, now, \"Match から受け取りの返事がありません\");",
    "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: no receipt within*",
@@ -8114,8 +8114,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": ".deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
-   "replace": ".deaths = 0, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
+   "find": "    change.deaths = deaths.count;\n",
+   "replace": "    change.deaths = 0;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a connection that times out*",
    "expect": "ks-resume-deaths-carried"
@@ -9906,9 +9906,9 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || state.Read().settled || state.Read().answered ||",
-   "replace": "    if (origin->screen != Screen::MultiGame || request.Read().next || state.Read().settled || state.Read().answered ||",
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": ".takesCarried = tables.entry.Takes(),",
+   "replace": ".takesCarried = true,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer*",
    "expect": "pvp-train-"
@@ -9973,8 +9973,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (EntryInSave(*origin, *handIn) || (!origin->takesCarried && sim->connected)) {",
-   "replace": "            if (EntryInSave(*origin, *handIn)) {",
+   "find": "            if (carried->inSave || (!origin->takesCarried && sim->connected)) {",
+   "replace": "            if (carried->inSave) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage reads*",
    "expect": "pvp-train-leave-tells-match"
@@ -9986,7 +9986,7 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "find": "            if (entry->inSave) {\n                const auto abandoned",
    "replace": "            if (true) {\n                const auto abandoned",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage reads*",
@@ -9999,8 +9999,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (!origin->takesCarried) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
-   "replace": "    if (false) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
+   "find": "    if (!origin->takesCarried && out.request == 0) {",
+   "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a multiplayer game on the training stage ended*",
    "expect": "pvp-train-outcome-leaves"
@@ -14277,7 +14277,7 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (next.Read().exists) {\n",
+   "find": "    if (next.Read().exists && !seated->waitsForTeam) {\n",
    "replace": "    if (false) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
@@ -14394,8 +14394,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
-   "replace": "                        .expedition = from.expedition, .stage = stage};\n",
+   "find": "    CarryOn(change, std::move(entry), deaths, handIn);\n",
+   "replace": "    CarryOn(change, std::nullopt, deaths, handIn);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"
@@ -16747,8 +16747,8 @@
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (!written || !home) {",
-   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || !home) {",
+   "find": "    if (!written || (!stays && !home)) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || (!stays && !home)) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: a settlement that cannot be written*",
    "expect": "pvp\\-extract\\-survival\\-unwritten"
@@ -21778,21 +21778,21 @@
     "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
-   "replace": "    const bool lost = true;\n",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(true ? \"持ち物は全部失います",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: rooms: the leave's confirmation says*",
    "expect": "pvp\\-leave\\-words"
   },
   {
    "id": "pvp-leave-words-resume-kept",
-   "what": "the leave asked while the game is being joined again does not say the items are lost",
+   "what": "the leave does not say that the items are lost, where a game is being joined again either",
    "guards": [
     "pvp-lobby-screens-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool lost = origin->takesCarried || origin->resume.has_value();\n",
-   "replace": "    const bool lost = origin->takesCarried;\n",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(false ? \"持ち物は全部失います",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave asked while the game is being joined again says the items are lost",
    "expect": "pvp\\-leave\\-words\\-resume"
@@ -23467,7 +23467,7 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (EntryInSave(*origin, *handIn)) {\n                const auto abandoned",
+   "find": "            if (entry->inSave) {\n                const auto abandoned",
    "replace": "            if (origin->takesCarried) {\n                const auto abandoned",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: an attempt left before*",
@@ -23493,7 +23493,7 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (page->Current() == GamePage::Leaving && !sim->movedTo) return {};\n",
+   "find": "    if (ConfirmsLeave(page->Current()) && !sim->movedTo) return {};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the leave's confirmation stays*",
@@ -23532,8 +23532,8 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "page->Current() == GamePage::Leaving && !sim->movedTo)",
-   "replace": "page->Current() == GamePage::Leaving)",
+   "find": "ConfirmsLeave(page->Current()) && !sim->movedTo)",
+   "replace": "ConfirmsLeave(page->Current()))",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the Match's leg is followed*",
    "expect": "ks-leave-asked-leg"
@@ -23545,11 +23545,531 @@
     "disconnect-keep-seat-declaration 4.11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (request.Read().next || leave->started) return {};\n    if (page",
-   "replace": "    if (request.Read().next) return {};\n    if (page",
+   "find": "    if (request.Read().next || leave->started) return {};\n    // A settlement",
+   "replace": "    if (request.Read().next) return {};\n    // A settlement",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a leave confirmed before the attempt connects*",
    "expect": "ks-leave-begun-stays"
+  },
+  {
+   "id": "pvp-extract-moves-at-once",
+   "what": "the raid is over as soon as one round is settled",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "seated->settled.empty() || settled != connected.size()) return {};",
+   "replace": "seated->settled.empty()) return {};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: the raid is over once*",
+   "expect": "\\[pvp-extract-wait\\]"
+  },
+  {
+   "id": "pvp-extract-count-unsaid",
+   "what": "the players are not told how many are waited for",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        info->settled = settled;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: the raid is over once*",
+   "expect": "pvp-extract-wait-count"
+  },
+  {
+   "id": "pvp-extract-moves-with-nobody",
+   "what": "the raid is over with no round settled once nobody is connected",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (next.Read().due || seated->settled.empty() || settled",
+   "replace": "if (next.Read().due || seated->entries.empty() || settled",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-wait-nobody"
+  },
+  {
+   "id": "pvp-extract-away-not-failed",
+   "what": "a player away as the raid is over keeps its round",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            ends.Send(EndRound{user, RoundResult::Failed});\n        }\n    }\n    if (awaited)",
+   "replace": "        }\n    }\n    if (awaited)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-wait-away"
+  },
+  {
+   "id": "pvp-extract-waiting-timed-out",
+   "what": "a settled user back in the raid is closed for its hand-in",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "const bool waits = state.waitsForTeam && state.settled.contains(connection->userId);",
+   "replace": "const bool waits = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: a settled user back*",
+   "expect": "pvp-extract-wait-no-limit"
+  },
+  {
+   "id": "pvp-extract-settlement-not-kept",
+   "what": "a settlement does not go on to the next World",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        for (const auto& [request, out] : settlements) progress.settled.insert_or_assign(user, out);",
+   "replace": "        static_cast<void>(settlements);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: a settlement is kept*",
+   "expect": "pvp-extract-settled-next-leg"
+  },
+  {
+   "id": "pvp-extract-settlement-not-forgotten",
+   "what": "an old settlement is kept once another request comes",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (state.waitForHandIn) state.settledBefore.erase(before);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: a settlement is kept*",
+   "expect": "pvp-extract-settled-forgotten"
+  },
+  {
+   "id": "pvp-extract-absent-comes-later",
+   "what": "one not there as the others set off may come in the middle of the raid",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                seats->seats->LeaveAllBut(moving.expect, std::move(settled));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one that is not connected*",
+   "expect": "pvp-extract-gone"
+  },
+  {
+   "id": "pvp-extract-outbox-lost",
+   "what": "the next World comes before the messages held are sent",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "outbox != nullptr && !outbox->messages.empty()) return false;",
+   "replace": "outbox != nullptr && false) return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: the next leg waits until*",
+   "expect": "pvp-extract-outbox"
+  },
+  {
+   "id": "pvp-extract-coop-goes-alone",
+   "what": "a round settled before the others leads to the safehouse alone",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    const bool stays = (sim->teamWait && !sim->left) || !origin->takesCarried;",
+   "replace": "    const bool stays = !origin->takesCarried;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-waits"
+  },
+  {
+   "id": "pvp-extract-coop-count-unshown",
+   "what": "the waiting page keeps the count it opened with",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/WaitingPage.cpp",
+   "find": "    if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set(std::string(kWait), text);\n",
+   "replace": "    static_cast<void>(shown);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-count"
+  },
+  {
+   "id": "pvp-extract-coop-old-request",
+   "what": "the next raid is entered with the settled entry",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (state.settled) return;\n    change.entry",
+   "replace": "    change.entry",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: home with the team*",
+   "expect": "pvp-extract-coop-second"
+  },
+  {
+   "id": "pvp-extract-coop-no-box",
+   "what": "the box does not go along to the safehouse",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".stage = stage, .round = handIn.round};",
+   "replace": ".stage = stage};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: home with the team*",
+   "expect": "pvp-extract-coop-box"
+  },
+  {
+   "id": "pvp-extract-coop-leg-before-settlement",
+   "what": "the next leg is followed before the settlement that came with it is written",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (sim->outcome && sim->outcome->request == entry->request && !handIn.Read().settled) return {};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: a settlement that comes together*",
+   "expect": "pvp-extract-coop-with-move"
+  },
+  {
+   "id": "pvp-extract-coop-never-asked",
+   "what": "a settlement that did not come is not asked for in the safehouse",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "(!origin->takesCarried && !entry.Read().inSave) || request",
+   "replace": "!origin->takesCarried || request",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off before the settlement*",
+   "expect": "pvp-extract-coop-late"
+  },
+  {
+   "id": "pvp-extract-coop-late-not-worn",
+   "what": "the items a late settlement brings are not worn",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            WearWritten(worn.Get(), written->carried);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the settlement comes while*",
+   "expect": "pvp-extract-coop-while-played"
+  },
+  {
+   "id": "pvp-extract-coop-late-box-unshown",
+   "what": "a box that comes while playing is not shown",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
+   "find": "    if (returned->round) page->Request(GamePage::Round);\n",
+   "replace": "    static_cast<void>(returned);\n    static_cast<void>(page);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the settlement comes while*",
+   "expect": "pvp-extract-coop-while-played"
+  },
+  {
+   "id": "pvp-extract-coop-cut-off-lobby",
+   "what": "one cut off with nothing in the save goes back to the lobby",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "(entry->inSave || from.staysTogether) && sim->endCause",
+   "replace": "entry->inSave && sim->endCause",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting*",
+   "expect": "pvp-extract-coop-resumes"
+  },
+  {
+   "id": "pvp-extract-coop-hands-in-again",
+   "what": "a settled player back in the raid hands in again",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            state->settled = true;\n            return {};\n        }\n        auto save = ReadSave",
+   "replace": "        }\n        auto save = ReadSave",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, then*",
+   "expect": "pvp-extract-coop-back"
+  },
+  {
+   "id": "pvp-extract-coop-never-joined",
+   "what": "one back in the safehouse is still an attempt: given up at the hold",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "        return {};\n    }\n    state->joined = true;\n    return {};\n",
+   "replace": "        return {};\n    }\n    return {};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting*",
+   "expect": "pvp-extract-coop-joined"
+  },
+  {
+   "id": "pvp-extract-coop-wait-unsaid",
+   "what": "one back while the others play is not told it waits",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool waiting = WaitsForTeam(*handIn, *sim);",
+   "replace": "    const bool waiting = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting*",
+   "expect": "pvp-extract-coop-back"
+  },
+  {
+   "id": "pvp-extract-coop-cancel-words",
+   "what": "the cancel says the items are lost when none is at stake",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "            bindings.Set(\"at_stake\", state.Read().carried.inSave);",
+   "replace": "            bindings.Set(\"at_stake\", true);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the reconnection given up*",
+   "expect": "pvp-extract-coop-cancel-words"
+  },
+  {
+   "id": "pvp-extract-coop-leave-unasked",
+   "what": "the waiting page's way out leaves the team without asking",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/WaitingPage.cpp",
+   "find": "== GamePage::Waiting) page->Request(GamePage::WaitingLeave);",
+   "replace": "== GamePage::Waiting) BackToLobby(*origin, gateway, request.Get());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: out before the others*",
+   "expect": "pvp-extract-coop-ask\\]"
+  },
+  {
+   "id": "pvp-extract-coop-ask-swept",
+   "what": "the connection's end takes the question whether to leave the wait off the screen",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/Pages.hpp",
+   "find": "page == GamePage::Leaving || page == GamePage::WaitingLeave;",
+   "replace": "page == GamePage::Leaving;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while the wait's leave is asked*",
+   "expect": "pvp-extract-coop-ask-kept"
+  },
+  {
+   "id": "pvp-extract-coop-abort-unasked",
+   "what": "one joined again leaves the wait by the loading screen's way out without being asked",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            if (WaitsForTeam(*handIn, *sim)) {",
+   "replace": "            if (WaitsForTeam(*handIn, *sim) && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, then in the safehouse*",
+   "expect": "pvp-extract-coop-abort-ask"
+  },
+  {
+   "id": "pvp-extract-coop-abort-back-page",
+   "what": "not leaving after all puts the waiting page before one joined again, with no game behind it",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/WaitingPage.cpp",
+   "find": "readiness->ready && sim->started ? GamePage::Waiting : GamePage::Loading",
+   "replace": "GamePage::Waiting",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the settlement came once joined again*",
+   "expect": "pvp-extract-coop-abort-back"
+  },
+  {
+   "id": "pvp-extract-coop-leave-words",
+   "what": "the leave of a game joined again with nothing in the save says the items are lost",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "std::string(entry->inSave ? \"持ち物は全部失います",
+   "replace": "std::string(true ? \"持ち物は全部失います",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting* then in the safehouse*",
+   "expect": "pvp-extract-coop-leave-words"
+  },
+  {
+   "id": "pvp-extract-after-default",
+   "what": "a team rule without after_extract waits",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/AfterExtractRules.hpp",
+   "find": "    AfterExtract after = AfterExtract::Leave;",
+   "replace": "    AfterExtract after = AfterExtract::Wait;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the after-extract rules read strictly*",
+   "expect": "pvp-extract-after-default"
+  },
+  {
+   "id": "pvp-extract-after-digest",
+   "what": "the rules digest does not say whether the players wait",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "const AfterExtractRules& v) {\n    HashValue(h, static_cast<std::uint8_t>(v.after));\n    HashValue(h, v.awaySeconds);\n}",
+   "replace": "const AfterExtractRules&) { HashValue(h, std::uint8_t{0}); }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the after-extract rules read strictly*",
+   "expect": "pvp-extract-after-digest"
+  },
+  {
+   "id": "pvp-extract-gone-settlement-refused",
+   "what": "one the others set off without is refused, its settlement never told",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (HasLeft(userId) && (left_.contains(userId) || !settled_.contains(userId))) return match::AdmissionRefusal::LeftMatch;\n",
+   "replace": "    if (HasLeft(userId)) return match::AdmissionRefusal::LeftMatch;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one that is not connected*",
+   "expect": "pvp-extract-gone-settlement"
+  },
+  {
+   "id": "pvp-extract-gone-untold",
+   "what": "one told its settlement in a later raid is not told that it may leave",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                if (state.waitForHandIn) lefts.Send(LeftMatch{handIn->peer});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one that is not connected*",
+   "expect": "pvp-extract-gone-told"
+  },
+  {
+   "id": "pvp-extract-settled-not-expected",
+   "what": "the next leg does not wait for the settled",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    next->expect.assign(connected.begin(), connected.end());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: the raid is over once*",
+   "expect": "pvp-extract-wait-expects"
+  },
+  {
+   "id": "pvp-extract-coop-waits-later-raid",
+   "what": "a player told its settlement in a later raid waits there",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "(sim->teamWait && !sim->left) ||",
+   "replace": "sim->teamWait ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off before the settlement came\\, the others already*",
+   "expect": "pvp-extract-coop-gone"
+  },
+  {
+   "id": "pvp-extract-coop-leave-asks",
+   "what": "the way out of the waiting, settled once joined again, is the leave of one still playing",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    entry->inSave = false;\n    RoundSummary",
+   "replace": "    RoundSummary",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the settlement came once joined again*",
+   "expect": "pvp-extract-coop-late-leave"
+  },
+  {
+   "id": "pvp-extract-coop-settled-any-raid",
+   "what": "a round settled in one raid counts as settled in the next",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->resume->settledIn == sim->generation &&",
+   "replace": " &&",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, the team*",
+   "expect": "pvp-extract-coop-later-raid"
+  },
+  {
+   "id": "pvp-extract-away-at-once",
+   "what": "one cut off has failed as soon as the others are settled",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (tick->value - seat.sinceTick < limit) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-away-awaited"
+  },
+  {
+   "id": "pvp-extract-away-nobody-waits",
+   "what": "with nobody left waiting one cut off has failed at once",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (tick->value - seat.sinceTick < limit) {",
+   "replace": "if (!connected.empty() && tick->value - seat.sinceTick < limit) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-away-back\\] waiting false"
+  },
+  {
+   "id": "pvp-extract-away-for-ever",
+   "what": "one cut off is waited for however long it is away",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (tick->value - seat.sinceTick < limit) {",
+   "replace": "if (true) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-wait-away\\] it is not waited for any longer"
+  },
+  {
+   "id": "pvp-extract-away-again",
+   "what": "one cut off again before its hand-in is timed from the first time",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (state.waitsForTeam && state.waiting.contains(gone->peer)",
+   "replace": "if (false && state.waiting.contains(gone->peer)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: cooperation: one cut off has its 30 s*",
+   "expect": "pvp-extract-away-again"
+  },
+  {
+   "id": "pvp-extract-away-digest",
+   "what": "two ends with other away_seconds have the same rules digest",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.awaySeconds);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the after-extract rules read strictly*",
+   "expect": "pvp-extract-away-digest"
   }
  ]
 }
