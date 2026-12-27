@@ -1,7 +1,7 @@
 <!-- spec -->
 # 傳送門（`engine/modules/portal`）
 
-更新：2026-12-26（新頁，`v8-arch-gyo2-portal-modules`）。由來：[宣告](portal-declaration.zh-Hant.md)第 4.1 節（2026-12-26 動工前核准）、[研究](research/portals-research.zh-Hant.md)。**Design Invariants 的文字是暫定，合併前要使用者核准。**
+更新：2026-12-27（新頁，`v8-arch-gyo2-portal-modules`）。由來：[宣告](portal-declaration.zh-Hant.md)第 4.1 節（2026-12-26 動工前核准）、[研究](research/portals-research.zh-Hant.md)。**Design Invariants 的文字：使用者 2026-12-27 合併前核准**（原話「轉給主會話，四組都照建議」，其中的 Q3-A；經主會話轉達）。
 
 Owner：架構。程式：`engine/modules/portal/`（`GYO::Engine::Portal`，target `GYO::Portal`，登記單位 `PortalModule`，預設不帶）。行為測試：`tests/common/portal/`。從門裡看到另一邊的畫面是另一個 Module（`portal_view`），不在這一頁。
 
@@ -48,7 +48,7 @@ GYO::Transform ◄── GYO::Portal     Match 與 Client 都用
 - `Yaw()` 用到 `atan2`，不同平台的最後一位可能不同；半圈時可能是 π，也可能是 −π（兩扇門同向就是半圈）。所以比對兩端的角度時，先把差值繞回一圈內，再看容許的誤差。
 - `Rotation` 不會重新變成單位長。長期保存旋轉、又反覆穿過的東西，由它自己處理。
 
-## Design Invariants（暫定）
+## Design Invariants
 
 <a id="pt-1"></a>
 **PT-1 職責。** 登記 `Portal`，並提供 `Portal.hpp` 的純函式；沒有 System，不改任何實體（這一句靠審查）。只依賴 core、ecs、orchestration 與 `transform`。守衛：`portal.module`「a World's portal leads to its other…」、`gyo_expect_links(gyo_portal …)`。
@@ -61,6 +61,10 @@ GYO::Transform ◄── GYO::Portal     Match 與 Client 都用
 
 <a id="pt-4"></a>
 **PT-4 寫錯的門。** 尺寸不是正的有限值、位置不是有限值、傾斜、縮放、有父實體是 `InvalidPortal`；`other` 不是另一扇沒有父實體的門是 `NoOther`；兩扇門大小不同是 `SizesDiffer`。`PassageFrom` 的錯誤在 `detail` 寫出是哪一個實體。都用 `Result` 回報，不用 Assert：值來自場地資料。守衛：`portal.module` 兩個拒絕的案例，突變 `pt-refuse-*`。
+
+### 已知限制
+
+- **另一邊的剔除不縮到門洞的大小**（使用者 2026-12-27 決定這一輪不做，同一次核准的 Q2-A）。這是看門的相機（`portal_view`）的限制，不影響這個 Module 的換算與判定。門只佔畫面一角時，還是會把那台相機看得到的地形區塊全部送去畫；畫面正確，只是多花頂點。原因：`visibility` 只用相機自己的矩陣做視錐，要縮就得多一個公開介面。等有區塊很多的大地圖時再設計。
 
 ### Replacement Criteria
 
