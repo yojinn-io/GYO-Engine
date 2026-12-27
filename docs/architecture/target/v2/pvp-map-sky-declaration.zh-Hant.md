@@ -403,7 +403,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 - **第 2 個 PR**（以 master `d2868a1c3` 對過）會改的檔：
   - `ClientWorld.cpp`（`ShowArena`、`AddCharacters`、`AddViewmodel`、`PaletteOf`、`TrackReadiness`、`BuildGame` 的準備、`LoadPresentation`），預估 60 行；`ModelDraw.*`、`SkyView.*`、`Skies.*`、`DepartureView.*`、`SettingsInForce.cpp`、`GroundView.cpp`、`FixtureView.cpp`、`TargetView.cpp`、`InteractionView.cpp`、`CMakeLists.txt`、`asset_catalog.json`。
-  - 開著的 PR 裡只有 #653（協力撤離）碰到同樣的檔：`ClientWorld.cpp` 28 行、`asset_catalog.json` 5 行、`ClientWorld.hpp` 12 行。#628、#630、#655 只有 `mutations.json` 相同。先合併的先走，另一個跟上。
+  - 開著的 PR 裡只有 #653（協力撤離）碰到同樣的檔：`ClientWorld.cpp` 28 行、`asset_catalog.json` 5 行、`ClientWorld.hpp` 12 行。#628、#630、#655 只有 `mutations.json` 相同。**#653 合併後才動工**（主會話 2026-12-27，遊戲層一次一個）。和怪物本體第 2、3 個 PR 誰先，由主會話看哪個先備好再定；第 6.2 節的離屏圖那一步，核准後可以先做，不佔合併順序。
   - 還沒開 PR 的怪物本體（畫面的那一個）會多一個生成 `Mesh3d` 的地方。誰後合併，誰讓怪物經過第 4.4 節的函式；漏掉時，怪物在撤離圖會是不受光的平面顏色。
 
 **停下回報的條件**（第 2 個 PR 的行數改看 1,900，`ClientWorld.cpp` 改看 90 行；其餘共用）：
@@ -425,6 +425,8 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 | 釘槍的 ORM 圖（分開金屬與塑膠） | Q3 選 A，且使用者做好那張圖 |
 | 法線圖 | 有任何一張 `_N` 圖交進來 |
 | 選單與戰鬥報告頁的人物打光 | 使用者覺得和遊戲裡差太多 |
+| **門的 HDR 圖**（相機畫的圖可以存大於 1 的光；`portal-declaration.zh-Hant.md` 第 3.3、12 節把它移到「燈光接門」，觸發寫「燈光那張卡合併後」）。**第 2 個 PR 不做，現在仍沒有人做**，歸到「室內亮度與光」那張卡。第 2 個 PR 之後也還用不到：玩家的相機不用 `Hdr`，門裡與門外都在 shader 裡過同一條曲線，8 位元的圖不會多壓平亮部 | 遊戲的相機開始用 `Hdr`（例如 bloom），而且門已經放進有光的圖 |
+| **場景編輯器與地圖工具的畫面**：已知、這批不改工具。它們用不受光的顏色畫地圖，做完後同一張撤離圖，工具裡看到的是畫好明暗的顏色，遊戲裡是打光的顏色。改了地圖的顏色要進遊戲看 | 使用者在工具裡調顏色或擺東西時，覺得和遊戲差太多；登記為工具線的後續 |
 | 訓練場與安全屋的地板 | 安全屋換 Goxel 圖時 |
 | `kSky` 改名（例 `kNoSkyClear`）：它是清除色，會和真正的天空混淆（純淨審查） | 設定頁第 2 個 PR 合併後（它在同一處加一個用 `kSky` 的過場鏡頭，先改名會編譯失敗） |
 | 日夜或天氣變化 | 引擎的 RC-C3-1 |
