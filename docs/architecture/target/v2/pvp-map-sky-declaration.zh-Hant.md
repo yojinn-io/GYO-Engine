@@ -285,7 +285,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 1. **`SceneLight`（Frame World 的資源）**：這張圖的天空有 `light` 時，請求兩張圖並記下「有光」；否則是「沒有光」。兩張圖和天空一起算進載入進度（`TrackReadiness`）。
 2. **材質**：一個函式，輸入 `Mesh3d` 與表面的數值，輸出 `MeshMaterial3d`。沒有光時輸出空的，引擎就照舊用不受光的材質畫（`render/Drawables.hpp:661-670`），所以沒有天空的圖畫面不變。八種東西都經過它：地圖、人物身體、手上的武器（第三人稱）、第一人稱武器與手臂、門、地上的物品、標靶、商人與寶箱等固定物。
    - 選單的人物（`ScreenFigures.cpp`）與戰鬥報告頁的人物（`RoundFigure.cpp`）**不打光**：它們不在這張地圖裡，相機也不掛光。
-   - 兩面都畫（`cull` `None`），和現在相同，不會因為換材質而破洞。
+   - 混合、深度、正反面、取樣照 `Mesh3d` 自己寫的搬過去；現在八種都是兩面都畫，所以不會因為換材質而破洞。
    - **地圖的調色盤**：有光時，每種顏色的六個面都用「上」的顏色。這只適用於明暗由工具照固定比例畫進去的圖；出貨內容的測試檢查有光的地圖都符合那組比例（L8），以後有「上面是草、側面是土」的顏色時會失敗，提醒要改做法。
    - **怪物（這個 PR 後合併時才由這張卡接，見第 7 節）**：`MonsterView.cpp` 的 `ShowMonsters` 生成方塊時，放上這個函式給的材質。有光時，方塊的六個面都用「上」的顏色：怪物的面本來就畫了深淺，不改會算兩次明暗。沒有光時照舊。接的時候要注意兩點（對過 `4948cfb2c`）：
      - 完好、中彈、死亡是三張不同的圖，`ShowMonsters` 換樣子時只換 `Mesh3d` 的 `image`。有材質時要連材質一起換，否則中彈的閃亮與死亡的變暗看不到。
@@ -337,6 +337,8 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 引擎讀 FBX 時，三角形的繞向和引擎自己的規定（畫面上逆時針是正面）相反，兩面都畫的受光材質會把法線反過來，槍、手臂、人物朝太陽的一側反而暗。地圖不經過 FBX，是對的。材質只有 `None` 與 `Back`，遊戲層繞不過去（停止條件 1）。
 
 修法是引擎的另一個小 PR（`UfbxImport.cpp` 的 `LoadOptions` 加 `handedness_conversion_retain_winding`，加測試），**待使用者核准**。它合併之後這一批才能合併。
+
+**遊戲自己做的方塊也反了**（2026-12-28 設計審查找到；離屏圖當時只查了 FBX 模型）：`BoxModel.cpp` 的六個面都是同一個毛病，箱子、撤離點、地上的物品、標靶、門會從反面受光。這是遊戲層的程式，在這個 PR 裡改好（L3）；沒有光的圖不看正反面，畫面不變。怪物的方塊用同一個函式，一起好。
 
 ### 4.8 已知的限制
 
@@ -401,16 +403,16 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 | 條款 | 內容 | 在哪裡驗 |
 |---|---|---|
-| L1 | `skies.json` 的 `light`：選填；少一張、空字串、不認得的欄位、`intensity` 不是有限的正數、`diffuse_desaturation` 不在 0～1，都是錯誤；省略 `intensity` 用引擎的預設 | client 測試 |
-| L2 | `surfaces.json`：每一條拒絕都有案例；沒有列到的用檔案的 `roughness`；檔不在時 `leftOut` 說一次 | client 測試 |
-| L3 | 有光的圖：八種東西各至少一個，材質是受光的，底色與底色圖和不受光時相同，粗糙度與金屬照資料 | client 測試 |
+| L1 | `skies.json` 的 `light`：選填；少一張、空字串、不認得的欄位、`intensity` 不是有限的正數、`diffuse_desaturation` 不在 0～1，都是錯誤；省略 `intensity` 用引擎的預設 | logic 測試（檔不在：client 測試） |
+| L2 | `surfaces.json`：每一條拒絕都有案例；沒有列到的用檔案的 `roughness`；檔不在時 `leftOut` 說一次 | logic 測試（檔不在：client 測試） |
+| L3 | 有光的圖：八種東西各至少一個，材質是受光的，底色與底色圖和不受光時相同，粗糙度與金屬照資料；多材質的模型，每一塊用自己材質的數值；方塊每個三角形的正面朝外（第 4.7.1 節） | client 測試 |
 | L4 | 沒有光的圖：八種東西都沒有材質、相機沒有光，和現在一樣 | client 測試 |
 | L5 | 世界、武器、過場三台相機有光、`AmbientLight` 是 0，強度、旋轉與去色照資料；過場外圍、戰鬥報告頁的相機沒有 | client 測試 |
 | L6 | 任何一張圖讀不到：遊戲照樣開始，三台相機改成均勻的亮，警告剛好一次；兩張各一案 | client 測試 |
 | L7 | 載入等兩張圖 | client 測試 |
 | L8 | 有光時地圖六個面的顏色相同，等於「上」的顏色；沒有光時是原本的六個。出貨內容：有光的地圖，每種顏色都符合固定比例（容許取整的差） | client 測試 |
 | L9 | 出貨內容：`light` 的兩個 id 在 catalog 裡是 `image`；`surfaces.json` 列的模型與材質名字都存在 | client 測試 |
-| L10 | 亮度：有光的相機只有 `ColorGrading`，沒有 `Hdr` 與 `Tonemapping`；沒有光的相機照舊；改回 100% 都拿掉 | client 測試 |
+| L10 | 亮度：有光的相機只有 `ColorGrading`，沒有 `Hdr` 與 `Tonemapping`；沒有光的相機照舊；改回 100% 都拿掉；亮度先作用、之後才受光的相機（門）也換成只有 `ColorGrading`，並拿到光 | client 測試 |
 | L11 | 從沒有光的一段走到有光的一段再回來，材質與相機跟著換 | client 測試 |
 
 - 光算得對不對（方向、反射、曝光、曲線）由引擎的 `sdl_gpu.environment`、`sdl_gpu.lighting` 守，遊戲不重複。
@@ -418,7 +420,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 - **正式做時加一張檢查圖**：人物與釘槍朝太陽的一側近看，確認沒有不規則的亮斑（第 4.2 節的烘焙雜訊）；有就停下回報。
 - 既有判定的改動：預期沒有。設定頁現有的亮度測試用的是沒有天空的圖。
 
-**突變**（26 條，八種東西各一條）：八種東西少一種、沒有光也給材質、調色盤不換、金屬與粗糙度對調、名字對到別的模型、武器相機沒有光、過場外圍也有光、`AmbientLight` 沒有設 0、旋轉不套用、強度不套用、載入不等 specular、退路不做、警告每幀都說、有光的相機仍用 `Linear`、亮度回到 100% 不拿掉。改動行的自動突變照工具的上限。
+**突變**（30 條，八種東西各一條）：八種東西少一種、沒有光也給材質、調色盤不換、金屬與粗糙度對調、名字對到別的模型、武器相機沒有光、過場外圍也有光、`AmbientLight` 沒有設 0、旋轉不套用、強度不套用、載入不等 specular、退路不做、警告每幀都說、有光的相機仍用 `Linear`、亮度回到 100% 不拿掉、方塊的正反面、每一塊都用第一種材質、兩面都畫寫死、後來才受光的相機留著 `Linear`。改動行的自動突變照工具的上限。
 
 ---
 
@@ -428,7 +430,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 - 共同的檔：`ClientWorld.cpp`（#596 改 `BuildGame` 兩小段；#603、#622、#624、大廳）、`ClientWorld.hpp`（#596、#603）、`asset_catalog.json`（#603）。這張卡在 `ClientWorld.cpp` 只動 `BuildGame` 的準備、`TrackReadiness`、`RevealUnderCover`、`ConfigureClient`、`RegisterFrameTypes`（登記）、`LoadPresentation`（讀 `skies.json`）六處。
 
 - **第 2 個 PR**（以 master `d2868a1c3` 對過）會改的檔：
-  - `ClientWorld.cpp`（`ShowArena`、`AddCharacters`、`AddViewmodel`、`PaletteOf`、`TrackReadiness`、`BuildGame` 的準備、`LoadPresentation`），預估 60 行；`ModelDraw.*`、`SkyView.*`、`Skies.*`、`DepartureView.*`、`SettingsInForce.cpp`、`GroundView.cpp`、`FixtureView.cpp`、`TargetView.cpp`、`InteractionView.cpp`、`CMakeLists.txt`、`asset_catalog.json`。
+  - `ClientWorld.cpp`（`ShowArena`、`AddCharacters`、`AddViewmodel`、`PaletteOf`、`TrackReadiness`、`BuildGame` 的準備、`LoadPresentation`），預估 60 行；`Skies.*`、`JsonFields.*`、`BoxModel.cpp`、`SettingsInForce.cpp`、`GroundView.cpp`、`FixtureView.cpp`、`TargetView.cpp`、`InteractionView.cpp`、`CMakeLists.txt`、`asset_catalog.json`。
   - 開著的 PR 裡只有 #653（協力撤離）碰到同樣的檔：`ClientWorld.cpp` 28 行、`asset_catalog.json` 5 行、`ClientWorld.hpp` 12 行。#628、#630、#655 只有 `mutations.json` 相同。**#653 合併後才動工**（主會話 2026-12-27，遊戲層一次一個）。和怪物本體第 2、3 個 PR 誰先，由主會話看哪個先備好再定；第 6.2 節的離屏圖那一步，核准後可以先做，不佔合併順序。
   - 怪物本體第 3 個 PR（畫面）會多一個生成 `Mesh3d` 的地方。它已寫到可審，在本機 `claude/pvp-monster-body-client` `4948cfb2c`（主會話 2026-12-28 轉來的交接）。**誰後合併，誰讓怪物經過第 4.4 節的函式**：光先合併，由怪物本體的卡接；怪物先合併，由這張卡接，做法在第 4.4 節第 2 點。怪物現在只放在沒有天空的訓練場，所以不管誰先，畫面都不受影響；漏接時，要等怪物放進有光的圖才看得出來（怪物會是不受光的平面顏色）。
 
