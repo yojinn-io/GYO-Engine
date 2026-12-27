@@ -165,6 +165,12 @@ class Main(unittest.TestCase):
                 found, _ = self.run_main("near", "none")
                 self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("survived", None, [])})
 
+    def test_without_a_head_no_related_cases_are_used(self):
+        # No git, or no checkout: there is no commit to read the catalogs of.
+        with mock.patch.object(run_mutations, "git_line", lambda *arguments: None):
+            found, _ = self.run_main("near", "none")
+        self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
+
     def test_catalogs_that_cannot_be_read_only_name_no_cases(self):
         (self.root / "mutations.json").write_text("{", encoding="utf-8")
         subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a",
