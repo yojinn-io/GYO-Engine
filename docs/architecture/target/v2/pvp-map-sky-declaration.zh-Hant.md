@@ -223,13 +223,13 @@ skies/skies.json
   { "id": "kiriyu_mist", "image": …, "brightness": 1000, "rotation_degrees": 0,
     "light": { "diffuse":  "object_fps_pvp.sky.kiriyu_mist.diffuse",
                "specular": "object_fps_pvp.sky.kiriyu_mist.specular",
-               "intensity": 1000 } }
+               "intensity": 1000, "diffuse_desaturation": 0.75 } }
 
 skies/kiriyu_mist_diffuse.ibl    {"source": "kiriyu_mist_light.hdr", "map": "diffuse", "size": 64}
 skies/kiriyu_mist_specular.ibl   {"source": "kiriyu_mist.hdr", "map": "specular", "size": 256}
 ```
 
-- 有 `light` 就要有 `diffuse` 與 `specular`；`intensity` 可省略，省略時是引擎的預設（1000）。包成一個物件，就不會出現只寫一張的狀態。
+- 有 `light` 就要有 `diffuse` 與 `specular`；`intensity` 可省略，省略時是引擎的預設（1000）；`diffuse_desaturation` 是漫射光去掉多少顏色（0～1），可省略，省略時不去色。包成一個物件，就不會出現只寫一張的狀態。
 - 沒有 `light` 的天空只畫、不打光，和第 1 個 PR 一樣。刪掉這幾行就能關掉光，不必改程式。
 - 旋轉用同一個 `rotation_degrees`，天空與光不會各轉各的。
 - 不進內容的 hash，Match 不讀，同第 3.2 節。
@@ -254,7 +254,10 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 背太陽的面兩種相同（0.413，標準差 4.5%）。小圖本身的六個方向和原圖的精確積分差不到 0.002。烘焙的雜訊由主會話登記為引擎的後續，這一批不動引擎。
 
-**去色**：背太陽的岩壁打光後變成純灰，因為那一面只照到藍天（紅藍比 0.73），剛好抵掉岩石很淡的棕（1.43）。小圖可以先去掉一部分顏色，只影響漫射光，天空與反射不變。畫出來的背光岩壁：不去色 (77, 78, 77)、去 50% (79, 78, 74)、去 75% (80, 78, 72)；朝太陽的牆最多差 1。**去多少待使用者選**（比較圖：主 checkout `build/evidence/v8-product-pvp-map-sky/light-tints/sheet-same-source.png`）。
+**去色**：背太陽的岩壁打光後變成純灰，因為那一面只照到藍天（紅藍比 0.73），剛好抵掉岩石很淡的棕（1.43）。去掉漫射光的一部分顏色就會好轉，天空與反射不變。畫出來的背光岩壁：不去色 (77, 78, 77)、去 50% (79, 78, 74)、去 75% (80, 78, 72)；朝太陽的牆最多差 1。
+
+- **去多少是資料裡的一個數值**（主會話 2026-12-28）：`diffuse_desaturation`，先填 0.75，**待使用者選**；改主意時只改這個數字，不必重做圖。
+- 做法：小圖進 repo 時不去色；遊戲載入烘好的漫射圖後，每個點往自己的亮度靠，再交給相機。去色是線性的，烘焙是加權平均，先後對調結果相同，所以和比較圖的做法（先去色再烘）只差取整（比較圖：主 checkout `build/evidence/v8-product-pvp-map-sky/light-tints/sheet-same-source.png`）。
 
 ### 4.3 哪些東西是金屬：新檔 `surfaces/surfaces.json`
 
@@ -277,7 +280,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 ### 4.4 程式
 
-新檔 `present/Surfaces.{hpp,cpp}`（讀 `surfaces.json`）與 `src/client/SceneLight.{hpp,cpp}`（這一段有沒有光、材質、相機）。
+新檔 `present/Surfaces.{hpp,cpp}`（讀 `surfaces.json`）與 `src/client/SceneLight.{hpp,cpp}`（這一段有沒有光、材質、相機）。相機只要有標記元件 `LitCamera`，兩張圖到齊後就會拿到光；之後加的相機（門）也一樣，不必另外呼叫。
 
 1. **`SceneLight`（Frame World 的資源）**：這張圖的天空有 `light` 時，請求兩張圖並記下「有光」；否則是「沒有光」。兩張圖和天空一起算進載入進度（`TrackReadiness`）。
 2. **材質**：一個函式，輸入 `Mesh3d` 與表面的數值，輸出 `MeshMaterial3d`。沒有光時輸出空的，引擎就照舊用不受光的材質畫（`render/Drawables.hpp:661-670`），所以沒有天空的圖畫面不變。八種東西都經過它：地圖、人物身體、手上的武器（第三人稱）、第一人稱武器與手臂、門、地上的物品、標靶、商人與寶箱等固定物。
@@ -308,7 +311,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 ### 4.6 和 #652（門相機）的關係
 
 - 遊戲還沒有用 `portal_view`（遊戲的程式 0 處），所以這個 PR 沒有東西要改。
-- 之後把門放進遊戲的卡，要在門相機（`PortalCamera`）上放同樣的光、`AmbientLight` 與天空，否則門裡面的世界會全黑。第 4.4 節第 3 點寫成一個可以對任何相機呼叫的函式，那張卡直接用。
+- 之後把門放進遊戲的卡，要在門相機（`PortalCamera`）上放同樣的光、`AmbientLight` 與天空，否則門裡面的世界會全黑。光與 `AmbientLight` 只要在門相機上放 `LitCamera`；天空另外放。
 - 門相機的圖是 8 位元，`Hdr` 的玩家相機會把亮度作用兩次（`portal-view.zh-Hant.md` 第 2 節）。第 4.5 節的做法不用 `Hdr`，有光的圖就沒有這個問題。
 
 ### 4.7 預估的顏色
@@ -398,11 +401,11 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 | 條款 | 內容 | 在哪裡驗 |
 |---|---|---|
-| L1 | `skies.json` 的 `light`：選填；少一張、空字串、不認得的欄位、`intensity` 不是有限的正數，都是錯誤；省略 `intensity` 用引擎的預設 | client 測試 |
+| L1 | `skies.json` 的 `light`：選填；少一張、空字串、不認得的欄位、`intensity` 不是有限的正數、`diffuse_desaturation` 不在 0～1，都是錯誤；省略 `intensity` 用引擎的預設 | client 測試 |
 | L2 | `surfaces.json`：每一條拒絕都有案例；沒有列到的用檔案的 `roughness`；檔不在時 `leftOut` 說一次 | client 測試 |
 | L3 | 有光的圖：八種東西各至少一個，材質是受光的，底色與底色圖和不受光時相同，粗糙度與金屬照資料 | client 測試 |
 | L4 | 沒有光的圖：八種東西都沒有材質、相機沒有光，和現在一樣 | client 測試 |
-| L5 | 世界、武器、過場三台相機有光、`AmbientLight` 是 0，強度與旋轉照資料；過場外圍、戰鬥報告頁的相機沒有 | client 測試 |
+| L5 | 世界、武器、過場三台相機有光、`AmbientLight` 是 0，強度、旋轉與去色照資料；過場外圍、戰鬥報告頁的相機沒有 | client 測試 |
 | L6 | 任何一張圖讀不到：遊戲照樣開始，三台相機改成均勻的亮，警告剛好一次；兩張各一案 | client 測試 |
 | L7 | 載入等兩張圖 | client 測試 |
 | L8 | 有光時地圖六個面的顏色相同，等於「上」的顏色；沒有光時是原本的六個。出貨內容：有光的地圖，每種顏色都符合固定比例（容許取整的差） | client 測試 |
@@ -415,7 +418,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 - **正式做時加一張檢查圖**：人物與釘槍朝太陽的一側近看，確認沒有不規則的亮斑（第 4.2 節的烘焙雜訊）；有就停下回報。
 - 既有判定的改動：預期沒有。設定頁現有的亮度測試用的是沒有天空的圖。
 
-**突變**（約 15 條）：八種東西少一種、沒有光也給材質、調色盤不換、金屬與粗糙度對調、名字對到別的模型、武器相機沒有光、過場外圍也有光、`AmbientLight` 沒有設 0、旋轉不套用、強度不套用、載入不等 specular、退路不做、警告每幀都說、有光的相機仍用 `Linear`、亮度回到 100% 不拿掉。改動行的自動突變照工具的上限。
+**突變**（26 條，八種東西各一條）：八種東西少一種、沒有光也給材質、調色盤不換、金屬與粗糙度對調、名字對到別的模型、武器相機沒有光、過場外圍也有光、`AmbientLight` 沒有設 0、旋轉不套用、強度不套用、載入不等 specular、退路不做、警告每幀都說、有光的相機仍用 `Linear`、亮度回到 100% 不拿掉。改動行的自動突變照工具的上限。
 
 ---
 
