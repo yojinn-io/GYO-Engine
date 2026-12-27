@@ -18,6 +18,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/LootTables.hpp"
+#include "object_fps_pvp/world/PlayerActions.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -402,6 +403,8 @@ struct GameRules final {
     sim::ArenaContent arena;
     // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
     RuleTables tables;
+    // What the stage lets a player do (JudgeAction): the program's rows, the same at every end, which read the tables.
+    std::vector<ActionRule> actionRules = StageActionRules();
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
