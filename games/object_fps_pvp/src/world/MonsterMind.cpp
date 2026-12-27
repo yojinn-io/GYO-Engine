@@ -80,7 +80,6 @@ void HashValue(K::Hasher& h, const MonsterFooting& v) {
 namespace {
 
 constexpr float kFullTurn = 2.0F * std::numbers::pi_v<float>;
-constexpr float kRadiansPerDegree = std::numbers::pi_v<float> / 180.0F;
 // How far over the ground its legs come before it has come forward: more than a body pressed at a wall trembles by.
 constexpr float kProgressMetres = 0.05F;
 
@@ -118,22 +117,24 @@ K::SystemResult SenseMonsters(Minds minds, Shooters shooters, ActiveQuery active
     });
     if (shots.empty()) return {};
     minds.ForEach([&](const K::EntityId id, K::Mut<MonsterBrain> mind, const MonsterBody& body, const MonsterHealth& health) {
-        // One that sees whom it is after is not turned from it.
-        if (!health.Alive() || mind.Read().seesTarget) return;
+        if (!health.Alive()) return;
         const float hearing = rules->brains[mind.Read().brain].hearing;
-        // The nearest it hears, unless a shot struck it: who that was matters more, in the steps until it thinks too.
-        std::optional<Math::Vec3> heard, struckFrom;
+        // The nearest of those that struck it, and of those it hears.
+        std::optional<Math::Vec3> struckFrom, heard;
+        const auto nearer = [&](std::optional<Math::Vec3>& place, const Math::Vec3& from) {
+            if (!place || Math::Distance(from, body.feet) < Math::Distance(*place, body.feet)) place = from;
+        };
         for (const ShotFired& shot : shots) {
-            if (shot.struck == id) struckFrom = shot.from;
-            const float distance = Math::Distance(shot.from, body.feet);
-            if (shot.noiseMetres <= 0.0F || distance > shot.noiseMetres * hearing) continue;
-            if (!heard || distance < Math::Distance(*heard, body.feet)) heard = shot.from;
+            if (shot.struck == id) nearer(struckFrom, shot.from);
+            if (shot.noiseMetres > 0.0F && Math::Distance(shot.from, body.feet) <= shot.noiseMetres * hearing) nearer(heard, shot.from);
         }
-        if (!heard && !struckFrom) return;
+        if (!struckFrom && !heard) return;
         MonsterBrain& knows = mind.Get();
-        if (struckFrom) {
+        // Where whom it sees is it knows better. Else who struck it matters more than whom it hears, in the steps until
+        // it thinks too.
+        if (!knows.seesTarget && struckFrom) {
             knows.lastKnown = struckFrom;
-        } else if (!knows.hurt) {
+        } else if (!knows.seesTarget && !knows.hurt) {
             knows.lastKnown = heard;
         }
         knows.heard = knows.heard || heard.has_value();
@@ -161,7 +162,7 @@ Base::Result<bool, P::Physics3dError> Sees(const Walls& walls, const Looker& loo
     if (Math::Distance(from, to) > looker.brain.sightMetres) return false;
     if (const std::optional<float> yaw = YawTo(from, to); yaw && !atAnySide) {
         const float aside = std::abs(Math::WrapRadians(*yaw - looker.body.yaw));
-        if (aside > 0.5F * looker.brain.sightDegrees * kRadiansPerDegree) return false;
+        if (aside > Math::DegreesToRadians(0.5F * looker.brain.sightDegrees)) return false;
     }
     return ClearBetween(walls, from, to);
 }
@@ -293,11 +294,13 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
     walkers.ForEach([&](const K::EntityId id, K::Mut<MonsterBody> bodyCell, K::Mut<MonsterFooting> footingCell, K::Mut<MonsterIntent> intent,
                         K::Mut<MonsterHealth> health, const CharacterKindId& kindId) {
         const character::CharacterDefinition& kind = KindOf(*rules, kindId);
-        if (failure || !health.Read().Alive() || !kind.movementAbility) return;
+        const bool alive = health.Read().Alive();
+        // One killed in the air still comes down; under the arena it is out of the way.
+        if (failure || !kind.movementAbility || (!alive && sim::BelowKillHeight(rules->arena, bodyCell.Read().feet.y))) return;
         const sim::Movement movement = FinalMovement(view, id, kindId);
         MonsterBody body = bodyCell.Read();
-        const MonsterIntent& wants = intent.Read();
-        const float mostTurn = kind.movementAbility->turnDegreesPerSecond * kRadiansPerDegree * static_cast<float>(seconds);
+        const MonsterIntent wants = alive ? intent.Read() : MonsterIntent{};
+        const float mostTurn = Math::DegreesToRadians(kind.movementAbility->turnDegreesPerSecond) * static_cast<float>(seconds);
         Walk walk{.gravity = movement.gravity, .stepHeight = movement.stepHeight};
         bool walks = false;
         switch (wants.aim) {
@@ -342,7 +345,7 @@ K::SystemResult WalkMonsters(Walkers walkers, ItemQuery items, Walls walls, K::R
         }
         // Only a change is sent.
         if (!(body == bodyCell.Read())) *bodyCell = body;
-        if (sim::BelowKillHeight(rules->arena, body.feet.y)) {
+        if (alive && sim::BelowKillHeight(rules->arena, body.feet.y)) {
             health->hp = 0;
             health->deathTick = now;
         }

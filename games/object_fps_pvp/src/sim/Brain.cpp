@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -46,21 +45,21 @@ constexpr auto kConditions = std::to_array<ConditionForm>({
     {"in_state", BrainConditionKind::InState, "seconds", Asked::InTo},
 });
 
+template <class Value>
 struct Named final {
     std::string_view name;
-    std::uint8_t value;
+    Value value;
 };
-constexpr auto kPlaces = std::to_array<Named>({{"last_known", static_cast<std::uint8_t>(BrainPlace::LastKnown)},
-                                               {"home", static_cast<std::uint8_t>(BrainPlace::Home)}});
-constexpr auto kMeasures = std::to_array<Named>({{"target_distance", static_cast<std::uint8_t>(BrainMeasure::TargetDistance)},
-                                                 {"health_share", static_cast<std::uint8_t>(BrainMeasure::HealthShare)}});
+constexpr auto kPlaces = std::to_array<Named<BrainPlace>>({{"last_known", BrainPlace::LastKnown}, {"home", BrainPlace::Home}});
+constexpr auto kMeasures =
+    std::to_array<Named<BrainMeasure>>({{"target_distance", BrainMeasure::TargetDistance}, {"health_share", BrainMeasure::HealthShare}});
 
-template <class Value>
-Value OneOf(const std::span<const Named> all, const Json::Value& json, const std::string_view what) {
+template <class Value, std::size_t Count>
+Value OneOf(const std::array<Named<Value>, Count>& all, const Json::Value& json, const std::string_view what) {
     const std::string name = data::String(json, what);
-    const auto found = std::find_if(all.begin(), all.end(), [&](const Named& one) { return one.name == name; });
+    const auto found = std::find_if(all.begin(), all.end(), [&](const auto& one) { return one.name == name; });
     if (found == all.end()) throw std::runtime_error(std::string{what} + " '" + name + "' is not known");
-    return static_cast<Value>(found->value);
+    return found->value;
 }
 
 Json::ArrayView Filled(const Json::Value& json, const std::string_view what) {
@@ -79,7 +78,7 @@ BrainAction ReadAction(const Json::Value& json) {
     }
     if (name == "go") {
         data::OnlyMembers(action, {"action", "to"}, "go");
-        return GoTo{OneOf<BrainPlace>(kPlaces, data::Member(action, "to"), "to")};
+        return GoTo{OneOf(kPlaces, data::Member(action, "to"), "to")};
     }
     if (name == "face_target") {
         data::OnlyMembers(action, {"action"}, "face_target");
@@ -134,12 +133,12 @@ BrainScore ReadScore(const Json::Value& json) {
     data::OnlyMembers(sum, {"base", "add"}, "score");
     score.base = data::Finite(data::Member(sum, "base"), "score.base");
     for (const auto item : Filled(data::Member(sum, "add"), "score.add")) {
-        const auto json2 = data::AsObject(item, "a line of the score");
-        data::OnlyMembers(json2, {"of", "from", "to"}, "a line of the score");
+        const auto written = data::AsObject(item, "a line of the score");
+        data::OnlyMembers(written, {"of", "from", "to"}, "a line of the score");
         BrainScoreLine line;
-        line.of = OneOf<BrainMeasure>(kMeasures, data::Member(json2, "of"), "of");
-        std::tie(line.from, line.fromScore) = ReadEnd(json2, "from");
-        std::tie(line.to, line.toScore) = ReadEnd(json2, "to");
+        line.of = OneOf(kMeasures, data::Member(written, "of"), "of");
+        std::tie(line.from, line.fromScore) = ReadEnd(written, "from");
+        std::tie(line.to, line.toScore) = ReadEnd(written, "to");
         if (line.from == line.to) throw std::runtime_error("a line of the score is from and to the same measure");
         score.add.push_back(line);
     }
@@ -179,7 +178,11 @@ private:
             if (state.level == kMaxBrainLevels) throw std::runtime_error("it is deeper than " + std::to_string(kMaxBrainLevels) + " levels");
             const auto index = static_cast<std::uint32_t>(states_.size());
             states_.push_back(std::move(state));
-            option ? ReadOption(object, index) : ReadBody(object, index);
+            if (option) {
+                ReadOption(object, index);
+            } else {
+                ReadBody(object, index);
+            }
             return index;
         } catch (const std::exception& exception) {
             throw std::runtime_error("state '" + name + "': " + exception.what());
@@ -268,7 +271,23 @@ void Enter(const Brain& brain, BrainStanding& standing, std::uint32_t state, con
     standing.doing.reset();
 }
 
-bool At(const BrainPlace place, const BrainFacts& facts) { return place == BrainPlace::Home ? facts.atHome : facts.atLastKnown; }
+bool At(const BrainPlace place, const BrainFacts& facts) {
+    switch (place) {
+        case BrainPlace::LastKnown: return facts.atLastKnown;
+        case BrainPlace::Home: return facts.atHome;
+    }
+    GYO_ASSERT(false && "every place is above");
+    return false;
+}
+
+float MeasureOf(const BrainMeasure measure, const BrainFacts& facts) {
+    switch (measure) {
+        case BrainMeasure::TargetDistance: return facts.targetDistance;
+        case BrainMeasure::HealthShare: return facts.healthShare;
+    }
+    GYO_ASSERT(false && "every measure is above");
+    return 0.0F;
+}
 
 // Whether a condition written in state holds.
 bool Holds(const BrainCondition& condition, const BrainState& state, const BrainStanding& standing, const BrainFacts& facts) {
@@ -310,8 +329,7 @@ const BrainTransition* Taken(const Brain& brain, const BrainStanding& standing, 
 float ScoreOf(const BrainScore& score, const BrainFacts& facts) {
     float sum = score.base;
     for (const BrainScoreLine& line : score.add) {
-        const float measure = line.of == BrainMeasure::TargetDistance ? facts.targetDistance : facts.healthShare;
-        const float along = std::clamp((measure - line.from) / (line.to - line.from), 0.0F, 1.0F);
+        const float along = std::clamp((MeasureOf(line.of, facts) - line.from) / (line.to - line.from), 0.0F, 1.0F);
         sum += line.fromScore + (line.toScore - line.fromScore) * along;
     }
     return sum;
@@ -356,8 +374,7 @@ std::optional<Brain> ParseBrain(const std::string_view text, std::string& error)
         data::OnlyMembers(sight, {"metres", "degrees"}, "sight");
         brain.sightMetres = data::Positive(data::Member(sight, "metres"), "sight.metres");
         brain.sightDegrees = data::Positive(data::Member(sight, "degrees"), "sight.degrees");
-        brain.hearing = data::Finite(data::Member(json, "hearing"), "hearing");
-        if (brain.hearing < 0.0F) throw std::runtime_error("hearing is below 0");
+        brain.hearing = data::NonNegative(data::Member(json, "hearing"), "hearing");
         brain.states = StatesReader{}.Read(data::Member(json, "states"));
         return brain;
     } catch (const std::exception& exception) {
@@ -369,12 +386,13 @@ std::optional<Brain> ParseBrain(const std::string_view text, std::string& error)
 BrainDecision Decide(const Brain& brain, const std::optional<BrainStanding>& standing, const BrainFacts& facts) {
     BrainDecision decision;
     BrainStanding& next = decision.standing;
-    if (!standing) {
-        Enter(brain, next, 0, facts.tick);
-    } else {
+    if (standing) {
         next = *standing;
-        if (const BrainTransition* taken = Taken(brain, next, facts)) Enter(brain, next, taken->state, facts.tick);
+    } else {
+        Enter(brain, next, 0, facts.tick);
     }
+    // Also in its first thought: what it heard before that is told but once.
+    if (const BrainTransition* taken = Taken(brain, next, facts)) Enter(brain, next, taken->state, facts.tick);
     const BrainState& state = brain.states[next.state];
     const std::uint32_t doing = state.kind == BrainStateKind::Choices ? Pick(brain, state, next, facts) : next.state;
     decision.begins = next.doing != doing;

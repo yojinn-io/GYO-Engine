@@ -76,8 +76,7 @@ std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::st
         weapon.rules.shotDamage = MilliPoints(data::Member(rules, "shot_damage"), "shot_damage");
         weapon.rules.maximumShotDamage = MilliPoints(data::Member(rules, "maximum_shot_damage"), "maximum_shot_damage");
         weapon.rules.shotRange = data::Positive(data::Member(rules, "shot_range"), "shot_range");
-        weapon.rules.noiseMetres = data::Finite(data::Member(rules, "noise_metres"), "noise_metres");
-        if (weapon.rules.noiseMetres < 0.0F) throw std::runtime_error("noise_metres is below 0");
+        weapon.rules.noiseMetres = data::NonNegative(data::Member(rules, "noise_metres"), "noise_metres");
         weapon.rules.cooldownSeconds = PositiveSeconds(data::Member(rules, "cooldown_seconds"), "cooldown_seconds");
         weapon.rules.hideSeconds = PositiveSeconds(data::Member(rules, "hide_seconds"), "hide_seconds");
         weapon.rules.drawSeconds = PositiveSeconds(data::Member(rules, "draw_seconds"), "draw_seconds");

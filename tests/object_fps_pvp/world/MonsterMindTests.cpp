@@ -55,6 +55,11 @@ const std::string kSentryBrain = R"({"version": 1, "id": "sentry", "think_second
         {"name": "turn", "score": 1, "do": {"action": "face_target"}},
         {"name": "flee", "score": {"base": 0, "add": [{"of": "health_share", "from": [0.6, 0], "to": [0.4, 2]}]}, "do": {"action": "go", "to": "home"}}]}]})";
 
+// Goes where it heard something and home again, and is all but blind.
+const std::string kErrandBrain = R"({"version": 1, "id": "errand", "think_seconds": 0.1, "sight": {"metres": 0.1, "degrees": 1}, "hearing": 1, "states": [
+    {"name": "wait", "do": {"action": "go", "to": "home"}, "to": [{"state": "go", "when": [{"is": "heard"}]}]},
+    {"name": "go", "do": {"action": "go", "to": "last_known"}, "to": [{"state": "wait", "when": [{"is": "arrived"}]}]}]})";
+
 // The shipped content with these brains, each with a spawn of its id on a body that walks.
 const PW::GameContent& Minds() {
     static const PW::GameContent content = [] {
@@ -66,13 +71,14 @@ const PW::GameContent& Minds() {
         folder.Write("brains/dull.json", WatchText("dull", "0.1", "0.5"));
         folder.Write("brains/late.json", WatchText("late", "1", "1"));
         folder.Write("brains/sentry.json", kSentryBrain);
-        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "watch.json", "dull.json", "late.json", "sentry.json"]})");
+        folder.Write("brains/errand.json", kErrandBrain);
+        folder.Write("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "watch.json", "dull.json", "late.json", "sentry.json", "errand.json"]})");
         std::string list;
         const auto spawn = [&](const std::string& id, const std::string& character, const std::string& more) {
             folder.Write("spawns/" + id + ".json", R"({"version": 2, "id": ")" + id + R"(", "character": ")" + character + "\"" + more + "}");
             list += (list.empty() ? "\"" : ", \"") + id + ".json\"";
         };
-        for (const char* id : {"stalker", "watch", "dull", "late"}) spawn(id, "walker", R"(, "brain": ")" + std::string(id) + "\"");
+        for (const char* id : {"stalker", "watch", "dull", "late", "errand"}) spawn(id, "walker", R"(, "brain": ")" + std::string(id) + "\"");
         spawn("sentry", "slow", R"(, "brain": "sentry")");
         spawn("none", "walker", "");
         folder.Write("spawns/spawns.json", R"({"version": 1, "spawns": [)" + list + "]}");
@@ -278,10 +284,28 @@ TEST_CASE("world: minds: a shot that strikes it tells more than one it hears; wh
         const K::EntityId seen = std::exchange(match.shooter, other);
         REQUIRE(match.Still(monster) == seen);
         REQUIRE(match.Shoot({5.0F, 0.75F, 4.0F}).target == monster);
-        match.Run(static_cast<int>(Ticks(0.2)));
-        CHECK_MESSAGE(match.Doing(monster) == "still", "[mm-sees-first]");
+        CHECK_MESSAGE(OverGround(*match.Mind(monster).lastKnown, match.Body(seen).feet) < 0.01F, "[mm-sees-first] where it goes stays");
+        match.Run(static_cast<int>(Ticks(0.1)));
         CHECK_MESSAGE(match.Mind(monster).target == seen, "[mm-sees-first]");
-        CHECK_MESSAGE(OverGround(*match.Mind(monster).lastKnown, match.Body(seen).feet) < 0.01F, "[mm-sees-first]");
+        CHECK_MESSAGE(match.Doing(monster) == "struck", "[mm-told] its brain is told of the shot all the same");
+    }
+    SUBCASE("struck by two in one step") {
+        MindMatch match(Furnished(Point(701, "late", kHome, kHalfTurn)), {}, {5.0F, 0.0F, 8.0F});
+        const K::EntityId monster = match.Out(), far = match.AddPlayer({8.0F, 0.0F, 10.0F});
+        const float eyes = match.World().Resource<PW::GameRules>()->characters.Player().bodySize.eyeHeight;
+        const auto steer = [&](const bool fire) {
+            for (const K::EntityId id : {match.shooter, far}) {
+                PW::PlayerInput look = LookFrom(match.Body(id).feet + Math::Vec3{0.0F, eyes, 0.0F}, {5.0F, 0.75F, 4.0F});
+                look.Press(PW::kPressFire, fire);
+                match.Steer(id, look);
+            }
+        };
+        steer(false);
+        match.Run(14);
+        steer(true);
+        match.Run(1);
+        for (const K::EntityId id : {match.shooter, far}) REQUIRE(match.World().Get<PW::ShotRecord>(id)->target == monster);
+        CHECK_MESSAGE(OverGround(*match.Mind(monster).lastKnown, match.Body(match.shooter).feet) < 0.01F, "[mm-struck-nearest]");
     }
 }
 
@@ -381,6 +405,53 @@ TEST_CASE("world: minds: a monster is not hurt by a landing, and one that falls 
     CHECK_MESSAGE((match.Out() != 0U && match.Out() != monster), "[mm-fell-out] the next one");
 }
 
+TEST_CASE("world: minds: one killed in the air comes down, and goes no farther") {
+    MindMatch match(Furnished(Point(701, "errand", kHome, 0.0F)), {});
+    const K::EntityId monster = match.Out();
+    match.World().GetMut<PW::MonsterBrain>(monster)->lastKnown = Math::Vec3{5.0F, 0.0F, 12.0F};
+    match.World().GetMut<PW::MonsterBrain>(monster)->heard = true;
+    match.Run(24);
+    REQUIRE(match.Doing(monster) == "go");
+    match.World().GetMut<PW::MonsterBody>(monster)->feet.y = 0.5F;
+    *match.World().GetMut<PW::MonsterHealth>(monster) = {.hp = 0, .deathTick = TickOf(match.World()), .killer = 0};
+    const Math::Vec3 died = match.Stood(monster).feet;
+    match.Run(28);
+    REQUIRE_MESSAGE(match.World().Alive(monster), "its body stays half a second");
+    CHECK_MESSAGE(match.Stood(monster).feet.y < 0.05F, "[mm-dead-falls] " << match.Stood(monster).feet.y);
+    CHECK_MESSAGE(OverGround(match.Stood(monster).feet, died) < 0.001F, "[mm-dead-falls] it does not walk on");
+}
+
+TEST_CASE("world: minds: a brain that does not read stops the content, naming its file") {
+    const auto refused = [](const std::string& file, const std::string& text, const std::string& why) {
+        const ContentFolder folder;
+        folder.BareArena();
+        folder.Write(file, text);
+        std::string error;
+        CAPTURE(why);
+        CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[mm-brain-refused]");
+        CHECK_MESSAGE(error.find(why) != std::string::npos, "[mm-brain-refused] " << error);
+    };
+    refused("brains/stalker.json", R"({"version": 2})", "brains/stalker.json: unsupported version");
+    refused("brains/brains.json", R"({"version": 1, "brains": ["stalker.json", "stalker.json"]})", "brains/stalker.json: another brain has the id 'stalker'");
+    refused("brains/brains.json", R"({"version": 1, "brains": ["ghost.json"]})", "brains/ghost.json");
+}
+
+TEST_CASE("world: minds: shots are sensed before what moves the shooter and its weapon; a monster thinks after the players move, then walks") {
+    MindMatch match(Furnished(Point(701, "watch", kHome, 0.0F)), {});
+    const auto edges = match.World().Types().OrderGraph(O::DefaultSchedules::fixed);
+    const auto declared = [&](const std::string& first, const std::string& second) {
+        return std::any_of(edges.begin(), edges.end(), [&](const K::OrderEdge& edge) {
+            return edge.first == first && edge.second == second && edge.source == K::OrderSource::Declared;
+        });
+    };
+    CHECK_MESSAGE(declared("JudgeShots", "SenseMonsters"), "[mm-order]");
+    CHECK_MESSAGE(declared("SenseMonsters", "RespawnPlayers"), "[mm-order]");
+    CHECK_MESSAGE(declared("SenseMonsters", "LeaveCorpses"), "[mm-order] and all of ItemMoveSet");
+    CHECK_MESSAGE(declared("MovePlayers", "ThinkMonsters"), "[mm-order]");
+    CHECK_MESSAGE(declared("SpawnMonsters", "ThinkMonsters"), "[mm-order]");
+    CHECK_MESSAGE(declared("ThinkMonsters", "WalkMonsters"), "[mm-order]");
+}
+
 TEST_CASE("world: minds: before the start nothing is seen, heard or done; one without a brain never does anything") {
     MindMatch match(Furnished(Point(701, "stalker", kHome, 0.0F) + ", " + Point(702, "none", {10.0F, 0.0F, 4.0F}, 0.0F)), {});
     const K::EntityId monster = match.Out(701), plain = match.Out(702);
@@ -455,7 +526,7 @@ TEST_CASE("world: minds: another temper is data alone: a sentry turns to whom it
 }
 
 TEST_CASE("world: minds: two Clients see a monster walk where the Match has it, and have nothing of its mind") {
-    const auto content = Furnished(Point(701, "stalker", {10.0F, 0.0F, 4.0F}, 0.0F));
+    const auto content = Furnished(Point(701, "errand", {10.0F, 0.0F, 4.0F}, 0.0F));
     Session session(2, 4, 0, content, {}, 60, std::nullopt, content, Survival());
     session.Frames(90);
     K::World& match = session.Match();
@@ -468,8 +539,9 @@ TEST_CASE("world: minds: two Clients see a monster walk where the Match has it, 
         session.Frames(1);
         farthest = std::max(farthest, OverGround(match.Get<PW::MonsterBody>(monster)->feet, {10.0F, 0.0F, 4.0F}));
     }
-    REQUIRE_MESSAGE(farthest > 1.0F, "it walked: " << farthest);
+    REQUIRE_MESSAGE(farthest > 2.7F, "it went there: " << farthest);
     session.Frames(600);
+    REQUIRE_MESSAGE(OverGround(match.Get<PW::MonsterBody>(monster)->feet, {10.0F, 0.0F, 4.0F}) <= 0.26F, "and home");
     for (std::size_t client = 0; client < 2; ++client) {
         K::World& seen = session.Client(client);
         REQUIRE(seen.Get<PW::MonsterBody>(monster) != nullptr);

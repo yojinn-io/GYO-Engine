@@ -125,6 +125,12 @@ float Positive(const Json::Value& value, const std::string_view what) {
     return number;
 }
 
+float NonNegative(const Json::Value& value, const std::string_view what) {
+    const float number = Finite(value, what);
+    if (number < 0) throw std::runtime_error(std::string{what} + " is below 0");
+    return number;
+}
+
 double PositiveSeconds(const Json::Value& value, const std::string_view what) {
     const double seconds = Number(value, what);
     if (!std::isfinite(seconds) || !(seconds > 0)) throw std::runtime_error(std::string{what} + " is not a finite positive number");

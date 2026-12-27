@@ -187,7 +187,7 @@ TEST_CASE("PvP brains: each thing a brain may not say is refused, naming the sta
 TEST_CASE("PvP brains: it begins at its first state; an outer state's to comes before an inner one's, and one is taken at a time") {
     // Both the search's and its step's to hold at once.
     Mind mind(R"({"name": "search", "to": [)" + To("hunt", Is("sees_target")) + R"(], "steps": [)" + Standing("walk", To("look", Is("heard"))) + ", " +
-              Standing("look", To("walk", Is("hurt"))) + "]}, " + Standing("hunt", To("calm", Is("sees_target"))) + ", " + Standing("calm"));
+              Standing("look", To("walk", Is("hurt"))) + "]}, " + Standing("hunt"));
     CHECK_MESSAGE(mind.Think() == "walk", "[mm-begin] the first step of the first state");
     CHECK_MESSAGE(mind.last.begins, "[mm-begin]");
     CHECK_MESSAGE(mind.Think() == "walk", "[mm-steps] a step is left by a to alone");
@@ -198,7 +198,13 @@ TEST_CASE("PvP brains: it begins at its first state; an outer state's to comes b
     mind.facts.hurt = true;
     mind.facts.seesTarget = mind.facts.hasTarget = true;
     CHECK_MESSAGE(mind.Think() == "hunt", "[mm-outer-first]");
-    CHECK_MESSAGE(mind.Think() == "calm", "[mm-one-at-a-time] the next only when it thinks again");
+    // Each leads on at once; and the first thought too takes a to, for what was heard before it.
+    Mind chain(Standing("a", To("b", Is("heard"))) + ", " + Standing("b", To("c", Is("heard"))) + ", " + Standing("c"));
+    chain.facts.heard = true;
+    CHECK_MESSAGE(chain.Think() == "b", "[mm-one-at-a-time]");
+    CHECK_MESSAGE(chain.Think() == "c", "[mm-one-at-a-time] the next only when it thinks again");
+    Mind deaf(Standing("a", To("b", Is("heard"))) + ", " + Standing("b"));
+    CHECK_MESSAGE(deaf.Think() == "a", "[mm-first-thought]");
 }
 
 TEST_CASE("PvP brains: of the tos of a state the first written whose conditions all hold is taken") {
@@ -273,7 +279,12 @@ TEST_CASE("PvP brains: each condition holds when what it asks is so, and not bef
     // Whether the condition of a state that goes home holds with the facts, changed from none, 100 steps after it came to it.
     const auto holds = [](const std::string& condition, const auto& change) {
         Mind mind(R"({"name": "a", "do": {"action": "go", "to": "home"}, "to": [)" + To("b", condition) + "]}, " + Standing("b"));
-        mind.Think();
+        // In its first thought none holds: it has a target, seen this very step.
+        mind.facts.hasTarget = true;
+        mind.facts.seenTick = mind.facts.tick + 1;
+        REQUIRE(mind.Think() == "a");
+        mind.facts.hasTarget = false;
+        mind.facts.seenTick = 0;
         mind.facts.tick += 100;
         change(mind.facts);
         return mind.Think(0) == "b";

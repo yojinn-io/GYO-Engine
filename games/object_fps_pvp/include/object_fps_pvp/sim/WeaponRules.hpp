@@ -14,9 +14,10 @@
 // how long putting it away and taking it out take when the player changes weapons; automatic: whether holding the
 // trigger keeps firing on its cooldown); its magazine, what a weapon that uses a magazine has (none: the weapon uses no
 // ammunition and cannot reload, as fists). Every value is a base value: the rules act with the final values
-// (world/FinalStats.hpp). third_person (optional) is how the character's body holds it (ThirdPersonHold); both ends read it, since the body's pose places the hit shapes.
-// viewmodel and world are the first- and third-person definitions, relative to the weapon's folder (world optional:
-// none, nothing is drawn in the third person's hand); only a Client reads them.
+// (world/FinalStats.hpp). third_person (optional) is how the character's body holds it (ThirdPersonHold); both ends read
+// it, since the body's pose places the hit shapes. viewmodel and world are the first- and third-person definitions,
+// relative to the weapon's folder (world optional: none, nothing is drawn in the third person's hand); only a Client
+// reads them.
 
 #include <cstdint>
 #include <optional>

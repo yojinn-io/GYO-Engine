@@ -24297,7 +24297,7 @@
    "what": "a spawn gives a brain that goes to a kind without a movement",
    "guards": [
     "pvp-monster-body-declaration 10.1 K3",
-    "pvp-monster-brain-declaration 10.1 B7"
+    "pvp-monster-brain-declaration 10.1 B6"
    ],
    "file": "games/object_fps_pvp/src/world/MonsterSpawns.cpp",
    "find": "if (sim::Moves(*brain) && !kind->movementAbility) {",
