@@ -2,11 +2,14 @@
 #include "editor/foundation/Background.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
+#include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
 
 #include "TestSupport.hpp"
 
 #include "engine/json/Writer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -153,6 +156,71 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
         const auto inner = root / "inner" / checkout / "games/object_fps_pvp";
         CHECK_FALSE(FindBuild(Utf8(inner), "object_fps_pvp").has_value());
     }
+}
+
+TEST_CASE("a build chosen by hand is asked though another is newer, and none is asked in its place") {
+    const auto root = MakeProject("project-chosen-build");
+    const auto builds = root / "build/target/_build";
+    WriteFile(root / "program", "program");
+    WriteFile(root / "chosen", "program");
+    WriteBake(builds / "newest", Utf8(root / "program"));
+    WriteBake(root / "elsewhere", Utf8(root / "chosen"));
+    WriteBake(root / "silent", "");
+    const Project project = Need(OpenProject(ProjectFolder(root)));
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder);
+    CHECK(Need(BuildToAsk(project, workspace)).directory == Utf8(builds / "newest"));
+    LastView view;
+    view.build = Utf8(root / "elsewhere");
+    REQUIRE(WriteLastView(workspace, view).has_value());
+    CHECK(Need(BuildToAsk(project, workspace)).directory == view.build);
+    fs::remove(root / "chosen");
+    const auto gone = BuildToAsk(project, workspace);
+    REQUIRE_FALSE(gone.has_value());
+    CHECK(gone.error().code == ErrorCode::NotBuilt);
+    CHECK_FALSE(ReadBuildToAsk(Utf8(root / "silent"), "object_fps_pvp").has_value());
+}
+
+TEST_CASE("the game's program writes its description, and nothing of it stays") {
+    const auto folder = WorkFolder("describe");
+    const std::string work = Utf8(folder / "work");
+    CHECK(DescribeGame(ProbeBuild(), work).error().code == ErrorCode::ProgramFailed);
+    WriteFile(folder / "given_description.json", "as it is\n");
+    CHECK(Need(DescribeGame(ProbeBuild(), work)) == "as it is\n");
+    CHECK(fs::is_empty(folder / "work"));
+}
+
+TEST_CASE("a watch tells once of a file that changed, came or went, and looks once a second") {
+    using std::chrono::milliseconds;
+    const auto folder = WorkFolder("watch");
+    WriteFile(folder / "a", "1");
+    WriteFile(folder / "gone", "1");
+    Watch watch({Utf8(folder / "a"), Utf8(folder / "gone"), Utf8(folder / "new")});
+    Watch::Clock::time_point now{};
+    const auto looks = [&](const milliseconds later = Watch::kEvery) { return watch.Look(now += later); };
+    CHECK_FALSE(looks());
+    WriteFile(folder / "a", "22");
+    CHECK_FALSE(looks(Watch::kEvery - milliseconds(1)));
+    CHECK(looks(milliseconds(1)));
+    CHECK_FALSE(looks());
+    fs::last_write_time(folder / "a", fs::file_time_type::clock::now() - std::chrono::hours(1)); // of the same size
+    CHECK(looks());
+    WriteFile(folder / "new", "1");
+    CHECK(looks());
+    fs::remove(folder / "gone");
+    CHECK(looks());
+    CHECK_FALSE(looks());
+}
+
+TEST_CASE("what a project is read from: its description, the maps, the lists and the catalogs") {
+    const auto root = MakeProject("project-sources");
+    std::vector<std::string> files = SourcesOf(Need(OpenProject(ProjectFolder(root))));
+    std::ranges::sort(files);
+    std::vector<std::string> wanted{DescriptionPath(ProjectFolder(root))};
+    for (const char* const file : {"maps/arenas.json", "maps/town.json", "maps/bare.json", "loot/loot.json", "merchants/merchants.json", "content.json", "asset_catalog.json"}) {
+        wanted.push_back(Utf8(ContentFolder(root) / file));
+    }
+    std::ranges::sort(wanted);
+    CHECK(files == wanted);
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {

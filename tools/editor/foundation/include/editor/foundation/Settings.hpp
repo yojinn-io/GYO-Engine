@@ -45,4 +45,8 @@ struct LastView final {
 [[nodiscard]] std::optional<LastView> ReadLastView(const Workspace& workspace);
 [[nodiscard]] Result<void> WriteLastView(const Workspace& workspace, const LastView& view);
 
+// The build the game is asked through: the one chosen by hand, or the newest when none is. NotBuilt when the chosen one
+// is gone, also when there is another: that one would answer for another version of the game.
+[[nodiscard]] Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace);
+
 } // namespace editor

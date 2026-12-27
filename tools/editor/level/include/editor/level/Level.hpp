@@ -37,6 +37,7 @@ public:
     [[nodiscard]] static Result<Level> Open(std::shared_ptr<const Project> project, Workspace workspace, std::string_view map);
 
     [[nodiscard]] const Project& Game() const noexcept { return *project_; }
+    [[nodiscard]] std::shared_ptr<const Project> Shared() const noexcept { return project_; }
     [[nodiscard]] const MapEntry& Map() const noexcept { return map_; }
     [[nodiscard]] const Scene& Objects() const noexcept { return history_.Current(); }
     [[nodiscard]] const Solid& Walls() const noexcept { return solid_; }
@@ -92,6 +93,17 @@ public:
 
     // Whether the game's file is another than the one this was made from.
     [[nodiscard]] bool ChangedOutside() const;
+    struct Theirs final {
+        bool isDraft = false; // another's draft; the game's file otherwise
+        Scene things;
+    };
+    // Another's version there is by now, their draft before the file; none when there is none. An error when it cannot be
+    // read, or the file is gone.
+    [[nodiscard]] Result<std::optional<Theirs>> LookOutside() const;
+    // The map as it is on the disk now, with no steps back: for one with nothing here that is kept nowhere else.
+    [[nodiscard]] Result<Level> Reread() const { return Open(project_, workspace_, map_.id, solid_); }
+    // The same game read again: the lists and the kinds are its by now, the things and the steps back stay.
+    void Use(std::shared_ptr<const Project> project) { project_ = std::move(project); }
     // After a save that found another's version, a draft or the file. The one not chosen is set aside, at AsidePath.
     // The next save goes over theirs.
     [[nodiscard]] Result<void> KeepMine();

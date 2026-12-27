@@ -180,6 +180,18 @@ Result<Project> OpenProject(const std::string& folder) {
     return project;
 }
 
+std::vector<std::string> SourcesOf(const Project& project) {
+    std::vector<std::string> files{DescriptionPath(project.folder), project.PathOf(project.description.maps), project.PathOf("content.json")};
+    for (const MapEntry& map : project.maps) files.push_back(project.PathOf(map.file));
+    for (const ListSource& list : project.description.lists) {
+        if (list.catalogType.empty()) files.push_back(project.PathOf(list.index));
+    }
+    if (project.catalogs) {
+        for (const std::string& catalog : project.catalogs->manifest.catalogs) files.push_back(project.PathOf(catalog));
+    }
+    return files;
+}
+
 std::optional<Project> ProjectAbove(const std::string& folder) {
     const auto absolute = GYO::Engine::IO::FS::AbsoluteNativePath(folder);
     if (!absolute) return std::nullopt;

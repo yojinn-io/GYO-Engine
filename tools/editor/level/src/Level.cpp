@@ -377,6 +377,16 @@ bool Level::ChangedOutside() const {
     return there && *there != base_;
 }
 
+Result<std::optional<Level::Theirs>> Level::LookOutside() const {
+    auto draft = TheirDraft();
+    auto text = draft ? Result<std::string>(std::move(draft->text)) : ReadText(project_->PathOf(*map_.scene));
+    if (!text) return Base::Err(std::move(text).error());
+    if (!draft && VersionOf(*text) == base_) return std::nullopt;
+    const auto file = SceneFile::Read(*text);
+    if (!file) return Base::Err(file.error());
+    return Theirs{draft.has_value(), file->Objects()};
+}
+
 Result<std::string> Level::SetAside(const Kept& kept) const {
     const std::string name = *map_.scene + "." + std::to_string(*VersionOf(kept.text));
     if (auto done = workspace_.Keep(KeptKind::SetAside, name, kept); !done) return Base::Err(std::move(done).error());

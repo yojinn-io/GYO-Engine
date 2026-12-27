@@ -130,4 +130,10 @@ Result<void> WriteLastView(const Workspace& workspace, const LastView& view) {
     });
 }
 
+Result<GameBuild> BuildToAsk(const Project& project, const Workspace& workspace) {
+    const auto last = ReadLastView(workspace);
+    const std::string& product = project.description.product;
+    return last && last->build ? ReadBuildToAsk(*last->build, product) : FindBuild(project.folder, product);
+}
+
 } // namespace editor

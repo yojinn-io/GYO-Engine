@@ -12,6 +12,7 @@ add_library(gyo_editor_foundation STATIC
     foundation/src/Saving.cpp
     foundation/src/Settings.cpp
     foundation/src/Values.cpp
+    foundation/src/Watch.cpp
     foundation/src/Words.cpp
 )
 target_include_directories(gyo_editor_foundation
