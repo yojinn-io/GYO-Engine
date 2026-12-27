@@ -381,6 +381,7 @@ Engine 機制
 | 走過會轉向的傳送門時，還沒淡出的受傷方向弧線不會跟著轉，淡出前會指偏（兩邊門的 yaw 相同就不會發生；試驗場都是 0） | 傳送門卡 `local_8cc5446a` 補報，2026-12-28 | `v8-product-pvp-portal-view` 合併後 |
 | `SwitchWeapons` 判斷「撿起的武器自動拿到手上」時，`in->holder != id` 與 `!CanWield` 兩個條件目前擋不到東西：發通知的 `MoveItems.cpp`、`WearItems.cpp` 已先確認。在 Linux 上分別拿掉、一起拿掉，world 測試跑到的 469 個案例都過。決定拿掉，或寫明是雙重確認〔會動到：`PvpWorld.cpp`〕 | 突變清單複查的實跑（主 checkout `build/evidence/mutation-slim/five-runs.log`），2026-12-28 | `v8-product-pvp-stage-item-rules-judge` 合併後 |
 | `engine/modules/default_fonts/EmbedFont.cmake` 第 17～18 行要每 32 bytes 換行，但 CMake 的正規表示式不支援 `{32}`，實際沒有換行，註解與事實不符。拿掉這兩行，或改成真的會換行的寫法〔會動到：`EmbedFont.cmake`〕 | 圖示批（`v8-arch-gyo2-tools-icons`）發現，2026-12-28 | `v8-arch-gyo2-tools-icons` 合併後 |
+| 出發口在編輯器裡選目的地：場景檔的 `deploy` 加「行き先」〔遠征的清單，一個就直接出發，多個讓玩家選；規則仍寫在遠征〕，多人時由誰選要定；使用者 12-28 說等工具完成再看 | `v8-product-pvp-departure-destinations-later`；`tools-design.zh-Hant.md` 第 3 節第 12 件、第 3.1 節 | 工具設計第 8 步〔新地圖〕寫宣告時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
