@@ -1857,8 +1857,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
-   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
+   "find": "void FailSoloGame(PlayerSave& save, const std::uint64_t deaths) {\n    ++save.record.games;",
+   "replace": "void FailSoloGame(PlayerSave& save, const std::uint64_t deaths) {\n    save.record.games = 1;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -16315,14 +16315,15 @@
    "id": "pvp-extract-give-up-takes-out",
    "what": "a single player who gives the raid up keeps what is on the player",
    "guards": [
-    "pvp-extraction-loop declaration 5.1 J7"
+    "pvp-extraction-loop declaration 5.1 J7",
+    "save-mark declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "PW::RoundResult::Failed, back ?",
    "replace": "PW::RoundResult::Extracted, back ?",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: a single player who gives*",
-   "expect": "pvp\\-extract\\-solo\\-kept"
+   "cases": "client: extraction: a single player who gives*,client: single player: a game left by the pause*",
+   "expect": "pvp\\-extract\\-solo\\-kept|pvp\\-solo\\-leave"
   },
   {
    "id": "pvp-extract-box-empty",
@@ -24401,7 +24402,7 @@
    "find": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n",
    "replace": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n    save.stash.clear();\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: save: a death, a game given up and a new game*",
+   "cases": "client: save: a death\\, a game given up and a new game*",
    "expect": "pvp\\-mark\\-stash\\-untouched"
   },
   {
@@ -24418,17 +24419,43 @@
    "expect": "pvp\\-mark\\-file\\-same"
   },
   {
-   "id": "pvp-mark-pause-takes-out",
-   "what": "a single player's game left by the pause writes what is on the player",
+   "id": "pvp-mark-solo-taken-out-number-fixed",
+   "what": "a single player's game taken out sets the number of games to one",
    "guards": [
-    "save-mark declaration 2.3"
+    "save-mark declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.body.items.assign(now",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv\\-solo\\-record"
+  },
+  {
+   "id": "pvp-mark-worn-solo-not-given-up",
+   "what": "a single player's safehouse, which shows the carried list, leaves the last match in the save",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "if (!rules.Takes() && !rules.Wears()) return game;",
+   "replace": "if (!rules.Takes()) return game;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: no game that uses the save is entered*",
+   "expect": "qc\\-unsettled\\-solo"
+  },
+  {
+   "id": "pvp-mark-refused-left-unsaid",
+   "what": "a game left by the pause does not say that the refused entries could not be moved to the stash",
+   "guards": [
+    "save-mark declaration 6.1"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "PW::RoundResult::Failed, back ?",
-   "replace": "PW::RoundResult::Extracted, back ?",
+   "find": "WithNote(RoundStatus(round), entry->problem);\n        if (back)",
+   "replace": "RoundStatus(round);\n        if (back)",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: a game left by the pause*",
-   "expect": "pvp\\-solo\\-leave"
+   "cases": "client: single player: refused entries that cannot be moved*",
+   "expect": "sv\\-solo\\-stash\\-retried"
   },
   {
    "id": "pvp-mark-training-gives-up-round",

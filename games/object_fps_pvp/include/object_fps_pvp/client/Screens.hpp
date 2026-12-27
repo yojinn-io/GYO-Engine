@@ -19,6 +19,7 @@
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Config.hpp"
 #include "object_fps_pvp/world/RoundReport.hpp"

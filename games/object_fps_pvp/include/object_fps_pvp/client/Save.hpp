@@ -183,8 +183,9 @@ void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world:
 // of another request stays as it is, and the game's deaths are added.
 void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths);
 
-// A new game that uses what the player carries begins: the match the save still names is given up (AbandonEntry; the
-// deaths of that game were written as it was left). None named: the save is as it was.
+// A new game that uses what the player carries begins: the match the save still names is given up (AbandonEntry, with no
+// deaths of that game: it wrote them as it was left, and those it could not write are not known here). None named: the
+// save is as it was.
 void AbandonLastMatch(PlayerSave& save);
 // The same for the save at path, written only when it named one; the save after it.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> AbandonLastMatchInSave(const std::string& path);

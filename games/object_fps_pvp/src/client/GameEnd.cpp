@@ -63,8 +63,8 @@ std::string WithNote(std::string status, const std::string& note) {
 
 // Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
 // from the save's carried list to its stash, in one write (none refused: no write). A write that fails is logged and
-// not tried again here: the settlement does it in its own write (Evacuate), and a game left otherwise says it on the
-// next screen (SoloEntry::problem).
+// not tried again here: the settlement does it in its own write when the player is taken out (EndSoloGame), and a game
+// left otherwise says it on the next screen (SoloEntry::problem; they are still carried, and refused again next time).
 K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry) {
     if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
     entry->seen = true;
@@ -309,7 +309,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         // Left, not taken out: the save's carried list stays as the player entered with it.
         const bool back = LeavesForEntrance(*origin);
         RoundSummary round = EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Failed, back ? "戻りました" : "撤離せずに戻りました");
-        std::string status = RoundStatus(round);
+        std::string status = WithNote(RoundStatus(round), entry->problem);
         if (back) {
             request->next = BackToEntrance(*origin, std::move(status));
             continue;

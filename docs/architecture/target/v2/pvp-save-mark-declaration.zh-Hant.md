@@ -3,7 +3,7 @@
 
 2026-12-28，設計卡，作者 Opus 5.6。上層：主會話（架構師）。設計在 `pvp-save-flow-design.zh-Hant.md`，這是第 5.1 節的第 2 個 PR。
 
-**狀態：2026-12-28 照使用者的回答重寫（第 1、2.1、2.2、3～7 節），等主會話審。沒有改程式、沒有建置、沒有跑測試。**
+**狀態：2026-12-28 照使用者的回答重寫後核准動工，已實作。設計審查、純粹 Code Review、第 6.1 節檢證的指摘在同一天處置，第 2.4、5、6、6.1 節跟著改。測試與突變的結果寫在 PR 的說明，不寫在這裡。**
 
 種類：功能（遊戲層，`games/object_fps_pvp`），上段（存檔）。不改 `engine/**`、連線內容、服務、資料檔、存檔的檔案格式。
 
@@ -128,12 +128,12 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
 | 收到過，玩單人 | 空手進去，死亡 +1，倉庫不變；單人撿到的照常寫檔 | 新 `[pvp-mark-solo-after]` |
 | 沒收到過，玩單人 | 東西在身上，戰績不變 | 同上，另一段 |
 | 收到過，進另一場聯機 | 房間開始時了結，死亡 +1；新的一場空手 | 新 `[pvp-mark-match-after]` |
-| 上一場沒了結，新的一場從安全屋開始 | 了結之後，倉庫與商人照常能用 | 同上，另一段 |
+| 上一場沒了結，新的一場從安全屋開始 | 了結之後，倉庫與商人照常能用；沒收到過的，東西在身上、戰績不變 | 同上，另兩段 |
 | 玩訓練場，單人與聯機各一次 | 存檔一個位元都不變，之後還能回到上一場 | 新 `[pvp-mark-training-keeps]` |
 | 重連回原本那一場 | 不了結，照現在 | 既有 `[ks-resume-*]` |
 | 了結寫不進檔 | 不開始，留在房間頁，畫面說明，檔案不變；寫得進去之後就能開始 | 新 `[pvp-mark-after-unwritten]`，單人與聯機各一次 |
 | 存檔讀不了，單人進安全屋 | 照現在：進得去、空手 | 既有 `[pvp-wear-unreadable]` |
-| 撤離成功，但結局寫不進檔，接著開始新的一局 | 帶出來的沒了。寫檔失敗時已經說明：先重開遊戲，對局還在就拿得回來 | 新的一局由 `[pvp-mark-match-after]` 守；重開由既有的重連測試守；說明由新 `[pvp-mark-unwritten-said]` 守 |
+| 撤離成功，但結局寫不進檔，接著開始新的一局 | 帶出來的沒了，戰績照「收到過」多記一次死亡；那一場真正的死亡數沒寫進去，也補不回來（以前就是這樣）。寫檔失敗時已經說明：先重開遊戲，對局還在就拿得回來 | 新的一局由 `[pvp-mark-match-after]` 守；重開由既有的重連測試守；說明由新 `[pvp-mark-unwritten-said]` 守 |
 | 沒收到「收到」就斷線，連回去時全隊已經在安全屋 | 同一場，不了結。安全屋不回答上繳，身上仍歸對局管，下一次出發交出去的仍是那一份。倉庫與納品不能用，#630 現在就是這樣；商人是這次補上的 | 既有 `[qc-unsettled-stash]`，新 `[pvp-mark-body-locked]` |
 | 收到過、斷線，連回去時全隊已經在安全屋，結局晚一點才到 | 不擋倉庫與商人；結局到了，身上換成帶回來的，這段時間拿的進倉庫。和現在相同 | 既有 `[sv-settle-keeps-carried]` |
 
@@ -154,19 +154,19 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
   - 守的性質：單人結束時，存檔是玩家當時的身上；離開後回到對的畫面。
   - 放寬的面：從選單離開不再寫回。
   - 收緊的面：從選單離開，物品與進場前相同；回單人房間。
-  - 誰續守：寫回由撤離與出發守（`[pvp-extract-solo-lap]` 等），離開由 `[pvp-solo-leave]` 守。`[sv-solo-write-back]` 的內容改成由撤離驅動，保留「射掉的子彈不會回來」。
+  - 誰續守：寫回由撤離守（`[pvp-extract-solo-out]`、`[sv-solo-write-back]`），離開由 `[pvp-solo-leave]` 守。出貨的遠征沒有「收身上、靠出發結束」的一段，出發的寫回沒有測試。`[sv-solo-write-back]` 的內容改成由撤離驅動，保留「射掉的子彈不會回來」。
   - 根據：使用者 2026-12-28 列的單機寫檔時刻是「開倉庫/進入下一段地圖/撤離」（同日把開倉庫改成關倉庫），從選單離開不在裡面。
 - **`[sv-solo-stash-retried]`**（進場時被拒的件寫不進倉庫，由撤退補寫）
   - 守的性質：寫失敗的件不會丟。
   - 放寬的面：從選單離開不補寫；它還在 `carried`，下次進場再試。
-  - 收緊的面：無。
-  - 誰續守：同一條測試，改由撤離驅動。
+  - 收緊的面：從選單離開時，下一個畫面說出移不進倉庫的原因（以前離開會補寫，用不到）。
+  - 誰續守：同一條測試分兩段：撤離時補寫；從選單離開時還在 `carried`，而且說了原因。
   - 根據：同上。
 - **#630 的 `[qc-unsettled-solo]`**（四段：沒收到時被擋；訓練場、安全屋、收到過時可以進）
   - 守的性質：沒收到收據時去玩單人，交出去的東西不會變兩份或不見。
   - 放寬的面：第一段不再被擋；第 4 節那種「對局收下了、收據沒寫成」時，會變兩份。
-  - 收緊的面：開始之前上一場已經了結，之後的收據或結局寫不進存檔。安全屋與收到過這兩段也要了結；訓練場那段不變。
-  - 誰續守：`[pvp-mark-solo-after]`、`[pvp-mark-training-keeps]`。變兩份的那一面是已知、接受的情況，沒有測試守；測試的說明要寫明不含它，不寫成「不會發生」。
+  - 收緊的面：開始之前，上一場已經從存檔拿掉。安全屋與收到過這兩段也要了結；訓練場那段不變。只有一個 Client 時，之後不會再有那一場的收據或結局；兩個 Client 共用一個資料目錄時不成立，設計第 4.5 節列為不防。
+  - 誰續守：同一條測試（安全屋那一段只有它），加上 `[pvp-mark-solo-after]`、`[pvp-mark-training-keeps]`。變兩份的那一面是已知、接受的情況，沒有測試守；測試的說明要寫明不含它，不寫成「不會發生」。
   - 根據：使用者 2026-12-28：「可以玩呀，就是存檔沒了而已。」
 - `[qc-unsettled-stash]`、`[qc-unsettled-deliver]`、`[qc-unsettled-conserved]` 照舊（鎖的條件沒變）。
 - **`[pvp-extract-survival-unwritten]`**（聯機的結局寫不進檔）
@@ -175,10 +175,10 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
   - 收緊的面：畫面要說出玩家能做什麼、什麼會讓東西消失；log 裡要有原因。
   - 誰續守：同一條測試（期望字串改成新句子的開頭，加上 log 的判定），整句與寬度由 `[pvp-mark-unwritten-said]` 守。
   - 根據：主會話 2026-12-28 選定。大廳那一行約 48 個全形字，原因加說明會被截掉句尾。
-- **單人離開後回單人房間的測試**：`ClientTests.cpp` 的 `EvacuateSolo`（寫死回主選單，三處在用），與一圈的 `[pvp-solo-saved]`、`[pvp-solo-games]`、`[pvp-solo-deaths]`、`[pvp-solo-record]`、`[sv-solo-record]`。守的性質不變，改離開後到哪個畫面。
+- **單人離開後回單人房間的測試**：`ClientTests.cpp` 的 `EvacuateSolo`（寫死回主選單，三處在用）：兩處改由撤離驅動，訓練場那一處改成 `LeaveSolo`（回單人房間）。一圈的 `[pvp-solo-games]`、`[pvp-solo-deaths]`、`[pvp-solo-record]` 守的場數與死亡數不變，但驗到的是失敗的結算；撤離的結算由 `[sv-solo-record]` 守。`[pvp-solo-saved]` 的「身上是空的」以前驗寫回，現在離開不寫身上，只剩「有寫檔」；離開不動身上由 `[pvp-solo-leave]` 守。
 - 改由撤離驅動的測試要換成有撤離點、死了會重生的圖（`kiriyu_extraction_250m` 配 `field`）；現在用的 `pvp_training_v1` 沒有撤離點。
 - **換欄位名字的測試**：`save.carried`、`save.entry` 改成 `save.body.items`、`save.body.match`，判定不變。
-- **突變**：`docs/mutations.json` 裡找的那一行含這些欄位的約 30 條〔粗估〕，跟著改字。`qc-solo-unsettled` 守的行為沒有了，換成 `[pvp-mark-solo-after]` 的突變。
+- **突變**：`docs/mutations.json` 裡找的那一行含這些欄位的約 30 條〔粗估〕，跟著改字。`qc-solo-unsettled` 守的行為沒有了，換成 `[pvp-mark-solo-after]` 的突變。不只改字的有七條：`sv-solo-unreadable-enters`、`sv-solo-entry-not-given`、`sv-entry-not-written`、`pvp-train-solo-reads`、`pvp-result-gave-up-is-late` 跟著程式改寫，守的性質不變；`pvp-extract-give-up-takes-out` 另外加上 `[pvp-solo-leave]` 的測試；`pvp-solo-game-number-fixed` 改成改失敗的結算，撤離的結算另立 `pvp-mark-solo-taken-out-number-fixed`。
 - **`[pvp-train-solo-writes]`** 只改離開後的畫面，從主選單變成單人房間。訓練場不寫存檔照舊。
 
 ### 6.2 推翻的條文

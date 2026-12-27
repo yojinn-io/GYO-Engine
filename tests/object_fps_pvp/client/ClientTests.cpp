@@ -4113,7 +4113,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
-TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved as it is taken out") {
+TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved as it is taken out; left by the pause they stay carried, and it is said") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
@@ -4130,6 +4130,15 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
     std::filesystem::rename(moved, directory.path);
     CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
                   "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
+    SUBCASE("left by the pause") {
+        LeaveSolo(setup, "撤離せずに戻る");
+        PC::PlayerSave after = EnteringSave();
+        after.record.games += 1;
+        CHECK_MESSAGE(PC::ReadSave(path).value() == after, "[sv-solo-stash-retried] still carried, for the next entry: " << FileText(path));
+        CHECK_MESSAGE(setup.Screen().status.find("倉庫に移せません") != std::string::npos, "[sv-solo-stash-retried] " << setup.Screen().status);
+        return;
+    }
+    SUBCASE("taken out") {}
     ExtractSolo(setup);
     const auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
@@ -8861,7 +8870,7 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
     };
     // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fifth
-    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
+    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: no safehouse there, so back in the room), goes
     // back to the menu (Esc) and on to the lobby (the menu's second button).
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Enter);
@@ -14033,15 +14042,20 @@ TEST_CASE("client: single player: a game that takes the carried items gives up t
     CHECK_MESSAGE(out.record == (PC::PlayerRecord{2, 5}), "[pvp-mark-solo-after] " << out.record.games << ", " << out.record.deaths);
 }
 
-TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; the stash can be used after") {
+TEST_CASE("client: gateway: a room's game that uses the carried items gives up the last match as the room starts; the stash and the merchant can be used after") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     std::string map = "kiriyu_extraction_250m";
+    bool received = true;
     SUBCASE("its first leg takes them") {}
     SUBCASE("from the safehouse") { map = "safehouse_team"; }
+    SUBCASE("from the safehouse, handed in and no receipt: the stash was locked") {
+        map = "safehouse_team";
+        received = false;
+    }
     PC::PlayerSave start = RaidSave();
-    start.body.items.clear();
-    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    if (received) start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, received};
     WriteStart(directory, start);
     const std::string before = FileText(path);
     FakeGateway gateway;
@@ -14054,9 +14068,11 @@ TEST_CASE("client: gateway: a room's game that uses the carried items gives up t
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-mark-match-after] " << setup.Binding("status"));
     PC::PlayerSave after = start;
     after.body.match.reset();
-    after.record.deaths += 1;
-    CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] empty-handed, one more death, the stash as it was: " << FileText(path));
+    if (received) after.record.deaths += 1;
+    CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] only the match and, once received, one more death: " << FileText(path));
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    const auto merchants = ShippedMerchants(*ShippedContent());
+    CHECK_MESSAGE(PC::GiveOfferToSave(path, rules, merchants->merchants.front().offers.front()).has_value(), "[pvp-mark-match-after] the merchant can be used");
     CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
 }
 
@@ -14067,7 +14083,8 @@ TEST_CASE("client: multiplayer: a game entered without a room gives up another m
     WriteStart(directory, start);
     auto setup = MultiSetup(directory);
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && ReadBack(directory).body.match->request != 7; }, 2000));
-    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-mark-match-after] the other's death " << ReadBack(directory).record.deaths);
+    const PC::PlayerRecord record = ReadBack(directory).record;
+    CHECK_MESSAGE(record == (PC::PlayerRecord{1, 1}), "[pvp-mark-match-after] the other's death " << record.deaths);
 }
 
 TEST_CASE("client: training: neither a single player's game nor a room's gives up the last match, which can still be joined again") {
