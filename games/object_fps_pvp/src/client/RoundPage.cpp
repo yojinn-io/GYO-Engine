@@ -1,6 +1,7 @@
 #include "client/RoundPage.hpp"
 
 #include "client/ControlsState.hpp"
+#include "client/DepartureView.hpp"
 #include "client/Overlay.hpp"
 #include "client/Pages.hpp"
 #include "client/RoundFigure.hpp"
@@ -84,13 +85,14 @@ K::SystemResult EnterRound(K::Res<WA::AssetView> assets, K::Res<world::GameRules
     if (!returned.Read().round) return {};
     ReturnedRound& shown = returned.Get();
     const Ui::UiAsset* document = assets->Get(shown.document);
+    // Taken also when it cannot be shown: OpenRound would ask for the page again, for ever.
+    RoundSummary round = *std::exchange(shown.round, std::nullopt);
     // It did not load (the game waited for it): nothing would be there to read or to close.
     if (document == nullptr) {
         page->Request(GamePage::Playing);
         return {};
     }
     shown.pageRows = PageRows(*document);
-    RoundSummary round = *std::exchange(shown.round, std::nullopt);
     shown.items = std::move(round.items);
     std::uint64_t pieces = 0;
     for (const RoundItem& item : shown.items) pieces += item.pieces;
@@ -132,6 +134,11 @@ K::SystemResult RoundActions(K::MessageReader<Ui::UiAction> actions, K::Res<Clie
     return {};
 }
 
+K::SystemResult OpenRound(K::Res<ReturnedRound> returned, K::ResMut<GamePageRequest> page) {
+    if (returned->round) page->Request(GamePage::Round);
+    return {};
+}
+
 } // namespace
 
 void BuildRoundPage(O::WorldSetup& setup) {
@@ -139,14 +146,15 @@ void BuildRoundPage(O::WorldSetup& setup) {
     r.Resource<ReturnedRound>({.name = "object_fps_pvp.ReturnedRound"});
     r.AddSystem<&EnterRound>(OnState("object_fps_pvp.EnterRound", SM::EnterScheduleName(GamePage::Round)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitRound", SM::ExitScheduleName(GamePage::Round)));
+    r.AddSystem<&OpenRound>(InUpdate("object_fps_pvp.OpenRound", {}, {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     r.AddSystem<&RoundActions>(InUpdate("object_fps_pvp.RoundActions", {}, {SM::InState<GamePage, GamePage::Round>()}));
     BuildRoundFigure(setup);
 }
 
-void PrepareRoundPage(K::World& world, std::optional<RoundSummary> round, std::string player) {
+void PrepareRoundPage(K::World& world, std::optional<RoundSummary> round, std::string player, const bool later) {
     ReturnedRound returned{.round = std::move(round), .player = std::move(player)};
-    // Only a game come back to from a round has the page: another asks for nothing and waits for nothing.
-    if (returned.round) {
+    // Only a game come back to from a round, or told of one later, has the page: another asks for nothing and waits for nothing.
+    if (returned.round || later) {
         returned.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(GYO::Engine::Asset::AssetId("object_fps_pvp.ui.result"));
     }
     world.SetResource(std::move(returned));
