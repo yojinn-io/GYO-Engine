@@ -734,7 +734,8 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
     if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
     constexpr float kApart = 14;
     constexpr float kWidest = 560;
-    const float width = std::min(kWidest, seen.size.x / 2);
+    constexpr float kLeast = 330; // the longest button in it, in either language
+    const float width = std::clamp(seen.size.x / 2, kLeast, kWidest);
     ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + under + kApart});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
@@ -757,7 +758,7 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
             if (twoVersions_ && theirs_) DrawDifferences(speech);
             std::optional<bool> answer;
             if (ImGui::Button((speech(yes) + "###" + yes).c_str())) answer = true;
-            ImGui::SameLine();
+            Gui::BesideIfRoom(speech(no));
             if (ImGui::Button((speech(no) + "###" + no).c_str())) answer = false;
             return answer;
         };

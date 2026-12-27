@@ -147,7 +147,7 @@ Tiles::Tiles(const std::vector<std::string>& names) {
     }
     // Lines of about one length: not a last one of a single letter.
     for (std::size_t i = 0; i < names.size(); ++i) {
-        for (float width = size_.x - 2 * kAroundTile.x - 1; lines_[i].size() > 1; --width) {
+        for (float width = size_.x - 2 * kAroundTile.x - 1; lines_[i].size() > 1 && width > ImGui::GetFontSize(); --width) {
             auto [lines, whole] = InLines(names[i], width);
             if (!whole || lines.size() > lines_[i].size()) break;
             lines_[i] = std::move(lines);

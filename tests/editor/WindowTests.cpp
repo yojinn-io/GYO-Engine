@@ -741,7 +741,29 @@ TEST_CASE("the wheel goes nearer to a point and back to where it began, from two
     const auto behind = view();
     user.Wheel(1);
     CHECK(OffMiddle(behind, view().eye) < 1e-3F);
+    // One that comes into the view on the way out does not take the way back.
+    look({4, 5, -4}, 0.6, 0.4);
+    const auto beside = view();
+    const auto seesIt = [&] { return Gui::Sees(view(), kChest801, PartOf({"view"}).Size.x / PartOf({"view"}).Size.y); };
+    CHECK_FALSE(seesIt());
+    user.Wheel(-7);
+    CHECK(seesIt());
+    user.Wheel(7);
+    CHECK(Math::Length(view().eye - beside.eye) < 1e-2F);
+    // An eye that is nearer already is not thrown back.
+    look({2, 1.8, 2}, 0, 0.4);
+    const auto near = view();
+    user.Wheel(1);
+    CHECK(Math::Length(view().eye - near.eye) < 1e-3F);
     user.Map().Choose({});
+    // Down to what is left of the wall once it is cut.
+    look({6.5, 10, 8}, 0, 1.5);
+    user.Wheel(1);
+    user.Wheel(-1);
+    user.Map().CutAt(2);
+    user.Wheel(200);
+    CHECK(view().eye.y == doctest::Approx(4).epsilon(0.02));
+    user.Map().CutAt(1000);
 
     // As far from the point when the view is moved aside; what is in the middle once the head has turned.
     look({4, 5, -4}, 0, 0.4);
@@ -1266,6 +1288,8 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
     scene.insert(scene.find(last), R"({"id": 1, "set": "doors", "data": {"hinge": [12.0, 1.0, 9.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0.4, 0.3, 0.2]}},
     )");
     WriteFile(ContentFolder(root) / kPath, scene);
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", ProjectFolder(root));
+    REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {scene + "\n", VersionOf(scene)}).has_value()); // it is asked about
     User user(root, ProjectFolder(root));
     user.Settle();
     const auto widthOf = [&](const Widget& widget) {
@@ -1290,7 +1314,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
                     CHECK(Says(hint.does));
                 }
                 // Nothing goes out of its part, and choosing does not change the size of the view.
-                for (const std::string part : {"editor", "bar", "roof"}) {
+                for (const std::string part : {"editor", "bar", "roof", "notice"}) {
                     CAPTURE(part);
                     CHECK(PartOf({part}).ScrollMax.x == 0);
                     CHECK(PartOf({part}).ScrollMax.y == 0);
@@ -1364,6 +1388,13 @@ TEST_CASE("the names under the tray's icons are whole, in both languages; the lo
             std::vector<std::string> names;
             for (const Kind& kind : description.kinds) names.push_back(kind.label.In(language));
             CHECK(tiles(names) == 3);
+        }
+        for (float width = 40; width < 300; width += 10) { // as narrow as a hand may make it
+            ImGui::SetNextWindowSize({width, 600});
+            ImGui::Begin(("narrow" + std::to_string(width)).c_str());
+            const Gui::Tiles narrow({"倉庫", "拾えるアイテム"});
+            CHECK(narrow.LinesOf(0).front().starts_with("倉"));
+            ImGui::End();
         }
         CHECK(tiles({"Chest", "とても長い名前の宝箱"}) == 3);
         CHECK(tiles({"Chest", "Storage,Storage"}) == 3); // a line may end after a sign
@@ -2943,6 +2974,19 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
     choose(root / "user");
     CHECK(Says("このフォルダーには、このゲームのビルドがありません"));
     CHECK_FALSE(chosen().has_value());
+    // Beside the buttons at the right, or below them.
+    user.Window().Speak(Language::English);
+    float high = 0;
+    for (const std::int32_t width : {1600, 900, 1600}) {
+        CAPTURE(width);
+        user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{width, 900}, 1.0F});
+        user.Settle();
+        CHECK(PartOf({"bar"}).ScrollMax.x == 0);
+        CHECK(PartOf({"bar"}).ScrollMax.y == 0);
+        if (high == 0) high = PartOf({"bar"}).Size.y;
+        CHECK((PartOf({"bar"}).Size.y > high) == (width == 900));
+    }
+    user.Window().Speak(Language::Japanese);
     choose(elsewhere);
     CHECK_FALSE(Says("このフォルダーには"));
     CHECK(chosen() == OneSpelling(Utf8(elsewhere)));

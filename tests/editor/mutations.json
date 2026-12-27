@@ -4114,7 +4114,7 @@
     "tools-level-objects-declaration 第 7.5 節"
    ],
    "file": "tools/editor/foundation/gui/src/Icons.cpp",
-   "find": "lines_[i].size() > 1; --width) {",
+   "find": "lines_[i].size() > 1 && width > ImGui::GetFontSize(); --width) {",
    "replace": "false; --width) {",
    "target": "gyo_editor_window_tests",
    "cases": "the list finds a thing in either language*",
@@ -4953,6 +4953,45 @@
    "expect": "behind"
   },
   {
+   "id": "editor-wheel-hidden-roof",
+   "what": "the wheel stops at a roof that is hidden",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "if (std::exchange(cut_, cut) != cut) away_.reset();",
+   "replace": "cut_ = cut;",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "eye\\.y"
+  },
+  {
+   "id": "editor-wheel-thrown-back",
+   "what": "an eye nearer than the nearest is thrown back",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "std::min(away, nearest)",
+   "replace": "nearest",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "near"
+  },
+  {
+   "id": "editor-wheel-other-way-back",
+   "what": "the wheel goes about another point once the chosen thing comes into the view",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/MapView.cpp",
+   "find": "if (!zooming_ || zooming_->chosen != chosen)",
+   "replace": "if (true)",
+   "target": "gyo_editor_window_tests",
+   "cases": "the wheel goes nearer*",
+   "expect": "beside"
+  },
+  {
    "id": "editor-wheel-turned",
    "what": "the wheel goes about what was in the middle before the head turned",
    "guards": [
@@ -5016,6 +5055,32 @@
    "target": "gyo_editor_window_tests",
    "cases": "in both languages the words*",
    "expect": "label"
+  },
+  {
+   "id": "editor-bar-pushes-out",
+   "what": "trouble in the bar pushes the buttons out of the window",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    if (isBelow) saidBelow_ = say();\n    saidBelow_ = saidBelow_ && ",
+   "replace": "    if (isBelow) saidBelow_ = say();\n    saidBelow_ = false && ",
+   "target": "gyo_editor_window_tests",
+   "cases": "the build that is asked*",
+   "expect": "bar"
+  },
+  {
+   "id": "editor-notice-button-cut",
+   "what": "the second button of a question goes out of its box",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Look.cpp",
+   "find": "2 * style.FramePadding.x <= right) ImGui::SameLine();",
+   "replace": "2 * style.FramePadding.x <= right || true) ImGui::SameLine();",
+   "target": "gyo_editor_window_tests",
+   "cases": "in both languages the words*",
+   "expect": "ScrollMax"
   },
   {
    "id": "editor-person-button-whole",

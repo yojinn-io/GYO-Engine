@@ -77,7 +77,7 @@
     {"word": "start.waiting", "ja": "フォルダーの選択画面を開いています。", "en": "Select the folder in the other window."},
     {"word": "start.stop", "ja": "キャンセル", "en": "Cancel"},
     {"word": "start.missing", "ja": "このフォルダーにはゲームの説明ファイルがありません", "en": "This folder has no description of a game"},
-    {"word": "start.missing_what", "ja": "足りないのは {file} です。どんな物を配置できて、それぞれにどんな項目があるかを書いたファイルで、ゲームが自分で書き出します。", "en": "What is missing is {file}. It says what can be placed and which values each thing has; the game writes it itself."},
+    {"word": "start.missing_what", "ja": "足りないのは {file} です。どんな物を配置できて、それぞれにどんな項目があるかを書いたファイルで、ゲームが自分で書き出します。", "en": "What is missing is {file}. It says what can be placed and which values each object has; the game writes it itself."},
     {"word": "start.found", "ja": "上のフォルダーで見つかりました：{game}", "en": "Found in a folder above: {game}"},
     {"word": "start.open_found", "ja": "{game} を開く", "en": "Open {game}"},
     {"word": "start.failed", "ja": "このゲームは開けません", "en": "This game cannot be opened"},

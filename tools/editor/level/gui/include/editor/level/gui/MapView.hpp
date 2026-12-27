@@ -104,6 +104,13 @@ private:
 
     editor::gui::FlyView eye_;
     std::optional<float> away_; // from the eye to LookedAt
+    // What the wheel goes about stays the same until something else moves the eye or is chosen: as many notches back
+    // are the way back, also when the chosen thing comes into the view on the way.
+    struct Zooming final {
+        std::optional<std::array<float, 3>> chosen;
+        bool isAboutIt = false;
+    };
+    std::optional<Zooming> zooming_;
     ImVec2 corner_{};
     ImVec2 size_{1, 1};
     bool lookAtAll_ = true;

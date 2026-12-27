@@ -23,8 +23,9 @@ namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 namespace color = editor::gui::color;
 
-constexpr float kBarHeight = 54; // a field and the room around it
+constexpr float kBarHeight = 54; // of one line
 constexpr float kHintsHeight = 40; // of one line of them
+constexpr float kStateApart = 24; // what the bar has at its right
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
 constexpr float kPropertiesWidth = 350;
@@ -373,27 +374,46 @@ void EditorWindow::DrawLanguages() {
 }
 
 void EditorWindow::DrawBar(const gui::Speech& speech, Frame& frame) {
-    ImGui::BeginChild("bar", {0, kBarHeight}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    constexpr float kApart = 18;
+    ImGui::BeginChild("bar", {0, kBarHeight + (saidBelow_ ? ImGui::GetTextLineHeightWithSpacing() : 0)}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     ImGui::SetNextItemWidth(220);
     if (ImGui::BeginCombo("##game", project_->description.title.c_str(), ImGuiComboFlags_HeightLargest)) {
         DrawGameMenu(speech, frame);
         ImGui::EndCombo();
     }
-    ImGui::SameLine(0, 18);
+    ImGui::SameLine(0, kApart);
     ImGui::AlignTextToFramePadding();
     gui::Colored(color::kGreen, speech("window.map"));
-    // In short; all of it under the mouse.
-    const auto trouble = [&](const char* inShort, const std::string& all) {
-        ImGui::SameLine(0, 18);
-        gui::Colored(color::kWarning, speech(inShort));
-        ImGui::SetItemTooltip("%s", all.c_str());
+    float needed = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + kApart;
+    const auto say = [&] {
+        bool isFirst = true;
+        const auto apart = [&] {
+            if (!std::exchange(isFirst, false)) ImGui::SameLine(0, kApart);
+        };
+        // In short; all of it under the mouse.
+        const auto trouble = [&](const char* inShort, const std::string& all) {
+            apart();
+            gui::Colored(color::kWarning, speech(inShort));
+            ImGui::SetItemTooltip("%s", all.c_str());
+        };
+        ImGui::BeginGroup();
+        if (!settingsError_.empty()) trouble("window.settings_short", SettingsTrouble(speech));
+        if (notABuild_) trouble("build.not_one", *notABuild_);
+        if (dialogError_) trouble("window.dialog_short", speech("start.dialog_failed", {{"why", *dialogError_}}));
+        if (dialogs_.Waiting()) apart();
+        static_cast<void>(TW::DrawDialogWaiting(dialogs_, speech("start.waiting").c_str(), speech("start.stop").c_str()));
+        ImGui::EndGroup();
+        needed += ImGui::GetItemRectSize().x;
+        return !isFirst;
     };
-    if (!settingsError_.empty()) trouble("window.settings_short", SettingsTrouble(speech));
-    if (notABuild_) trouble("build.not_one", *notABuild_);
-    if (dialogError_) trouble("window.dialog_short", speech("start.dialog_failed", {{"why", *dialogError_}}));
-    if (dialogs_.Waiting()) ImGui::SameLine(0, 18);
-    static_cast<void>(TW::DrawDialogWaiting(dialogs_, speech("start.waiting").c_str(), speech("start.stop").c_str()));
+    const bool isBelow = saidBelow_;
+    if (!isBelow) {
+        ImGui::SameLine(0, kApart);
+        saidBelow_ = say();
+    }
     DrawState(speech);
+    if (isBelow) saidBelow_ = say();
+    saidBelow_ = saidBelow_ && needed + kStateApart + stateWidth_ + ImGui::GetStyle().WindowPadding.x > ImGui::GetWindowWidth();
     ImGui::EndChild();
 }
 
@@ -403,7 +423,6 @@ std::string EditorWindow::SettingsTrouble(const gui::Speech& speech) const {
 }
 
 void EditorWindow::DrawState(const gui::Speech& speech) {
-    constexpr float kApart = 24;
     const auto severe = [](const Problems& problems) {
         return std::ranges::any_of(problems, [](const Problem& problem) { return problem.severity == Severity::Error; });
     };
@@ -413,7 +432,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     const level::KeptIn kept = map_ ? map_->Document().WhereKept() : level::KeptIn::File;
     const std::string where = !map_ ? std::string() : speech(map_->Saving() ? "window.saving" : kept == level::KeptIn::File ? "save.done" : kept == level::KeptIn::Draft ? "window.draft" : "window.unsaved");
     // At the right, or after what is said at the left when that reaches so far.
-    ImGui::SameLine(0, kApart);
+    ImGui::SameLine(0, kStateApart);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - stateWidth_ - ImGui::GetStyle().WindowPadding.x));
     ImGui::BeginGroup();
     const bool isSevere = severe(game) || (map_ && severe(map_->Wrong()));
@@ -422,7 +441,7 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     if (count == 0 ? gui::IconTextButton("check", shown) : ImGui::Button(shown.c_str())) showsProblems_ = !showsProblems_;
     ImGui::PopStyleColor();
     if (map_) {
-        ImGui::SameLine(0, kApart);
+        ImGui::SameLine(0, kStateApart);
         gui::Colored(kept == level::KeptIn::File ? color::kMuted : color::kWarning, where);
         const auto button = [&](const char* word, const bool can) {
             ImGui::SameLine();

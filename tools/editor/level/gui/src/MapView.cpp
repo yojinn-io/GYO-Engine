@@ -75,18 +75,21 @@ void MapView::LookFrom(const Gui::FlyView& from, const Solid& walls) {
     eye_ = from;
     lookAtAll_ = false;
     away_.reset();
+    zooming_.reset();
     StandPerson(walls);
 }
 
 void MapView::Aim(const ObjectBox& box) {
     Gui::Aim(eye_, box.center, Math::Length(box.half) + kAroundThing, Aspect());
     away_ = Math::Length(box.center - eye_.eye);
+    zooming_.reset();
 }
 
 void MapView::CutAt(const float height) {
     // On the map's cells, so that a floor is cut or whole; the picture, the mouse and the walls all use this one.
     const float cell = shape_.index.cellSize;
-    cut_ = height >= high_ ? kNoCut : std::round(height / cell) * cell;
+    const float cut = height >= high_ ? kNoCut : std::round(height / cell) * cell;
+    if (std::exchange(cut_, cut) != cut) away_.reset(); // what was looked at may be hidden now
 }
 
 ImVec2 MapView::Middle() const noexcept {
@@ -171,6 +174,7 @@ void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& aroun
         around_ = around ? around->center : LookedAt(walls);
     }
     if (!ImGui::IsItemActive()) hold_ = Hold::None;
+    if (hold_ != Hold::None) zooming_.reset();
     const ImVec2 moved = io.MouseDelta;
     switch (hold_) {
     case Hold::None: break;
@@ -196,7 +200,9 @@ void MapView::Navigate(const Solid& walls, const std::optional<ObjectBox>& aroun
 void MapView::Zoom(const Solid& walls, const std::optional<ObjectBox>& around, const float notches) {
     const Math::Vec3 middle = LookedAt(walls);
     // About the chosen thing, unless it is not in the view: the eye would go aside.
-    const bool isAboutIt = around && Gui::Sees(eye_, around->center, Aspect());
+    const auto chosen = around ? std::optional(std::array{around->center.x, around->center.y, around->center.z}) : std::nullopt;
+    if (!zooming_ || zooming_->chosen != chosen) zooming_ = Zooming{chosen, around && Gui::Sees(eye_, around->center, Aspect())};
+    const bool isAboutIt = zooming_->isAboutIt;
     const Math::Vec3 about = isAboutIt ? around->center : middle;
     const float away = Math::Length(eye_.eye - about);
     const float nearest = Nearest() + (isAboutIt ? Math::Length(around->half) : 0);
@@ -213,6 +219,7 @@ MapView::Seen MapView::Draw(const Solid& walls, const std::optional<ObjectBox>& 
     if (std::exchange(lookAtAll_, false)) {
         // From the south, over the map.
         const auto [center, radius] = Whole();
+        zooming_.reset();
         eye_ = {};
         Gui::Turn(eye_, 0, 0.8F);
         Gui::Aim(eye_, center, radius, Aspect());
