@@ -2,6 +2,8 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <span>
 
 namespace object_fps_pvp::world {
@@ -10,13 +12,15 @@ namespace {
 
 std::optional<ItemRefusal> RefuseIf(const bool refused, const ItemRefusal why) { return refused ? std::optional(why) : std::nullopt; }
 
-// What holds in every game. Not a stage's to choose: without the last, the World and the save would disagree about what
-// is worn (sim::CarriedEntry::Worn: a copy of the save's, and only a change of the save changes it).
+// The items are a copy of the save's (sim::CarriedEntry::Worn).
+std::optional<ItemRefusal> RefuseWorn(const ActionAsked& asked) { return RefuseIf(asked.rules.tables.entry.Wears(), ItemRefusal::WornFromSave); }
+
+// What holds in every game. Not a stage's to choose: without the last, the World and the save would disagree about where a
+// worn item is and what is in its magazine.
 constexpr ActionRule kAlways[] = {
-    {"playing", kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.playing, ItemRefusal::NotPlaying); }},
-    {"alive", kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.alive, ItemRefusal::NotAlive); }},
-    {"worn_from_save", ActionSet({PlayerAction::Move, PlayerAction::Reload}),
-     [](const ActionAsked& asked) { return RefuseIf(asked.rules.tables.entry.Wears(), ItemRefusal::WornFromSave); }},
+    {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.playing, ItemRefusal::NotPlaying); }},
+    {kEveryAction, [](const ActionAsked& asked) { return RefuseIf(!asked.alive, ItemRefusal::NotAlive); }},
+    {ActionSet({PlayerAction::Move, PlayerAction::Reload}), RefuseWorn},
 };
 
 std::optional<ItemRefusal> FirstRefusal(const std::span<const ActionRule> rules, const ActionAsked& asked) {
@@ -31,17 +35,14 @@ std::optional<ItemRefusal> FirstRefusal(const std::span<const ActionRule> rules,
 
 std::vector<ActionRule> StageActionRules() {
     return {
-        {"worn_items_stay", ActionSet({PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search}),
-         [](const ActionAsked& asked) { return RefuseIf(asked.rules.tables.entry.Wears(), ItemRefusal::WornFromSave); }},
+        {ActionSet({PlayerAction::Drop, PlayerAction::PickUp, PlayerAction::Search}), RefuseWorn},
         // The fists, and any weapon without a magazine, spend nothing of the save's.
-        {"worn_guns_silent", ActionSet({PlayerAction::Fire}),
-         [](const ActionAsked& asked) {
-             return RefuseIf(asked.rules.tables.entry.Wears() && asked.weapon != nullptr && asked.weapon->magazine.has_value(), ItemRefusal::WornFromSave);
-         }},
+        {ActionSet({PlayerAction::Fire}), [](const ActionAsked& asked) { return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt; }},
     };
 }
 
 std::optional<ItemRefusal> JudgeAction(const ActionAsked& asked) {
+    GYO_ASSERT((asked.weapon != nullptr || (asked.action != PlayerAction::Fire && asked.action != PlayerAction::Reload)) && "whoever asks to fire or reload tells the weapon");
     if (const std::optional<ItemRefusal> refused = FirstRefusal(kAlways, asked)) return refused;
     return FirstRefusal(asked.rules.actionRules, asked);
 }

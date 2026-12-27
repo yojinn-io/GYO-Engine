@@ -223,15 +223,9 @@ void PickUp(MoveStep& step, ItemTree& tree, const K::EntityId actor, const K::En
     }
 }
 
-// E: at a holder -- a container on the ground, a corpse, a loot chest -- its search begins (another the actor was searching
-// is interrupted: Interrupt; SearchItems times the first item), or goes on if it is the one it searches; any other item on the ground is
-// picked up (PickUp); at anything else, nothing.
-void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
-    // A holder as the step has left it: one that stands there, or a container lying on the ground.
-    if (step.itemStep.SearchedTree(used.target) == nullptr) {
-        PickUp(step, tree, used.actor, used.target, used.tick);
-        return;
-    }
+// E at a holder: its search begins (another the actor was searching is interrupted: Interrupt; SearchItems times the first
+// item), or goes on if it is the one it searches.
+void Search(MoveStep& step, const Interacted& used) {
     if (auto searching = step.players.GetMut<Searching>(used.actor); searching && searching.Read().holder != used.target) {
         Interrupt(searching.Get(), step.players.GetMut<Revealed>(used.actor).Get());
         searching.Get() = Searching{used.target, 0};
@@ -276,11 +270,13 @@ PlayerAction ActionOf(const ItemOpKind kind) {
     return PlayerAction::Move;
 }
 
-// The item a request names, as the step has left it, in the trees the actor reaches (nullptr: in neither, which Carry refuses).
+// The item a request names, as the step has left it, in what the actor reaches and knows (nullptr: not there, or not revealed
+// to it, which Carry refuses: no rule's reason tells what a hidden item is).
 const Item* RequestedItem(MoveStep& step, const ItemTree& own, const K::EntityId actor, const K::EntityId item) {
     if (const HeldEntry* entry = own.Find(item)) return &entry->item;
     const ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
-    const HeldEntry* entry = searched != nullptr ? searched->Find(item) : nullptr;
+    if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;
+    const HeldEntry* entry = searched->Find(item);
     return entry != nullptr ? &entry->item : nullptr;
 }
 
@@ -366,8 +362,15 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::MessageRea
             return !refusal(action, lying != nullptr ? &lying->item : nullptr);
         };
         for (const Interacted* used : todo.uses) {
-            const bool searches = itemStep.SearchedTree(used->target) != nullptr;
-            if (mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)) Interact(step, tree, *used);
+            // A holder -- a container on the ground, a corpse, a loot chest -- is searched, another item on the ground picked
+            // up; at anything else E is not the items'.
+            const bool holder = itemStep.SearchedTree(used->target) != nullptr;
+            if (!mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)) continue;
+            if (holder) {
+                Search(step, *used);
+            } else {
+                PickUp(step, tree, used->actor, used->target, used->tick);
+            }
         }
         // Only a container is held at: the gun behind a pack another took meanwhile is not picked up in its place.
         for (const PickUpAsked* asked : todo.pickUps) {

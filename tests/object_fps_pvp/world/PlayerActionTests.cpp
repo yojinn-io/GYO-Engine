@@ -36,6 +36,13 @@ PW::GameRules RulesOn(const std::string& stage) {
     return rules;
 }
 
+// A weapon with a magazine.
+sim::WeaponRules Gun() {
+    sim::WeaponRules rules;
+    rules.magazine.emplace();
+    return rules;
+}
+
 bool Is(const PW::ActionAsked& asked, const std::string& id) { return asked.item != nullptr && asked.rules.items[asked.item->definition].id == id; }
 
 // The two guns, the first in hand, and what they fire.
@@ -45,7 +52,7 @@ std::vector<PW::CarriedItem> TwoGuns() {
 }
 
 // The test's rule: nails are not dropped, and the nailer is not fired.
-const PW::ActionRule kNoNails{"test_no_nails", PW::ActionSet({PlayerAction::Drop, PlayerAction::Fire}), [](const PW::ActionAsked& asked) {
+const PW::ActionRule kNoNails{PW::ActionSet({PlayerAction::Drop, PlayerAction::Fire}), [](const PW::ActionAsked& asked) {
                                   const char* const refused = asked.action == PlayerAction::Drop ? "nail_ammo" : "nailer_v2";
                                   return Is(asked, refused) ? std::optional(kFirstReason) : std::nullopt;
                               }};
@@ -54,12 +61,10 @@ void Add(K::World& world, const PW::ActionRule& rule) { world.ResourceMut<PW::Ga
 
 } // namespace
 
-TEST_CASE("world: player actions: the shipped rules answer each action as before there was a chain, on every kind of stage") {
-    const auto nailer = sim::WeaponRules(MatchRules(*ShippedContent()).weapons.front().rules);
-    sim::WeaponRules gun = nailer;
-    gun.magazine.emplace();
-    sim::WeaponRules fists = nailer;
-    fists.magazine.reset();
+TEST_CASE("world: player actions: the shipped rules answer each action on every kind of stage") {
+    const sim::WeaponRules gun = Gun();
+    const sim::WeaponRules fists;
+    REQUIRE(!fists.magazine);
     // training reads nothing of the save, field takes the carried items, the safehouse's players wear a copy.
     for (const char* stage : {"training", "field", "safehouse"}) {
         CAPTURE(stage);
@@ -87,9 +92,12 @@ TEST_CASE("world: player actions: the rules are asked in order and the first ref
     static int secondAsked = 0;
     firstAsked = secondAsked = 0;
     PW::GameRules rules = RulesOn("field");
-    rules.actionRules = {{"first", PW::ActionSet({PlayerAction::Drop}), [](const PW::ActionAsked&) { ++firstAsked; return std::optional(kFirstReason); }},
-                         {"second", PW::ActionSet({PlayerAction::Drop, PlayerAction::Search}), [](const PW::ActionAsked&) { ++secondAsked; return std::optional(kSecondReason); }}};
-    const auto judge = [&](const PlayerAction action) { return PW::JudgeAction({.action = action, .rules = rules, .playing = true, .alive = true}); };
+    rules.actionRules = {{PW::ActionSet({PlayerAction::Drop}), [](const PW::ActionAsked&) { ++firstAsked; return std::optional(kFirstReason); }},
+                         {PW::ActionSet({PlayerAction::Drop, PlayerAction::Search}), [](const PW::ActionAsked&) { ++secondAsked; return std::optional(kSecondReason); }}};
+    const sim::WeaponRules gun = Gun();
+    const auto judge = [&](const PlayerAction action) {
+        return PW::JudgeAction({.action = action, .rules = rules, .playing = true, .alive = true, .weapon = &gun});
+    };
     CHECK_MESSAGE(judge(PlayerAction::Drop) == kFirstReason, "[pvp-act-first] the first one's reason");
     CHECK_MESSAGE((firstAsked == 1 && secondAsked == 0), "[pvp-act-first] the second is not asked");
     CHECK_MESSAGE(judge(PlayerAction::Search) == kSecondReason, "[pvp-act-own] the first is no rule of a search");
@@ -107,8 +115,9 @@ TEST_CASE("world: player actions: the rules are asked in order and the first ref
 TEST_CASE("world: player actions: with no rule of the stage's what holds in every game still refuses: the start, the dead, a move or a reload of what is worn") {
     PW::GameRules rules = RulesOn("safehouse");
     rules.actionRules.clear();
+    const sim::WeaponRules gun = Gun();
     const auto judge = [&](const PlayerAction action, const bool playing, const bool alive) {
-        return PW::JudgeAction({.action = action, .rules = rules, .playing = playing, .alive = alive});
+        return PW::JudgeAction({.action = action, .rules = rules, .playing = playing, .alive = alive, .weapon = &gun});
     };
     for (const PlayerAction action : kActions) {
         CAPTURE(static_cast<int>(action));
@@ -162,13 +171,46 @@ TEST_CASE("world: player actions: in a Match a rule only the test has keeps one 
     CHECK_MESSAGE((match.Combat(player).shots > 0U && match.Rounds(player) < 30U), "[pvp-act-added-fire] the other gun fires");
 }
 
+TEST_CASE("world: player actions: the fists ask too: before the start, or where a rule keeps every weapon still, no punch") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({});
+    const std::uint64_t start = match.World().Resource<PW::MatchInfo>()->startTick;
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = TickOf(match.World()) + 1000;
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE(match.Combat(player).shots == 0U, "[pvp-act-fists] before the start");
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = start;
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE(match.Combat(player).shots == 1U, "[pvp-act-fists] then a punch");
+    Add(match.World(), {PW::ActionSet({PlayerAction::Fire}), [](const PW::ActionAsked&) { return std::optional(kFirstReason); }});
+    match.Run(130);
+    match.Tap(player, PW::kPressFire);
+    CHECK_MESSAGE(match.Combat(player).shots == 1U, "[pvp-act-fists] a rule");
+}
+
+TEST_CASE("world: player actions: out of the pack searched a rule keeps an item once it is revealed; before, no rule's reason tells what it is") {
+    ItemMatch match;
+    Add(match.World(), kNoNails);
+    const K::EntityId player = match.Carrying({});
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const K::EntityId pack = match.Lay(*PW::FindItem(rules, "pack_basic"), match.Body(player).feet + Math::Vec3{0.0F, 0.0F, 1.0F});
+    const K::EntityId nails = match.Put(*PW::FindItem(rules, "nail_ammo"), pack, 1, 10);
+    match.Run(3);
+    match.Use(player, pack);
+    const auto revealed = [&] { return match.World().Get<PW::Revealed>(player)->Has(pack, nails); };
+    REQUIRE(!revealed());
+    CHECK_MESSAGE(match.Ask(player, Drop(nails)).refused == ItemRefusal::NotRevealed, "[pvp-act-hidden]");
+    for (int i = 0; i < 400 && !revealed(); ++i) match.Run(1);
+    REQUIRE(revealed());
+    CHECK_MESSAGE(match.Ask(player, Drop(nails)).refused == kFirstReason, "[pvp-act-searched] the rule's reason");
+}
+
 TEST_CASE("world: player actions: at a pack on the ground a rule of the search leaves the pickup, and a rule of the pickup the search") {
     static PlayerAction refused = PlayerAction::Search;
     for (const PlayerAction action : {PlayerAction::Search, PlayerAction::PickUp}) {
         CAPTURE(static_cast<int>(action));
         refused = action;
         ItemMatch match;
-        Add(match.World(), {"test_pack", PW::kEveryAction, [](const PW::ActionAsked& asked) {
+        Add(match.World(), {PW::kEveryAction, [](const PW::ActionAsked& asked) {
                                 return asked.action == refused && Is(asked, "pack_basic") ? std::optional(kFirstReason) : std::nullopt;
                             }});
         const K::EntityId player = match.Carrying({});
@@ -185,7 +227,7 @@ TEST_CASE("world: player actions: at a pack on the ground a rule of the search l
 
 TEST_CASE("world: player actions: E at an item on the ground a rule keeps there takes nothing; another item it takes") {
     ItemMatch match;
-    Add(match.World(), {"test_nails_stay", PW::ActionSet({PlayerAction::PickUp}),
+    Add(match.World(), {PW::ActionSet({PlayerAction::PickUp}),
                         [](const PW::ActionAsked& asked) { return Is(asked, "nail_ammo") ? std::optional(kFirstReason) : std::nullopt; }});
     for (const char* id : {"nail_ammo", "rifle_ammo"}) {
         CAPTURE(id);

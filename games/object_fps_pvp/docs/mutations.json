@@ -15032,8 +15032,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (step.itemStep.SearchedTree(used.target) == nullptr) {\n",
-   "replace": "    if (step.itemStep.SearchedTree(used.target) == nullptr || step.itemStep.OnGroundNow(used.target) != nullptr) {\n",
+   "find": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr;\n",
+   "replace": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr && itemStep.OnGroundNow(used->target) == nullptr;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
@@ -18204,8 +18204,8 @@
     "pvp-safehouse-body-declaration J7"
    ],
    "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "asked.rules.tables.entry.Wears() && asked.weapon != nullptr",
-   "replace": "false && asked.weapon != nullptr",
+   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
+   "replace": "return asked.weapon->magazine ? std::nullopt : RefuseWorn(asked);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse no shot*",
    "expect": "pvp\\-wear\\-no\\-fire"
@@ -18217,8 +18217,8 @@
     "pvp-safehouse-body-declaration J7"
    ],
    "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": "{\"worn_from_save\", ActionSet({PlayerAction::Move, PlayerAction::Reload}),",
-   "replace": "{\"worn_from_save\", ActionSet({PlayerAction::Reload}),",
+   "find": "{ActionSet({PlayerAction::Move, PlayerAction::Reload}), RefuseWorn}",
+   "replace": "{ActionSet({PlayerAction::Reload}), RefuseWorn}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: wear: in the safehouse no shot*",
    "expect": "pvp\\-wear\\-no\\-request"
@@ -18321,8 +18321,8 @@
     "pvp-stage-item-rules-declaration 2.7"
    ],
    "file": "games/object_fps_pvp/src/world/PlayerActions.cpp",
-   "find": " && asked.weapon->magazine.has_value(), ItemRefusal",
-   "replace": ", ItemRefusal",
+   "find": "return asked.weapon->magazine ? RefuseWorn(asked) : std::nullopt;",
+   "replace": "return RefuseWorn(asked);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: the shipped rules answer*",
    "expect": "pvp-act-table-fists"
@@ -18373,8 +18373,8 @@
     "pvp-stage-item-rules-declaration 2.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            if (mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)) Interact(step, tree, *used);",
-   "replace": "            static_cast<void>(searches);\n            Interact(step, tree, *used);",
+   "find": "            if (!mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)) continue;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: E at an item on the ground*",
    "expect": "pvp-act-pickup-item"
@@ -18386,8 +18386,8 @@
     "pvp-stage-item-rules-declaration 2.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "mayAt(searches ? PlayerAction::Search : PlayerAction::PickUp, used->target)",
-   "replace": "mayAt(searches ? PlayerAction::PickUp : PlayerAction::PickUp, used->target)",
+   "find": "mayAt(holder ? PlayerAction::Search : PlayerAction::PickUp, used->target)",
+   "replace": "mayAt(PlayerAction::PickUp, used->target)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: at a pack on the ground*",
    "expect": "pvp-act-search"
@@ -18430,6 +18430,45 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: player actions: in a Match a rule only the test has*",
    "expect": "pvp-act-added-drop"
+  },
+  {
+   "id": "pvp-act-fists-unasked",
+   "what": "a punch asks no rule",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "trigger && now >= timing.nextShotTick && may(PlayerAction::Fire)) Fire(",
+   "replace": "trigger && now >= timing.nextShotTick) Fire(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: the fists ask too*",
+   "expect": "pvp-act-fists"
+  },
+  {
+   "id": "pvp-act-searched-itemless",
+   "what": "the rules are not told which item of the holder searched a request names",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    const HeldEntry* entry = searched->Find(item);\n    return entry != nullptr ? &entry->item : nullptr;",
+   "replace": "    return nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: out of the pack searched*",
+   "expect": "pvp-act-searched"
+  },
+  {
+   "id": "pvp-act-hidden-told",
+   "what": "a rule judges an item not revealed to the player, and its reason tells what it is",
+   "guards": [
+    "pvp-stage-item-rules-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "if (searched == nullptr || !step.players.Get<Revealed>(actor)->Has(searched->Root(), item)) return nullptr;",
+   "replace": "if (searched == nullptr) return nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: player actions: out of the pack searched*",
+   "expect": "pvp-act-hidden"
   },
   {
    "id": "pvp-wear-rounds-seen",
@@ -20167,8 +20206,8 @@
     "pvp-corpse-open-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (step.itemStep.SearchedTree(used.target) == nullptr) {\n",
-   "replace": "    if (step.itemStep.SearchedTree(used.target) == nullptr || step.players.Get<Searching>(used.actor)->holder == used.target) {\n",
+   "find": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr;\n",
+   "replace": "            const bool holder = itemStep.SearchedTree(used->target) != nullptr && players.Get<Searching>(actor)->holder != used->target;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at the pack searched*",
    "expect": "pvp\\-open\\-e\\-never\\-picks"

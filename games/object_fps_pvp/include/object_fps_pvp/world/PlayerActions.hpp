@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::sim {
@@ -41,10 +40,10 @@ struct ActionAsked final {
     const GameRules& rules;
     bool playing = false;  // the game has begun (IsPlaying)
     bool alive = false;
-    // The item dropped, picked up, moved or searched, or the weapon in hand (none: no item, as the fists, a corpse and a
-    // chest; or one the actor does not reach, which the doing refuses).
+    // The item dropped, picked up, moved or searched, or the weapon in hand. None: no item (the fists; a corpse, a chest; a
+    // door E is pressed at), or one the actor does not reach or know, which the doing refuses.
     const Item* item = nullptr;
-    // Fire, Reload: the final rules of the weapon in hand.
+    // The final rules of the weapon in hand: always there for Fire and Reload, none for the others.
     const sim::WeaponRules* weapon = nullptr;
 };
 
@@ -60,7 +59,6 @@ inline constexpr PlayerActionSet kEveryAction = ~PlayerActionSet{0};
 // One rule, a row of a table: asked of its actions only. refuses reads what it is given and nothing else (a step
 // simulated again asks again and must be told the same): none, or why not.
 struct ActionRule final {
-    std::string_view name;
     PlayerActionSet actions = 0;
     std::optional<ItemRefusal> (*refuses)(const ActionAsked&) = nullptr;
 };

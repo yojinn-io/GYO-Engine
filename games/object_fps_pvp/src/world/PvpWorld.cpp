@@ -702,6 +702,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
     const std::uint64_t step = StepNanos(*time);
     const bool playing = IsPlaying(*info, now);
     players.ForEach([&](const K::EntityId id, const PlayerInput& input, K::Mut<PlayerCombat> cell) {
+        // Not even a reload under way ends for the dead.
         if (cell.Read().life != sim::LifeState::Alive) return;
         const std::optional<Wielded> wielded = WieldedBy(*rules, active, held, items, id);
         if (!wielded) return;
@@ -713,7 +714,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now);
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         const auto may = [&](const PlayerAction action) {
-            return !JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = combat.life == sim::LifeState::Alive,
+            return !JudgeAction({.action = action, .rules = *rules, .playing = playing, .alive = true,
                                  .item = items.Get<Item>(wielded->state), .weapon = &wielded->rules});
         };
         if (!wielded->rules.magazine) {

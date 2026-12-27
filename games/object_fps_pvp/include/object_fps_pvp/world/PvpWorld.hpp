@@ -54,7 +54,7 @@
 //                                                its items, which follow their holder); its items' magazines and stacks
 //   FixedUpdate/Update  StartMatch               the authority: Waiting -> Playing (MatchInfo::phase) when every
 //                                                expected player is ready, or at the deadline; before it MovePlayers
-//                                                and UseWeapons take no input
+//                                                takes no input and UseWeapons fires nothing
 //
 // The fixed steps start when the World has generated (WorldTimeOptions::fixedStepConditions: AfterGenerating), so
 // nothing moves before the walls are there; SeatPlayers keeps the connections that came while it generated.
