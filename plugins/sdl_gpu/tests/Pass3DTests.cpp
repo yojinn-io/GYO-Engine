@@ -236,8 +236,11 @@ TEST_CASE("sdl_gpu pass3d: depths past near and far are clamped; with clipDepth 
         commands.passes.push_back(std::move(pass));
     }
     const Picture p = Draw(commands);
-    CHECK_MESSAGE((p.All(0, 0, 2, 4, kRed) && p.All(2, 0, 4, 4, kGreen) && p.All(4, 0, 6, 4, kYellow)), "[g3-clamp] drawn before near and past far");
-    CHECK_MESSAGE((p.All(0, 4, 4, 8, kBlue) && p.All(4, 4, 6, 8, kYellow)), "[g3-clip] cut away there, drawn between");
+    CHECK_MESSAGE(p.All(0, 0, 2, 4, kRed), "[g3-clamp-near] drawn before near");
+    CHECK_MESSAGE(p.All(2, 0, 4, 4, kGreen), "[g3-clamp-far] drawn past far");
+    CHECK_MESSAGE(p.All(0, 4, 2, 8, kBlue), "[g3-clip-near] cut away before near");
+    CHECK_MESSAGE(p.All(2, 4, 4, 8, kBlue), "[g3-clip-far] cut away past far");
+    CHECK_MESSAGE((p.All(4, 0, 6, 4, kYellow) && p.All(4, 4, 6, 8, kYellow)), "[g3-clip-between] drawn between either way");
 }
 
 TEST_CASE("sdl_gpu pass3d: cull Back leaves out triangles clockwise on the screen; None keeps both") {

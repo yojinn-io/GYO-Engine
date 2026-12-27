@@ -879,7 +879,7 @@ struct GPUDevice::State {
         info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
         // false: depths past near and far are clamped, not clipped (render's PassDepth: a caster between a light and its
         // cascade's box is drawn at the near face). true clips on D3D12 too (SDL_gpu_d3d12.c:3068): that it clamps
-        // whatever it is told (SDL_gpu.h:1826-1829) comes on top of the clipping, not in place of it.
+        // whatever it is told (SDL_gpu.h:1835-1838) comes on top of the clipping, not in place of it.
         info.rasterizer_state.enable_depth_clip = clipDepth;
         info.depth_stencil_state.enable_depth_test = true;
         info.depth_stencil_state.compare_op = draw.depthTest ? SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPU_COMPAREOP_ALWAYS;
@@ -2223,7 +2223,7 @@ struct GPUDevice::State {
             SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
             return;
         }
-        RecordMeshes(cmd, on, writes, &colour, on.format, depthTexture, pass.clearDepth || undefined, pass.clipDepth, pass, std::span<const R::Draw3D>(pass.draws), pass.materials,
+        RecordMeshes(cmd, on, writes, &colour, on.format, depthTexture, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), pass.materials,
                      lights, ranges, &pass.lighting, vertexBase, indexBase, instanceBase, tally, nullptr,
                      pass.skybox ? &*pass.skybox : nullptr);
     }
@@ -2289,7 +2289,7 @@ struct GPUDevice::State {
                 }
             }
             const bool undefined = BeginWrite(*on.target);
-            RecordMeshes(cmd, on, writes, colourCount > 0 ? colours.data() : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass.clipDepth, pass,
+            RecordMeshes(cmd, on, writes, colourCount > 0 ? colours.data() : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass,
                          draws, pass.materials, nullptr, ranges, nullptr, vertexBase, indexBase, instanceBase, tally, motion ? &*motion : nullptr);
             if (pass.depthCopy) CopyDepth(cmd, on, *pass.depthCopy, tally);
             return;
@@ -2319,7 +2319,7 @@ struct GPUDevice::State {
             SDL_EndGPUCopyPass(copy);
         };
         if (!clear) copyLayer(on.texture, pass.layer, t.scratch.texture, 0);
-        RecordMeshes(cmd, on, writes, nullptr, SDL_GPU_TEXTUREFORMAT_INVALID, t.scratch.texture, clear, pass.clipDepth, pass, draws, pass.materials, nullptr, ranges,
+        RecordMeshes(cmd, on, writes, nullptr, SDL_GPU_TEXTUREFORMAT_INVALID, t.scratch.texture, clear, pass, draws, pass.materials, nullptr, ranges,
                      nullptr, vertexBase, indexBase, instanceBase, tally);
         copyLayer(t.scratch.texture, 0, on.texture, pass.layer);
     }
@@ -2355,12 +2355,12 @@ struct GPUDevice::State {
     // in its pipeline) or a depth-only pass's (DepthDraw; colour: its normal target's, of format colourFormat, drawn by
     // the Engine's prepass fragment stage, or none; a draw that names a material of materials takes its vertex stage
     // for the prepass, else the Engine's). depthTexture is the depth target, cleared to 1 when clearDepth, else as it is (and
-    // stored, so a later pass may keep it or sample it). clipDepth: the pass's. lighting: a 3D pass's (its view's textures),
-    // none for a depth-only pass. sky: a 3D pass's sky, drawn after its opaque depth-tested draws and before the rest (render sorts
+    // stored, so a later pass may keep it or sample it). lighting: a 3D pass's (its view's textures), none for a
+    // depth-only pass. sky: a 3D pass's sky, drawn after its opaque depth-tested draws and before the rest (render sorts
     // them first, RD-26; Bevy draws it after its opaque and alpha-mask phases, bevy_core_pipeline/src/core_3d/main_opaque_pass_3d_node.rs:83-109).
     template <class Draw>
     void RecordMeshes(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo* colour,
-                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depthTexture, const bool clearDepth, const bool clipDepth, const R::MeshGeometry& pass,
+                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depthTexture, const bool clearDepth, const R::MeshGeometry& pass,
                       const std::span<const Draw> draws, const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       SDL_GPUBuffer* ranges, const R::ViewLighting* lighting, const std::uint32_t vertexBase, const std::uint32_t indexBase,
                       const std::uint32_t instanceBase, FrameTally& tally, const DepthMotion* motion = nullptr,
@@ -2571,7 +2571,7 @@ struct GPUDevice::State {
             }
             const SDL_GPUTextureFormat secondFormat = motion != nullptr && motion->normals ? motion->format : SDL_GPU_TEXTUREFORMAT_INVALID;
             SDL_GPUGraphicsPipeline* pipeline =
-                Pipeline3DFor(output, vertexStage, on.samples, draw, clipDepth, tally.lastRefusal, secondFormat, motion != nullptr && vertexStage == nullptr);
+                Pipeline3DFor(output, vertexStage, on.samples, draw, pass.clipDepth, tally.lastRefusal, secondFormat, motion != nullptr && vertexStage == nullptr);
             if (pipeline == nullptr) {
                 ++tally.skippedDraws;
                 continue;

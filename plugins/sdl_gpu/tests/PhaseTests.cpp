@@ -1,7 +1,7 @@
 // Full-screen and depth-only passes on a GPU (render-pipeline declaration section 14, A2; label gpu, ctest sdl_gpu.phases
 // and sdl_gpu.unwritten). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
 // (GPUDevice::Capture), each pixel compared with its colour; the full-screen passes' shaders are the tests' own
-// (shaders/, processed as a game's shaders, TestShaders.hpp). Tags "[gf-...]", "[gd-...]" and "[gt-unwritten-...]" are the mutants' expectations.
+// (shaders/, processed as a game's shaders, TestShaders.hpp). Tags "[gf-...]", "[gd-...]", "[gn-...]" and "[gt-unwritten-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -306,10 +306,16 @@ TEST_CASE("sdl_gpu phases: a wall between the eye and a camera's nearClipPlane d
         item.indices = {0, 1, 2, 0, 2, 3};
         return item;
     };
-    const std::vector<R::Extracted3dItem> items{wall(1, 2.0F, kRed), wall(2, 6.0F, kCyan)};
+    const std::vector<R::Extracted3dItem> walls{wall(1, 2.0F, kRed), wall(2, 6.0F, kCyan)};
+    // A floor 1 below the eye, from before the eye to far past every plane, and a wall at its end.
+    R::Extracted3dItem ground = wall(1, 0.0F, kYellow);
+    ground.vertices = {{{-90, -1, 0.5F}, {}, {}}, {{90, -1, 0.5F}, {}, {}}, {{90, -1, 90}, {}, {}}, {{-90, -1, 90}, {}, {}}};
+    R::Extracted3dItem end = wall(2, 90.0F, kCyan);
+    for (R::Vertex3D& v : end.vertices) v.position = {v.position.x * 20.0F, v.position.y * 20.0F, v.position.z};
+    const std::vector<R::Extracted3dItem> floor{ground, end};
     const std::vector<R::ExtractedMaterial> materials{UnlitOf(R::TextureId{})};
     // The passes render makes of a camera at the origin along +Z, a quarter turn of view.
-    const auto seen = [&](const std::optional<M::Plane>& nearPlane, const float nearClip, const bool withPrepass) {
+    const auto seen = [&](const std::vector<R::Extracted3dItem>& items, const std::optional<M::Plane>& nearPlane, const float nearClip, const bool withPrepass) {
         const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
         C::PerspectiveProjection perspective;
         perspective.verticalFov = M::Pi / 2.0F;
@@ -342,10 +348,16 @@ TEST_CASE("sdl_gpu phases: a wall between the eye and a camera's nearClipPlane d
     const M::Plane slanted = M::MakePlane(M::Vec3{0.0F, 0.0F, 4.0F}, M::Vec3{0.28F, 0.0F, 0.96F});
     for (const bool withPrepass : {false, true}) {
         CAPTURE(withPrepass);
-        CHECK_MESSAGE(seen(square, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gc-square] a plane square to the view");
-        CHECK_MESSAGE(seen(slanted, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gc-slanted] a slanted plane");
-        CHECK_MESSAGE(seen(std::nullopt, 0.1F, withPrepass).All(0, 0, 8, 8, kRed), "[gc-none] no plane: the wall hides it");
-        CHECK_MESSAGE(seen(std::nullopt, 4.0F, withPrepass).All(0, 0, 8, 8, kRed), "[gc-ordinary-clamps] a wall before an ordinary near plane is drawn at it");
+        CHECK_MESSAGE(seen(walls, square, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gn-square] a plane square to the view");
+        CHECK_MESSAGE(seen(walls, slanted, 0.1F, withPrepass).All(0, 0, 8, 8, kCyan), "[gn-slanted] a slanted plane");
+        CHECK_MESSAGE(seen(walls, std::nullopt, 0.1F, withPrepass).All(0, 0, 8, 8, kRed), "[gn-none] no plane: the wall hides it");
+        CHECK_MESSAGE(seen(walls, std::nullopt, 4.0F, withPrepass).All(0, 0, 8, 8, kRed), "[gn-ordinary-clamps] a wall before an ordinary near plane is drawn at it");
+        // Of a mesh across the plane only the part past it is left. Row 4's middle meets the floor 8 away, row 5's 2.7.
+        const Picture whole = seen(floor, std::nullopt, 0.1F, withPrepass);
+        CHECK_MESSAGE((whole.All(0, 0, 8, 4, kCyan) && whole.All(0, 4, 8, 8, kYellow)), "[gn-across-control] the floor from below the eye to the wall at its end");
+        const Picture cut = seen(floor, square, 0.1F, withPrepass);
+        CHECK_MESSAGE((cut.All(0, 0, 8, 4, kCyan) && cut.All(0, 4, 8, 5, kYellow)), "[gn-across-kept] the floor past the plane stays");
+        CHECK_MESSAGE(cut.All(0, 5, 8, 8, kCyan), "[gn-across-cut] before it the floor is gone: the wall behind shows");
     }
 }
 

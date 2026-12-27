@@ -228,6 +228,7 @@ Picture Draw(DecalCase& c, const Scene& s) {
     R::PassDepth prepass;
     prepass.target = c.depth;
     prepass.clipFromWorld = camera.view.clipFromWorld;
+    prepass.clipDepth = s.nearPlane.has_value();  // as Queue3d's passes
     if (s.prepass) prepass.depthCopy = c.depthCopy;
     prepass.draws.push_back(Wall<R::DepthDraw>(prepass, s.wallRight));
     commands.passes.push_back(std::move(prepass));
@@ -236,6 +237,7 @@ Picture Draw(DecalCase& c, const Scene& s) {
     pass.depth = c.depth;
     pass.clearDepth = false;
     pass.clipFromWorld = camera.view.clipFromWorld;
+    pass.clipDepth = s.nearPlane.has_value();
     pass.lighting = R::ViewLightingOf(camera);
     pass.lighting.tonemapping = GYO_TONEMAP_NONE;
     pass.lighting.exposure = 1.0F;

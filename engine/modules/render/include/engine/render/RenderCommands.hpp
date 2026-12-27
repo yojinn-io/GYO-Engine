@@ -305,6 +305,11 @@ struct MeshGeometry {
     std::optional<PixelRect> viewport;
     // World to clip space (math.md: depth 0 at near, 1 at far; y up).
     Math::Matrix4 clipFromWorld{};
+    // Whether what lies before near or past far is cut away; false: it is drawn, its depth clamped to them (PassDepth).
+    // Queue3d sets it for a camera whose nearClipPlane is in force: what is between the eye and that plane must not
+    // show; the camera's prepass takes it with the rest of the view. A light's pass never cuts. (Bevy cuts at near for
+    // every camera: its mesh pipeline's unclipped_depth false, bevy_pbr/src/render/mesh.rs:3777.)
+    bool clipDepth = false;
     // View to world space (a camera's GlobalTransform: its axes and position), and the position distances to it choose
     // a level of detail by (a camera's position), for a material's vertex stage (ShaderAbi.hpp's Mesh3DViewUniform; E
     // declaration E.3.3 point 5).
@@ -538,10 +543,6 @@ struct Pass3D final : MeshGeometry {
     // false: the depth the passes before it left (Bevy's Camera3dDepthLoadOp::Load); a depth no pass wrote this frame
     // is undefined, as in Bevy (a depth target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
-    // Whether what lies before near or past far is cut away; false: it is drawn, its depth clamped to them (PassDepth).
-    // Queue3d sets it for a camera whose nearClipPlane is in force: what is between the eye and that plane must not
-    // show. Bevy cuts for every camera (its mesh pipeline's unclipped_depth false, bevy_pbr/src/render/mesh.rs:3777).
-    bool clipDepth = false;
     // The materials its draws name, each one once.
     std::vector<ExtractedMaterial> materials;
     std::vector<Draw3D> draws;
@@ -636,8 +637,6 @@ struct PassDepth final : MeshGeometry {
     std::optional<TextureId> depthCopy;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
-    // As Pass3D's; a camera's prepass takes its 3D pass's (PrepassOf), a light's pass never clips.
-    bool clipDepth = false;
     // The materials its draws name, each one once (their textures are not read: a depth-only pass samples nothing).
     std::vector<ExtractedMaterial> materials;
     std::vector<DepthDraw> draws;

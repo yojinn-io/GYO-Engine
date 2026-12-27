@@ -145,7 +145,6 @@ std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& 
     }
     prepass.depthCopy = camera.depthCopy;
     prepass.clearDepth = pass.clearDepth;
-    prepass.clipDepth = pass.clipDepth;  // else what the pass cuts away hides what stands behind it
     prepass.materials = pass.materials;
     for (const Draw3D& draw : pass.draws) {
         if (!InPrepass(draw)) continue;
