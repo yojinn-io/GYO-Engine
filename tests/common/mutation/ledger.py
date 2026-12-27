@@ -26,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from catalogs import catalogs_at, own_runner
+from catalogs import catalogs_at
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SNAPSHOT_DIRECTORY = REPOSITORY / "tests" / "common" / "mutation" / "history"
@@ -206,9 +206,6 @@ class Catalogs:
         self.at, self.root = at, root
         self.entries = self.entries_at(at)
         self.present = set(self.entries)
-        # A catalog with a runner of its own keeps no ledger.
-        self.recorded = {(catalog, m["id"]) for catalog, ms in catalogs_at(at, root=root).items()
-                         if not own_runner(ms) for m in ms}
 
     @functools.cache
     def entries_at(self, head):
