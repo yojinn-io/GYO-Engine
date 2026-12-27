@@ -116,6 +116,8 @@ TEST_CASE("a description's kinds, fields and lists are there to use") {
     REQUIRE(chests != nullptr);
     CHECK(chests->firstId == 801);
     CHECK(chests->againstWall);
+    CHECK(chests->icon == "chest");
+    CHECK(description.FindKind("pickups")->icon.empty());
     CHECK(std::get<std::string>(chests->box.size) == "size");
     const Field* slots = chests->FindField("slots");
     REQUIRE(slots != nullptr);

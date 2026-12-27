@@ -33,6 +33,8 @@ public:
         ImVec2 scale; // pixels of the picture in one of the window
 
         [[nodiscard]] std::optional<ImVec2> OnScreen(GYO::Engine::Math::Vec3 point) const;
+        // The nearest point of the view.
+        [[nodiscard]] ImVec2 Within(ImVec2 mouse) const;
         // None outside the view.
         [[nodiscard]] std::optional<GYO::Engine::Math::Ray> RayAt(ImVec2 mouse) const;
     };

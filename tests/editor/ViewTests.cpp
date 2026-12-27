@@ -2,6 +2,7 @@
 // what this computer remembers.
 #include "editor/foundation/Settings.hpp"
 #include "editor/foundation/gui/FlyView.hpp"
+#include "editor/foundation/gui/Handles.hpp"
 #include "editor/level/MapShape.hpp"
 #include "editor/level/Picking.hpp"
 
@@ -102,6 +103,47 @@ TEST_CASE("the camera flies the way it looks, and turns about a point without lo
     CHECK(std::atan(0.5F * std::tan(Gui::Projection().verticalFov / 2)) == doctest::Approx(std::asin(3 / Seen(view, point).z)));
     Gui::Aim(view, point, 0.01F, 2);
     CHECK(Seen(view, point).z > 1);
+}
+
+TEST_CASE("along an arrow the mouse is where its ray comes nearest, on the ring where it meets its plane") {
+    const Math::Vec3 at{2, 1, 3};
+    const auto from = [](const Math::Vec3 eye, const Math::Vec3 to) { return Math::Ray{eye, to - eye}; };
+    const Math::Vec3 eye{5, 14, -3};
+    CHECK(*Reach(Gui::Handle::X, at, from(eye, at + Math::Vec3{1.5F, 0, 0})) == doctest::Approx(1.5));
+    CHECK(*Reach(Gui::Handle::Y, at, from(eye, at + Math::Vec3{0, -2, 0})) == doctest::Approx(-2));
+    CHECK(*Reach(Gui::Handle::Z, at, from(eye, at + Math::Vec3{0, 0, 4})) == doctest::Approx(4));
+    // Beside it, at the foot of the perpendicular both have.
+    CHECK(*Reach(Gui::Handle::X, at, {{3, 5, 0}, {0, 0, 1}}) == doctest::Approx(1));
+    CHECK_FALSE(Reach(Gui::Handle::X, at, {{0, 1, 3}, {1, 0, 0}}).has_value()); // along it
+    CHECK_FALSE(Reach(Gui::Handle::X, at, from(eye, eye + (eye - at))).has_value()); // behind
+    // 0 is +Z and a quarter turn +X, as a yaw is.
+    CHECK(*Reach(Gui::Handle::Turn, at, from(eye, at + Math::Vec3{0, 0, 2})) == doctest::Approx(0));
+    CHECK(*Reach(Gui::Handle::Turn, at, from(eye, at + Math::Vec3{3, 0, 0})) == doctest::Approx(kQuarter));
+    CHECK_FALSE(Reach(Gui::Handle::Turn, at, {eye, {0, 0, 1}}).has_value());
+    CHECK_FALSE(Reach(Gui::Handle::Turn, at, {eye, {0, 1, 0}}).has_value());
+}
+
+TEST_CASE("the mouse is over the handle that is nearest, up to a few pixels off its line") {
+    using Gui::Handle;
+    // From above: X to the right of (500, 300), Z up.
+    const auto fromAbove = [](const Math::Vec3 at) { return std::optional(ImVec2{500 + at.x * 100, 300 - at.z * 100}); };
+    const auto over = [&](const float x, const float y) { return Gui::Handles({}, 1, true, fromAbove).Under({x, y}); };
+    CHECK(over(560, 307) == Handle::X);
+    CHECK_FALSE(over(560, 309).has_value());
+    CHECK(over(603, 300) == Handle::X); // past its end, the ring farther
+    CHECK(over(519, 300) == Handle::X);
+    CHECK_FALSE(over(500, 300).has_value()); // the middle is the thing's
+    CHECK_FALSE(over(440, 300).has_value());
+    CHECK(over(507, 240) == Handle::Z);
+    CHECK_FALSE(over(500, 360).has_value());
+    for (const ImVec2 at : {ImVec2{615, 300}, ImVec2{385, 300}, ImVec2{500, 415}, ImVec2{500, 185}, ImVec2{419, 381}}) CHECK(over(at.x, at.y) == Handle::Turn);
+    CHECK_FALSE(Gui::Handles({}, 1, false, fromAbove).Under({500, 415}).has_value());
+    // What of the ring is not seen is not there, and the rest is.
+    const auto right = [&](const Math::Vec3 at) { return at.x >= 0 ? fromAbove(at) : std::nullopt; };
+    const Gui::Handles half({}, 1, true, right);
+    CHECK(half.Under({615, 300}) == Handle::Turn);
+    CHECK_FALSE(half.Under({385, 300}).has_value());
+    CHECK_FALSE(half.Under({0, 0}).has_value());
 }
 
 TEST_CASE("a map cut at a height shows what is below it, its walls shortened") {

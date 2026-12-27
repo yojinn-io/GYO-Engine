@@ -230,6 +230,15 @@ std::string AsideText(const Level& level) {
     return std::string(*kept->Root().AsObject()->Find("text")->AsString());
 }
 
+using Texts = std::vector<std::string>;
+
+// Of the map, in the order they were begun in.
+Texts Backups(const Workspace& workspace) {
+    Texts texts;
+    for (const std::string& name : workspace.AllOf(KeptKind::Backup, kPath)) texts.push_back(Need(workspace.Read(KeptKind::Backup, name))->text);
+    return texts;
+}
+
 TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
     const auto root = MakeTown("level-two-versions");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
@@ -274,8 +283,17 @@ TEST_CASE("another's version is not written over: one is chosen, and the other i
     CHECK(session.level.AsidePath() != first); // which is still there
     CHECK_FALSE(ReadFile(first).empty());
     CHECK(Need(session.level.Add("chests", {{2, 1, 12}, 0.0})) == 810);
+    // Also when the file has gone back to one of before.
+    REQUIRE(session.level.Undo());
+    WriteFile(ContentFolder(root) / kPath, kScene);
+    REQUIRE(session.level.KeepMine().has_value());
+    CHECK(Need(session.level.Add("chests", {{2, 1, 12}, 0.0})) == 810);
     CHECK(Save(session) == SaveState::Saved);
     CHECK(FileText(root).find("\"id\": 804") == std::string::npos);
+    // A draft that nothing is changed in names those that were used since it was made.
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {mine, VersionOf(kScene)}).has_value());
+    WriteFile(ContentFolder(root) / kPath, theirs);
+    CHECK(Need(Open(root).level.Written()).text.find("\"chests\": 809") != std::string::npos);
 }
 
 TEST_CASE("when theirs cannot be read, mine is still the draft") {
@@ -288,6 +306,237 @@ TEST_CASE("when theirs cannot be read, mine is still the draft") {
     CHECK(session.level.WhereKept() == KeptIn::Draft);
     WriteFile(ContentFolder(root) / kPath, kScene);
     CHECK(Open(root).level.Objects().Find(804) == nullptr);
+}
+
+TEST_CASE("what is kept nowhere has a backup every two minutes, and none once it is kept or given up") {
+    using namespace std::chrono_literals;
+    const auto root = MakeTown("level-backup");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const auto backup = [&] {
+        const auto names = workspace.AllOf(KeptKind::Backup, kPath);
+        REQUIRE(names.size() < 2);
+        return names.empty() ? std::nullopt : Need(workspace.Read(KeptKind::Backup, names.front()));
+    };
+    Session session = Open(root);
+    Level& level = session.level;
+    const auto at = [&](const std::chrono::seconds time) { REQUIRE(level.BackUp(Session::Clock::time_point(time)).has_value()); };
+    at(0s);
+    at(500s);
+    CHECK_FALSE(backup().has_value());
+    REQUIRE(level.Set(801, "slots", "5").has_value());
+    at(501s);
+    at(620s);
+    CHECK_FALSE(backup().has_value());
+    at(621s);
+    CHECK(backup()->text == Need(level.Written()).text);
+    CHECK(backup()->base == VersionOf(kScene));
+    const std::string first = backup()->text;
+    REQUIRE(level.Set(801, "slots", "6").has_value());
+    at(740s);
+    CHECK(backup()->text == first);
+    at(741s);
+    CHECK(backup()->text == Need(level.Written()).text);
+    // Taken back to what the file has, saved, or given up.
+    REQUIRE(level.Undo());
+    REQUIRE(level.Undo());
+    at(742s);
+    CHECK_FALSE(backup().has_value());
+    REQUIRE(level.Redo());
+    at(743s);
+    at(862s);
+    CHECK_FALSE(backup().has_value()); // two minutes of its own
+    at(863s);
+    CHECK(backup().has_value());
+    level.DropBackup();
+    CHECK_FALSE(backup().has_value());
+    at(983s);
+    REQUIRE(backup().has_value());
+    CHECK(Save(session) == SaveState::Saved);
+    at(984s);
+    CHECK_FALSE(backup().has_value());
+}
+
+TEST_CASE("a backup that was left takes the place of what is open, or is set aside, and nothing is lost by either") {
+    const auto root = MakeTown("level-left");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const auto with = [](const std::string& slots) {
+        std::string text = kScene;
+        return text.replace(text.find("\"slots\": 6"), 10, "\"slots\": " + slots);
+    };
+    const std::string left = with("7");
+    const auto leave = [&](const std::string& text) {
+        REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {text, VersionOf(kScene)}).has_value());
+    };
+    const auto wait = [](Level& level) {
+        for (const int minute : {0, 2, 4}) REQUIRE(level.BackUp(Session::Clock::time_point(std::chrono::minutes(minute))).has_value());
+    };
+    leave(left);
+    {
+        Session session = Open(root);
+        Level& level = session.level;
+        REQUIRE(level.HasLeft());
+        CHECK(level.WhereKept() == KeptIn::File);
+        // What is done before one has answered has a backup of its own, and is not lost by the answer.
+        REQUIRE(level.Remove(804).has_value());
+        const std::string mine = Need(level.Written()).text;
+        wait(level);
+        CHECK(Backups(workspace).size() == 2);
+        // Not while a save goes on.
+        REQUIRE(level.Save(session.ask, {}).has_value());
+        CHECK(level.TakeUpLeft().error().code == ErrorCode::Busy);
+        while (level.Saving()) static_cast<void>(level.PollSave({}));
+        REQUIRE(level.Undo());
+        REQUIRE(level.Remove(801).has_value());
+        const std::string later = Need(level.Written()).text;
+        REQUIRE(level.TakeUpLeft().has_value());
+        CHECK_FALSE(level.HasLeft());
+        CHECK(Need(level.Written()).text == left);
+        CHECK_FALSE(level.CanUndo());
+        CHECK(level.WhereKept() == KeptIn::Nowhere);
+        CHECK(AsideText(level) == later);
+        CHECK(Backups(workspace) == Texts{left}); // for another crash
+        CHECK(level.IsBackedUp());
+        // The game's file is another by now: it has mine.
+        CHECK(Save(session) == SaveState::ChangedOutside);
+        CHECK(FileText(root) == mine);
+        REQUIRE(level.KeepMine().has_value());
+        CHECK(Save(session) == SaveState::Saved);
+        CHECK(FileText(root) == left);
+        wait(level);
+        CHECK(Backups(workspace).empty());
+    }
+    // From a draft: it is set aside, and the next save goes over it.
+    WriteFile(ContentFolder(root) / kPath, kScene);
+    REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {with("8"), VersionOf(kScene)}).has_value());
+    leave(left);
+    {
+        Session session = Open(root);
+        REQUIRE(session.level.WhereKept() == KeptIn::Draft);
+        REQUIRE(session.level.TakeUpLeft().has_value());
+        CHECK(session.level.WhereKept() == KeptIn::Nowhere);
+        CHECK(AsideText(session.level) == with("8"));
+        CHECK(Need(session.level.Written()).text == left);
+        CHECK(Save(session) == SaveState::Saved);
+        CHECK(FileText(root) == left);
+        session.level.DropBackup();
+    }
+    // One after the other; what the file has needs no copy.
+    WriteFile(ContentFolder(root) / kPath, kScene);
+    leave(left);
+    leave(with("9"));
+    {
+        Session session = Open(root);
+        REQUIRE(session.level.TakeUpLeft().has_value());
+        CHECK(session.level.AsidePath().empty());
+        REQUIRE(session.level.HasLeft());
+        REQUIRE(session.level.SetLeftAside().has_value());
+        CHECK_FALSE(session.level.HasLeft());
+        CHECK(AsideText(session.level) == with("9"));
+        CHECK(Need(session.level.Written()).text == left);
+        CHECK(Backups(workspace) == Texts{left});
+        // Mine is given up for theirs: its backup is none that was left.
+        CHECK_FALSE(Need(session.level.TakeTheirs()).HasLeft());
+        CHECK(Backups(workspace).empty());
+    }
+    // The window it is of went on until one answered: what goes is the last of it, and nothing it had is lost.
+    for (const bool takes : {true, false}) {
+        WriteFile(ContentFolder(root) / kPath, kScene);
+        leave(left);
+        Session session = Open(root);
+        const auto names = workspace.AllOf(KeptKind::Backup, kPath);
+        REQUIRE(names.size() == 1);
+        REQUIRE(workspace.Keep(KeptKind::Backup, names.front(), {with("10"), VersionOf(kScene)}).has_value());
+        REQUIRE((takes ? session.level.TakeUpLeft() : session.level.SetLeftAside()).has_value());
+        CHECK((takes ? Need(session.level.Written()).text : AsideText(session.level)) == with("10"));
+        CHECK_FALSE(session.level.HasLeft());
+        session.level.DropBackup();
+        CHECK(Backups(workspace).empty());
+        // What cannot be read by now stays as it is.
+        leave(left);
+        Session other = Open(root);
+        const std::string path = workspace.PathOf(KeptKind::Backup, workspace.AllOf(KeptKind::Backup, kPath).front());
+        WriteFile(path, "<<<<<<<");
+        CHECK_FALSE((takes ? other.level.TakeUpLeft() : other.level.SetLeftAside()).has_value());
+        CHECK(ReadFile(path) == "<<<<<<<");
+        CHECK(other.level.HasLeft());
+        fs::remove(path);
+    }
+    // One that has what is open, or no change of its own, says nothing and goes; one that cannot be read stays.
+    WriteFile(ContentFolder(root) / kPath, left);
+    leave(left);
+    leave(kScene);
+    const std::string broken = workspace.PathOf(KeptKind::Backup, kPath + ".0.json");
+    WriteFile(broken, "<<<<<<<");
+    WriteFile(broken + ".tmp.1.2", "<<<<<<<"); // while it is written
+    const Session session = Open(root);
+    CHECK_FALSE(session.level.HasLeft());
+    CHECK(session.level.UnreadBackups() == Texts{broken});
+    CHECK(workspace.AllOf(KeptKind::Backup, kPath) == Texts{kPath + ".0.json"});
+}
+
+TEST_CASE("two editors of one map do not lose each other's backup") {
+    const auto root = MakeTown("level-two-backups");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    const auto after = [](Level& level, const int minutes) {
+        REQUIRE(level.BackUp(Session::Clock::time_point(std::chrono::minutes(minutes))).has_value());
+    };
+    const auto textOf = [](const Level& level) { return Need(level.Written()).text; };
+    Session one = Open(root);
+    Session other = Open(root);
+    REQUIRE(one.level.Set(801, "slots", "5").has_value());
+    REQUIRE(other.level.Set(803, "slots", "9").has_value());
+    for (const int minutes : {0, 2}) {
+        after(one.level, minutes);
+        after(other.level, minutes);
+    }
+    CHECK(Backups(workspace) == Texts{textOf(one.level), textOf(other.level)});
+    // One that is given up, saved or left for theirs takes its own away and no other.
+    one.level.DropBackup();
+    CHECK(Backups(workspace) == Texts{textOf(other.level)});
+
+    // Opened while the other has one, and taken up: the other, which is still there, writes its own again.
+    Session late = Open(root);
+    REQUIRE(late.level.TakeUpLeft().has_value());
+    CHECK(Backups(workspace).size() == 1);
+    after(other.level, 4);
+    CHECK(Backups(workspace).size() == 2);
+    late.level.DropBackup();
+    CHECK(Backups(workspace) == Texts{textOf(other.level)});
+}
+
+TEST_CASE("a backup that cannot be written is said until one can") {
+    const auto root = MakeTown("level-no-backup");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    WriteFile(workspace.Folder() + "/backups", "no folder");
+    Level level = Open(root).level;
+    CHECK(level.IsBackedUp());
+    REQUIRE(level.Remove(804).has_value());
+    const auto after = [&](const int minutes) { return level.BackUp(Session::Clock::time_point(std::chrono::minutes(minutes))).has_value(); };
+    CHECK(after(0));
+    CHECK_FALSE(after(2));
+    CHECK_FALSE(level.IsBackedUp());
+    fs::remove(workspace.Folder() + "/backups");
+    CHECK(after(3)); // it is not tried at every frame
+    CHECK_FALSE(level.IsBackedUp());
+    CHECK(after(4));
+    CHECK(level.IsBackedUp());
+}
+
+TEST_CASE("copies of several things have an id each, and a place that is given back is not written anew") {
+    const auto root = MakeTown("level-copies");
+    const Level level = Open(root).level;
+    const auto copies = Need(level.CopiesOf(std::array<std::uint64_t, 3>{801, 804, 803}));
+    REQUIRE(copies.size() == 3);
+    CHECK(copies[0]->Id() == 805);
+    CHECK(copies[1]->Id() == 806);
+    CHECK(copies[2]->Id() == 807);
+    CHECK(copies[2]->Text().find("rare") != std::string::npos);
+    CHECK_FALSE(level.CopiesOf(std::array<std::uint64_t, 2>{801, 5}).has_value());
+    const auto object = Need(SceneObject::Read(R"({"id": 801, "set": "chests", "data": {"at": [2.000049, 1, 3], "yaw": 3.14159265, "size": [1, 1, 1]}})", ""));
+    auto place = *PlaceOf(KindOf(level, "chests"), object->Data());
+    CHECK(Need(level.PutAt(*object, place))->Text() == object->Text());
+    *place.yaw += 1;
+    CHECK(Need(level.PutAt(*object, place))->Text().find("[2.000049,1,3],\"yaw\":4.1415927") != std::string::npos);
 }
 
 TEST_CASE("a check that ends after a later save has nothing to say") {

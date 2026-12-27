@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Saving a content file the game reads. One rule: what the game has checked and found nothing wrong with goes into the
 // file; everything else is a draft, kept in the user's folder, and the game's file is not touched
@@ -19,7 +20,7 @@ namespace editor {
 
 enum class KeptKind : std::uint8_t {
     Draft = 1, // saved, but not fit for the game yet
-    Backup,    // not saved yet; one that is there when a project opens is from a crash
+    Backup,    // not saved yet; each window has its own
     SetAside,  // the version not chosen when the file had changed outside
 };
 
@@ -51,6 +52,10 @@ public:
     // None when there is none.
     [[nodiscard]] Result<std::optional<Kept>> Read(KeptKind kind, const std::string& contentPath) const;
     [[nodiscard]] Result<void> Drop(KeptKind kind, const std::string& contentPath) const;
+
+    // For more than one of a content file: to be given above in the place of its path.
+    [[nodiscard]] static std::string OneMoreOf(const std::string& contentPath);
+    [[nodiscard]] std::vector<std::string> AllOf(KeptKind kind, const std::string& contentPath) const;
 
 private:
     std::string folder_;

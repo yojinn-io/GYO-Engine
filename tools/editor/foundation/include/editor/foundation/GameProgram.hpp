@@ -61,6 +61,9 @@ struct Candidate final {
 // program; ProgramFailed, with what it printed, when it ends without an answer.
 [[nodiscard]] Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content, const Candidate& candidate,
                                             const std::string& workFolder);
+// Takes away what questions left there that an editor did not live to see the end of: files older than an hour. No
+// question goes on for so long, in another editor either.
+void CleanWork(const std::string& workFolder, std::chrono::system_clock::time_point now);
 
 // How long the game may take to answer.
 inline constexpr std::chrono::seconds kCheckLimit{10};
