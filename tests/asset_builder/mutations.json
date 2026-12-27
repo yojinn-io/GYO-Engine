@@ -1274,7 +1274,7 @@
    ],
    "id": "tools-ab-catalog-requests-apart",
    "what": "each registration is planned against the catalogs as read, not as the ones before it leave them",
-   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "file": "tools/asset_builder/src/CatalogEdits.cpp",
    "find": "        auto planned = PlanRegistration(plan.planned, request);",
    "replace": "        auto planned = PlanRegistration(WithoutEntries(content, removals), request);"
   },

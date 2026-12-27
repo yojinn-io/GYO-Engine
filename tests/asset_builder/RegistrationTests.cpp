@@ -4,12 +4,14 @@
 // cases are new (a content root lists several catalogs).
 #include "TestSupport.hpp"
 
+#include "asset_builder/CatalogEdits.hpp"
 #include "asset_builder/Registration.hpp"
 
 #include "engine/asset/Catalog.hpp"
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -307,6 +309,38 @@ TEST_CASE("Settings: a new entry is written with them, a registered one gets the
     RegistrationRequest same = Request("m", "model", "m.fbx");
     same.settings = R"({"meshes":false,"textures":false})";
     CHECK(Register(kWithSettings, same).catalog == Read(kWithSettings));
+}
+
+TEST_CASE("Entries added and taken out again leave the catalog's bytes as they were") {
+    const Asset::Content content = ContentOf({{"a.json", kLines}, {"b.json", R"({"version": 1, "assets": []})"}});
+    const std::vector<RegistrationRequest> two{Request("game.loot.inn", "text", "loot/inn.json"),
+                                               Request("game.loot.attic", "text", "loot/attic.json")};
+    const auto added = PlanCatalogEdits(content, two);
+    REQUIRE(added.has_value());
+    CHECK(added->registrations.size() == 2);
+    REQUIRE(added->edits.size() == 1); // the catalog nothing goes to has no edit
+    CHECK(added->edits[0].catalog == 0);
+    CHECK(added->edits[0].text == Appended("{\"id\": \"game.loot.inn\", \"type\": \"text\", \"path\": \"loot/inn.json\"},\n"
+                                           "    {\"id\": \"game.loot.attic\", \"type\": \"text\", \"path\": \"loot/attic.json\"}"));
+    CHECK(Read(added->edits[0].text) == added->planned.catalogs[0]);
+
+    const std::vector<std::string> ids{"game.loot.inn", "game.loot.attic", "game.loot.nobody"};
+    const auto removed = PlanCatalogEdits(added->planned, {}, ids);
+    REQUIRE(removed.has_value());
+    REQUIRE(removed->edits.size() == 1);
+    CHECK(removed->edits[0].text == kLines);
+    CHECK(removed->planned == content);
+
+    // Taken out and registered again at once: under the id and the path that were free.
+    const auto again = PlanCatalogEdits(added->planned, std::span(two).subspan(1), std::span(ids).first(1));
+    REQUIRE(again.has_value());
+    REQUIRE(again->edits.size() == 1);
+    CHECK(again->edits[0].text == Appended("{\"id\": \"game.loot.attic\", \"type\": \"text\", \"path\": \"loot/attic.json\"}"));
+
+    // Nothing to do is no edit, and one request that is refused refuses them all.
+    CHECK(PlanCatalogEdits(content, {})->edits.empty());
+    const std::vector<RegistrationRequest> onePath{two[0], Request("game.loot.other", "text", "loot/inn.json")};
+    CHECK(PlanCatalogEdits(content, onePath).error().code == ErrorCode::InvalidRegistration);
 }
 
 TEST_CASE("Settings that are not a compact JSON object are refused") {
