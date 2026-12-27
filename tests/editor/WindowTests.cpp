@@ -1071,11 +1071,11 @@ TEST_CASE("a thing dragged from the tray is put where it is let go, on the grid 
     CHECK(count() == 5);
     LastView right;
     right.map = "town";
-    right.eye = {12, 14, 6};
+    right.eye = {14, 8, 8};
     right.pitch = 1.5;
     user.Map().LookFrom(right);
     take("extracts");
-    user.MoveTo(Math::Vec3{12, 1, 8});
+    user.MoveTo(Math::Vec3{14, 1, 9});
     CHECK(piecesDrawn == kAll + 4);
     user.MoveTo(PartOf({"list"}).Rect().Max.x - 4 - user.Map().MiddleOfView().x, 0);
     CHECK(piecesDrawn == kAll + 2);
@@ -1091,6 +1091,28 @@ TEST_CASE("a thing dragged from the tray is put where it is let go, on the grid 
     user.MoveTo(Math::Vec3{3, 1, 11});
     user.Release(MouseButton::Left);
     CHECK(count() == 5);
+}
+
+TEST_CASE("how far it is to the corner is said of a thing that stands against a wall") {
+    const auto root = MakeTown("window-corner");
+    const auto map = ContentFolder(root) / "maps/town";
+    const std::string region = ReadFile(map / "regions/r_0_0.json");
+    // Another wall, from z = 10 to 11.
+    std::string walls = region;
+    walls.insert(walls.find(R"({"min": [96,)"), R"({"min": [0, 16, 160], "max": [96, 64, 176]}, )");
+    std::string index = ReadFile(map / "map.json");
+    index.replace(index.find(Digest(region)), Digest(region).size(), Digest(walls));
+    WriteFile(map / "regions/r_0_0.json", walls);
+    WriteFile(map / "map.json", index);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    LookDown(user);
+    user.MoveOver({"list", "###new chests"});
+    user.Press(MouseButton::Left);
+    user.MoveTo(Math::Vec3{3.2F, 1, 7.1F});
+    CHECK_FALSE(Says("壁の角まで"));
+    user.MoveTo(Math::Vec3{5.8F, 1, 8.1F});
+    CHECK(Says("{ 壁の角まで 1.5 m }"));
 }
 
 TEST_CASE("a thing is dragged along the ground in one step, with Shift a copy of it; without the grid when asked") {
@@ -1295,18 +1317,21 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Command(KeyCode::Z);
     CHECK(Data(user, 801) == before);
     // A place may be on either side of 0, a side has some length.
-    const auto dragDown = [&](const Widget& number) {
+    const auto dragDown = [&](const Widget& number, const int steps) {
         user.MoveOver(number);
         user.MoveBy(8); // not a second click at the same point
         user.Press(MouseButton::Left);
-        for (int i = 0; i < 12; ++i) user.MoveBy(-5);
+        for (int i = 0; i < steps; ++i) user.MoveBy(-5);
         user.Release(MouseButton::Left);
     };
-    dragDown({"properties", "801", "at", "##0"});
-    CHECK(PlaceOf(user, 801).at[0] < 0);
+    dragDown({"properties", "801", "at", "##0"}, 8);
+    CHECK(has("\"at\":[0,1,3.0]")); // not -0
     user.Command(KeyCode::Z);
-    dragDown({"properties", "801", "size", "##1"});
+    dragDown({"properties", "801", "size", "##1"}, 12);
     CHECK(has("\"size\":[1.0,0.01,0.6]"));
+    user.Command(KeyCode::Z);
+    dragDown({"properties", "801", "at", "##0"}, 12);
+    CHECK(PlaceOf(user, 801).at[0] < 0);
     user.Command(KeyCode::Z);
 
     user.Enter({"properties", "801", "yaw", "##value"}, "90");
@@ -1317,10 +1342,14 @@ TEST_CASE("a value that is typed or dragged is one step, any is taken, and the f
     user.Activate({"properties", "801", "reach", "###field.take_out"});
     CHECK_FALSE(has("reach"));
     user.Activate({"properties", "801", "table", "##value"});
-    CHECK(has("\"table\":\"crate\"")); // until one is chosen
+    for (int frame = 0; frame < 3; ++frame) {
+        user.Frames(1);
+        CHECK(has("\"table\":\"crate\"")); // until one is chosen
+    }
     user.Activate({"##Combo_00", "###rare"});
     CHECK(has("\"table\":\"rare\""));
-    user.Activate({"properties", "801", "table", "###field.back"});
+    user.MoveOver({"properties", "801", "table", "###field.back"}); // nothing is over it
+    user.Click();
     CHECK(has("\"table\":\"crate\""));
 }
 
