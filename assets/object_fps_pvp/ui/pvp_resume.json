@@ -49,6 +49,11 @@
       "id": "reason",
       "type": "string",
       "preview": "Gateway（127.0.0.1:7700）に接続できません"
+    },
+    {
+      "id": "at_stake",
+      "type": "boolean",
+      "preview": true
     }
   ],
   "canvases": [
@@ -478,7 +483,13 @@
                 ]
               },
               "text": {
-                "literal": "持ち物は戻りません。"
+                "select": {
+                  "binding": "at_stake",
+                  "cases": {
+                    "true": "持ち物は戻りません。",
+                    "false": "持ち物は失いません。"
+                  }
+                }
               },
               "point_size": 26,
               "text_color": {

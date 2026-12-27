@@ -44,6 +44,9 @@ struct GameOrigin final {
     std::uint64_t user = 0;
     std::string gateway;
     std::optional<double> holdSeconds;
+    // Whether the team goes on together after a round (sim::AfterExtractRules::Waits): a player cut off with nothing in the
+    // save joins the Match again too.
+    bool staysTogether = false;
     world::ReconnectSeconds reconnect;
     std::optional<ResumeState> resume;
     ScreenChange afterStart;

@@ -14,8 +14,8 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(teamRules, []string{"survival"}) {
-		t.Fatalf("the shipped team rules are %v, want [survival]", teamRules)
+	if !slices.Equal(teamRules, []string{"survival", "cooperation"}) {
+		t.Fatalf("the shipped team rules are %v, want [survival cooperation]", teamRules)
 	}
 	maps, err := mapsOf("", content)
 	if err != nil {
