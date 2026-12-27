@@ -61,7 +61,7 @@
    | | 作者想做的事 | 現在 | 怎麼處理 |
    |---|---|---|---|
    | (a) | 決定新安全屋能不能開槍、能不能丟東西 | 寫死在程式 | 第 1 批。開槍完全解決；丟只解決到「不能丟」 |
-   | (b) | 新的安全屋讓人丟東西 | 做完第 1 批仍然不行，啟動時報錯 | **Q2**，第 3 批 |
+   | (b) | 新的安全屋讓人丟東西 | 做完第 1 批仍然不行，啟動時報錯 | 由存檔流程的新設計回答（原本的 Q2） |
    | (c) | 加一張地圖 | 遊戲能玩，但有幾條測試寫死了「出貨有哪幾張」，CI 會擋 | 第 2 批 |
 
 3. **判定改成一串規則**（第 2 節）。玩家想做一件事，就從頭問到尾；有一條說不行就停，並說出理由；都沒說不行才做。
@@ -165,7 +165,7 @@
 | 房間選了就從第一段開始：`RoomChoices.cpp:22-24` | 時間、撤離點、帶不帶東西已經看全部的段（`:27-34`） | 必然：一局從第一段開始 | 不動 |
 | 多人時 `taken` 的場地不能換到下一段：`PvpWorld.cpp:2654-2655` | #653 之後，合作（`after_extract` 是 `wait`）可以；生存照舊各自回家。所以 `[安全屋, 圖 A, 圖 B]` 在單人與合作走 A → B，在生存撤離 A 之後就回家 | 規則的結果，那條規則是資料。生存連走兩張，目前沒有人需要 | 不動 |
 | `taken` 的場地裡，商人和倉庫不能用：`ClientWorld.cpp:2490`、`InventoryScreen.cpp:836` | 拒絕，有說明 | 必然：東西在 Match 手上，商人和倉庫改的是存檔。撤離圖裡放商人是新功能 | 不動 |
-| `worn` 的場地，死亡時東西要留在身上 | 沒有檢查（第 1.2 節末） | 必然 | 第 3 批一起檢查 |
+| `worn` 的場地，死亡時東西要留在身上 | 沒有檢查（第 1.2 節末） | 必然 | 交給存檔流程的新設計 |
 
 另外兩種不是缺口：
 - **全新的東西**（任務白板、陷阱、新的一種規則）要寫程式。那是加機制，不是加地圖。
@@ -490,7 +490,7 @@ rules/player_actions_none.json
 | 合作撤離 #653 | **第 1 個 PR**：只有 `Components.hpp`、`CMakeLists.txt`、`mutations.json`，以及 `PvpWorld.cpp` 的不同函式。**第 2 個 PR**：`Rules.cpp`（規則種類的表、digest 換號）、`Rules.hpp`、`ContentHash`、`CMakeLists.txt`、`asset_catalog.json`、`lines.json`、`UiLines`、`RuleLayerTests`、`HandInTests`、`mutations.json`。不動 `MoveItems.cpp` 與場地檔 | 兩個 PR 都在它之後合併；第 1 個可以先動工。digest 取下一號 |
 | 物件互動 #628 | 第 1 個 PR 只有 `mutations.json`、`CMakeLists.txt`。第 2 個 PR：`InventoryScreen.cpp`、`UiLines`、`lines.json`。不動 `MoveItems.cpp` | 小衝突，後合併的跟上 |
 | 怪物本體第 2、3 個 PR（本機分支） | `PvpWorld.cpp` 從 `:768` 起（`JudgeShots`），我改 `:694-762`，緊鄰但不同函式。不動 `MoveItems.cpp` 與場地檔 | 後合併的跟上 |
-| 任務中核 #630 | `InventoryScreen.cpp`；另改 `Stash.cpp`、`Save.cpp`，這批不碰 | 小衝突。第 3 批會重疊很多，排在它後面 |
+| 任務中核 #630 | `InventoryScreen.cpp`；另改 `Stash.cpp`、`Save.cpp`，這批不碰 | 小衝突 |
 | 背包小視窗（我的下一批） | `InventoryScreen.cpp` | 都是我做，一前一後，不並行 |
 
 `MoveItems.cpp` 目前沒有別的未合併分支在改。
@@ -520,7 +520,7 @@ rules/player_actions_none.json
 | J7 | 安全屋的行為不變：不擊發、不裝彈、不撿、丟不掉，清單前後相同 | 既有的 `WearTests` 兩條 |
 | J8 | 安全屋拖到畫面外：存檔不變，紅字「ここでは捨てられない」；放在頁面上沒對到格子仍是「枠の上で離してください」。單人、多人各一。`taken` 的場地禁止丟時，「捨てる」不顯示，看著地上的東西沒有撿的提示 | `ClientTests` |
 | J9 | **新的安全屋只寫資料就能玩**：把出貨內容複製到暫存資料夾，加新的 arena、scene、場地、遠征（都是新 id），`player_actions` 寫「不能丟、可以開槍」，**不改程式**。Match：載入，槍打得出去、彈數不變，丟回 `NotAllowedHere`。Client：房間選得到，進去後 Tab 是存檔的頁面、X 進倉庫，出發到撤離圖，失敗後回到**新的**這一張。單人、多人各一 | `SafehouseTests`、`ClientTests` |
-| J10 | 同一份資料改寫成「可以丟」：不載入，錯誤寫出新場地的檔名。第 3 批做完時，這一條反過來 | `RuleLayerTests` |
+| J10 | 同一份資料改寫成「可以丟」：不載入，錯誤寫出新場地的檔名。存檔流程的新設計若讓它能丟，這一條跟著改 | `RuleLayerTests` |
 
 J9 另外用建好的 Match 和 Client 各跑一次，內容用 `--content` 指到那份資料（`match_main.cpp:170`、`client_main.cpp:691`），執行檔和出貨的是同一個；結果寫在 PR 說明。這能抓到測試抓不到的漏登記（第 1.4 節第 8 步）。
 
