@@ -68,6 +68,16 @@ Result<Settings> ReadSettings(const std::string& userFolder) {
     return settings;
 }
 
+Result<std::string> SetSettingsAside(const std::string& userFolder) {
+    const auto text = ReadTextIfPresent(SettingsPath(userFolder));
+    if (!text) return Base::Err(text.error());
+    std::string aside = userFolder + "/settings.unread.json";
+    if (*text) {
+        if (auto kept = WriteTextReplacing(aside, **text); !kept) return Base::Err(std::move(kept).error());
+    }
+    return aside;
+}
+
 Result<void> WriteSettings(const std::string& userFolder, const Settings& settings) {
     return WriteFormat(SettingsPath(userFolder), kSettingsSchema, [&](Json::Writer& writer) {
         writer.Key("language");

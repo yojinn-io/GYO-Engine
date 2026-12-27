@@ -1,7 +1,7 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
 # for it), saving and undo. The objects of a map (LevelTests.cpp). What a
-# window stands on (ViewTests.cpp). No game is linked.
+# window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp). No game is linked.
 add_executable(gyo_editor_tests DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_level GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
@@ -20,7 +20,22 @@ endif()
 add_executable(gyo_editor_inspect_probe InspectProbe.cpp)
 target_compile_features(gyo_editor_inspect_probe PRIVATE cxx_std_20)
 add_dependencies(gyo_editor_tests gyo_editor_inspect_probe)
-foreach(_target IN ITEMS gyo_editor_tests gyo_editor_inspect_probe)
+set(_gyo_editor_test_targets gyo_editor_tests gyo_editor_inspect_probe)
+if(GYO_TOOL_VARIANT STREQUAL "gui")
+    # The window without a backend: the editor's Product with world_imgui, imgui_render and mesh_render and no sdl_* unit.
+    add_executable(gyo_editor_window_tests TestMain.cpp WindowTests.cpp)
+    target_link_libraries(gyo_editor_window_tests PRIVATE
+        gyo_editor_window GYO::Camera GYO::Input GYO::Render GYO::RenderWorld GYO::WorldImgui gyo_test_support doctest::doctest)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_editor_window_tests MODULES mesh_render)
+    target_compile_definitions(gyo_editor_window_tests PRIVATE
+        GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"
+        GYO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/window-work")
+    add_test(NAME gyo_editor_window_tests COMMAND gyo_editor_window_tests)
+    set_tests_properties(gyo_editor_window_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
+    list(APPEND _gyo_editor_test_targets gyo_editor_window_tests)
+endif()
+foreach(_target IN LISTS _gyo_editor_test_targets)
     if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(${_target} PRIVATE NOMINMAX)
