@@ -3493,6 +3493,16 @@
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
     },
     {
+      "id": "ms-related-baseline-stopped",
+      "what": "related cases that stopped unmutated at a should_fail case, the rest not run, count as passed",
+      "guards": ["mutation-speed-declaration 2.1 (c)"],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        status = \"stopped\" if status == \"passed\" and STOPPED in output else status",
+      "replace": "        status = status",
+      "expect": "(?:FAIL|ERROR): test_related_cases_that_fail_unmutated_kill_nothing",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
+    },
+    {
       "id": "ms-expect-stops-at-first",
       "what": "a mutant with an expect of its own stops at its first failure, which may be another",
       "guards": ["mutation-speed-declaration 2.1 (d)"],
@@ -3539,7 +3549,7 @@
       "file": "tests/common/mutation/run_mutations.py",
       "find": "            whole_only.add(mutant[\"target\"])\n",
       "replace": "            pass\n",
-      "expect": "(?:FAIL|ERROR): test_an_executable_that_fails_unmutated_when_stopped_is_never_stopped",
+      "expect": "(?:FAIL|ERROR): test_an_executable_that_stops_or_fails_unmutated_when_stopped_is_never_stopped",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_check_in_steps.py"]
     }
   ]

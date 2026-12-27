@@ -678,7 +678,7 @@
       "what": "one case name with nothing written lets every cases filter pass, unseen",
       "guards": ["mutation-speed-declaration 2.3"],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "                if not any(case.written):\n",
+      "find": "                if not (case.read and any(case.written)):\n",
       "replace": "                if False:\n",
       "expect": "(?:FAIL|ERROR): test_a_name_with_nothing_written_passes_no_entry_and_is_named",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_catalog_finds.py"]

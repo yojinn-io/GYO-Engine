@@ -90,6 +90,13 @@ SCENARIO("a walk") {}
         self.assertIn("'client: gone' selects no test case of the commit that can be read", reason)
         self.assertIn("these names cannot: t.cpp:2", reason)
 
+    def test_a_name_that_would_be_read_wrong_passes_no_entry_and_is_named(self):
+        for macro in ('TEST_CASE(R"x(one)x")', r'TEST_CASE("o\x6ee")', 'TEST_CASE(/* "a" */ "one")',
+                      'DOCTEST_TEST_CASE("one")', 'TEST_CASE_TEMPLATE_DEFINE("one", T, id)'):
+            with self.subTest(macro):
+                [reason] = self.failing("one", macro + " {}")
+                self.assertIn("these names cannot: t.cpp:1", reason)
+
 
 class Judge(unittest.TestCase):
     def test_an_entry_whose_find_is_in_its_file_once_passes(self):

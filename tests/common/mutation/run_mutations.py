@@ -28,7 +28,7 @@ the same on Windows, Linux and macOS.
 
 Each mutant run (skipped, stale and no_case included) appends one JSON line to a ledger: the head, the catalog and
 its hash, the id, the file, the build, the platform, the outcome, the doctest test cases that failed when it was killed
-("killed_by"; only the first where the run stopped there), what killed it ("stage": "related" or "whole", null where
+("killed_by"; only the first where the run stopped there), what decided it ("stage": "related", "whole" or "again", null where
 the check has no such steps), the build and test seconds, and whether the checkout was exactly the head while it ran ("clean": true, false, or null
 when git does not say; only true makes it a result of the head, v8-arch-gyo2-harness-mutation-tool-fixes 7). The
 ledger is for counting (ledger.py), never for the outcome: one that cannot be written is warned about and the run
@@ -197,7 +197,7 @@ class Check(typing.NamedTuple):
     output: str
     build_seconds: float = 0.0
     test_seconds: float = 0.0
-    stage: str | None = None  # what the last run of a check in steps ran: "related" cases, or the "whole" executable
+    stage: str | None = None  # what decided a check in steps: "related" cases, the "whole" executable, or it "again"
 
 
 STOP_AT_FIRST = "--abort-after=1"
@@ -245,7 +245,8 @@ def check_in_steps(program, related, timeout):
     if status != "passed" or STOPPED in output:
         status, output, seconds = timed([program], timeout)
         spent += seconds
-    return status, output, round(spent, 3), "whole"
+        stage = "again"
+    return status, output, round(spent, 3), stage
 
 
 def check(mutant, build_dir, cmake, related=None):
@@ -326,7 +327,8 @@ def related_to_run(mutants, build_dir, head):
 
     @functools.cache
     def usable(file, program, related, timeout):
-        status, *_ = timed([program, "-tc=" + related, STOP_AT_FIRST], timeout)
+        status, output, _ = timed([program, "-tc=" + related, STOP_AT_FIRST], timeout)
+        status = "stopped" if status == "passed" and STOPPED in output else status  # some of them did not run
         if status != "passed":
             print(f"related cases of {file}: {status} unmutated, not used")
         return status == "passed"
@@ -496,10 +498,10 @@ def main():
         ledger.write(mutant, "skipped", clean=clean)
     mutants = file_by_file([m for m in mutants if m not in skipped])
     in_steps = [m for m in mutants if any_failure_kills(m)]
-    whole_only = set()  # targets that pass unmutated, but not when stopped at a failure (expected_failures)
+    whole_only = set()  # targets a stop at a failure keeps from passing unmutated in one run (expected_failures)
     for mutant in {(check_key(m), m in in_steps): m for m in mutants}.values():
-        status, output, *_ = check(mutant, build_dir, args.cmake, "" if mutant in in_steps else None)
-        if status != "passed" and mutant in in_steps:
+        status, output, *_, stage = check(mutant, build_dir, args.cmake, "" if mutant in in_steps else None)
+        if mutant in in_steps and (status, stage) != ("passed", "whole"):
             whole_only.add(mutant["target"])
             status, output, *_ = check(mutant, build_dir, args.cmake)
         if status != "passed":

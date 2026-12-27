@@ -369,7 +369,8 @@ def matching(text, at, opening, closing):
     return len(text)
 
 
-CASE_MACRO = re.compile(r"\b(TEST_CASE_FIXTURE|TEST_CASE_TEMPLATE|TEST_CASE|SCENARIO)\s*\(")
+CASE_MACRO = re.compile(r"\b((?:DOCTEST_)?(?:TEST_CASE|SCENARIO)(?:_\w+)?)\s*\(")
+READ_MACROS = ("TEST_CASE_FIXTURE", "TEST_CASE_TEMPLATE", "TEST_CASE", "SCENARIO")
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -390,6 +391,7 @@ class CaseMacro:
     written: tuple  # its name: the text of each string literal, and None where something else makes a part of it
     first: int
     last: int
+    read: bool  # False: not one of READ_MACROS, or a raw string, a coded character or a comment is in the name
 
     def name(self, unwritten=""):
         """The name as doctest reports it, `unwritten` in the place of each part that no literal writes."""
@@ -426,15 +428,17 @@ def case_macros(text):
             written.append(None)
         body = masked.find("{", closed)
         last = matching(masked, body, "{", "}") if body >= 0 else closed
+        read = match.group(1) in READ_MACROS and not re.search(r"\\[xuU0-7]", text[start:end]) \
+            and not re.search(r'R""|/[/*]', LITERAL.sub('""', text[start:end]))
         cases.append(CaseMacro(match.group(1), tuple(written), line_of(starts, match.start()),
-                               line_of(starts, min(last, len(text) - 1))))
+                               line_of(starts, min(last, len(text) - 1)), read))
     return cases
 
 
 def cases_of(text):
     """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
     end of its body."""
-    return [Case(macro.name(), macro.first, macro.last) for macro in case_macros(text)]
+    return [Case(macro.name(), macro.first, macro.last) for macro in case_macros(text) if macro.macro in READ_MACROS]
 
 
 def code_lines(text):

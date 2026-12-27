@@ -74,7 +74,7 @@ class Steps(unittest.TestCase):
                 with self.subTest(related=related, status=status):
                     ran, result = self.steps(related, ("timeout", "", 900.0), (status, "all", 30.0))
                     self.assertEqual(ran, [hangs, []])
-                    self.assertEqual(result, (status, "all", 930.0, "whole"))
+                    self.assertEqual(result, (status, "all", 930.0, "again"))
 
     def test_related_cases_that_cannot_start_leave_it_to_the_whole_executable(self):
         # Such as a command line longer than Windows takes.
@@ -87,7 +87,7 @@ class Steps(unittest.TestCase):
         # doctest stops at a should_fail case's failure too, reports success and has not run the cases after it.
         ran, result = self.steps("", ("passed", "Aborting - too many failed asserts!\n", 2.0), ("failed", "all", 5.0))
         self.assertEqual(ran, [["--abort-after=1"], []])
-        self.assertEqual(result, ("failed", "all", 7.0, "whole"))
+        self.assertEqual(result, ("failed", "all", 7.0, "again"))
 
 
 class Main(unittest.TestCase):
@@ -116,10 +116,9 @@ class Main(unittest.TestCase):
         self.ran.append(command[1:])
         source = (self.root / "a.cpp").read_text(encoding="utf-8")
         related = "-tc=near" in command
-        if related and self.alone != "passed":
-            return self.alone, failure("near"), 1.0
-        if command[1:] == ["--abort-after=1"] and self.stopped != "passed":
-            return self.stopped, failure("near"), 1.0
+        for given in ((self.alone,) if related else (self.stopped,) if command[1:] else ()):
+            if given != "passed":
+                return given.removesuffix(" stopped"), failure("near") + run_mutations.STOPPED, 1.0
         for case in ("near",) if related else ("near", "far"):
             if f"{case} = 1" in source:
                 return "failed", failure(case), 1.0
@@ -150,18 +149,21 @@ class Main(unittest.TestCase):
         self.assertEqual(self.ran, [["--abort-after=1"], related, related, related, ["--abort-after=1"]])
 
     def test_related_cases_that_fail_unmutated_kill_nothing(self):
-        for status in ("failed", "timeout"):
+        # "passed stopped": a should_fail case failed as it should, and the cases after it did not run.
+        for status, said in (("failed", "failed"), ("timeout", "timeout"), ("passed stopped", "stopped")):
             with self.subTest(status):
                 self.alone = status
                 found, text = self.run_main("near", "none")
                 self.assertEqual(found, {"near": ("killed", "whole", ["near"]), "none": ("survived", "whole", [])})
-                self.assertIn(f"related cases of a.cpp: {status} unmutated, not used", text)
+                self.assertIn(f"related cases of a.cpp: {said} unmutated, not used", text)
 
-    def test_an_executable_that_fails_unmutated_when_stopped_is_never_stopped(self):
-        # A case with expected_failures(2), stopped at the first, did not fail as often as it should.
-        self.stopped = "failed"
-        found, _ = self.run_main("near", "none")
-        self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("survived", None, [])})
+    def test_an_executable_that_stops_or_fails_unmutated_when_stopped_is_never_stopped(self):
+        # A case with expected_failures(2), stopped at the first, did not fail as often as it should; one behind a
+        # should_fail case is not even seen.
+        for self.stopped in ("failed", "passed stopped"):
+            with self.subTest(self.stopped):
+                found, _ = self.run_main("near", "none")
+                self.assertEqual(found, {"near": ("killed", None, ["near"]), "none": ("survived", None, [])})
 
     def test_catalogs_that_cannot_be_read_only_name_no_cases(self):
         (self.root / "mutations.json").write_text("{", encoding="utf-8")

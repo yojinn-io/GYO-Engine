@@ -74,14 +74,14 @@ class CaseNames:
     """The test cases of a commit's C++ sources ({path: text}), to ask whether a filter selects one. A name partly made
     by something else than a literal (a macro's parameter, a template case's type) is known by a filter with * for
     that part; a macro that wraps TEST_CASE is read where it is defined, so its cases are known by that filter. A name
-    with nothing written is in `unread` ("path:line") and selects nothing: as * it would pass every entry unseen."""
+    with nothing written, or that selection does not read, is in `unread` ("path:line") and selects nothing: as * it would pass every entry unseen."""
 
     def __init__(self, texts):
         names, patterns, self.unread, self.known = set(), set(), [], {}
         for path, text in sorted(texts.items()):
             for case in selection.case_macros(text):
                 template = case.macro == "TEST_CASE_TEMPLATE"
-                if not any(case.written):
+                if not (case.read and any(case.written)):
                     self.unread.append(f"{path}:{case.first}")
                 elif template or None in case.written:
                     patterns.add(case.name("*") + ("<*>" if template else ""))
