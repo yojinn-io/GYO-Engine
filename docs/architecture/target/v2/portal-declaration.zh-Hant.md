@@ -337,7 +337,7 @@ T0                核准後就可以（只動 Engine）
 
 檢證者用 Opus／high。不用 xhigh，也不用 ultracode。
 
-**驗證**：每個 PR 跑本機檢查、Windows 與 Linux 的 L1（macOS 選跑）、條款突變與這次改到的行的突變。突變清單放在各自的測試目錄。畫面類的判定由 Linux L1 的 Lavapipe 跑；Windows 不跑這類。
+**驗證**：每個 PR 跑本機檢查、Windows 與 Linux 的 L1（macOS 選跑）、條款突變與這次改到的行的突變。手寫突變照 `card-flow.zh-Hant.md` 第 4.3 節，預設不留在清單。畫面類的判定由 Linux L1 的 Lavapipe 跑；Windows 不跑這類。
 
 ## 11. 停止條件
 
