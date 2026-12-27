@@ -23454,7 +23454,7 @@
     "pvp-map-sky-declaration 6.1 S8"
    ],
    "file": "games/object_fps_pvp/src/client/SkyView.cpp",
-   "find": "    state->told = true;\n",
+   "find": "    state->looked = true;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sky: a sky that does not load holds nothing*",
@@ -24182,7 +24182,7 @@
     "pvp-map-sky-declaration 6.2 L4"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "    if (!light.light) return {};\n    R::StandardMaterial material;\n",
+   "find": "    if (light.looks.empty()) return {};\n    R::StandardMaterial material;\n",
    "replace": "    R::StandardMaterial material;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: under a sky without*",
@@ -24286,7 +24286,7 @@
     "pvp-map-sky-declaration 6.2 L5"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "light.light->intensity.value_or(R::kDefaultEnvironmentLuminance)",
+   "find": "look.light.intensity.value_or(R::kDefaultEnvironmentLuminance)",
    "replace": "R::kDefaultEnvironmentLuminance",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: the world's\\, the weapon's*",
@@ -24299,8 +24299,8 @@
     "pvp-map-sky-declaration 6.2 L5"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "value + (grey - value) * share",
-   "replace": "value + (grey - value) * share * 0.0F",
+   "find": "lanes[lane] + (grey - lanes[lane]) * share",
+   "replace": "lanes[lane] + (grey - lanes[lane]) * share * 0.0F",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: the world's\\, the weapon's*",
    "expect": "pvp\\-light\\-desaturation"
@@ -24312,7 +24312,7 @@
     "pvp-map-sky-declaration 6.2 L7"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        add(light->specular);\n",
+   "find": "            add(look.specular);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sky: the loading screen waits for the sky*",
@@ -24325,7 +24325,7 @@
     "pvp-map-sky-declaration 6.2 L7"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        add(light->diffuse);\n",
+   "find": "            add(look.diffuse);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sky: the loading screen waits for the sky*",
@@ -24351,8 +24351,8 @@
     "pvp-map-sky-declaration 6.2 L6"
    ],
    "file": "games/object_fps_pvp/src/client/SceneLight.cpp",
-   "find": "    if (!known->light) known->light = LightOf(*light, *view);\n",
-   "replace": "    if (!known->light || !known->light->sky) known->light = LightOf(*light, *view);\n",
+   "find": "    if (!known->light) {\n",
+   "replace": "    if (!known->light || !known->light->sky) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: light: a light picture that does not load*",
    "expect": "pvp\\-light\\-told"
