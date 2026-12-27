@@ -1424,6 +1424,7 @@ TEST_CASE("what a field cannot hold is shown as written, and one whose list cann
     user.Map().Choose(803);
     user.Settle();
     CHECK(Says("99999999999999999999"));
+    CHECK(Says("rare")); // in no list that was read
     user.Activate({"properties", "803", "table", "##value"});
     CHECK_FALSE(Says("crate"));
     CHECK_FALSE(user.Map().Document().CanUndo());

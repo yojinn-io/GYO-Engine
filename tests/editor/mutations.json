@@ -2158,6 +2158,19 @@
    "expect": "撃たれたとき"
   },
   {
+   "id": "editor-field-not-listed",
+   "what": "a choice that is in no list is not shown",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Fields.cpp",
+   "find": "(chosen != choices.end() ? chosen->second : now).c_str()",
+   "replace": "(chosen != choices.end() ? chosen->second : std::string()).c_str()",
+   "target": "gyo_editor_window_tests",
+   "cases": "what a field cannot hold*",
+   "expect": "rare"
+  },
+  {
    "id": "editor-field-unit",
    "what": "a line can end between a number and its unit",
    "guards": [
