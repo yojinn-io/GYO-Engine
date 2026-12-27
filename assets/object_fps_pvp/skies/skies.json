@@ -3,6 +3,42 @@
   "skies": [
     {"id": "kiriyu_mist", "image": "object_fps_pvp.sky.kiriyu_mist", "brightness": 1000, "rotation_degrees": 0,
      "light": {"diffuse": "object_fps_pvp.sky.kiriyu_mist.diffuse", "specular": "object_fps_pvp.sky.kiriyu_mist.specular",
-               "intensity": 1000, "diffuse_desaturation": 0.75}}
+               "intensity": 1000, "diffuse_desaturation": 0.75}},
+    {"id": "kiriyu_black_hole", "material": "object_fps_pvp.sky.kiriyu_black_hole", "course": [
+      {"at": 0, "parameters": {
+         "elevation": 24, "radius": 0, "edge": 0.12, "lens": 9, "lens_soft": 1, "lens_far": 20, "swirl": 150, "swirl_width": 8,
+         "near_gain": 1, "near_far": 5, "cloud": 0.5, "arcs": 0, "arcs_far": 5, "light_cap": 1000,
+         "ring": 0, "ring_at": 1.045, "ring_width": 0.16, "ring_color": [1, 1, 1], "halo": 0, "halo_width": 1.6, "halo_color": [1, 1, 1], "rays": 0, "rays_length": 14,
+         "ramp": 0, "ramp_scale": 0.75, "ramp_dark": [0.035, 0.001, 0.003], "ramp_mid": [0.38, 0.008, 0.012], "ramp_hot": [1.15, 0.06, 0.05],
+         "haze": 0, "haze_color": [0.62, 0.05, 0.05]},
+       "light": {"diffuse": "object_fps_pvp.sky.kiriyu_black_hole.1.diffuse", "specular": "object_fps_pvp.sky.kiriyu_black_hole.1.specular",
+                 "intensity": 1000, "diffuse_desaturation": 0.75}},
+      {"at": 0.5, "parameters": {
+         "elevation": 24, "radius": 2.5, "edge": 0.12, "lens": 6.5, "lens_soft": 0, "lens_far": 18, "swirl": 80, "swirl_width": 11,
+         "near_gain": 0.75, "near_far": 5, "cloud": 0.55, "arcs": 0.35, "arcs_far": 5, "light_cap": 1000,
+         "ring": 3.2, "ring_at": 1.045, "ring_width": 0.16, "ring_color": [1, 1, 1], "halo": 0.35, "halo_width": 1.6, "halo_color": [1, 1, 1], "rays": 0, "rays_length": 14,
+         "ramp": 0, "ramp_scale": 0.75, "ramp_dark": [0.035, 0.001, 0.003], "ramp_mid": [0.38, 0.008, 0.012], "ramp_hot": [1.15, 0.06, 0.05],
+         "haze": 0, "haze_color": [0.62, 0.05, 0.05]},
+       "light": {"diffuse": "object_fps_pvp.sky.kiriyu_black_hole.2.diffuse", "specular": "object_fps_pvp.sky.kiriyu_black_hole.2.specular",
+                 "intensity": 1000, "diffuse_desaturation": 0.75}},
+      {"at": 0.8, "parameters": {
+         "elevation": 25, "radius": 11, "edge": 0.12, "lens": 13.5, "lens_soft": 0, "lens_far": 45, "swirl": 60, "swirl_width": 26,
+         "near_gain": 0.7, "near_far": 2.4, "cloud": 0.75, "arcs": 0.6, "arcs_far": 3.6, "light_cap": 6,
+         "ring": 2.4, "ring_at": 1.045, "ring_width": 0.4, "ring_color": [1, 0.05, 0.07], "halo": 0.7, "halo_width": 4.5, "halo_color": [1, 0.01, 0.03], "rays": 0.35, "rays_length": 14,
+         "ramp": 1, "ramp_scale": 0.75, "ramp_dark": [0.035, 0.001, 0.003], "ramp_mid": [0.38, 0.008, 0.012], "ramp_hot": [1.15, 0.06, 0.05],
+         "haze": 0.55, "haze_color": [0.62, 0.05, 0.05]},
+       "light": {"diffuse": "object_fps_pvp.sky.kiriyu_black_hole.3.diffuse", "specular": "object_fps_pvp.sky.kiriyu_black_hole.3.specular",
+                 "intensity": 3600, "diffuse_desaturation": 0.855},
+       "fog": {"color": [0.62, 0.05, 0.05], "density": 0.011}},
+      {"at": 0.95, "parameters": {
+         "elevation": 38, "radius": 33, "edge": 0.15, "lens": 36, "lens_soft": 0, "lens_far": 110, "swirl": 35, "swirl_width": 80,
+         "near_gain": 0.8, "near_far": 1.7, "cloud": 0.9, "arcs": 0.45, "arcs_far": 2.4, "light_cap": 2.5,
+         "ring": 3.5, "ring_at": 1.006, "ring_width": 0.35, "ring_color": [1, 0.22, 0.28], "halo": 0.6, "halo_width": 4.5, "halo_color": [1, 0.006, 0.03], "rays": 0.9, "rays_length": 16,
+         "ramp": 1, "ramp_scale": 0.8, "ramp_dark": [0.003, 0.0002, 0.0006], "ramp_mid": [0.075, 0.001, 0.004], "ramp_hot": [0.26, 0.005, 0.012],
+         "haze": 0.55, "haze_color": [0.45, 0.014, 0.024]},
+       "light": {"diffuse": "object_fps_pvp.sky.kiriyu_black_hole.4.diffuse", "specular": "object_fps_pvp.sky.kiriyu_black_hole.4.specular",
+                 "intensity": 8500, "diffuse_desaturation": 0.84},
+       "fog": {"color": [0.55, 0.022, 0.034], "density": 0.015}}
+    ]}
   ]
 }
