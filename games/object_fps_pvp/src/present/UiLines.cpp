@@ -40,6 +40,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.stash", {"key"}, 1},
     {"prompt.deploy", {"key"}, 1},
     {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
+    {"prompt.deploy.alone", {"key"}, 1},
     {"prompt.extract", {"key"}, 1},
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},
@@ -75,6 +76,11 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"stash.put_away", {"item"}, 1},
     {"stash.moved", {"item", "slot"}, 2},
     {"stash.count", {"count"}, 1},
+    {"team.wait", {"settled", "connected"}, 2},
+    {"team.leave", {}, 0},
+    {"console.no_hit_shapes", {}, 0},
+    {"console.no_usables", {}, 0},
+    {"settings.developer.on", {"folder"}, 1},
 }};
 
 // The lines named by the game's data: <prefix><name>, the name data::IsLineName, no placeholder.

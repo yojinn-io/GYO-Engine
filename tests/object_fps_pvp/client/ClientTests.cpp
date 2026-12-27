@@ -8,7 +8,9 @@
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/client/Console.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -20,6 +22,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/LootChests.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -31,9 +34,11 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/present/Skies.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "engine/asset/AssetStore.hpp"
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/Clip.hpp"
@@ -44,11 +49,14 @@
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
+#include "engine/image/Ktx2Loader.hpp"
+#include "engine/image/PngLoader.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
+#include "engine/picking/PickingState.hpp"
 #include "engine/asset/AssetId.hpp"
 #include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"
@@ -73,6 +81,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -120,6 +129,10 @@ std::function<PC::ClientContent::Loaded()> setupLoad;
 std::function<void(PC::PresentationContent&)> setupPresentation;
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
+// Where the Setup's asset jobs run (none: on its asset threads).
+GYO::Engine::Asset::AssetExecutor* setupAssetJobs = nullptr;
+// What a test adds to the Product after the game's own configure (none: nothing).
+std::function<void(O::ProductSetup&)> setupConfigure;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -160,13 +173,15 @@ struct Pending final {
     std::vector<I::MouseMotion> motions;
     std::vector<W::WindowFocused> focus;
     std::vector<W::WindowResized> sizes;
+    std::vector<I::TextComposition> compositions;
     std::vector<I::TextCommitted> committed;
 };
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
                             K::MessageWriter<I::MouseMotion> motions, K::MessageWriter<W::WindowFocused> focus,
-                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextCommitted> committed) {
+                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextComposition> compositions,
+                            K::MessageWriter<I::TextCommitted> committed) {
     Pending& p = pending.Get();
     for (auto& m : p.keys) keys.Send(m);
     for (auto& m : p.buttons) buttons.Send(m);
@@ -174,6 +189,7 @@ K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::Keyb
     for (auto& m : p.motions) motions.Send(m);
     for (auto& m : p.focus) focus.Send(m);
     for (auto& m : p.sizes) sizes.Send(m);
+    for (auto& m : p.compositions) compositions.Send(m);
     for (auto& m : p.committed) committed.Send(m);
     p = {};
     return {};
@@ -185,6 +201,8 @@ struct Picture final {
     std::size_t draws3d = 0;
     std::size_t passes2d = 0;
     std::size_t draws2d = 0;
+    // The passes that clear their target's colour or draw, in order: "2" or "3", with "c" when it clears.
+    std::string order;
 };
 Picture lastPicture;
 K::SystemResult KeepPicture(K::Res<R::RenderCommands> commands) {
@@ -193,9 +211,11 @@ K::SystemResult KeepPicture(K::Res<R::RenderCommands> commands) {
         if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) {
             ++p.passes3d;
             p.draws3d += p3->draws.size();
+            if (!p3->draws.empty()) p.order += "3";
         } else if (const auto* p2 = std::get_if<R::Pass2D>(&pass)) {
             ++p.passes2d;
             p.draws2d += p2->draws.size();
+            if (p2->clear || !p2->draws.empty()) p.order += p2->clear ? "2c" : "2";
         }
     }
     lastPicture = p;
@@ -444,10 +464,11 @@ struct Setup final {
             REQUIRE(static_cast<bool>(mixer));
             setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
             PC::ConfigureClient(setup);
+            if (setupConfigure) setupConfigure(setup);
         };
         WA::AssetOptions assets;
         assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
-        assets.executor = executor.get();
+        assets.executor = setupAssetJobs != nullptr ? setupAssetJobs : executor.get();
         description.options.Set(assets);
         auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
         REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -528,10 +549,11 @@ struct Setup final {
     [[nodiscard]] const PC::ScreenChange& Screen() { return client->Buffer().Find<PC::ScreenDirector>()->Current(); }
     [[nodiscard]] const PC::FrameNotes& Notes() { return *Client().Resource<PC::FrameNotes>(); }
     // The screen's document root (its UiRoot, its state, its bindings), or 0; not the engine's performance overlay's
-    // (marked PerformanceOverlayRoot).
+    // (marked PerformanceOverlayRoot), nor the backdrop behind a screen's figures (it takes no input).
     K::EntityId Root() {
         for (const K::EntityId id : Client().Entities()) {
-            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr && Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) return id;
+            const auto* root = Client().Get<GYO::Engine::Ui::UiRoot>(id);
+            if (root != nullptr && root->acceptsInput && Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) return id;
         }
         return 0;
     }
@@ -543,19 +565,58 @@ struct Setup final {
         const auto* text = std::get_if<std::string>(value);
         return text != nullptr ? *text : std::string();
     }
-    // Runs frames until the screen's document is laid out (the asset threads load it and its font in the background).
+    // Runs frames until the screen's document is laid out and its words are drawn: the asset threads load it and its font
+    // in the background, and it is laid out (UiRootState::shown) without its words before the font is there.
     void Load() {
-        for (int i = 0; i < 400; ++i) {
-            Frames(1);
+        const auto shown = [this] {
             const auto* state = Client().Get<GYO::Engine::Ui::UiRootState>(Root());
-            if (state != nullptr && state->shown) return;
+            return state != nullptr && state->shown && Client().Resource<GYO::Engine::Ui::UiText>()->HasFont(PC::kUiFont);
+        };
+        for (int i = 0; i < 2000; ++i) {
+            Frames(1);
+            if (shown()) return;
         }
+        FAIL("the screen's document or its font did not load");
     }
     void Press(const I::KeyCode code) {
         Next().keys.push_back(Key(code));
         Frames(1);
     }
 };
+
+// The name an installed expedition has for the player: empty where its file repeats the id.
+std::string MapName(const std::string& id) {
+    const auto& installed = ShippedContent()->expeditions;
+    const auto found = std::ranges::find(installed, id, &PW::ExpeditionContent::id);
+    REQUIRE(found != installed.end());
+    return found->name != id ? found->name : std::string();
+}
+// What a page that picks a map says of it: its name, or without one its place in the list.
+std::string MapLabel(const std::string& id) {
+    const auto& installed = ShippedContent()->expeditions;
+    const auto at = std::ranges::find(installed, id, &PW::ExpeditionContent::id) - installed.begin();
+    return MapName(id).empty() ? std::to_string(at + 1) + " / " + std::to_string(installed.size()) : MapName(id);
+}
+
+// The pause's way out: its third button, after 続ける (the focus is on it as the pause opens) and the overlay's switch.
+void PressWayOut(Setup& setup) {
+    for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+}
+// The leave confirmed: 離れる, after やめる (the focus is on it as the confirmation opens).
+void ConfirmLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+}
+// Tab until the element has the focus: a case that needs a button, not its place in the page's order.
+void TabTo(Setup& setup, const std::string_view element) {
+    const auto focused = [&] {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        return state != nullptr && state->focused && state->focused == state->Node(element);
+    };
+    for (int i = 0; i < 20 && !focused(); ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(focused(), "no focus by Tab on " << element);
+}
 
 // HUD texts drawn as pictures (HP, ammo, status).
 std::size_t TextPictures(K::World& world) {
@@ -595,6 +656,9 @@ I::KeyboardInput Key(const I::KeyCode code, const I::ButtonState state) {
 TEST_CASE("client: it connects, shows the arena and the other player, has the pointer once the game shows and walks") {
     Setup setup;
     setup.Loaded();
+    // What it draws needs its assets (the models, the HUD's font), which come after the own player.
+    for (int i = 0; i < 2000 && !PC::StatusOf(setup.Client()).ready; ++i) setup.Frame();
+    REQUIRE(PC::StatusOf(setup.Client()).ready);
     setup.Frames(120);
     PC::ClientStatus status = PC::StatusOf(setup.Client());
     REQUIRE(status.connected);
@@ -2490,10 +2554,10 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
 }
 
 // The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
-// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+// and the shipped sounds' folder, the interface's files, the skies, the controls and the content's index.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
-    for (const char* sub : {"audio", "ui", "controls"}) {
+    for (const char* sub : {"audio", "ui", "skies", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
     std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
@@ -3570,6 +3634,16 @@ std::shared_ptr<const PW::GameContent> AllOnField() {
     return content;
 }
 
+// In the single player's room: the map of that id by its button (the second), then back on the start (the first: the
+// focus goes round). A case that needs a map names it: the first of the list is what a new player is offered, and may change.
+void ChooseMap(Setup& setup, const std::string& id) {
+    const std::string name = MapLabel(id);
+    setup.Press(I::KeyCode::Tab);
+    for (std::size_t i = 0; i < ShippedContent()->expeditions.size() && setup.Binding("map") != name; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == name, setup.Binding("map"));
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+}
+
 // TwoExpeditions with coop after survival.
 std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
@@ -3722,6 +3796,42 @@ TEST_CASE("client: content that does not load closes the window from the start s
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
 }
 
+namespace {
+// What a job submits (a document's font, once the document is read) comes late, as on a busy machine.
+class LateDependencies final : public GYO::Engine::Asset::AssetExecutor {
+public:
+    explicit LateDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
+    void Submit(Job job) override {
+        threads_.Submit([late = inJob_, job = std::move(job)] {
+            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            inJob_ = true;
+            job();
+            inJob_ = false;
+        });
+    }
+
+private:
+    static inline thread_local bool inJob_ = false;
+    GYO::Engine::Asset::AssetExecutor& threads_;
+};
+} // namespace
+
+// A case that looks at what is drawn read a page without its words on a busy runner: it had waited for the layout alone.
+TEST_CASE("client: a screen the tests waited for has its words, however late its font") {
+    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "late assets", .threadCount = 2});
+    REQUIRE(static_cast<bool>(started));
+    GYO::Engine::Threads::WorkerPool pool = std::move(started).value();
+    WA::WorkerPoolExecutor threads(pool);
+    LateDependencies late(threads);
+    setupAssetJobs = &late;
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setupAssetJobs = nullptr;
+    setup.Load();
+    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
+    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
+                  "[pvp-test-load-words]");
+}
+
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
     Setup setup(1, 4, 0, PC::ScreenChange{});
     setup.Load();
@@ -3782,10 +3892,11 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-menu-solo]");
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("record") == "記録はまだありません", setup.Binding("record"));
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：まだありません", setup.Binding("record"));
     bool socketless = noSocket();
     for (int game = 1; game <= 2; ++game) {
         // The room's first button: the game.
+        ChooseMap(setup, "pvp_training_v1");
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start]");
         CHECK_MESSAGE(HasResource<PW::GameRules>(setup.Solo()), "[pvp-solo-world] the Solo World plays");
@@ -3853,14 +3964,23 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         const std::uint64_t pausedAt = TickOf(setup.Solo());
         setup.Frames(10);
         CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-pause-stops] the single player's game stands still");
+        // The settings from the pause: it stands still there too, and is back at the pause.
+        setup.Load();
+        TabTo(setup, "settings");
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400));
+        setup.Frames(10);
+        CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-settings-solo-stops] and in the settings");
+        setup.Press(I::KeyCode::Escape);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
         for (int i = 0; i < 400; ++i) {
             const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
             if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
         CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤退する", "[pvp-extract-withdraw] no point to extract at: " << setup.Binding("evacuate_label"));
-        // Enter on the focused button (撤退する) evacuates.
-        setup.Press(I::KeyCode::Enter);
+        // 撤退する, the last button (the focus is on 続ける): evacuates.
+        PressWayOut(setup);
         REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
         CHECK_MESSAGE(setup.Screen().status.find("記録しました") != std::string::npos, setup.Screen().status);
         CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the menu's Solo World plays nothing");
@@ -3875,7 +3995,7 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         setup.Press(I::KeyCode::Enter);
         REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
         setup.Load();
-        CHECK_MESSAGE(setup.Binding("record") == "出撃 " + std::to_string(game) + " 回・死亡 1 回", "[pvp-solo-record] " << setup.Binding("record"));
+        CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 " + std::to_string(game) + " 回・死亡 1 回", "[pvp-solo-record] " << setup.Binding("record"));
     }
     CHECK_MESSAGE(socketless, "[pvp-solo-no-socket] no UDP socket was opened throughout");
     CHECK_MESSAGE(!std::filesystem::exists(directory.path / "device-id"), "[pvp-solo-no-device-id] single player makes no Gateway device id");
@@ -3896,7 +4016,7 @@ void PlaySolo(Setup& setup) {
                     "the game took the pointer as the loading screen went");
 }
 
-// The pause page's 撤退する (its focused button), as the player evacuates.
+// The pause page's 撤退する, as the player evacuates.
 void EvacuateSolo(Setup& setup) {
     setup.Press(I::KeyCode::Escape);
     setup.Frames(2);
@@ -3906,7 +4026,7 @@ void EvacuateSolo(Setup& setup) {
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
-    setup.Press(I::KeyCode::Enter);
+    PressWayOut(setup);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
 }
 
@@ -3937,7 +4057,8 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("record") == "出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    ChooseMap(setup, "pvp_training_v1");
     setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
     CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[sv-solo-entry] the save's carried list, as the room read it");
@@ -4017,7 +4138,8 @@ TEST_CASE("client: training: a single player's game on the training stage reads 
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    ChooseMap(setup, "pvp_training_v1");
+    setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
     CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
@@ -4051,6 +4173,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-solo-unreadable-shown] " << setup.Binding("record"));
+    ChooseMap(setup, "pvp_training_v1");
     setup.Press(I::KeyCode::Enter);  // 開始
     setup.Frames(2);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[sv-solo-unreadable-stays]");
@@ -4133,11 +4256,18 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         return seen_;
     }
-    // The open room of another user the lobby lists (and the user can join).
-    void OfferRoom(const std::uint64_t id) {
+    // An open room of another user (user 9, "KAI") the lobby lists and the user can join: its map and its players of 4.
+    struct Offered final {
+        std::uint64_t id = 0;
+        int players = 2;
+        std::string map = "pvp_corners_v1";
+    };
+    // The rooms of others, in the order listed.
+    void OfferRooms(std::vector<Offered> rooms) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        other_ = id;
+        offered_ = std::move(rooms);
     }
+    void OfferRoom(const std::uint64_t id) { OfferRooms({Offered{.id = id}}); }
     // Calls of method to target are held (not answered) until released: a call in flight while the player acts.
     // Held() counts the calls that came while held.
     void Hold(std::string method, std::string target) {
@@ -4155,6 +4285,11 @@ public:
     void GarbleRoomReads(const bool garble) { garbleRoomReads_ = garble; }
     // A started room 3 gives a connect whose server is not an address.
     void BadConnect(const bool bad) { badConnect_ = bad; }
+    // Room 3's map, as its answers say it (an expedition's id; a room made here says the one it was made with).
+    void PlayMap(std::string expedition) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        map_ = std::move(expedition);
+    }
     // The room's match has ended: reads of the room answer 410 match_ended.
     void EndMatch() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -4193,16 +4328,22 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         refuseStart_ = std::move(code);
     }
+    // Room 3 has these members too (JSON objects), after the player.
+    void SeatOthers(std::vector<std::string> others) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        others_ = std::move(others);
+    }
     // Room 3 is owned by user 9 (ready), with this player (user 7) a member: the player is not its owner.
     void OwnedByAnother() {
         const std::lock_guard<std::mutex> lock(mutex_);
         owner_ = 9;
     }
-    [[nodiscard]] int StartsAsked() {
+    [[nodiscard]] int TimesAsked(const std::string& method, const std::string& target) {
         int asked = 0;
-        for (const Seen& seen : Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/start" ? 1 : 0;
+        for (const Seen& seen : Requests()) asked += seen.method == method && seen.target == target ? 1 : 0;
         return asked;
     }
+    [[nodiscard]] int StartsAsked() { return TimesAsked("POST", "/v1/rooms/3/start"); }
     // The next read of the rooms answers 401 session_expired (once).
     void ExpireSession() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -4224,12 +4365,19 @@ private:
         return "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
                "\r\n\r\n" + body;
     }
+    // The members a room of the list and a room read have in common.
+    static std::string OfferedJson(const Offered& room, const int players) {
+        return "\"id\":" + std::to_string(room.id) + ",\"team_rules\":\"survival\",\"map\":\"" + room.map + "\",\"players\":" + std::to_string(players) +
+               ",\"capacity\":4,\"state\":\"open\"";
+    }
     std::string RoomJson(const bool withConnect) const {
         const std::string other = owner_ == 7 ? std::string() : "{\"userId\":" + std::to_string(owner_) + ",\"ready\":true},";
         std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
                            (started_ ? "started" : starting_ ? "starting" : "open") + "\",\"owner\":" + std::to_string(owner_) + ",\"members\":[" + other +
                            "{\"userId\":7," + (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" +
-                           (ready_ ? "true" : "false") + "}]";
+                           (ready_ ? "true" : "false") + "}";
+        for (const std::string& seated : others_) json += "," + seated;
+        json += "]";
         if (!startError_.empty()) json += ",\"start_error\":\"" + startError_ + "\"";
         if (withConnect && started_) {
             json += std::string(",\"connect\":{\"server\":\"") + (badConnect_ ? "not-an-address" : "127.0.0.1:47000") + "\",\"userId\":7,\"token\":\"00ff\"}";
@@ -4238,11 +4386,11 @@ private:
     }
     std::pair<int, std::string> Route(const std::string& method, const std::string& target, const std::string& body) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"t" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
+        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"session-token-" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
-            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
+            for (const Offered& room : offered_) rooms += (rooms.empty() ? "{" : ",{") + OfferedJson(room, room.players) + "}";
             return {200, "{\"rooms\":[" + rooms + "]}"};
         }
         if (method == "POST" && target == "/v1/rooms") {
@@ -4256,11 +4404,12 @@ private:
             map_ = field("map");
             return {200, RoomJson(false)};
         }
-        if (method == "POST" && target == "/v1/rooms/" + std::to_string(other_) + "/join" && other_ != 0) {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
-        }
-        if (target == "/v1/rooms/" + std::to_string(other_) && other_ != 0 && method == "GET") {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
+        for (const Offered& room : offered_) {
+            const std::string path = "/v1/rooms/" + std::to_string(room.id);
+            const bool join = method == "POST" && (target == path + "/join" || target == path + "/ready");
+            if (!join && !(method == "GET" && target == path)) continue;
+            const std::string members = "{\"userId\":9,\"name\":\"KAI\",\"ready\":true},{\"userId\":7,\"ready\":false}";
+            return {200, "{" + OfferedJson(room, room.players + 1) + ",\"owner\":9,\"members\":[" + (join ? std::string() : members) + "]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
             if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
@@ -4328,13 +4477,14 @@ private:
     std::thread thread_;
     std::mutex mutex_;
     std::vector<Seen> seen_;
-    std::uint64_t other_ = 0;
+    std::vector<Offered> offered_;
     bool expire_ = false;
     bool ended_ = false;
     int sessions_ = 0;
     std::string teamRules_ = "survival";
     std::string memberName_;
-    std::string map_;
+    std::vector<std::string> others_;
+    std::string map_ = "pvp_training_v1";
     bool ready_ = false;
     bool started_ = false;
     bool starting_ = false;
@@ -4344,6 +4494,26 @@ private:
     std::uint64_t owner_ = 7;
 };
 
+// The root whose canvas is shown, or 0.
+K::EntityId PageShown(Setup& setup, const std::string_view canvas) {
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
+        if (state != nullptr && state->shown && state->spawnedCanvas == canvas) return id;
+    }
+    return 0;
+}
+
+// What a page's bindings hold, on the root that shows the canvas (Setup::Binding reads the first root's): a string, or a
+// boolean ("true", "false"); empty: neither.
+std::string PageBinding(Setup& setup, const std::string_view canvas, const std::string_view id) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(PageShown(setup, canvas));
+    const auto* value = bindings != nullptr ? bindings->Find(id) : nullptr;
+    if (value == nullptr) return {};
+    if (const auto* flag = std::get_if<bool>(value)) return *flag ? "true" : "false";
+    const auto* text = std::get_if<std::string>(value);
+    return text != nullptr ? *text : std::string();
+}
+
 bool Asked(FakeGateway& gateway, const std::string& method, const std::string& target) {
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (seen.method == method && seen.target == target) return true;
@@ -4351,15 +4521,42 @@ bool Asked(FakeGateway& gateway, const std::string& method, const std::string& t
     return false;
 }
 
-std::string ListLine(Setup& setup, const std::size_t row, const std::string_view id = "rooms") {
+// A field of a list's row (a string; empty: no such row).
+std::string ListLine(Setup& setup, const std::size_t row, const std::string_view id, const std::string_view field = "line") {
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
     if (bindings == nullptr) return {};
     const auto* value = bindings->Find(id);
     const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
     if (list == nullptr || row >= list->items.size()) return {};
-    const auto found = list->items[row].fields.find("line");
+    const auto found = list->items[row].fields.find(field);
     const auto* text = found != list->items[row].fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
     return text != nullptr ? *text : std::string();
+}
+
+// The middles of the page's elements of these ids, from the left, in the pages' units from the window's middle.
+std::vector<float> MiddlesOf(Setup& setup, const std::set<std::string>& ids) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    REQUIRE((state != nullptr && state->shown));
+    const auto canvas = GYO::Engine::Ui::CanvasFitOf(*state);
+    REQUIRE(canvas.has_value());
+    std::set<float> middles;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || !ids.contains(node->element->id)) continue;
+        const GYO::Engine::Math::Rect& b = computed->boundsPixels;
+        middles.insert((b.x + b.width * 0.5F - canvas->offset.x) / canvas->scale - canvas->size.x * 0.5F);
+    }
+    return {middles.begin(), middles.end()};
+}
+
+// The lobby's page "create", shown (N, let go again). Its focus is on 作成; Tab goes on to the map's ◀ and ▶, the rules'
+// ◀ and ▶, 戻る (the bar's Esc, which does the same, is the pointer's only).
+void OpenCreate(Setup& setup) {
+    setup.Next().keys.push_back(Key(I::KeyCode::N));
+    setup.Frames(1);
+    setup.Next().keys.push_back(Key(I::KeyCode::N, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, "create") != 0; }), "[pvp-lobby-create-page]");
 }
 
 } // namespace
@@ -4469,13 +4666,13 @@ TEST_CASE("client: name: the lobby signs in with the start's name; the room show
     const FakeGateway::Seen first = gateway.Requests().front();
     REQUIRE(first.target == "/v1/session");
     CHECK_MESSAGE(first.body.find("\"name\":\"テスト 名前\"") != std::string::npos, "[pvp-gw-session-name] " << first.body);
-    // Make a room (the sixth of the focus order: join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    // Make a room.
+    OpenCreate(setup);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0, "members") == "甲 A（部屋主）（自分）  準備中"; }),
-                  "[pvp-room-member-name] " << ListLine(setup, 0, "members"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 1, "members", "name") == "甲 A"; }),
+                  "[pvp-room-member-name] " << ListLine(setup, 1, "members", "name"));
 }
 
 TEST_CASE("client: gateway: the lobby lists and records; a made room is readied and started; the game connects where the room says") {
@@ -4496,18 +4693,23 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
     CHECK((*device)->size() == 64);
-    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    // Make a room on a map that is neither the first nor the arena a Client starts with: the map's ▶, twice.
+    CHECK_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-default-map] the lobby's: " << setup.Binding("map"));
+    OpenCreate(setup);
+    for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
-    REQUIRE(setup.Binding("map") == "マップ: " + picked.id);
-    setup.Press(I::KeyCode::Tab);
+    REQUIRE(setup.Binding("map") == MapLabel(picked.id));
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-create] " << setup.Binding("status"));
     CHECK(setup.Screen().room == 3);
     CHECK(Asked(gateway, "POST", "/v1/rooms"));
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: " + picked.id; }), "[pvp-room-map] " << setup.Binding("map"));
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Binding("team_rules").empty(); }));
+    CHECK_MESSAGE(setup.Binding("map") == MapName(picked.id), "[pvp-room-map] " << setup.Binding("map"));
+    CHECK_MESSAGE(PageBinding(setup, "room", "has_map") == (MapName(picked.id).empty() ? "false" : "true"), "[pvp-room-map] its line");
     // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
     // Ready (the first button), then start (the second): the game, connected where the started room says.
@@ -4535,7 +4737,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     // Every call after the session's carried its token; every change its own key.
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
         if (seen.target == "/v1/session") continue;
-        CHECK_MESSAGE(seen.authorization == "Bearer t1", "[pvp-gw-token] " << seen.method << " " << seen.target);
+        CHECK_MESSAGE(seen.authorization == "Bearer session-token-1", "[pvp-gw-token] " << seen.method << " " << seen.target);
         if (seen.method == "POST") CHECK_MESSAGE(!seen.key.empty(), "[pvp-gw-keys] " << seen.target);
     }
     // Give up (the loading screen's 中止, the focused button: this test's Match never answers, so the game never
@@ -4601,17 +4803,20 @@ TEST_CASE("client: the lobby's rules button goes round the installed team rules;
     FakeGateway gateway;
     Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeamRules());
     setup.Load();
-    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 生存"; }));
-    CHECK(setup.Binding("map") == "マップ: 旅");
-    // The rules button (the fourth of the focus order): the next team rule (team_rules.json's order), then the first again.
-    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "生存"; }));
+    CHECK(setup.Binding("map") == "旅");
+    // The rules' ▶ (Tab from 作成: the map's ◀ and ▶, the rules' ◀ and ▶): the next team rule (team_rules.json's order),
+    // then the first again.
+    OpenCreate(setup);
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
+    const auto shown = [&setup](const std::string_view id) { return PageBinding(setup, "create", id); };
+    CHECK_MESSAGE(shown("team_rules") == "合作", "[pvp-lobby-team-rules] " << shown("team_rules"));
+    CHECK_MESSAGE(shown("map") == "旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << shown("map"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(shown("team_rules") == "生存", "[pvp-lobby-team-rules] " << shown("team_rules"));
     setup.Press(I::KeyCode::Enter);
-    // The map (fifth), then create (sixth): the room is made with the team rule shown.
+    // 戻る, then 作成: the room is made with the team rule shown.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
@@ -4630,12 +4835,13 @@ TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by
     FakeGateway gateway;
     Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
     setup.Load();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
-    // The map (the fifth of the focus order), then create.
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    // The map's ▶, then 作成.
+    OpenCreate(setup);
+    for (int i = 0; i < 2; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
+    REQUIRE_MESSAGE(PageBinding(setup, "create", "map") == "固定", "[pvp-exp-name] " << PageBinding(setup, "create", "map"));
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
     bool made = false;
@@ -4644,7 +4850,7 @@ TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by
     }
     CHECK_MESSAGE(made, "[pvp-exp-room-map-id] the room is made with the expedition's id");
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 固定"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "固定"; }), "[pvp-exp-name] " << setup.Binding("map"));
     REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
     setup.Press(I::KeyCode::Enter);
     REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備をやめる"; }));
@@ -4664,7 +4870,7 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
         gateway.OfferRoom(5);
         Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
         setup.Load();
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0).find("#5") != std::string::npos; }), "[pvp-gw-list] " << setup.Binding("notice"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0, "rooms", "number") == "5"; }), "[pvp-gw-list] " << setup.Binding("notice"));
         gateway.ExpireSession();
         // Within a few lists the session is opened again (a second POST /v1/session) and the list goes on.
         REQUIRE_MESSAGE(FramesUntil(setup, [&] {
@@ -4675,27 +4881,32 @@ TEST_CASE("client: gateway: a listed room is joined; a lost session is opened ag
                         "[pvp-gw-reopen] the session is opened again");
         CHECK_MESSAGE(FramesUntil(setup, [&] {
                           const auto all = gateway.Requests();
-                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer t2";
+                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer session-token-2";
                       }),
                       "[pvp-gw-reopen] the list is asked again with the new token");
-        // Join: the first button.
+        // Join: Enter on the first row.
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-join] " << setup.Binding("status"));
         CHECK(setup.Screen().room == 5);
         CHECK(Asked(gateway, "POST", "/v1/rooms/5/join"));
-        // Not the owner (user 9 is): the start is the owner's, and pressing it says so -- the word stays through the
-        // reads of the room that follow; nothing is asked of the Gateway.
+        // Not the owner (user 9 is): the start is the owner's. This player has no such button, and is told whom it waits
+        // for; Space is its 準備する.
         setup.Load();
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }), "[pvp-room-start-owner] " << setup.Binding("start"));
-        setup.Press(I::KeyCode::Tab);
-        setup.Press(I::KeyCode::Enter);
-        CHECK_MESSAGE(setup.Binding("status") == "開始できるのは部屋主だけです", "[pvp-room-start-refused] " << setup.Binding("status"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }), setup.Binding("status"));
+        CHECK_MESSAGE(PageBinding(setup, "room", "owner") == "false", "[pvp-room-start-owner]");
+        CHECK_MESSAGE(setup.Binding("main") == "準備する", "[pvp-room-start-owner] " << setup.Binding("main"));
+        CHECK_MESSAGE(MiddlesOf(setup, {"start"}).empty(), "[pvp-room-start-hidden] no such button to press");
+        setup.Press(I::KeyCode::Space);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/5/ready"); }), "[pvp-room-start-refused] Space readies");
+        // The word on the player's last action (C: the room's number copied) stays through the reads of the room that follow.
+        setup.Press(I::KeyCode::C);
+        CHECK_MESSAGE(setup.Binding("status") == "部屋番号をコピーしました", "[pvp-room-said-stays] " << setup.Binding("status"));
         const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1600);
         while (std::chrono::steady_clock::now() < until) {
             setup.Frame();
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        CHECK_MESSAGE(setup.Binding("status") == "開始できるのは部屋主だけです", "[pvp-room-said-stays] " << setup.Binding("status"));
+        CHECK_MESSAGE(setup.Binding("status") == "部屋番号をコピーしました", "[pvp-room-said-stays] " << setup.Binding("status"));
         CHECK_MESSAGE(!Asked(gateway, "POST", "/v1/rooms/5/start"), "[pvp-room-start-refused] the Gateway was asked");
     }
     TempDirectory directory;
@@ -4933,7 +5144,7 @@ TEST_CASE("client: gateway: a member's loading page comes with the room starting
     gateway.OwnedByAnother();
     Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
     setup.Load();
-    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }));
     gateway.BeginStarting();
     REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-member-loading] " << Canvas(setup));
     CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
@@ -5004,17 +5215,16 @@ TEST_CASE("client: gateway: a start pressed before the room read everyone ready,
                   "[pvp-room-start-stale-word] " << setup.Binding("status"));
 }
 
-TEST_CASE("client: gateway: a member who pressed start, then read the room started with a connect it cannot read, is told so over its word") {
+TEST_CASE("client: gateway: a member whose room started with a connect it cannot read is told so, over the word on its last action") {
     TempDirectory directory;
     FakeGateway gateway;
     gateway.OwnedByAnother();
     gateway.BadConnect(true);
     Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
     setup.Load();
-    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "開始できるのは部屋主だけです"; }),
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }));
+    setup.Press(I::KeyCode::C);
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "部屋番号をコピーしました"; }),
                     "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
     // The owner's start went through between two reads: this member's next read finds the room started.
     gateway.StartRoom();
@@ -5279,15 +5489,17 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
 namespace {
 
 // The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
-GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
-    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+// (page: the root it is on; 0: the first root.)
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id, const K::EntityId page = 0) {
+    const K::EntityId root = page != 0 ? page : setup.Root();
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(root);
     REQUIRE((state != nullptr && state->shown));
     // The first element of that id in draw order, where world_ui laid it out (its entity's UiComputedNode).
     const GYO::Engine::Ui::UiComputedNode* first = nullptr;
     for (const K::EntityId entity : setup.Client().Entities()) {
         const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
         const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
-        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->id != id) continue;
+        if (node == nullptr || computed == nullptr || node->root != root || !computed->shown || node->element->id != id) continue;
         if (first == nullptr || computed->drawOrder < first->drawOrder) first = computed;
     }
     if (first == nullptr) FAIL("no element " << id);
@@ -5318,6 +5530,382 @@ void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
 }
 
 } // namespace
+
+// ---- The lobby (pvp-lobby-screens declaration 2.1, 2.2, 6)
+
+namespace {
+
+using Offered = FakeGateway::Offered;
+
+// The lobby in front of a Gateway that lists these rooms, once it shows them.
+std::unique_ptr<Setup> LobbyWith(FakeGateway& gateway, const TempDirectory& directory, std::vector<Offered> rooms) {
+    const std::string first = PC::RoomNumberText(rooms.front().id);
+    gateway.OfferRooms(std::move(rooms));
+    auto setup = std::make_unique<Setup>(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup->Load();
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ListLine(*setup, 0, "rooms", "number") == first; }), setup->Binding("notice"));
+    return setup;
+}
+
+// The numbers of the rows shown, joined by ", ", the row picked in brackets. No REQUIRE here: a check's message calls
+// this, and doctest holds its lock while it writes one, so an assertion that fails in it never returns.
+std::string RowsShown(Setup& setup) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    if (bindings == nullptr || bindings->Find("rooms") == nullptr) return "(no page with rooms takes input)";
+    std::string out;
+    for (const GYO::Engine::Ui::UiListItem& row : std::get<GYO::Engine::Ui::UiList>(*bindings->Find("rooms")).items) {
+        const std::string number = std::get<std::string>(row.fields.at("number"));
+        out += (out.empty() ? "" : ", ") + (std::get<bool>(row.fields.at("picked")) ? "[" + number + "]" : number);
+    }
+    return out;
+}
+
+void Type(Setup& setup, const std::string& text) {
+    setup.Next().committed.push_back({text, {}});
+    setup.Frames(1);
+}
+void Tap(Setup& setup, const I::KeyCode code) {
+    setup.Press(code);
+    setup.Next().keys.push_back(Key(code, I::ButtonState::Released));
+    setup.Frames(1);
+}
+
+const std::vector<Offered> kSevenRooms{{100'001}, {100'002}, {100'003}, {100'004}, {100'005}, {100'006}, {100'007}};
+
+} // namespace
+
+TEST_CASE("client: lobby: a room's number is read in two groups of three; one of another length as it is") {
+    CHECK_MESSAGE(PC::RoomNumberText(481'603) == "481 603", "[pvp-lobby-number]");
+    CHECK_MESSAGE(PC::RoomNumberText(5) == "5", "[pvp-lobby-number]");
+    CHECK_MESSAGE(PC::RoomNumberText(1'234'567) == "1234567", "[pvp-lobby-number]");
+}
+
+TEST_CASE("client: lobby: the arrows and a click pick a room, which stays picked as the list changes; the picked room's owner is shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{200'001}, {200'002}, {200'003}});
+    CHECK_MESSAGE(RowsShown(*setup) == "[200 001], 200 002, 200 003", "[pvp-lobby-pick-first] " << RowsShown(*setup));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Binding("picked_owner") == "KAI"; }), "[pvp-lobby-owner] " << setup->Binding("picked_owner"));
+    setup->Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(RowsShown(*setup) == "200 001, [200 002], 200 003", "[pvp-lobby-pick-arrow] " << RowsShown(*setup));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms/200002"); }), "[pvp-lobby-owner] the room picked is read");
+    ClickAt(*setup, ElementCentre(*setup, "row_2"));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 001, 200 002, [200 003]", "[pvp-lobby-pick-click] " << RowsShown(*setup));
+    CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/200003/join") == 0, "[pvp-lobby-pick-click] a click only picks");
+    // A room gone and one made with a smaller number: the others keep their order, the new one is last, the pick stays.
+    gateway.OfferRooms({{100'009}, {200'002}, {200'003}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "200 002, [200 003], 100 009"; }), "[pvp-lobby-pick-kept] " << RowsShown(*setup));
+    // A click on the row that has the focus already (the third since the click above) picks the room it shows now.
+    ClickAt(*setup, ElementCentre(*setup, "row_2"));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 002, 200 003, [100 009]", "[pvp-lobby-pick-same-row] " << RowsShown(*setup));
+    // The picked one gone: no other is picked for the player, now or by the lists after it; 参加する has none to join.
+    gateway.OfferRooms({{200'002}, {200'003}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "200 002, 200 003"; }), "[pvp-lobby-pick-gone] " << RowsShown(*setup));
+    CHECK_MESSAGE(PageBinding(*setup, "lobby", "can_join") == "false", "[pvp-lobby-pick-gone]");
+    CHECK_MESSAGE(setup->Binding("status") == "選んでいた部屋はなくなりました", "[pvp-lobby-pick-gone] " << setup->Binding("status"));
+    const int lists = gateway.TimesAsked("GET", "/v1/rooms");
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.TimesAsked("GET", "/v1/rooms") >= lists + 2; }));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 002, 200 003", "[pvp-lobby-pick-gone] " << RowsShown(*setup));
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
+    CHECK_MESSAGE(RowsShown(*setup) == "200 002, [200 003]", "[pvp-lobby-pick-gone] " << RowsShown(*setup));
+    // The one under the focus gone and the next in its place: Enter picks that one first, and joins it the second time.
+    gateway.OfferRooms({{200'002}, {200'007}});
+    REQUIRE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "200 002, 200 007"; }));
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(RowsShown(*setup) == "200 002, [200 007]", "[pvp-lobby-pick-gone] " << RowsShown(*setup));
+    setup->Frames(30);
+    CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/200007/join") == 0, "[pvp-lobby-pick-gone] Enter joined a room the player had not picked");
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }), "[pvp-lobby-pick-gone] " << setup->Binding("status"));
+}
+
+TEST_CASE("client: lobby: more rooms than a page's five are on the next page; the room picked is one shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, kSevenRooms);
+    CHECK_MESSAGE(RowsShown(*setup) == "[100 001], 100 002, 100 003, 100 004, 100 005", "[pvp-lobby-page] " << RowsShown(*setup));
+    CHECK_MESSAGE(setup->Binding("pages") == "1 / 2", "[pvp-lobby-page] " << setup->Binding("pages"));
+    ClickAt(*setup, ElementCentre(*setup, "page_next"));
+    CHECK_MESSAGE(RowsShown(*setup) == "[100 006], 100 007", "[pvp-lobby-page-next] " << RowsShown(*setup));
+    ClickAt(*setup, ElementCentre(*setup, "page_next"));
+    CHECK_MESSAGE(setup->Binding("pages") == "1 / 2", "[pvp-lobby-page-round] " << setup->Binding("pages"));
+    // The rooms of the second page gone: the page there is.
+    ClickAt(*setup, ElementCentre(*setup, "page_prev"));
+    REQUIRE(setup->Binding("pages") == "2 / 2");
+    gateway.OfferRooms({{100'001}, {100'002}});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "100 001, 100 002"; }), "[pvp-lobby-page-gone] " << RowsShown(*setup));
+}
+
+TEST_CASE("client: lobby: the rooms are found by their number as it is typed; N typed there is no command; the page create gives the lobby back as it was") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{481'603}, {520'177}, {481'940}, {733'940}});
+    ClickAt(*setup, ElementCentre(*setup, "search"));
+    // An input method's full width digits and the space of a number copied are digits; a letter is not.
+    Type(*setup, "４８n");
+    CHECK_MESSAGE(RowsShown(*setup) == "[481 603], 481 940", "[pvp-lobby-search] " << RowsShown(*setup));
+    Tap(*setup, I::KeyCode::N);
+    CHECK_MESSAGE(PageShown(*setup, "create") == 0, "[pvp-lobby-keys-typing] N typed in the number opened the page create");
+    Type(*setup, "1 9");
+    CHECK_MESSAGE(RowsShown(*setup) == "[481 940]", "[pvp-lobby-search] " << RowsShown(*setup));
+    Type(*setup, "9");
+    CHECK_MESSAGE(RowsShown(*setup).empty(), "[pvp-lobby-search] " << RowsShown(*setup));
+    CHECK_MESSAGE((PageBinding(*setup, "lobby", "none_found") == "true" && PageBinding(*setup, "lobby", "none_open") == "false"), "[pvp-lobby-search-none]");
+    setup->Press(I::KeyCode::Backspace);
+    setup->Press(I::KeyCode::Backspace);
+    // Left without Enter, the number typed stays; another room of it is picked.
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
+    setup->Frames(1);
+    CHECK_MESSAGE(setup->Binding("search") == "481", "[pvp-lobby-search-kept] " << setup->Binding("search"));
+    REQUIRE(RowsShown(*setup) == "481 603, [481 940]");
+    // The page create and back (Esc): the number and the room picked are as they were.
+    OpenCreate(*setup);
+    Tap(*setup, I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PageShown(*setup, "create") == 0; }), "[pvp-lobby-create-esc]");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    CHECK_MESSAGE(setup->Binding("search") == "481", "[pvp-lobby-create-back] " << setup->Binding("search"));
+    CHECK_MESSAGE(RowsShown(*setup) == "481 603, [481 940]", "[pvp-lobby-create-back] " << RowsShown(*setup));
+    // A digit taken back: more rooms are shown, the one picked is still that one, not the first of them.
+    ClickAt(*setup, ElementCentre(*setup, "search"));
+    setup->Press(I::KeyCode::Backspace);
+    setup->Frames(1);
+    CHECK_MESSAGE(RowsShown(*setup) == "481 603, [481 940]", "[pvp-lobby-search-pick] " << RowsShown(*setup));
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
+    // Its keys are the lobby's again: Enter on the row joins the room picked; Esc would leave.
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }), "[pvp-lobby-create-back] " << setup->Binding("status"));
+    CHECK(setup->Screen().room == 481'940);
+}
+
+TEST_CASE("client: lobby: a room's map is named in the list and beside it; one this Client does not have is not, nor said what it is played with") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OfferRooms({{.id = 5, .map = "trip"}, {.id = 6, .map = "elsewhere"}});
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return ListLine(setup, 0, "rooms", "number") == "5"; }));
+    CHECK_MESSAGE(ListLine(setup, 0, "rooms", "map") == "旅", "[pvp-lobby-row-map] " << ListLine(setup, 0, "rooms", "map"));
+    CHECK_MESSAGE(ListLine(setup, 1, "rooms", "map") == "—", "[pvp-lobby-row-map] " << ListLine(setup, 1, "rooms", "map"));
+    CHECK_MESSAGE((setup.Binding("picked_map") == "旅" && PageBinding(setup, "lobby", "has_picked_map") == "true"), "[pvp-lobby-picked-map]");
+    setup.Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(PageBinding(setup, "lobby", "has_picked_map") == "false", "[pvp-lobby-picked-map] " << setup.Binding("picked_map"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return !setup.Binding("aim").empty(); }));
+    for (const char* unknown : {"aim", "weapon", "pack"}) {
+        CHECK_MESSAGE(setup.Binding(unknown) == "—", "[pvp-room-map-unknown] " << unknown << ": " << setup.Binding(unknown));
+    }
+}
+
+TEST_CASE("client: lobby: a full room is not joined: said at once, nothing asked; Esc goes back to the menu") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}, {.id = 300'003}});
+    CHECK_MESSAGE((setup->Binding("rooms_found") == "3" && setup->Binding("rooms_joinable") == "2"), "[pvp-lobby-counts] " << setup->Binding("rooms_joinable"));
+    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "map") == (MapName("pvp_corners_v1").empty() ? "—" : MapName("pvp_corners_v1")), "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "map"));
+    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "rules") == "生存", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "rules"));
+    CHECK_MESSAGE(ListLine(*setup, 0, "rooms", "players") == "4 / 4", "[pvp-lobby-row] " << ListLine(*setup, 0, "rooms", "players"));
+    CHECK_MESSAGE(PageBinding(*setup, "lobby", "can_join") == "false", "[pvp-lobby-full]");
+    setup->Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup->Binding("status") == "部屋が満員です", "[pvp-lobby-full] " << setup->Binding("status"));
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    setup->Frames(30);
+    CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/300001/join") == 0, "[pvp-lobby-full] the Gateway was asked");
+    Tap(*setup, I::KeyCode::Escape);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[pvp-lobby-esc]");
+}
+
+TEST_CASE("client: lobby: 参加する joins the room picked; what was said of another room, or on the other page, is not said any more") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
+    const auto full = [&] {
+        ClickAt(*setup, ElementCentre(*setup, "row_0"));
+        ClickAt(*setup, ElementCentre(*setup, "join"));
+        REQUIRE_MESSAGE(setup->Binding("status") == "部屋が満員です", "[pvp-lobby-join-button] " << setup->Binding("status"));
+    };
+    full();
+    OpenCreate(*setup);
+    CHECK_MESSAGE(PageBinding(*setup, "create", "status").empty(), "[pvp-lobby-status-over] " << PageBinding(*setup, "create", "status"));
+    // The room picked goes and comes back meanwhile: nothing of it is said on this page.
+    gateway.OfferRooms({{.id = 300'002, .players = 3}});
+    REQUIRE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "300 002"; }));
+    CHECK_MESSAGE(PageBinding(*setup, "create", "status").empty(), "[pvp-lobby-status-over] " << PageBinding(*setup, "create", "status"));
+    gateway.OfferRooms({{.id = 300'001, .players = 4}});
+    REQUIRE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "[300 001]"; }));
+    gateway.OfferRooms({{.id = 300'001, .players = 4}, {.id = 300'002, .players = 3}});
+    REQUIRE(FramesUntil(*setup, [&] { return RowsShown(*setup) == "[300 001], 300 002"; }));
+    Tap(*setup, I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] { return PageShown(*setup, "create") == 0; }));
+    full();
+    ClickAt(*setup, ElementCentre(*setup, "row_1"));
+    CHECK_MESSAGE(setup->Binding("status").empty(), "[pvp-lobby-status-over] " << setup->Binding("status"));
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Room; }), "[pvp-lobby-join-button] " << setup->Binding("status"));
+    CHECK(setup->Screen().room == 300'002);
+}
+
+TEST_CASE("client: lobby: 参加する pressed again while the Gateway is asked asks nothing more") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{300'002}});
+    gateway.Hold("POST", "/v1/rooms/300002/join");
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.Held() == 1; }));
+    ClickAt(*setup, ElementCentre(*setup, "join"));
+    // The room is gone by the answer: the lobby stays, where a second call kept waiting would go next.
+    const std::string asking = setup->Binding("status");
+    gateway.OfferRooms({});
+    gateway.Release();
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Binding("status") != asking; }));
+    const int lists = gateway.TimesAsked("GET", "/v1/rooms");
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.TimesAsked("GET", "/v1/rooms") > lists; }));
+    CHECK_MESSAGE(gateway.TimesAsked("POST", "/v1/rooms/300002/join") == 1, "[pvp-lobby-join-once]");
+}
+
+TEST_CASE("client: lobby: the page create's ◀ goes back, round; the page shows what is chosen") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup.Load();
+    OpenCreate(setup);
+    const auto shown = [&setup] { return PageBinding(setup, "create", "map"); };
+    const auto click = [&setup](const std::string_view id) { ClickAt(setup, ElementCentre(setup, id, PageShown(setup, "create"))); };
+    // More than two maps: the one before and the next are not the same.
+    REQUIRE(ShippedContent()->expeditions.size() > 2);
+    const std::string first = shown();
+    // The first is the safehouse, which has a name: it is the picture's line, not the words for a map without one.
+    CHECK_MESSAGE((PageBinding(setup, "create", "has_map") == "true" && PageBinding(setup, "create", "no_map") == "false"), "[pvp-lobby-create-map-line]");
+    click("map_next");
+    CHECK_MESSAGE(shown() != first, "[pvp-lobby-create-shown] " << shown());
+    click("map_prev");
+    CHECK_MESSAGE(shown() == first, "[pvp-lobby-create-prev] " << shown());
+    click("map_prev");
+    const std::string last = shown();
+    CHECK_MESSAGE(last != first, "[pvp-lobby-create-prev] " << last);
+    click("map_next");
+    CHECK_MESSAGE(shown() == first, "[pvp-lobby-create-prev] the last one's next is the first: " << shown());
+}
+
+TEST_CASE("client: lobby: the page create's Esc in the bar is clicked: the lobby again, nothing made") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup.Load();
+    OpenCreate(setup);
+    ClickAt(setup, ElementCentre(setup, "create_back_hint", PageShown(setup, "create")));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, "create") == 0; }), "[pvp-lobby-create-esc-click]");
+    CHECK(setup.Screen().screen == PC::Screen::Lobby);
+}
+
+TEST_CASE("client: lobby: R reads the list again at once") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, {{400'001}});
+    // Just after a list was asked for, the next is a second (60 frames) away.
+    const int before = gateway.TimesAsked("GET", "/v1/rooms");
+    REQUIRE(FramesUntil(*setup, [&] { return gateway.TimesAsked("GET", "/v1/rooms") > before; }));
+    const int asked = gateway.TimesAsked("GET", "/v1/rooms");
+    // Nothing pressed, half of that second: no other list, and the room picked read once at most.
+    const int reads = gateway.TimesAsked("GET", "/v1/rooms/400001");
+    for (int i = 0; i < 30; ++i) {
+        setup->Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK_MESSAGE(gateway.TimesAsked("GET", "/v1/rooms") == asked, "[pvp-lobby-polls] lists: " << gateway.TimesAsked("GET", "/v1/rooms") - asked);
+    CHECK_MESSAGE(gateway.TimesAsked("GET", "/v1/rooms/400001") <= reads + 1, "[pvp-lobby-polls] reads: " << gateway.TimesAsked("GET", "/v1/rooms/400001") - reads);
+    setup->Press(I::KeyCode::R);
+    bool again = false;
+    for (int i = 0; i < 20 && !again; ++i) {
+        setup->Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        again = gateway.TimesAsked("GET", "/v1/rooms") > asked;
+    }
+    CHECK_MESSAGE(again, "[pvp-lobby-refresh]");
+}
+
+namespace {
+
+// 16:9, 16:10 and 21:9.
+constexpr std::array<GYO::Engine::Math::Vec2, 3> kWindowSizes{{{1280.0F, 720.0F}, {1280.0F, 800.0F}, {1720.0F, 720.0F}}};
+
+void ResizeWindow(Setup& setup, const GYO::Engine::Math::Vec2 size) {
+    setup.Next().sizes.push_back(W::WindowResized{{static_cast<int>(size.x), static_cast<int>(size.y)}, 1.0F, {}});
+    setup.Frames(3);
+}
+
+bool SamePixel(const float a, const float b) { return std::abs(a - b) < 1.0F; }
+
+// The elements a page lays out, by id, in the window's pixels; whether each can be pressed.
+std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> BoxesOf(Setup& setup, const K::EntityId page) {
+    namespace Ui = GYO::Engine::Ui;
+    std::map<std::string, std::pair<GYO::Engine::Math::Rect, bool>> out;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != page || !computed->shown || node->listItem) continue;
+        const bool pressed = node->element->type == Ui::UiElementType::Button || node->element->type == Ui::UiElementType::TextField;
+        out[node->element->id] = {computed->boundsPixels, pressed};
+    }
+    return out;
+}
+
+// A page on a window of this size: its bar (none: empty) reaches the window's edges, its content is in the middle, its
+// buttons are inside and apart.
+void CheckPageFits(Setup& setup, const std::string_view canvas, const std::string& bar, const std::string& content, const GYO::Engine::Math::Vec2 size) {
+    INFO(canvas << " at " << size.x << " x " << size.y);
+    const auto shown = BoxesOf(setup, PageShown(setup, canvas));
+    if (!bar.empty()) {
+        const GYO::Engine::Math::Rect edge = shown.at(bar).first;
+        CHECK_MESSAGE((SamePixel(edge.x, 0.0F) && SamePixel(edge.width, size.x) && SamePixel(edge.y + edge.height, size.y)), "[pvp-lobby-bar-edges]");
+    }
+    const GYO::Engine::Math::Rect middle = shown.at(content).first;
+    CHECK_MESSAGE(SamePixel(middle.x + middle.width * 0.5F, size.x * 0.5F), "[pvp-lobby-middle]");
+    std::vector<std::pair<std::string, GYO::Engine::Math::Rect>> buttons;
+    for (const auto& [id, box] : shown) {
+        if (box.second) buttons.emplace_back(id, box.first);
+    }
+    for (std::size_t i = 0; i < buttons.size(); ++i) {
+        const auto& [id, a] = buttons[i];
+        CHECK_MESSAGE((a.x >= 0.0F && a.y >= 0.0F && a.x + a.width <= size.x && a.y + a.height <= size.y), "[pvp-lobby-inside] " << id);
+        for (std::size_t j = i + 1; j < buttons.size(); ++j) {
+            const auto& [other, b] = buttons[j];
+            const bool over = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+            CHECK_MESSAGE(!over, "[pvp-lobby-apart] " << id << " and " << other);
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: lobby: on 16:9, 16:10 and 21:9 its bar reaches the window's edges, its rows' buttons are over the rows, its content is in the middle, its buttons are inside and apart") {
+    namespace Ui = GYO::Engine::Ui;
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = LobbyWith(gateway, directory, kSevenRooms);
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(*setup, size);
+        CheckPageFits(*setup, "lobby", "lobby_bar", "lobby_stage", size);
+        const auto shown = BoxesOf(*setup, PageShown(*setup, "lobby"));
+        int rows = 0;
+        for (const K::EntityId entity : setup->Client().Entities()) {
+            const auto* node = setup->Client().Get<Ui::UiNode>(entity);
+            if (node == nullptr || !node->listItem || node->element->id != "room_panel") continue;
+            const GYO::Engine::Math::Rect row = setup->Client().Get<Ui::UiComputedNode>(entity)->boundsPixels;
+            const GYO::Engine::Math::Rect button = shown.at("row_" + std::to_string(*node->listItem)).first;
+            CHECK_MESSAGE((SamePixel(row.x, button.x) && SamePixel(row.y, button.y) && SamePixel(row.width, button.width) && SamePixel(row.height, button.height)),
+                          "[pvp-lobby-row-buttons] " << *node->listItem);
+            ++rows;
+        }
+        CHECK_MESSAGE(rows == 5, "[pvp-lobby-row-buttons] " << rows);
+    }
+    OpenCreate(*setup);
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(*setup, size);
+        CheckPageFits(*setup, "create", "create_bar", "create_page", size);
+    }
+}
 
 TEST_CASE("client: the pause comes when the window loses its focus; its box keeps the pointer until 続ける, then Tab opens the inventory") {
     Setup setup;
@@ -5422,20 +6010,12 @@ constexpr std::array<long, 2> kPackOpened{168, 456};
 constexpr std::array<long, 2> kPocketAlone{1112, 264};
 constexpr std::array<long, 2> kPackAlone{1112, 456};
 
-// A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
-// Shift held through it when split.
 // A point off the inventory page: its bottom bar, which the pointer does not find.
 GYO::Engine::Math::Vec2 OffPage(Setup& setup) { return ElementCentre(setup, "inv_bar"); }
 
-void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
-                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
-    if (split) {
-        // The platform's key event carries the modifiers held with it, Shift's own press too.
-        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
-        shift.modifiers.Add(I::KeyModifier::Shift);
-        setup.Next().keys.push_back(shift);
-        setup.Frame();
-    }
+// The left button pressed at one point of the window and the pointer moved to another (past picking's drag threshold, a
+// few moves), the button still down.
+void BeginDrag(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to) {
     setup.Next().moves.push_back(I::CursorMoved{from, {}});
     setup.Frame();
     I::MouseButtonInput button;
@@ -5450,9 +6030,28 @@ void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Eng
         setup.Next().moves.push_back(I::CursorMoved{{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t}, {}});
         setup.Frame();
     }
+}
+// The button let go there, in the next frame.
+void ReleaseAt(Setup& setup, const GYO::Engine::Math::Vec2 to) {
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
     button.state = I::ButtonState::Released;
     button.position = to;
     setup.Next().buttons.push_back(button);
+}
+
+// Such a drag released, Shift held through it when split.
+void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false,
+                const std::optional<I::KeyCode> releasedWith = std::nullopt) {
+    if (split) {
+        // The platform's key event carries the modifiers held with it, Shift's own press too.
+        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
+        shift.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(shift);
+        setup.Frame();
+    }
+    BeginDrag(setup, from, to);
+    ReleaseAt(setup, to);
     if (releasedWith) setup.Press(*releasedWith);
     setup.Frame();
     if (split) {
@@ -5512,6 +6111,10 @@ struct LogNotes {
     [[nodiscard]] std::string Last() const {
         const std::lock_guard lock(mutex);
         return lines.empty() ? std::string() : lines.back();
+    }
+    [[nodiscard]] std::vector<std::string> Lines() const {
+        const std::lock_guard lock(mutex);
+        return lines;
     }
 };
 // The pages' lines ("items: ...").
@@ -6182,6 +6785,37 @@ TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does n
     CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] dead, Tab opens nothing");
 }
 
+// Tab at each of the frames around the one that shows the death: the page is asked for while the player is alive and
+// comes up once it is dead. Hurt is said for one frame, so this holds only while the page is looked at after it came up in
+// that frame (FollowOwnHurt, the page's change, CloseInventory): with CloseInventory before the change it stays.
+TEST_CASE("client: inventory: dead by the frame Tab brings it up in, it does not stay") {
+    constexpr int kDies = 3;
+    bool together = false;
+    for (int tab = 0; tab <= kDies + 2; ++tab) {
+        CAPTURE(tab);
+        Setup setup;
+        setup.Shown();
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        bool wasAlive = true;
+        bool wasOpen = false;
+        for (int frame = 0; frame < 20; ++frame) {
+            if (frame == kDies) KillAt(GameWorld(*setup.match), own, 100'000);  // no respawn while this case looks
+            if (frame == tab) setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+            if (frame == tab + 1) setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+            setup.Frame();
+            const bool alive = setup.Client().Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive;
+            const bool open = PageOf(setup) == "inventory";
+            together = together || (wasAlive && !alive && !wasOpen && open);
+            wasAlive = alive;
+            wasOpen = open;
+        }
+        CHECK_FALSE_MESSAGE(wasAlive, "the premise: the Client shows the death");
+        CHECK_MESSAGE(!wasOpen, "[pvp-i4u-death-closes] " << PageOf(setup));
+    }
+    CHECK_MESSAGE(together, "the premise: once the page came up in the very frame that shows the death");
+}
+
 namespace {
 
 // The loading page's root is up.
@@ -6301,9 +6935,55 @@ const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui
     return nullptr;
 }
 
+// The settings page from the menu's 設定 (its third button).
+void OpenMenuSettings(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400), "[pvp-settings-shown] the menu's 設定");
+}
+// The pause, by the window's focus lost and back; then the settings page from its 設定.
+void OpenPause(Setup& setup) {
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;
+    setup.Frames(2);
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+}
+void OpenPauseSettings(Setup& setup) {
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, ElementCentre(setup, "settings"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "settings"); }, 400), "[pvp-settings-from-pause] the pause's 設定");
+}
+// 適用, by the pointer.
+void ApplySettings(Setup& setup) {
+    ClickAt(setup, ElementCentre(setup, "apply"));
+    setup.Frames(2);
+}
+// The settings page's 操作 tab.
+void ControlsTab(Setup& setup) {
+    ClickAt(setup, ElementCentre(setup, "tab_controls"));
+    setup.Frames(1);
+    REQUIRE(setup.Binding("tab") == "controls");
+}
+// Defined with the inventory's page.
+GYO::Engine::Math::Rect PixelsOf(Setup& setup, std::string_view id, std::optional<std::size_t> row);
+// The element with the focus (empty: none).
+std::string FocusedElement(Setup& setup) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    if (state == nullptr || !state->focused) return {};
+    for (const auto& [id, node] : state->nodes) {
+        if (node == *state->focused) return id;
+    }
+    return {};
+}
+
 } // namespace
 
-TEST_CASE("client: the pause's switch shows or hides the engine's performance overlay at once, and saves the settings") {
+TEST_CASE("client: the pause's settings: the performance overlay shown or hidden once applied, and saved") {
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
@@ -6312,20 +6992,16 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
     const GYO::Engine::Ui::UiRootState* state = nullptr;
     CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
-    auto* window = setup.Client().ResourceMut<W::WindowState>();
-    window->known = true;
-    window->physicalSize = {1280, 720};
-    window->focused = false;  // the pause
-    setup.Frames(2);
-    setup.Client().ResourceMut<W::WindowState>()->focused = true;
-    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
-    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
-    setup.Frames(2);
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    ControlsTab(setup);
+    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
+    ClickAt(setup, ElementCentre(setup, "row_3"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オン", "[pvp-pause-overlay-label] " << setup.Binding("value_3"));
+    ApplySettings(setup);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
-    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown at once");
-    CHECK_MESSAGE(setup.Binding("performance_overlay") == "パフォーマンス表示: オン", "[pvp-pause-overlay-label] " << setup.Binding("performance_overlay"));
-    CHECK_MESSAGE(CanvasShown(setup, "pause"), "[pvp-pause-overlay-stays] the pause stays");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown");
+    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-pause-overlay-stays] the page stays");
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
     // Its root shows the numbers in the game's font.
@@ -6337,8 +7013,8 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
     CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
     CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
-    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
-    setup.Frames(2);
+    ClickAt(setup, ElementCentre(setup, "row_3"));
+    ApplySettings(setup);
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
     CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
     CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
@@ -6409,27 +7085,24 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
         keep.mounts.push_back(std::move(mount));
         r.AddSystem<&KeepResizes>(std::move(keep));
     })));
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();                     // the page's request is applied next frame; its root is laid out then
-    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "settings", "[pvp-settings-shown]");
-    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    CHECK((setup.Binding("name_1") == "解像度" && setup.Binding("value_1") == "1280 × 720"));
     setup.Press(I::KeyCode::Enter);
     setup.Press(I::KeyCode::Enter);  // 1600, then 1920
-    CHECK(setup.Binding("resolution") == "解像度: 1920 × 1080");
-    setup.Press(I::KeyCode::Tab);
+    CHECK(setup.Binding("value_1") == "1920 × 1080");
+    TabTo(setup, "row_0");
     setup.Press(I::KeyCode::Enter);  // borderless
-    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1920 × 1080（ウィンドウ時）", "fullscreen has the screen's size: " << setup.Binding("value_1"));
+    TabTo(setup, "row_3");
     setup.Press(I::KeyCode::Enter);  // VSync off
-    setup.Press(I::KeyCode::Tab);
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    ControlsTab(setup);
+    TabTo(setup, "row_3");
+    CHECK((setup.Binding("name_3") == "パフォーマンス表示" && setup.Binding("value_3") == "オフ"));
     setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
-    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
+    CHECK(setup.Binding("value_3") == "オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
-    setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
-    setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
@@ -6457,22 +7130,16 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == saved, "[pvp-settings-start] the settings the program read");
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-start-vsync] ... their VSync from the first frames");
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    CHECK(setup.Binding("value_1") == "2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
-    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 戻る
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定 again
-    setup.Load();
-    CHECK_MESSAGE(setup.Binding("resolution") == "解像度: 2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("resolution"));
+    CHECK(setup.Binding("value_1") == "1280 × 720");
+    TabTo(setup, "settings_back");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "menu"); }, 400), "[pvp-settings-back-menu] キャンセル: the menu");
+    OpenMenuSettings(setup);
+    CHECK_MESSAGE(setup.Binding("value_1") == "2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("value_1"));
 }
 
 TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it reads 1, and the page's slider changes it when applied") {
@@ -6508,30 +7175,31 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     TempDirectory directory;
     const std::string path = directory.Utf8() + "/settings.json";
     Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
-    const auto sensitivity = [&setup]() -> double {
-        const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-        const auto* value = bindings != nullptr ? bindings->Find("mouse_sensitivity") : nullptr;
-        const auto* number = value != nullptr ? std::get_if<double>(value) : nullptr;
-        return number != nullptr ? *number : -1.0;
-    };
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    CHECK_MESSAGE(sensitivity() == 1.0, "[pvp-settings-sensitivity-shown] " << sensitivity());
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);  // the slider
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    CHECK(setup.Binding("name_0") == "マウス感度");
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.00", "[pvp-settings-sensitivity-shown] " << setup.Binding("value_0"));
     setup.Press(I::KeyCode::ArrowLeft);
     setup.Press(I::KeyCode::ArrowLeft);
-    CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
+    CHECK_MESSAGE(setup.Binding("value_0") == "0.90", "[pvp-settings-sensitivity-keys] " << setup.Binding("value_0"));
+    // The pointer on the slider's middle: the middle of its range, on the setting's step; the slider has the focus then,
+    // and an arrow key is one step of the setting, not world_ui's of the slider as well.
+    ClickAt(setup, ElementCentre(setup, "slider_0"));
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.55", "[pvp-settings-sensitivity-slider] " << setup.Binding("value_0"));
+    CHECK(FocusedElement(setup) == "slider_0");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-key] " << setup.Binding("value_0"));
+    TabTo(setup, "row_0");
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.60", "[pvp-settings-slider-enter] Enter changes nothing on a slider: " << setup.Binding("value_0"));
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
-    setup.Press(I::KeyCode::Tab);
+    TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(1.6),
                   "[pvp-settings-sensitivity-applied] " << setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
-    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(0.9)), "[pvp-settings-sensitivity-saved] " << saved.problem);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(1.6)), "[pvp-settings-sensitivity-saved] " << saved.problem);
 }
 
 TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half of it, half the turn at the Match") {
@@ -6547,6 +7215,175 @@ TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==
                       doctest::Approx(GYO::Engine::Math::WrapRadians(before + 200.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F)),
                   "[pvp-settings-sensitivity-turn]");
+}
+
+TEST_CASE("client: settings: the scale and the inversion of the turn up and down are in force on it alone") {
+    PC::ClientSettings settings;
+    settings.mouseVerticalScale = 0.5;
+    settings.mouseInvertY = true;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const PW::PlayerBody before = *GameWorld(*setup.match).Get<PW::PlayerBody>(own);
+    setup.Next().motions.push_back(I::MouseMotion{{200.0F, 100.0F}, {}});
+    setup.Frames(20);
+    const PW::PlayerBody after = *GameWorld(*setup.match).Get<PW::PlayerBody>(own);
+    CHECK_MESSAGE(after.pitch == doctest::Approx(before.pitch - 100.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F),
+                  "[pvp-settings-vertical-turn] " << after.pitch);
+    CHECK_MESSAGE(after.yaw == doctest::Approx(GYO::Engine::Math::WrapRadians(before.yaw + 200.0F * object_fps_pvp::present::MouseRadiansPerCount)),
+                  "[pvp-settings-vertical-only] " << after.yaw);
+}
+
+TEST_CASE("client: settings: the picture, the volume and the turn up and down are saved; a file without them reads as before, a bad one is not read") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.mouseVerticalScale = 1.35;
+    chosen.mouseInvertY = true;
+    chosen.antiAliasing = 4;
+    chosen.brightness = 0.75;
+    chosen.masterVolume = 0.0;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen));
+    const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
+    const auto without = PC::DecodeSettings(old + "}", error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE((without->mouseVerticalScale == 1.0 && !without->mouseInvertY && without->antiAliasing == 1 && without->brightness == 1.0 &&
+                   without->masterVolume == 1.0),
+                  "[pvp-settings-items-old] as an earlier Client played");
+    for (const std::string_view bad :
+         {"\"mouseVerticalScale\":0", "\"mouseVerticalScale\":-1", "\"mouseInvertY\":1", "\"antiAliasing\":3", "\"antiAliasing\":8", "\"antiAliasing\":4294967298", "\"brightness\":0",
+          "\"brightness\":1e39", "\"masterVolume\":-0.1", "\"masterVolume\":1.5", "\"masterVolume\":true"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + "," + std::string(bad) + "}", error).has_value(), "[pvp-settings-items-bad]");
+    }
+}
+
+namespace {
+
+// The loudest sample the mixer renders of a sound of 10'000, played now by a submitter of the test's (one for the whole
+// test: a mixer does not take a submitter's place back).
+int Loudness(GYO::Engine::Audio::Mixer& mixer, GYO::Engine::Audio::Submitter& submitter) {
+    namespace AU = GYO::Engine::Audio;
+    auto clip = AU::Clip::Make(std::vector<std::int16_t>(4800U, 10'000), 1, AU::kSampleRate);
+    REQUIRE(static_cast<bool>(clip));
+    // Left at its default time: it starts with the block (Mixer.hpp, PlayRequest::at).
+    REQUIRE(static_cast<bool>(submitter.Play(AU::PlayRequest{.clip = *clip})));
+    std::vector<std::int16_t> heard(2U * 4800U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(heard.data(), heard.size()), GYO::Engine::Time::MonotonicClock::now());
+    return *std::max_element(heard.begin(), heard.end());
+}
+
+} // namespace
+
+TEST_CASE("client: settings: the volume is in force from the start, by the page once applied, and on the next screen") {
+    PC::ClientSettings settings;
+    settings.masterVolume = 0.5;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-start]");
+    OpenMenuSettings(setup);
+    TapE(setup);  // サウンド
+    CHECK((setup.Binding("name_0") == "全体の音量" && setup.Binding("value_0") == "50%"));
+    for (int i = 0; i < 11; ++i) setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_0") == "0%", "[pvp-settings-volume-end] " << setup.Binding("value_0"));
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == doctest::Approx(5'000).epsilon(0.01), "[pvp-settings-volume-not-applied]");
+    ApplySettings(setup);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-silent]");
+    // The mixer is the Product's: set to something else here, so that what is heard is what the next screen gives it.
+    mixer->SetMasterGain(1.0F);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 0, "[pvp-settings-volume-carried]");
+}
+
+TEST_CASE("client: settings: the volume at its default leaves a sound as it is") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    auto submitter = mixer->CreateSubmitter();
+    REQUIRE(static_cast<bool>(submitter));
+    setup.Frames(2);
+    CHECK_MESSAGE(Loudness(*mixer, *submitter) == 10'000, "[pvp-settings-volume-full]");
+}
+
+TEST_CASE("client: settings: the anti-aliasing and the brightness applied in the menu are on the cameras of the game entered next") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "next_2"));
+    TabTo(setup, "row_4");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "105%"));
+    ApplySettings(setup);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    setup.Frames(3);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    int cameras = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        ++cameras;
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-carried]");
+        CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.05))), "[pvp-settings-picture-carried]");
+    }
+    CHECK_MESSAGE(cameras == 5, "[pvp-settings-picture-every] the round's page's among them: " << cameras);
+}
+
+TEST_CASE("client: settings: the anti-aliasing and the brightness are on every camera of the game's world, and off it again; at the defaults on none") {
+    PC::ClientSettings settings;
+    settings.antiAliasing = 4;
+    settings.brightness = 1.5;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) cameras.push_back(id);
+    }
+    REQUIRE_MESSAGE(cameras.size() == 5, "the world's, the held weapon's, the cutscene's, the one of the colour around it and the round's page's");
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample4), "[pvp-settings-picture-samples]");
+        const auto* curve = setup.Client().Get<R::Tonemapping>(id);
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        REQUIRE_MESSAGE((setup.Client().Get<R::Hdr>(id) != nullptr && curve != nullptr && grading != nullptr), "[pvp-settings-picture-bright]");
+        CHECK_MESSAGE(curve->method == R::Tonemapping::Method::Linear, "[pvp-settings-picture-curve] the colours of 100 % are the plain camera's");
+        CHECK_MESSAGE(grading->global.exposure == doctest::Approx(std::log2(1.5)), "[pvp-settings-picture-bright] " << grading->global.exposure);
+    }
+    // Changed by the page, then back at the defaults.
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    CHECK((setup.Binding("name_2") == "アンチエイリアス" && setup.Binding("value_2") == "4x"));
+    CHECK((setup.Binding("name_4") == "明るさ" && setup.Binding("value_4") == "150%"));
+    ClickAt(setup, ElementCentre(setup, "prev_2"));
+    TabTo(setup, "row_4");
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK((setup.Binding("value_2") == "2x" && setup.Binding("value_4") == "145%"));
+    ApplySettings(setup);
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        const auto* msaa = setup.Client().Get<R::Msaa>(id);
+        CHECK_MESSAGE((msaa != nullptr && msaa->samples == R::Msaa::Samples::Sample2), "[pvp-settings-picture-changed]");
+        const auto* grading = setup.Client().Get<R::ColorGrading>(id);
+        CHECK_MESSAGE((grading != nullptr && grading->global.exposure == doctest::Approx(std::log2(1.45))), "[pvp-settings-picture-changed]");
+    }
+    ClickAt(setup, ElementCentre(setup, "defaults"));
+    CHECK((setup.Binding("value_2") == "オフ" && setup.Binding("value_4") == "100%"));
+    ApplySettings(setup);
+    for (const K::EntityId id : cameras) {
+        CAPTURE(id);
+        CHECK_MESSAGE((setup.Client().Get<R::Msaa>(id) == nullptr && setup.Client().Get<R::Hdr>(id) == nullptr &&
+                       setup.Client().Get<R::Tonemapping>(id) == nullptr && setup.Client().Get<R::ColorGrading>(id) == nullptr),
+                      "[pvp-settings-picture-plain] nothing on the camera, as without the settings");
+    }
 }
 
 TEST_CASE("client: settings: the resolution is physical pixels: the window is given the logical size at its scale factor") {
@@ -6579,14 +7416,10 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-physical] once, when the scale is said");
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-physical] " << resized.front().x);
     // Applied from the settings page: at the same scale.
-    setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Enter);  // 設定
-    setup.Load();
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    OpenMenuSettings(setup);
+    TabTo(setup, "apply");
     resized.clear();
-    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Press(I::KeyCode::Enter);
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, setup.Binding("settings_status"));
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-apply-physical] " << resized.front().x);
@@ -6610,11 +7443,15 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     const auto& arenas = ShippedContent()->arenas;
     REQUIRE(arenas.size() >= 2);
-    CHECK(setup.Binding("map") == "マップ: " + arenas[0].id);
-    // The map (the second button), then the start (the first: the focus goes round).
+    CHECK_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-default-map] the single player's: " << setup.Binding("map"));
+    // The map's ▶ (the second button), then the start (the first: the focus goes round ◀ and 戻る). Played on the second
+    // arena: the first is what a game given no map plays.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-next] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(arenas[0].id), "[pvp-solo-map-next] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(arenas[1].id), "[pvp-solo-map-next] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
@@ -6632,7 +7469,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }), "[pvp-solo-abort]");
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(arenas[1].id), "[pvp-solo-map-kept] " << setup.Binding("map"));
 }
 
 TEST_CASE("client: single player: the rules are the solo team rule, wherever team_rules.json lists it") {
@@ -6658,10 +7495,12 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-exp-name] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == "旅", "[pvp-exp-name] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("aim") == "制限時間なし", "[pvp-room-aim] " << setup.Binding("aim"));
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == "固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
@@ -6680,7 +7519,7 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     setup.Press(I::KeyCode::Enter);
     REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }));
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-solo-back] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == "固定", "[pvp-exp-solo-back] " << setup.Binding("map"));
 }
 
 namespace {
@@ -6752,6 +7591,623 @@ K::EntityId RivalBefore(Setup& setup, const float metres) {
     return rival;
 }
 } // namespace
+
+TEST_CASE("client: settings: the developer mode and its checks are saved, a file without them reads off, and the page's switch applies") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.developerMode = true;
+    chosen.showInteractables = true;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
+    PC::ClientSettings hits;
+    hits.showHitShapes = true;
+    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits), error);
+    REQUIRE_MESSAGE(kept.has_value(), error);
+    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits));
+    const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
+    const auto without = PC::DecodeSettings(old + "}", error);
+    REQUIRE_MESSAGE(without.has_value(), error);
+    CHECK_MESSAGE((!without->developerMode && !without->showHitShapes && !without->showInteractables), "[pvp-settings-developer-old]");
+    for (const std::string_view key : {"developerMode", "showHitShapes", "showInteractables"}) {
+        CAPTURE(key);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings(old + ",\"" + std::string(key) + "\":1}", error).has_value(), "[pvp-settings-developer-type]");
+    }
+
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    TabTo(setup, "row_4");
+    CHECK((setup.Binding("name_4") == "開発者モード" && setup.Binding("value_4") == "オフ（押すとオン）"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-arrows] only pressed: " << setup.Binding("value_4"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("value_4"));
+    // By the pointer on its words: they lie over the row's button and leave the press to it.
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    CHECK_MESSAGE(setup.Binding("value_4") == "オフ（押すとオン）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
+    ClickAt(setup, ElementCentre(setup, "name_4"));
+    CHECK_MESSAGE(setup.Binding("value_4") == "オン（押すとオフ）", "[pvp-settings-developer-click] " << setup.Binding("value_4"));
+    CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
+    TabTo(setup, "apply");
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->developerMode, "[pvp-settings-developer-applied]");
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.developerMode, "[pvp-settings-developer-saved]");
+}
+
+TEST_CASE("client: settings: turning the developer mode on says that it records from the next start, and where; whole on the page") {
+    const auto status = [](Setup& setup) {
+        ApplySettings(setup);
+        return setup.Binding("settings_status");
+    };
+    TempDirectory directory;
+    // As long as a player's own may be.
+    const std::string place = directory.Utf8() + "/Library/Application Support/GYO/object_fps_pvp";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/settings.json"; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    const std::string on = status(setup);
+    CHECK_MESSAGE(on == "適用しました。次の起動から記録を残します（送信なし）\n" + place + "/logs", "[pvp-dev-note] " << on);
+    // Every character of it is drawn, its middle inside its place.
+    const GYO::Engine::Math::Rect in = PixelsOf(setup, "settings_status", std::nullopt);
+    std::ptrdiff_t drawn = 0;
+    for (const auto& command : setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands) {
+        const auto* glyph = std::get_if<GYO::Engine::Ui::UiGlyphDraw>(&command);
+        if (glyph == nullptr) continue;
+        const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+        const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+        drawn += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+    }
+    const std::ptrdiff_t characters = std::count_if(on.begin(), on.end(), [](const char c) { return (c & 0xC0) != 0x80 && c != ' ' && c != '\n'; });
+    CHECK_MESSAGE(drawn == characters, "[pvp-dev-note-whole] " << drawn << " of " << characters);
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] it was on already");
+    ClickAt(setup, ElementCentre(setup, "value_4"));
+    CHECK_MESSAGE(status(setup) == "適用しました。保存しました", "[pvp-dev-note-turned-on] turned off");
+
+    // Not saved, it is off at the next start.
+    Setup nowhere(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(nowhere);
+    ControlsTab(nowhere);
+    ClickAt(nowhere, ElementCentre(nowhere, "value_4"));
+    CHECK_MESSAGE(status(nowhere) == "適用しました（保存先がないため、保存していません）", "[pvp-dev-note-unsaved]");
+
+    // From a game's pause too.
+    Setup game(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&place](PC::ClientStart& start) { start.settingsPath = place + "/of-a-game.json"; });
+    REQUIRE(FramesUntil(game, [&] { return PC::StatusOf(game.Client()).started && PC::StatusOf(game.Client()).ready; }));
+    game.Frames(3);
+    OpenPause(game);
+    OpenPauseSettings(game);
+    ControlsTab(game);
+    ClickAt(game, ElementCentre(game, "value_4"));
+    CHECK_MESSAGE(status(game).ends_with(place + "/logs"), "[pvp-dev-note-in-game] " << game.Binding("settings_status"));
+}
+
+TEST_CASE("client: gateway: what is logged from the sign-in to the room's game has no token, device id, key or name in it") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    const LogNotes notes("");
+    std::string logged;
+    {
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address(), {}, 0,
+                    [](PC::ClientStart& start) { start.name = "KUROKO-PC"; });
+        setup.Load();
+        ReadyInRoom(setup, gateway);
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
+        setup.Frames(5);
+        // As client_main's WatchFrame logs each exchange.
+        for (const PC::GatewayCallRecord& call : setup.Client().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
+            logged += PC::Describe(call) + "\n";
+        }
+    }
+    CHECK_MESSAGE(logged.starts_with("POST /v1/session (room, its session) -> 200\n"), "[pvp-gw-call-line] " << logged);
+    {
+        const std::lock_guard lock(LogNotes::mutex);
+        for (const std::string& line : LogNotes::lines) logged += line + "\n";
+    }
+    const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
+    REQUIRE((device && device->has_value()));
+    std::vector<std::string> secrets{**device, "session-token", "00ff", "KUROKO"};
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (!seen.key.empty()) secrets.push_back(seen.key);
+    }
+    CHECK(secrets.size() > 4);
+    for (const std::string& secret : secrets) CHECK_MESSAGE(logged.find(secret) == std::string::npos, "[pvp-dev-log-secrets] " << secret);
+}
+
+TEST_CASE("client: settings page: Q and E turn the tab, what was chosen kept; the focus is on the first row, which the arrow keys then change") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    CHECK(setup.Binding("tab") == "display");
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "false", "[pvp-settings-behind] over the menu: no game shows beside it");
+    TabTo(setup, "row_3");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK((setup.Binding("name_3") == "垂直同期（VSync）" && setup.Binding("value_3") == "オフ"));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "on_3") == "true" && PageBinding(setup, "settings", "on_0") == "false"),
+                  "[pvp-settings-row-lit] the row with the focus, and no other");
+    TapE(setup);
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
+    CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
+    CHECK_MESSAGE((PageBinding(setup, "settings", "range_0") == "true" && PageBinding(setup, "settings", "choice_0") == "false"),
+                  "[pvp-settings-row-kind] a number is a slider only, not a choice under it");
+    // The tab has one row: the rows left out take no focus and no press.
+    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(FocusedElement(setup) == "defaults", "[pvp-settings-tab-rows] after the last row, the buttons: " << FocusedElement(setup));
+    TapE(setup);
+    CHECK_MESSAGE(setup.Binding("tab") == "controls", "[pvp-settings-tab-keys] E: " << setup.Binding("tab"));
+    CHECK_MESSAGE(FocusedElement(setup) == "row_0", "[pvp-settings-tab-focus] " << FocusedElement(setup));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.05", "[pvp-settings-tab-focus] the first row, as shown: " << setup.Binding("value_0"));
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-keys] Q: " << setup.Binding("tab"));
+    CHECK_MESSAGE(setup.Binding("value_3") == "オフ", "[pvp-settings-tab-keeps] " << setup.Binding("value_3"));
+    // Round, and by the pointer.
+    Tap(setup, I::KeyCode::Q);
+    CHECK_MESSAGE(setup.Binding("tab") == "controls", "[pvp-settings-tab-round] " << setup.Binding("tab"));
+    CHECK_MESSAGE(setup.Binding("value_0") == "1.05", "[pvp-settings-tab-keeps] " << setup.Binding("value_0"));
+    ClickAt(setup, ElementCentre(setup, "tab_display"));
+    CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+    ClickAt(setup, ElementCentre(setup, "tab_sound"));
+    CHECK_MESSAGE(setup.Binding("tab") == "sound", "[pvp-settings-tab-click] " << setup.Binding("tab"));
+}
+
+TEST_CASE("client: settings page: a key of the frame that puts the page, before it is shown, does nothing on it") {
+    // Which frame that is, counted from the press on 設定, is the engine's to say: the one after which the page is shown.
+    bool met = false;
+    for (int wait = 0; wait < 6 && !met; ++wait) {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        TabTo(setup, "settings");
+        setup.Press(I::KeyCode::Enter);
+        setup.Frames(wait);
+        REQUIRE_MESSAGE(!CanvasShown(setup, "settings"), "no frame of the page before it is shown takes the key");
+        setup.Press(I::KeyCode::E);
+        met = CanvasShown(setup, "settings");
+        if (!met) continue;
+        CHECK_MESSAGE(setup.Binding("tab") == "display", "[pvp-settings-unseen-keys] " << setup.Binding("tab"));
+        CHECK_MESSAGE((PageBinding(setup, "settings", "on_0") == "true" && PageBinding(setup, "settings", "on_1") == "false"),
+                      "[pvp-settings-row-lit] the first row, from the first frame shown");
+    }
+    CHECK_MESSAGE(met, "[pvp-settings-unseen-keys] the page is shown");
+}
+
+TEST_CASE("client: settings page: the pointer reaches all that can be pressed, on every tab") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    const std::string first = setup.Binding("tab");
+    int tabs = 0;
+    int bars = 0;
+    do {
+        ++tabs;
+        // What the page shows with an action, whatever the document lists: a button added later is asked too.
+        std::vector<std::pair<K::EntityId, std::string>> pressed;
+        for (const K::EntityId entity : setup.Client().Entities()) {
+            const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+            const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+            if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->action.empty()) continue;
+            pressed.emplace_back(entity, node->element->id);
+        }
+        for (const auto& [entity, id] : pressed) {
+            setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, id), {}});
+            setup.Frame();
+            const auto hovered = setup.Client().Resource<GYO::Engine::Picking::PickingState>()->Hovered(GYO::Engine::Picking::kMousePointer);
+            const auto* top = hovered.empty() ? nullptr : setup.Client().Get<GYO::Engine::Ui::UiNode>(hovered.front().entity);
+            CHECK_MESSAGE((!hovered.empty() && hovered.front().entity == entity), "[pvp-settings-pointer-reaches] " << setup.Binding("tab") << ": " << id
+                          << " is under " << (top != nullptr ? top->element->id : std::string("nothing")));
+            if (id == "keys_back") ++bars;
+        }
+        TapE(setup);
+    } while (setup.Binding("tab") != first && tabs < 10);
+    CHECK_MESSAGE(tabs == 3, "[pvp-settings-pointer-reaches] every tab once: " << tabs);
+    CHECK_MESSAGE(bars == tabs, "[pvp-settings-pointer-reaches] the bottom bar, on each tab: " << bars);
+}
+
+TEST_CASE("client: settings page: the arrows change a row's value both ways, round; an arrow pressed by the pointer leaves the keys on its row") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    OpenMenuSettings(setup);
+    TabTo(setup, "row_1");
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_1") == "2560 × 1440", "[pvp-settings-arrows-back] before the first, the last: " << setup.Binding("value_1"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1280 × 720", "[pvp-settings-arrows-round] " << setup.Binding("value_1"));
+    ClickAt(setup, ElementCentre(setup, "next_1"));
+    CHECK_MESSAGE(setup.Binding("value_1") == "1600 × 900", "[pvp-settings-arrows-click] " << setup.Binding("value_1"));
+    ClickAt(setup, ElementCentre(setup, "prev_1"));
+    CHECK_MESSAGE(setup.Binding("value_1") == "1280 × 720", "[pvp-settings-arrows-click] " << setup.Binding("value_1"));
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_1") == "1600 × 900", "[pvp-settings-arrows-same-row] " << setup.Binding("value_1"));
+    // On a button the keys change no row.
+    TabTo(setup, "apply");
+    const std::string mode = setup.Binding("value_0");
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE((setup.Binding("value_0") == mode && setup.Binding("value_1") == "1600 × 900"), "[pvp-settings-arrows-button]");
+}
+
+TEST_CASE("client: settings page: a sensitivity past the page's range stays by a step further out, and comes to the range by one inwards") {
+    PC::ClientSettings written;
+    written.mouseSensitivity = 7.5;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&written](PC::ClientStart& start) { start.settings = written; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    setup.Press(I::KeyCode::ArrowRight);
+    CHECK_MESSAGE(setup.Binding("value_0") == "7.50", "[pvp-settings-past-range] " << setup.Binding("value_0"));
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("value_0") == "3.00", "[pvp-settings-past-range-in] " << setup.Binding("value_0"));
+}
+
+TEST_CASE("client: settings page: 初期値に戻す sets back the tab shown, in force once applied; the name and the other tab stay") {
+    PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::Windowed, false};
+    chosen.name = "kuro";
+    chosen.mouseSensitivity = 2.0;
+    chosen.mouseVerticalScale = 0.5;
+    chosen.mouseInvertY = true;
+    chosen.brightness = 1.2;
+    chosen.masterVolume = 0.4;
+    chosen.performanceOverlay = true;
+    chosen.developerMode = true;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&chosen](PC::ClientStart& start) { start.settings = chosen; });
+    OpenMenuSettings(setup);
+    ControlsTab(setup);
+    ClickAt(setup, ElementCentre(setup, "defaults"));
+    const std::vector<std::string> values{setup.Binding("value_0"), setup.Binding("value_1"), setup.Binding("value_2"), setup.Binding("value_3"),
+                                          setup.Binding("value_4")};
+    CHECK_MESSAGE((values == std::vector<std::string>{"1.00", "1.00", "オフ", "オフ", "オフ（押すとオン）"}), "[pvp-settings-defaults]");
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-defaults-not-applied]");
+    ApplySettings(setup);
+    PC::ClientSettings expected = chosen;
+    expected.mouseSensitivity = PC::ClientSettings{}.mouseSensitivity;
+    expected.mouseVerticalScale = PC::ClientSettings{}.mouseVerticalScale;
+    expected.mouseInvertY = false;
+    expected.performanceOverlay = false;
+    expected.developerMode = false;
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == expected, "[pvp-settings-defaults-tab] the name, the picture and the volume stay");
+}
+
+TEST_CASE("client: settings page: from a game's pause and back to it, by Esc and キャンセル; the Match goes on, and the player does nothing by the page's keys") {
+    Setup setup;
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    OpenPause(setup);
+    OpenPauseSettings(setup);
+    CHECK_MESSAGE(PageBinding(setup, "settings", "over_game") == "true", "[pvp-settings-behind] the game shows beside the page");
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const GYO::Engine::Math::Vec3 feet = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
+    const std::uint64_t before = TickOf(GameWorld(*setup.match));
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    TapE(setup);
+    setup.Frames(20);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frames(1);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - feet) < 0.01F,
+                  "[pvp-settings-game-keys] the page has the keys");
+    CHECK_MESSAGE(CanvasShown(setup, "settings"), "[pvp-settings-game-keys] no other page by them");
+    CHECK_MESSAGE(TickOf(GameWorld(*setup.match)) > before, "[pvp-settings-match-goes-on]");
+    Tap(setup, I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] Esc: the pause, not the game");
+    OpenPauseSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "settings_back"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-pause] キャンセル");
+    // The bottom bar's Esc can be pressed too, as it lights up under the pointer.
+    OpenPauseSettings(setup);
+    ClickAt(setup, ElementCentre(setup, "keys_back"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 20), "[pvp-settings-back-bar] the bar's Esc");
+}
+
+namespace {
+
+// The shipped content with a settings page that is no document, the Client's assets read from it while this lives.
+struct BrokenSettingsPage final {
+    TempDirectory root;
+    BrokenSettingsPage() {
+        std::filesystem::copy(std::filesystem::path(PVP_CONTENT_ROOT), root.path, std::filesystem::copy_options::recursive);
+        std::ofstream(root.path / "ui" / "pvp_settings.json", std::ios::binary | std::ios::trunc) << "not a document";
+        setupContentRoot = root.Utf8();
+    }
+    ~BrokenSettingsPage() { setupContentRoot.reset(); }
+    BrokenSettingsPage(const BrokenSettingsPage&) = delete;
+    BrokenSettingsPage& operator=(const BrokenSettingsPage&) = delete;
+};
+
+} // namespace
+
+TEST_CASE("client: settings page: its document not loading, the menu says so and a game's pause is back: the player is not stuck") {
+    const BrokenSettingsPage broken;
+    SUBCASE("the menu") {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "menu") && setup.Binding("status") == "設定画面を表示できません"; }, 400),
+                        "[pvp-settings-broken-menu] " << setup.Binding("status"));
+    }
+    SUBCASE("a game's pause") {
+        Setup setup;
+        REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+        setup.Frames(3);
+        OpenPause(setup);
+        ClickAt(setup, ElementCentre(setup, "settings"));
+        setup.Frames(2);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400), "[pvp-settings-broken-pause] the pause again");
+        ClickAt(setup, ElementCentre(setup, "resume"));
+        setup.Frames(2);
+        CHECK_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-settings-broken-pause] and the game");
+    }
+}
+
+namespace {
+
+// How many vertices of each color the developer console's outlines have this frame.
+struct OutlineCount final {
+    std::size_t hit = 0;
+    std::size_t interactable = 0;
+    std::size_t focus = 0;
+};
+OutlineCount Outlines(Setup& setup) {
+    OutlineCount count;
+    const auto* shape = setup.Client().Get<R::Shape2d>(3'000'035);
+    REQUIRE(shape != nullptr);
+    for (const R::Vertex2D& vertex : shape->vertices) {
+        if (vertex.color == R::Color8{255, 90, 90, 255}) ++count.hit;
+        if (vertex.color == R::Color8{255, 210, 74, 255}) ++count.interactable;
+        if (vertex.color == R::Color8{90, 255, 125, 255}) ++count.focus;
+    }
+    return count;
+}
+
+// The vertices the scene's targets can have at most: a box's twelve strokes, four vertices each. More hit vertices are a
+// player's.
+std::size_t TargetVertices(Setup& setup) {
+    std::size_t targets = 0;
+    for (const K::EntityId id : setup.Client().Entities()) targets += setup.Client().Get<PW::TargetShape>(id) != nullptr ? 1 : 0;
+    return targets * 12 * 4;
+}
+
+void TapConsoleKey(Setup& setup) {
+    setup.Press(I::KeyCode::Backquote);
+    setup.Next().keys.push_back(Key(I::KeyCode::Backquote, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+void OpenConsole(Setup& setup) {
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400), "[pvp-console-opens]");
+}
+
+void TypeText(Setup& setup, const std::string& text) {
+    setup.Next().committed.push_back(I::TextCommitted{text, {}});
+    setup.Frames(1);
+}
+
+} // namespace
+
+TEST_CASE("client: the developer console: its key opens it only in the developer mode; a line typed is run, saved and kept as it closes") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    setup.Shown();
+    RivalBefore(setup, 4.0F);
+    // The mode off: no console, and a check left on shows nothing.
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = true;
+    TapConsoleKey(setup);
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-console-mode-off] no console");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-mode-off] nothing drawn");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showHitShapes = false;
+    setup.Client().ResourceMut<PC::ClientSettings>()->developerMode = true;
+    const auto typing = [&] { return setup.Client().Resource<I::TextInputRequest>()->enabled; };
+    CHECK_FALSE(typing());
+    OpenConsole(setup);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-console-pointer] the pointer is the player's");
+    CHECK_MESSAGE(typing(), "[pvp-console-text-input] the backend is asked for text");
+    CHECK(Outlines(setup).hit == 0);
+    // Typed with the keys of its letters held, as a keyboard sends them: the player does not walk.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet;
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    TypeText(setup, "show_hitboxes 1");
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-line] " << setup.Binding("line"));
+    setup.Frames(30);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->feet - before) < 0.01F, "[pvp-console-stands]");
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-line] run: empty again");
+    CHECK_MESSAGE(setup.Binding("output").ends_with("] show_hitboxes 1\nshow_hitboxes = 1"), "[pvp-console-output] " << setup.Binding("output"));
+    CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-one-each] the other check stays off");
+    const auto* placed = setup.Client().Get<T::GlobalTransform>(3'000'035);
+    REQUIRE(placed != nullptr);
+    CHECK_MESSAGE((placed->matrix.values[12] == 0.0F && placed->matrix.values[13] == 0.0F), "[pvp-console-outlines-at] the lines are the HUD's own units");
+    // The keys of the line: Up brings back the line run (an Enter on an empty line is none), Tab completes a name.
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    setup.Press(I::KeyCode::Enter);
+    setup.Press(I::KeyCode::ArrowUp);
+    CHECK_MESSAGE(setup.Binding("line") == "] show_hitboxes 1|", "[pvp-console-history] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::ArrowDown);
+    TypeText(setup, "dev");
+    setup.Press(I::KeyCode::Tab);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-complete] " << setup.Binding("line"));
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
+    CHECK_FALSE_MESSAGE(typing(), "[pvp-console-text-input] and no more once it is closed");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-stays-on] drawn in the game");
+    // Not where the game does not let it be, though the setting is on.
+    setup.Client().ResourceMut<PC::DeveloperRights>()->checks = false;
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-rights] not allowed: not drawn");
+    // Esc closes it too, to the game and not to the pause.
+    OpenConsole(setup);
+    setup.Press(I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: what an input method composes is shown, and its Enter and Esc are not the console's") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    OpenConsole(setup);
+    const auto compose = [&setup](const std::string& text) { setup.Next().compositions.push_back(I::TextComposition{text, -1, -1, {}}); };
+    // After what is typed already: a key the method takes must not run it.
+    TypeText(setup, "he");
+    compose("lp");
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] he[lp]|", "[pvp-console-composition] " << setup.Binding("line"));
+    // The Enter that commits comes with the text it commits, and the composition is over.
+    compose("");
+    setup.Next().committed.push_back(I::TextCommitted{"lp", {}});
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] typed, not run: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    // The Esc that cancels a composition leaves the console open.
+    compose("ni");
+    setup.Frames(1);
+    compose("");
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(3);
+    CHECK_MESSAGE(CanvasShown(setup, "console"), "[pvp-console-commit] still open");
+    CHECK_MESSAGE(setup.Binding("line") == "] help|", "[pvp-console-commit] " << setup.Binding("line"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-commit] then Enter runs it: " << setup.Binding("line"));
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(1);
+    // Typed and entered within one frame: in the order they happened.
+    const GYO::Engine::Time::TimePoint first{std::chrono::milliseconds(1)};
+    setup.Next().committed.push_back(I::TextCommitted{"developer", first});
+    I::KeyboardInput enter = Key(I::KeyCode::Enter);
+    enter.time = first + std::chrono::milliseconds(1);
+    setup.Next().keys.push_back(enter);
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Binding("line") == "] |", "[pvp-console-order] run whole: " << setup.Binding("line"));
+    CHECK_MESSAGE(setup.Binding("output").find("developer = 1") != std::string::npos, "[pvp-console-order] " << setup.Binding("output"));
+}
+
+TEST_CASE("client: the developer console: on a window of another shape than 16:9 it is at the window's top, from edge to edge") {
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1600, 1000}, GYO::Engine::Math::Vec2i{2100, 900}}) {
+        CAPTURE(window.x);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+        setup.Shown();
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(2);
+        OpenConsole(setup);
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        REQUIRE_MESSAGE(state->viewport.width == static_cast<float>(window.x), "the premise: laid out in the new window");
+        const auto bounds = [&](const std::string_view id) {
+            const std::optional<K::EntityId> node = state->Node(id);
+            REQUIRE(node.has_value());
+            return setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(*node)->boundsPixels;
+        };
+        // Both windows are 1.25 pixels a design unit (the tighter axis).
+        const auto width = static_cast<double>(window.x);
+        for (const std::string_view id : {"console_panel", "console_rule"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(0.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width), "[pvp-console-edges] " << bounds(id).width);
+        }
+        CHECK_MESSAGE(bounds("console_panel").y == doctest::Approx(0.0), "[pvp-console-edges] the top " << bounds("console_panel").y);
+        CHECK_MESSAGE(bounds("console_panel").height == doctest::Approx(348.0 * 1.25), "[pvp-console-edges] as high as on 16:9");
+        for (const std::string_view id : {"output", "line"}) {
+            CAPTURE(id);
+            CHECK_MESSAGE(bounds(id).x == doctest::Approx(25.0), "[pvp-console-edges] " << bounds(id).x);
+            CHECK_MESSAGE(bounds(id).width == doctest::Approx(width - 50.0), "[pvp-console-edges] " << bounds(id).width);
+        }
+    }
+}
+
+TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showHitShapes = true;
+    });
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    REQUIRE(Outlines(setup).hit > TargetVertices(setup));
+    KillAt(GameWorld(*setup.match), rival, 100'000);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit <= TargetVertices(setup); }), "[pvp-console-dead] a dead player has none");
+    // Six metres before the big target, looking at it.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), own, 0.0F));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(own)->feet = {15.0F, 0.0F, 10.0F};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit >= 12 * 4; }), "[pvp-console-targets] the target's box");
+}
+
+TEST_CASE("client: the developer console: the things E can use are outlined, the one it would use now in its own color") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showInteractables = true;
+    });
+    setup.Shown();
+    const K::EntityId box = LookAtGroundBox(setup);
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
+    REQUIRE(FramesUntil(setup, [&] { return focus() == std::optional<K::EntityId>{box}; }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus > 0, "[pvp-console-focus] the box under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-one-each]");
+    // The view turned off it, the box still in the picture: outlined, no longer as the focus.
+    setup.Next().motions.push_back(I::MouseMotion{{1.0F / 0.0025F, 0.0F}, {}});
+    REQUIRE(FramesUntil(setup, [&] { return !focus(); }));
+    setup.Frames(2);
+    CHECK_MESSAGE(Outlines(setup).focus == 0, "[pvp-console-focus] nothing under the crosshair");
+    CHECK_MESSAGE(Outlines(setup).interactable > 0, "[pvp-console-interactables] the box is still outlined");
+    setup.Client().ResourceMut<PC::ClientSettings>()->showInteractables = false;
+    setup.Frames(3);
+    CHECK_MESSAGE(Outlines(setup).interactable == 0, "[pvp-console-interactables] off: nothing");
+}
+
+TEST_CASE("client: the developer console: a check turned on where the game has nothing for it says so, and shows what comes later") {
+    TempDirectory directory;
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    PlaySolo(setup);
+    REQUIRE_MESSAGE(TargetVertices(setup) == 0, "the premise: no target, and the player alone");
+    const auto run = [&setup](const std::string& line) {
+        TypeText(setup, line);
+        setup.Press(I::KeyCode::Enter);
+        setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+        setup.Frames(20);
+        return setup.Binding("output");
+    };
+    const auto& lines = setup.presentation->lines;
+    const std::string noHitShapes = "show_hitboxes = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoHitShapes, {}).value();
+    const std::string noUsables = "show_usables = 1\n" + object_fps_pvp::present::Say(lines, object_fps_pvp::present::UiLine::ConsoleNoUsables, {}).value();
+    OpenConsole(setup);
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] " << setup.Binding("output"));
+    CHECK_MESSAGE(Outlines(setup).hit == 0, "[pvp-console-nothing] the player's own body has no outline");
+    CHECK_MESSAGE(run("show_hitboxes 0").ends_with("show_hitboxes = 0"), "[pvp-console-nothing] off: nothing to say: " << setup.Binding("output"));
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with(noHitShapes), "[pvp-console-nothing] on again, again: " << setup.Binding("output"));
+    // The merchant and the others are known a while after the line: not taken for none.
+    CHECK_MESSAGE(run("show_usables 1").ends_with("show_usables = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    CHECK(Outlines(setup).interactable + Outlines(setup).focus > 0);
+    // A target comes: outlined with no line typed, and no longer said to be missing.
+    K::World& solo = setup.Solo();
+    const PW::PlayerBody own = *solo.Get<PW::PlayerBody>(PW::OwnPlayer(solo));
+    const K::EntityId target = 4'900'001;
+    solo.Insert(target, PW::TargetShape{.at = own.feet + GroundForward(setup.Client()) * 2.0F, .health = 100, .name = "target"});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit > 0; }, 60), "[pvp-console-something-later] the target's box");
+    CHECK_MESSAGE(run("show_hitboxes 1").ends_with("show_hitboxes = 1"), "[pvp-console-something] " << setup.Binding("output"));
+    // Nothing to use any more.
+    const std::vector<K::EntityId> all(solo.Entities().begin(), solo.Entities().end());
+    for (const K::EntityId id : all) solo.Remove<PW::Interactable>(id);
+    CHECK_MESSAGE(run("show_usables 1").ends_with(noUsables), "[pvp-console-nothing] " << setup.Binding("output"));
+    // Closed before it is known: the console opened again does not answer a line of before.
+    run("show_usables 0");
+    TypeText(setup, "show_usables 1");
+    setup.Press(I::KeyCode::Enter);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Root() == 0; }, 20));
+    OpenConsole(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(setup.Binding("output").ends_with("show_usables = 1"), "[pvp-console-nothing-late] " << setup.Binding("output"));
+}
 
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
     Setup setup;
@@ -7201,7 +8657,7 @@ struct NetworkClient final {
         }
         return {};
     }
-    std::vector<std::string> Lines(const std::string_view id) {
+    std::vector<std::string> Lines(const std::string_view id, const std::string_view field = "line") {
         std::vector<std::string> lines;
         for (const K::EntityId e : Frame().Entities()) {
             const auto* bindings = Frame().Get<GYO::Engine::Ui::UiBindings>(e);
@@ -7209,7 +8665,7 @@ struct NetworkClient final {
             const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
             if (list == nullptr) continue;
             for (const auto& item : list->items) {
-                const auto found = item.fields.find("line");
+                const auto found = item.fields.find(field);
                 const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
                 if (text != nullptr) lines.push_back(*text);
             }
@@ -7219,7 +8675,8 @@ struct NetworkClient final {
     bool Loaded() {
         for (const K::EntityId e : Frame().Entities()) {
             const auto* state = Frame().Get<GYO::Engine::Ui::UiRootState>(e);
-            if (state != nullptr && state->shown) return true;
+            const auto* root = Frame().Get<GYO::Engine::Ui::UiRoot>(e);
+            if (state != nullptr && state->shown && root != nullptr && root->acceptsInput) return true;
         }
         return false;
     }
@@ -7287,14 +8744,20 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
-    // safehouse phase 1 declaration, T); then create (the sixth).
-    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    // The page "create" (N; its focus is on 作成). The third map (the map's ▶, the second Tab, twice): a field, whose game
+    // writes the save (the safehouse and the training ground before it do not: safehouse phase 1 declaration, T); then on
+    // to 作成.
+    Press(client, I::KeyCode::N);
+    for (int i = 0; i < 2; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
-    Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("map") == MapLabel("pvp_corners_v1"); }, 5), client.Binding("map"));
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
     REQUIRE(RunUntil(client, loaded, 20));
+    // (the first read of the room says it is this player's: 開始 is there for the Tab)
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("member_count") == "1"; }, 20), client.Binding("status"));
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("ready") == "準備をやめる"; }, 20), client.Binding("status"));
     Press(client, I::KeyCode::Tab);
@@ -7309,13 +8772,15 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                         << PC::StatusOf(client.Frame()).connected);
     // The match starts (this Client was the room's one member, and it is ready): the loading screen goes.
     REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).started; }, 20), "[pvp-gw-e2e-started]");
-    // Leave (Esc: the pause; Enter on この対戦を離れる, then on 離れる, the confirmation's focused button): the save is
+    // Leave (Esc: the pause; Enter on この対戦を離れる, its third button, then on 離れる, the confirmation's second): the save is
     // written, the Match lets the player go, the room is left, the connection closes.
     for (int i = 0; i < 3; ++i) client.Step();
     Press(client, I::KeyCode::Escape);
     for (int i = 0; i < 3; ++i) client.Step();
+    for (int i = 0; i < 2; ++i) Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     for (int i = 0; i < 3; ++i) client.Step();
+    Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Lobby; }, 5), "[pvp-gw-e2e-evacuated]");
     CHECK_MESSAGE(RunUntil(client, [&] { return client.Binding("record").find("出撃 1 回") != std::string::npos; }, 40),
@@ -7337,17 +8802,16 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         who.Key(code);
         REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
     };
-    // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fourth
-    // installed arena; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
-    // back to the menu (the room's third button) and on to the lobby (the menu's second button).
+    // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fifth
+    // installed one; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
+    // back to the menu (Esc) and on to the lobby (the menu's second button).
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Tab);
-    for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Enter);
-    REQUIRE(a.Binding("map") == "マップ: kiriyu_extraction_250m");
-    press(a, I::KeyCode::Tab);
-    press(a, I::KeyCode::Tab);
+    for (int i = 0; i < 4; ++i) press(a, I::KeyCode::Enter);
+    REQUIRE(a.Binding("map") == MapLabel("kiriyu_extraction_250m"));
+    for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE(a.Screen().screen == PC::Screen::SoloGame);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return PC::StatusOf(a.Frame()).started && PC::StatusOf(a.Frame()).ready; }, 60).has_value(),
@@ -7355,31 +8819,39 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     REQUIRE(!RunBoth(a, b, [] { return false; }, 1).has_value());
     press(a, I::KeyCode::Escape);
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 5).has_value());
+    for (int i = 0; i < 2; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value(), a.Binding("status"));
-    press(a, I::KeyCode::Tab);
-    press(a, I::KeyCode::Tab);
-    press(a, I::KeyCode::Enter);
+    press(a, I::KeyCode::Escape);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Menu && a.Loaded(); }, 20).has_value(), a.Binding("status"));
     press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
                 .has_value());
-    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
-    for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
+    // A makes a room (N: the page "create", its focus on 作成), on the training ground (the second map: the map's ▶).
+    press(a, I::KeyCode::N);
+    for (int i = 0; i < 2; ++i) press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Enter);
+    REQUIRE(a.Binding("map") == MapLabel("pvp_training_v1"));
+    for (int i = 0; i < 4; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));
-    // B joins it (the first button, the room picked: the only one).
-    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Binding("empty").empty() && !b.Lines("rooms").empty(); }, 20).has_value(), b.Binding("notice"));
+    // B joins it (Enter on the first row, the room picked: the only one).
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return !b.Lines("rooms", "number").empty(); }, 20).has_value(), b.Binding("notice"));
     press(b, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Screen().screen == PC::Screen::Room && b.Loaded(); }, 20).has_value(), b.Binding("status"));
     // A sees B: then A gets ready at once.
-    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Lines("members").size() == 2; }, 20).has_value(), a.Binding("status"));
-    // As the player does: clicks on 準備する (the room canvas's first button, at 160..440 x 584..636), several times,
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Binding("member_count") == "2"; }, 20).has_value(), a.Binding("status"));
+    // As the player does: clicks on 準備する (the room canvas's first button, at 48..352 x 511..551 of this window), several times,
     // each a press and a release a few frames apart; each time A's choice reaches the room and stays.
     const auto aReady = [&] {
-        for (const std::string& line : b.Lines("members")) {
-            if (line.find("（部屋主）") != std::string::npos) return line.find("準備完了") != std::string::npos;
+        for (const K::EntityId e : b.Frame().Entities()) {
+            const auto* bindings = b.Frame().Get<GYO::Engine::Ui::UiBindings>(e);
+            const auto* value = bindings != nullptr ? bindings->Find("members") : nullptr;
+            if (value == nullptr) continue;
+            for (const auto& plate : std::get<GYO::Engine::Ui::UiList>(*value).items) {
+                if (std::get<std::string>(plate.fields.at("tag")) == "部屋主") return std::get<bool>(plate.fields.at("ready"));
+            }
         }
         return false;
     };
@@ -7391,10 +8863,10 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         b.Focus(false);
         a.Focus(true);
         // Pressed in one frame, released in the next (picking's click goes to the hover of the frame before).
-        a.Mouse(300.0F, 610.0F, true);
+        a.Mouse(200.0F, 531.0F, true);
         a.Step();
         b.Step();
-        a.Mouse(300.0F, 610.0F, false);
+        a.Mouse(200.0F, 531.0F, false);
         std::optional<std::int64_t> readyCall;
         const auto sent = [&] {
             for (const PC::GatewayCallRecord& call : a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
@@ -7869,7 +9341,7 @@ TEST_CASE("client: multiplayer: a game whose Match plays another stage is built 
 
 namespace {
 
-// The pause's way out (its focused button), then the leave's confirmation page.
+// The pause's way out, then the leave's confirmation page.
 void AskLeave(Setup& setup) {
     setup.Press(I::KeyCode::Escape);
     setup.Frames(2);
@@ -7880,7 +9352,7 @@ void AskLeave(Setup& setup) {
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
+    PressWayOut(setup);
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
@@ -7923,7 +9395,7 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     setup->Shown();
     AskLeave(*setup);
     REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[pvp-train-leave-tells-match] seated: the leave is confirmed");
-    setup->Press(I::KeyCode::Enter);
+    ConfirmLeave(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400));
     setup->Frames(10);
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[pvp-train-leave-tells-match] the Match let the player go");
@@ -8354,7 +9826,7 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     AskLeave(*setup);
     REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[ks-leave-confirm]");
     CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-confirm] nothing written before the confirmation");
-    setup->Press(I::KeyCode::Enter);
+    ConfirmLeave(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-leave-goes] " << setup->Screen().status);
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-departs] the Match let the player go, not into a held seat");
     CHECK(OrphanItems(GameWorld(*setup->match)).empty());
@@ -8363,6 +9835,57 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: rooms: the leave's confirmation says the items are lost on the stages that take them, and only there") {
+    // Every installed stage: what it says is what the leave does to the save.
+    for (std::size_t stage = 0; stage < ShippedContent()->rules.stages.size(); ++stage) {
+        const std::string& id = ShippedContent()->rules.stages[stage].id;
+        CAPTURE(id);
+        TempDirectory directory;
+        WriteStart(directory, MultiSave());
+        const std::string before = FileText(PC::SavePath(directory.Utf8()));
+        Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                    nullptr, ShippedContent(), 0, nullptr, [stage](PW::WorldOptions& options) {
+                        HandInMatch()(options);
+                        options.stage = stage;
+                    });
+        const bool takes = ShippedContent()->RulesOf(PW::WorldEnd::Match, ShippedContent()->rules.solo, stage).tables.entry.Takes();
+        CHECK_MESSAGE(takes == (id == "field" || id == "raid"), "[pvp-leave-words] the premise");
+        setup.Shown();
+        if (takes) REQUIRE(FramesUntil(setup, [&] { return Received(directory); }, 2000));
+        AskLeave(setup);
+        REQUIRE(Canvas(setup) == "leave");
+        CHECK_MESSAGE(setup.Binding("leave_words") == (takes ? "持ち物は全部失います。対戦は続きます。" : "対戦は続きます。"), "[pvp-leave-words] " << setup.Binding("leave_words"));
+        ConfirmLeave(setup);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 400));
+        setup.Frames(10);
+        if (takes) {
+            CHECK_MESSAGE(ReadBack(directory).carried.empty(), "[pvp-leave-words] what was taken along is gone");
+        } else {
+            CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-leave-words] nothing is lost");
+        }
+    }
+}
+
+TEST_CASE("client: resume: the leave asked while the game is being joined again says the items are lost") {
+    // The attempt plays its first arena and stage until the Match answers: those take nothing, but the entry is in the save.
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    std::size_t stage = 0;
+    while (ShippedContent()->rules.stages[stage].id != "field") ++stage;
+    Setup setup(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr, ShippedContent(), 0,
+                nullptr, [stage](PW::WorldOptions& options) {
+                    HandInMatch()(options);
+                    options.stage = stage;
+                });
+    REQUIRE(FramesUntil(setup, [&] { return Received(directory); }, 2000));
+    CutLink(setup, true);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && Canvas(setup) == "loading"; }, 400));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup) == "leave"; }, 20), "[pvp-leave-words-resume] the leave is asked: " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("leave_words") == "持ち物は全部失います。対戦は続きます。", "[pvp-leave-words-resume] " << setup.Binding("leave_words"));
 }
 
 TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
@@ -8406,7 +9929,7 @@ TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch 
     N::MemoryLinkImpairment lost;
     lost.lossPer10000 = 10000;
     setup->first.second.SetOutgoingImpairment(lost);
-    setup->Press(I::KeyCode::Enter);
+    ConfirmLeave(*setup);
     setup->Frames(32);
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) != 0, "the Match has heard nothing yet");
     setup->first.second.SetOutgoingImpairment({});
@@ -8427,7 +9950,7 @@ TEST_CASE("client: resume: a leave whose save cannot be written stays in the gam
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
     { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    setup->Press(I::KeyCode::Enter);
+    ConfirmLeave(*setup);
     setup->Frames(120);
     const bool stayed = setup->Screen().screen == PC::Screen::MultiGame;
     const std::string said = setup->Binding("leave_status");
@@ -8496,11 +10019,15 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         TempDirectory directory;
         WriteStart(directory, EntrySave(entryAt(7)));
         gateway.StartRoom();
+        gateway.PlayMap("safehouse_team");
         auto setup = StartSetup(directory);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400), "[ks-resume-gateway-connect]");
+        CHECK_MESSAGE(setup->Screen().expedition == "safehouse_team",
+                      "[pvp-extract-resume-home] the room's expedition: settled after it joined again, the player still has a safehouse to go to");
         CHECK_MESSAGE(Asked(gateway, "GET", "/v1/rooms/3"), "[ks-resume-gateway-connect] the room read at the entry's Gateway");
         const PC::ScreenChange& attempt = setup->Screen();
         CHECK(attempt.room == 3);
+        CHECK_MESSAGE(attempt.expedition == "safehouse_team", "[ks-resume-map-told] the room's map: " << attempt.expedition);
         CHECK(attempt.connect->userId == 7);
         CHECK(attempt.connect->token == std::vector<std::byte>{std::byte{0x00}, std::byte{0xff}});
         CHECK(attempt.entry->request == 0x9f3c2a7b11d04e58ULL);
@@ -8559,6 +10086,10 @@ TEST_CASE("client: resume: キャンセル asks once; 放棄する gives the gam
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     setup->Load();
     REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume");
+    // Its two lines: the attempts, and the reason on its own.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return !setup->Binding("reason").empty(); }, 400), "[pvp-resume-reason]");
+    CHECK_MESSAGE(setup->Binding("reason") == "Gateway（127.0.0.1:1）に接続できません", "[pvp-resume-reason] " << setup->Binding("reason"));
+    CHECK_MESSAGE(setup->Binding("status").ends_with(" 回目）"), "[pvp-resume-reason] " << setup->Binding("status"));
     setup->Press(I::KeyCode::Enter);
     setup->Load();
     REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume_cancel", "[ks-resume-cancel-asks]");
@@ -8981,14 +10512,38 @@ struct TestCutsceneOptions final {
     std::optional<std::string> timeline = std::nullopt;
 };
 
-// A content root of the test's own, the shipped one with kTestCutscene in its catalog, the Client's assets read from it
-// while this lives; and the shipped content with the safehouse's gate naming it.
-struct TestCutscene final {
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
     TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.
+struct TestCutscene final : TestContentRoot {
     std::shared_ptr<const PW::GameContent> game;
     explicit TestCutscene(const TestCutsceneOptions& options = {}) {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
-        std::filesystem::copy(shipped, root.path, std::filesystem::copy_options::recursive);
         Catalog(R"({"id": ")" + std::string(kTestCutscene) + R"(", "type": "timeline", "path": "timelines/test_cutscene.json"})");
         Write("timelines/test_cutscene.json", options.timeline.value_or(TestCutsceneText()));
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
@@ -9005,24 +10560,6 @@ struct TestCutscene final {
         copy->scenes[SafehouseArena()] = std::move(*read);
         copy->rules.teamRules[Survival()].layer.tables.departure.together = options.together;
         game = std::move(copy);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestCutscene() { setupContentRoot.reset(); }
-    TestCutscene(const TestCutscene&) = delete;
-    TestCutscene& operator=(const TestCutscene&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
     }
 };
 
@@ -9045,14 +10582,24 @@ K::EntityId Bound(K::World& world, const std::string_view name) {
     const auto* bindings = id != 0 ? world.Get<WTL::TimelineBindings>(id) : nullptr;
     return bindings != nullptr ? bindings->Find(name).value_or(0) : 0;
 }
-// The cameras on that draw the world (3D): before a departure, the own player's eye's (EyeCameras).
+// The cameras on that draw the world (3D, seeing a layer): before a departure, the own player's eye's (EyeCameras).
 std::vector<K::EntityId> WorldCamerasOn(K::World& world) {
     std::vector<K::EntityId> cameras;
     for (const K::EntityId id : world.Entities()) {
         const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
-        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active) cameras.push_back(id);
+        const auto* layers = world.Get<R::RenderLayers>(id);
+        const bool sees = layers == nullptr || layers->mask != 0;
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active && sees) cameras.push_back(id);
     }
     return cameras;
+}
+// The camera of the colour around the cutscene's picture: the 3D one drawn before the others (0: none).
+K::EntityId SurroundCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->order < 0) return id;
+    }
+    return 0;
 }
 // The cameras at the own player's eye, on or not.
 std::vector<K::EntityId> EyeCameras(K::World& world) {
@@ -9119,11 +10666,7 @@ K::EntityId SoloAtGate(Setup& setup) {
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "safehouse_team");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     PlaySolo(setup);
@@ -9233,12 +10776,7 @@ TEST_CASE("client: safehouse: a single player sets off at the gate of an expedit
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    // The map (the second button) round to the safehouse, then the start (the first: the focus goes round).
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "safehouse_team");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     CHECK(setup.Screen().stage == "safehouse");
@@ -9259,7 +10797,7 @@ TEST_CASE("client: safehouse: a single player sets off at the gate of an expedit
     CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
     CHECK_MESSAGE(setup.Screen().status.find("出発しました") != std::string::npos, "[pvp-safe-client-solo-deploy] " << setup.Screen().status);
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
@@ -9450,6 +10988,25 @@ TEST_CASE("client: departure cutscene: its timeline failed to load: told once, n
     CHECK_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-depart-failed-without] the leg ends");
 }
 
+TEST_CASE("client: departure cutscene: a single player's settings, opened from the pause while it plays, stop it as the pause does") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    Tap(setup, I::KeyCode::Escape);
+    OpenPauseSettings(setup);
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    const float at = PlayingCutscene(setup.Client())->playhead.time;
+    setup.Frames(10);
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    CHECK_MESSAGE(PlayingCutscene(setup.Client())->playhead.time == at, "[pvp-settings-stops-cutscene] " << PlayingCutscene(setup.Client())->playhead.time);
+    held.Release();
+}
+
 // The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
 // the gate's) and only slides along +Z while it plays.
 TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its floor while its cutscene plays") {
@@ -9513,6 +11070,9 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     const std::vector<K::EntityId> eyes = EyeCameras(setup->Client());
     REQUIRE(!eyes.empty());
     REQUIRE(WorldCamerasOn(setup->Client()) == eyes);
+    const K::EntityId surround = SurroundCamera(setup->Client());
+    REQUIRE(surround != 0);
+    CHECK_MESSAGE(!setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-off] nothing but the game before the cutscene");
     HeldAssetThreads held(*setup);
     TapE(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120), "[pvp-depart-shot-plays] the gate's cutscene plays");
@@ -9525,6 +11085,15 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     REQUIRE(camera != 0);
     CHECK_MESSAGE(WorldCamerasOn(setup->Client()) == std::vector<K::EntityId>{camera},
                   "[pvp-depart-eyes-off] only the cutscene's camera draws the world, the cameras at the eye off");
+    // Around its letterboxed picture: the same colour, by a camera over the whole window which sees nothing.
+    CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Camera::Camera>(surround)->active, "[pvp-depart-surround-on]");
+    const auto* around = setup->Client().Get<R::ClearColorConfig>(surround);
+    const auto* behind = setup->Client().Get<R::ClearColorConfig>(camera);
+    REQUIRE((around != nullptr && behind != nullptr));
+    CHECK_MESSAGE((around->mode == R::ClearColorConfig::Mode::Custom && around->mode == behind->mode && around->color == behind->color),
+                  "[pvp-depart-surround-colour] the picture's own");
+    CHECK_MESSAGE((setup->Client().Get<R::RenderLayers>(surround)->mask == 0 && setup->Client().Get<GYO::Engine::Camera::Letterbox>(surround) == nullptr),
+                  "[pvp-depart-surround-whole] no layer, no letterbox");
     const K::EntityId shown = PlayerOf(setup->Client(), 1);
     REQUIRE(shown != 0);
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return BodiesAt(setup->Client(), setup->Client().Get<PW::PlayerBody>(shown)->feet) > 0; }, 30),
@@ -9748,11 +11317,7 @@ void SoloSafehouse(Setup& setup) {
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    setup.Press(I::KeyCode::Tab);
-    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
-    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
-    setup.Press(I::KeyCode::Tab);
-    setup.Press(I::KeyCode::Tab);
+    ChooseMap(setup, "safehouse_team");
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     PlaySolo(setup);
@@ -9857,7 +11422,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
     CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
     // 戻る: the talk; Esc at the shop: the game.
-    PressOn(setup, "shop", 1);
+    ClickAt(setup, ElementCentre(setup, "shop_back"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-solo] 戻る: the talk " << Canvas(setup));
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
@@ -9878,23 +11443,19 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
 
 namespace {
 
-// The rows of a page's list binding as shown, the picked one marked.
-std::vector<std::string> ListLines(Setup& setup, const std::string& name) {
-    std::vector<std::string> lines;
+// The names of the offers the shop shows, in order, the picked one in brackets.
+std::string OffersShown(Setup& setup) {
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    const auto* offers = bindings != nullptr ? bindings->Find(name) : nullptr;
+    const auto* offers = bindings != nullptr ? bindings->Find("offers") : nullptr;
     const auto* list = offers != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(offers) : nullptr;
-    if (list == nullptr) return lines;
+    if (list == nullptr) return "no list";
+    std::string out;
     for (const auto& item : list->items) {
-        const auto found = item.fields.find("line");
-        const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
-        lines.push_back(text != nullptr ? *text : std::string());
+        const std::string& name = std::get<std::string>(item.fields.at("name"));
+        out += (out.empty() ? "" : ", ") + (std::get<bool>(item.fields.at("picked")) ? "[" + name + "]" : name);
     }
-    return lines;
+    return out;
 }
-
-// The offers listed with the picked one marked (the shop's binding).
-std::vector<std::string> OfferLines(Setup& setup) { return ListLines(setup, "offers"); }
 
 // The single player at the merchant, its shop open (a save that carries nothing, a stash and a record).
 struct MerchantShopStage {
@@ -9947,40 +11508,77 @@ TEST_CASE("client: merchant: one the data does not have says so in its talk; its
     CHECK_MESSAGE(setup.Binding("words").find("outfitter") != std::string::npos, "[mc-shop-unknown-merchant] " << setup.Binding("words"));
     PressOn(setup, "talk");
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
-    CHECK_MESSAGE(OfferLines(setup).empty(), "[mc-shop-unknown-merchant] nothing listed");
-    PressOn(setup, "shop");
+    CHECK_MESSAGE(OffersShown(setup).empty(), "[mc-shop-unknown-merchant] nothing listed: " << OffersShown(setup));
+    ClickAt(setup, ElementCentre(setup, "offer"));
     CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
 }
 
-TEST_CASE("client: merchant: ▲ and ▼ pick the offer 受け取る gives, the picked one marked") {
+namespace {
+
+// The merchant selling the offers "1" to "count", each of one more nail than the one before (from 1).
+std::shared_ptr<const PC::MerchantContent> MerchantOf(const PW::GameContent& game, const int count) {
+    std::string offers;
+    for (int i = 1; i <= count; ++i) {
+        const std::string n = std::to_string(i);
+        offers += (i == 1 ? "" : ",") + (R"({"id": "o)" + n + R"(", "name": ")" + n + R"(", "items": [{"item": "nail_ammo", "count": )" + n + "}]}");
+    }
     std::string error;
+    auto merchant = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+                                      R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
+                                      R"( "offers": [)" + offers + "]}",
+                                      PW::ItemTables{game.weapons, game.items}, error);
+    REQUIRE_MESSAGE(merchant.has_value(), error);
+    return std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*merchant)}});
+}
+
+// The nails the save carries, in its order ("": none).
+std::string NailsCarried(const std::string& path) {
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    std::string out;
+    for (const PW::CarriedItem& item : save->carried) out += (out.empty() ? "" : ", ") + std::to_string(item.count);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("client: merchant: a click on an offer picks it, and so do the arrows; 受け取る, or Enter on it, gives the picked one") {
     const auto game = ShippedContent();
-    auto two = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
-                                 R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
-                                 R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]},)"
-                                 R"( {"id": "box", "name": "Box", "items": [{"item": "nail_ammo", "count": 60}]}]})",
-                                 PW::ItemTables{game->weapons, game->items}, error);
-    REQUIRE_MESSAGE(two.has_value(), error);
-    MerchantShopStage stage(game, std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*two)}}));
+    MerchantShopStage stage(game, MerchantOf(*game, 3));
     Setup& setup = *stage.setup;
-    const std::vector<std::string> first = OfferLines(setup);
-    REQUIRE_MESSAGE(first.size() == 2, "[mc-shop-offers]");
-    CHECK_MESSAGE((first[0].starts_with("▶") && !first[1].starts_with("▶")), "[mc-shop-offers] the first picked: " << first[0]);
-    PressOn(setup, "shop", 3);  // ▼ (the focus: 受け取る, 戻る, ▲, ▼)
-    const std::vector<std::string> second = OfferLines(setup);
-    REQUIRE(second.size() == 2);
-    CHECK_MESSAGE((!second[0].starts_with("▶") && second[1].starts_with("▶")), "[mc-shop-offers] ▼ picks the second: " << second[1]);
-    setup.Press(I::KeyCode::Tab);  // round to 受け取る
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-offers] the first picked: " << OffersShown(setup));
+    CHECK_MESSAGE(PageBinding<bool>(setup, "many_offer_pages") == false, "[mc-shop-one-page] no other page to turn to");
+    ClickAt(setup, ElementCentre(setup, "offer_row_2"));
+    CHECK_MESSAGE(OffersShown(setup) == "1, 2, [3]", "[mc-shop-click] " << OffersShown(setup));
+    CHECK_MESSAGE(NailsCarried(stage.path).empty(), "[mc-shop-click-only-picks] gave " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    CHECK_MESSAGE(NailsCarried(stage.path) == "3", "[mc-shop-offers] 受け取る gives the picked one: " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer_row_0"));
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-click] " << OffersShown(setup));
+    setup.Press(I::KeyCode::ArrowDown);
+    CHECK_MESSAGE(OffersShown(setup) == "1, [2], 3", "[mc-shop-arrow] " << OffersShown(setup));
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    auto given = PC::ReadSave(stage.path);
-    REQUIRE(given.has_value());
-    const std::vector<PW::CarriedItem> box{{"nail_ammo", "pocket_1", 0, 60}};
-    CHECK_MESSAGE(given->carried == box, "[mc-shop-offers] the second offer given");
-    PressOn(setup, "shop", 2);  // ▲
-    const std::vector<std::string> back = OfferLines(setup);
-    REQUIRE(back.size() == 2);
-    CHECK_MESSAGE(back[0].starts_with("▶"), "[mc-shop-offers] ▲ picks the first again: " << back[0]);
+    CHECK_MESSAGE(NailsCarried(stage.path) == "5", "[mc-shop-enter] Enter on an offer gives it, onto the 3: " << NailsCarried(stage.path));
+    setup.Press(I::KeyCode::ArrowUp);
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-arrow] " << OffersShown(setup));
+}
+
+TEST_CASE("client: merchant: more offers than a page's three are on the next page, whose offers are picked and given") {
+    const auto game = ShippedContent();
+    MerchantShopStage stage(game, MerchantOf(*game, 7));
+    Setup& setup = *stage.setup;
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page] " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "1 / 3", "[mc-shop-page] " << setup.Binding("offer_pages"));
+    ClickAt(setup, ElementCentre(setup, "offer_next"));
+    CHECK_MESSAGE(OffersShown(setup) == "[4], 5, 6", "[mc-shop-page-next] " << OffersShown(setup));
+    CHECK_MESSAGE(setup.Binding("offer_pages") == "2 / 3", "[mc-shop-page-next] " << setup.Binding("offer_pages"));
+    ClickAt(setup, ElementCentre(setup, "offer_row_1"));
+    CHECK_MESSAGE(OffersShown(setup) == "4, [5], 6", "[mc-shop-page-click] " << OffersShown(setup));
+    ClickAt(setup, ElementCentre(setup, "offer"));
+    CHECK_MESSAGE(NailsCarried(stage.path) == "5", "[mc-shop-page-click] " << NailsCarried(stage.path));
+    ClickAt(setup, ElementCentre(setup, "offer_prev"));
+    CHECK_MESSAGE(OffersShown(setup) == "[1], 2, 3", "[mc-shop-page-prev] " << OffersShown(setup));
 }
 
 TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {
@@ -10241,8 +11839,10 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     setup.Frame();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kPackPrompt; }), Prompt(setup));
     TapE(setup);
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }));
-    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
+    // E opens the page at once, so the search goes on under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }), "[pvp-i4u-solo-not-paused] the search begins");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400),
+                    "[pvp-i4u-solo-not-paused] the search goes on");
     REQUIRE(!solo.Get<PW::Revealed>(own)->Has(pack, second));
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
@@ -10808,6 +12408,257 @@ TEST_CASE("client: opened: the own player's death with a pack open closes it; re
         CHECK_MESSAGE(pages.empty(), "[pvp-opened-death] nothing by itself");
         CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 40) == std::vector<std::string>{"worn"}, "[pvp-opened-death] Tab");
     }
+}
+
+namespace {
+
+// The rival's hit on the own player at the Match (as JudgeShots writes it), which takes milli of its HP (0: a hit that
+// takes nothing, as armour may make one).
+void HitOwn(K::World& match, const K::EntityId own, const std::uint32_t milli) {
+    match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), PlayerOf(match, 2), object_fps_pvp::test::PartNamed("body")});
+    if (milli != 0) match.GetMut<PW::PlayerCombat>(own)->hp -= milli;
+}
+// The items the player holds at the Match, a stack one.
+std::size_t ItemsHeld(K::World& match, const K::EntityId own) {
+    return PW::ItemTree::OfPlayer(*match.Resource<PW::GameRules>(), match, match, match, own).Entries().size();
+}
+// The page went, and the game has the pointer.
+bool ClosesSoon(Setup& setup) {
+    return FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 40);
+}
+
+} // namespace
+
+// The user's 2026-12-25 (「中途受傷，應該會關閉窗口，tab，開箱子，調查屍體」): hurt, the inventory closes, whatever it
+// shows. It is for that moment alone: opened again it stays, until the next one.
+TEST_CASE("client: hurt: a hit that takes HP closes the inventory; opened again it stays until the next") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        for (int hits = 1; hits <= 2; ++hits) {
+            CAPTURE(hits);
+            REQUIRE(PagesAfter(setup, I::KeyCode::Tab, 30) == std::vector<std::string>{"worn"});
+            CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-once] it stays open");
+            HitOwn(match, own, 10'000);
+            CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-closes] " << PageOf(setup));
+        }
+    }
+}
+
+// What was opened with E as well: the search not done ends at the Match, and E at it begins with its first item.
+TEST_CASE("client: hurt: a chest half searched closes, and its search ends; E at it again begins anew; so a corpse") {
+    for (const bool body : {false, true}) {
+        for (const std::uint32_t delay : {0U, 6U}) {
+            CAPTURE(body);
+            CAPTURE(delay);
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, nullptr, body ? ChestContent("") : KnownChest({7.0F, 0.0F, 5.0F}));
+            setup.Shown();
+            WithinRollback(setup);
+            K::World& match = GameWorld(*setup.match);
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            const K::EntityId holder = body ? K::EntityId{7'300'001} : kChest;
+            float height = 0.3F;
+            float ahead = 1.0F;
+            if (body) {
+                match.Insert(holder, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match)});
+                const K::EntityId nails = 7'300'002;
+                match.Insert(nails, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+                match.Insert(nails, PW::ItemIn{holder, 3});
+                match.Insert(nails, PW::Stack{25});
+                PutMore(match, holder, 7'300'003, 4);
+                REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(holder) != nullptr; }));
+                const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(holder)->translation;
+                height = middle.y;
+                ahead = middle.z - 4.0F;
+            }
+            const std::vector<std::string> page{body ? "standing 死体" : "standing 宝箱"};
+            LookDownAt(setup, own, height, ahead);
+            REQUIRE(FocusOn(setup, holder));
+            REQUIRE(PagesAfterE(setup, 40) == page);
+            const auto found = [&](const std::string_view what) { return RowsOf(setup, "inv_opened").find(what) != std::string::npos; };
+            REQUIRE(FramesUntil(setup, [&] { return found("釘 ×25"); }, 400));
+            REQUIRE_MESSAGE(!found("釘 ×35"), "the premise: not all of it");
+            HitOwn(match, own, 10'000);
+            REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-chest] " << PageOf(setup));
+            CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == 0U && match.Get<PW::Revealed>(own)->items.empty(); }, 60),
+                          "[pvp-hurt-chest] the search ends at the Match, nothing of it kept");
+            REQUIRE(FocusOn(setup, holder));
+            CHECK_MESSAGE(PagesAfterE(setup, 20) == page, "[pvp-hurt-chest] E again");
+            CHECK_MESSAGE(!found("釘 ×25"), "[pvp-hurt-chest] from its first item");
+        }
+    }
+}
+
+// Hurt is HP lost, not a hit: a landing is in no HitLog, and a hit may take nothing.
+TEST_CASE("client: hurt: a landing that takes HP closes the inventory, though nobody hit the player") {
+    for (const std::uint32_t delay : {0U, 6U}) {
+        CAPTURE(delay);
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Shown();
+        WithinRollback(setup);
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const std::uint32_t whole = match.Get<PW::PlayerCombat>(own)->hp;
+        OpenInventoryPage(setup);
+        match.GetMut<PW::PlayerBody>(own)->feet.y += 7.0F;
+        REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerCombat>(own)->hp < whole; }));
+        REQUIRE_MESSAGE((match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive && match.Get<PW::HitLog>(own)->Count() == 0U),
+                        "the premise: hurt by the landing alone, and alive");
+        CHECK_MESSAGE(ClosesSoon(setup), "[pvp-hurt-landing] " << PageOf(setup));
+    }
+}
+TEST_CASE("client: hurt: a hit that takes no HP leaves the inventory open") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    HitOwn(match, own, 0);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::HitLog>(own)->Count() == 1U; }));
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-hurt-nothing-taken] " << PageOf(setup));
+}
+
+// Hurt is said for one frame. An Esc of that very frame, which with the count box open closes the box alone, must not
+// leave the page open: so Esc at each of the frames around it.
+TEST_CASE("client: hurt: with the count box open the page closes with it, also at an Esc of the same frame") {
+    bool together = false;
+    for (int before = 0; before <= 5; ++before) {
+        CAPTURE(before);
+        Setup setup;
+        setup.Shown();
+        K::World& match = GameWorld(*setup.match);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        OpenInventoryPage(setup);
+        DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), RowCentre(setup, "inv_pocket_cell", 4), true);
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+        const std::size_t held = ItemsHeld(match, own);
+        const auto hp = [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp; };
+        HitOwn(match, own, 10'000);
+        setup.Frames(before);
+        const std::uint32_t was = hp();
+        const bool boxOpen = PageBinding<bool>(setup, "inv_split_open") == true;
+        setup.Press(I::KeyCode::Escape);
+        together = together || (boxOpen && hp() < was);
+        setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        // An Esc after it closed is the game's: the pause.
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }, 20), "[pvp-hurt-esc]");
+        setup.Frames(10);
+        CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] no stack split");
+    }
+    CHECK_MESSAGE(together, "the premise: once both in one frame");
+}
+
+TEST_CASE("client: hurt: a drag under way goes with the page: let go after, it asks nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    OpenInventoryPage(setup);
+    const std::size_t held = ItemsHeld(match, own);
+    // Off the page: let go there while the page is open, it is dropped.
+    const GYO::Engine::Math::Vec2 off = OffPage(setup);
+    BeginDrag(setup, RowCentre(setup, "inv_pocket_cell", 0), off);
+    HitOwn(match, own, 10'000);
+    REQUIRE_MESSAGE(ClosesSoon(setup), "[pvp-hurt-closes] " << PageOf(setup));
+    ReleaseAt(setup, off);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nothing dropped");
+    OpenInventoryPage(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(ItemsHeld(match, own) == held, "[pvp-hurt-gesture] nor once it is open again");
+}
+
+// Only the inventory: the pause closed under the player's hand would give the game its clicks.
+TEST_CASE("client: hurt: the pause stays") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    TapKey(setup, I::KeyCode::Escape);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    const std::uint32_t whole = setup.Client().Get<PW::PlayerCombat>(own)->hp;
+    HitOwn(match, own, 10'000);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Get<PW::PlayerCombat>(own)->hp < whole; }));
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "pause", "[pvp-hurt-pause] " << PageOf(setup));
+}
+
+// The console and the inventory exclude each other: each page has the keys while it is open (settings-page declaration 11.3, 11.6).
+TEST_CASE("client: the developer console: with the inventory open its key does nothing; with the console open Tab and E are its own") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    const auto playing = [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; };
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    TapConsoleKey(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-console-inventory] it stays: " << PageOf(setup));
+    CHECK_FALSE_MESSAGE(setup.Client().Resource<I::TextInputRequest>()->enabled, "[pvp-console-inventory] nothing typed");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, playing));
+
+    // Tab completes a name, E is a letter: neither tapped nor held does it reach the pack under the crosshair.
+    OpenConsole(setup);
+    TypeText(setup, "dev");
+    TapTab(setup);
+    CHECK_MESSAGE(setup.Binding("line") == "] developer |", "[pvp-console-own-keys] " << setup.Binding("line"));
+    TapE(setup);
+    setup.Frames(20);
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-own-keys] " << PageOf(setup));
+    CHECK_MESSAGE(match.Get<PW::Searching>(at.own)->holder == 0U, "[pvp-console-own-keys] nothing searched");
+    // Held as the console closes, and let go in the game: still not a press in the game.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.8));
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(FramesOf(0.8));
+    ELet(setup, false);
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-own-keys] not picked up");
+    CHECK_MESSAGE(PageOf(setup).empty(), "[pvp-console-own-keys] " << PageOf(setup));
+
+    // A hold begun in the game ends as the console opens: neither picked up nor opened.
+    ELet(setup, true);
+    setup.Frames(FramesOf(0.2));
+    REQUIRE_MESSAGE(RingDone(setup) > 0.0F, "the premise: a hold under way");
+    OpenConsole(setup);
+    setup.Frames(FramesOf(0.6));
+    ELet(setup, false);
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, playing));
+    setup.Frames(20);
+    CHECK_MESSAGE(match.Get<PW::OnGround>(at.pack) != nullptr, "[pvp-console-ends-hold] not picked up");
+    CHECK_MESSAGE((PageOf(setup).empty() && match.Get<PW::Searching>(at.own)->holder == 0U), "[pvp-console-ends-hold] not opened");
+
+    TapE(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "in the game E opens it as ever");
+}
+
+TEST_CASE("client: the developer console: E at a pack, and the console opened before the Match's answer: it stays, and no page opens after it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8, [](PC::ClientStart& start) { start.settings.developerMode = true; });
+    setup.Shown();
+    const PackBefore at = LookAtPack(setup);
+    REQUIRE(FocusOn(setup, at.pack));
+    CHECK(PagesAfterE(setup, 1).empty());
+    const auto searching = [&] { return setup.Sim().Get<PW::Searching>(at.own)->holder; };
+    TapConsoleKey(setup);
+    REQUIRE_MESSAGE((PageOf(setup) == "console" && searching() == 0U), "the premise: open, not answered");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return searching() == at.pack; }), "the premise: answered");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return searching() == 0U; }, 40), "[pvp-stop-sent] no page shows it: it ends");
+    CHECK_MESSAGE(PageOf(setup) == "console", "[pvp-console-before-answer] " << PageOf(setup));
+    TapConsoleKey(setup);
+    std::vector<std::string> pages;
+    PagesOver(setup, 100, pages);
+    CHECK_MESSAGE((pages.empty() && PageOf(setup).empty()), "[pvp-console-before-answer] the game again");
 }
 
 // The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
@@ -11921,11 +13772,11 @@ PC::PlayerSave SaveAt(const std::string& path) {
 
 // From the safehouse (the game shown, no page over it) through the gate, its cutscene skipped, until the raid is played:
 // the own player there. The raid's map is a big one: it is given longer than a small map's game (PlaySolo).
-K::EntityId IntoRaid(Setup& setup) {
+K::EntityId IntoRaid(Setup& setup, const std::string& prompt = kDeployPrompt) {
     const K::EntityId home = PW::OwnPlayer(setup.Solo());
     REQUIRE(home != 0);
     setup.Solo().GetMut<PW::PlayerBody>(home)->feet = kAtGateSide;
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }), "at the gate: " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == prompt; }), "at the gate: " << Prompt(setup));
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
     static_cast<void>(SkipCutscene(setup));
@@ -11938,14 +13789,14 @@ K::EntityId IntoRaid(Setup& setup) {
     return own;
 }
 
-// The own player before an extraction point, looking at it as it is turned.
-void StandAtPoint(Setup& setup, const K::EntityId own) {
-    const auto points = setup.Solo().Keys<PW::ExtractPoint>();
+// The own player before an extraction point of world (its authority's), looking at it as it is turned.
+void StandAtPoint(K::World& world, const K::EntityId own) {
+    const auto points = world.Keys<PW::ExtractPoint>();
     REQUIRE(!points.empty());
-    PW::PlayerBody& body = *setup.Solo().GetMut<PW::PlayerBody>(own);
-    body.feet = setup.Solo().Get<PW::ExtractPoint>(points.front())->shape.at -
-                GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
+    PW::PlayerBody& body = *world.GetMut<PW::PlayerBody>(own);
+    body.feet = world.Get<PW::ExtractPoint>(points.front())->shape.at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
 }
+void StandAtPoint(Setup& setup, const K::EntityId own) { StandAtPoint(setup.Solo(), own); }
 
 // The safehouse again, its round's box shown.
 void HomeWithBox(Setup& setup) {
@@ -11953,13 +13804,89 @@ void HomeWithBox(Setup& setup) {
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-box] shown: " << Canvas(setup));
 }
 
-// The lines of the box's list.
+// The rows of the page's list, each its name and its quantity.
 std::vector<std::string> BoxItems(Setup& setup) {
     std::vector<std::string> lines;
     const auto* value = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_items");
     REQUIRE(value != nullptr);
-    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) lines.push_back(std::get<std::string>(item.fields.at("line")));
+    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) {
+        lines.push_back(std::get<std::string>(item.fields.at("name")) + " " + std::get<std::string>(item.fields.at("quantity")));
+    }
     return lines;
+}
+// What the page calls the round, in its document's words for the cause it was given.
+const GYO::Engine::Ui::UiElement* ElementOf(const std::vector<GYO::Engine::Ui::UiElement>& elements, const std::string_view id) {
+    for (const auto& element : elements) {
+        if (element.id == id) return &element;
+        if (const auto* inside = ElementOf(element.children, id)) return inside;
+    }
+    return nullptr;
+}
+std::string Headline(Setup& setup) {
+    const auto& root = *setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+    const auto* asset = setup.Client().Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset>>(root.document));
+    REQUIRE(asset != nullptr);
+    const auto* canvas = GYO::Engine::Ui::FindCanvas(*asset->document, root.canvas);
+    REQUIRE(canvas != nullptr);
+    const auto* element = ElementOf(canvas->children, "round_result");
+    REQUIRE(element != nullptr);
+    REQUIRE(element->text.kind == GYO::Engine::Ui::UiTextSourceKind::Select);
+    return element->text.cases.at(setup.Binding(element->text.selection.id));
+}
+bool SaysKept(Setup& setup) { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_kept")); }
+
+// What the cameras draw: the figure (its meshes, on a layer only its camera sees) alone, or the game alone.
+void CheckFigure(Setup& setup, const bool shown) {
+    K::World& client = setup.Client();
+    std::size_t meshes = 0;
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        meshes += client.Get<R::Mesh3d>(id) != nullptr && layers != nullptr && layers->mask == 1U << 4U ? 1 : 0;
+    }
+    CHECK_MESSAGE((meshes > 0) == shown, "[pvp-result-figure] its meshes: " << meshes);
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'041)->active == shown, "[pvp-result-figure] its camera");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'010)->active == !shown, "[pvp-result-world-hidden] the world");
+    CHECK_MESSAGE(client.Get<GYO::Engine::Camera::Camera>(3'000'018)->active == !shown, "[pvp-result-world-hidden] the weapon in hand");
+    CHECK_MESSAGE((client.Get<R::RenderLayers>(3'000'011)->mask == 0U) == shown, "[pvp-result-hud-hidden]");
+}
+
+// The figure's rectangle in the window, in logical pixels: every vertex as it is posed, where its camera shows it.
+GYO::Engine::Math::Rect FigureInWindow(Setup& setup) {
+    namespace Math = GYO::Engine::Math;
+    K::World& client = setup.Client();
+    const auto& computed = *client.Get<GYO::Engine::Camera::ComputedCamera>(3'000'041);
+    const auto& view = *client.Get<T::GlobalTransform>(3'000'041);
+    REQUIRE(computed.valid);
+    Math::Vec2 low{1.0e9F, 1.0e9F};
+    Math::Vec2 high{-1.0e9F, -1.0e9F};
+    for (const K::EntityId id : client.Entities()) {
+        const auto* layers = client.Get<R::RenderLayers>(id);
+        const auto* drawn = client.Get<R::Mesh3d>(id);
+        if (drawn == nullptr || layers == nullptr || layers->mask != 1U << 4U) continue;
+        const auto* model = client.Resource<WA::AssetView>()->Get(std::get<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(drawn->model));
+        REQUIRE(model != nullptr);
+        const auto& mesh = model->meshes.at(drawn->mesh);
+        REQUIRE_MESSAGE(mesh.skin != GYO::Engine::Model::kNoSkin, "the premise: the body is skinned");
+        const auto& skin = model->skins.at(mesh.skin);
+        const auto& nodes = client.Get<R::SkinPose>(id)->nodes;
+        const Math::Matrix4& world = client.Get<T::GlobalTransform>(id)->matrix;
+        for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
+            Math::Vec3 at{};
+            for (std::size_t j = 0; j < 4; ++j) {
+                const std::uint16_t joint = mesh.vertexJoints[v][j];
+                const float weight = mesh.vertexWeights[v][j];
+                if (weight == 0.0F) continue;
+                const Math::Vec3 moved = Math::TransformPoint(Math::Multiply(nodes.at(skin.joints[joint]), skin.inverseBindMatrices[joint]), mesh.positions[v]);
+                at = {at.x + moved.x * weight, at.y + moved.y * weight, at.z + moved.z * weight};
+            }
+            const auto shown = GYO::Engine::Camera::WorldToViewport(computed, view, Math::TransformPoint(world, at));
+            REQUIRE(shown.has_value());
+            low = {std::min(low.x, shown->x), std::min(low.y, shown->y)};
+            high = {std::max(high.x, shown->x), std::max(high.y, shown->y)};
+        }
+    }
+    REQUIRE_MESSAGE(high.x > low.x, "the premise: there is a figure");
+    return {low.x, low.y, high.x - low.x, high.y - low.y};
 }
 
 // Whether the box shows its pager.
@@ -11973,16 +13900,26 @@ bool RoundTimeShown(Setup& setup) {
 }
 
 // After a round that took nothing out: the save carries what the player entered with, one more game and its deaths; the
-// box says so and holds no item.
-void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title) {
+// page says how it ended and lists what is gone: of what the player set out with nothing is.
+void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title, const std::string& cause,
+                     const std::string& headline, const std::vector<std::string>& lost = {}) {
     HomeWithBox(setup);
     const PC::PlayerSave save = SaveAt(path);
     CHECK_MESSAGE(save.carried == RaidSave().carried, "[pvp-extract-solo-kept] [pvp-pack-full-carried] what the save carries is as it was: " << FileText(path));
     CHECK_MESSAGE(save.stash == RaidSave().stash, "[pvp-extract-solo-kept]");
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{2, 4 + deaths}), "[pvp-extract-solo-record] " << save.record.games << ", " << save.record.deaths);
-    CHECK_MESSAGE(setup.Binding("title") == title, "[pvp-extract-box] " << setup.Binding("title"));
-    CHECK_MESSAGE(BoxItems(setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-box-items] nothing taken out");
-    CHECK_MESSAGE(setup.Binding("result") == "死亡 " + std::to_string(deaths) + " 回。記録しました", "[pvp-extract-box] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("round_cause") == cause, "[pvp-extract-box] " << setup.Binding("round_cause"));
+    CHECK_MESSAGE(Headline(setup) == headline, "[pvp-result-headline] " << Headline(setup));
+    CHECK_MESSAGE(BoxItems(setup) == lost, "[pvp-result-lost-solo] only what the save does not carry: " << BoxItems(setup).size());
+    CHECK_MESSAGE(setup.Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-extract-box] " << setup.Binding("round_record"));
+    CHECK_MESSAGE(setup.Binding("round_record_tone") == "bad", "[pvp-result-record-tone] written, but nothing came home: " << setup.Binding("round_record_tone"));
+    CHECK_MESSAGE(SaysKept(setup), "[pvp-result-kept]");
+    // Not on the page: what the round was called and its deaths come home with it.
+    const auto& round = setup.Screen().round;
+    REQUIRE_MESSAGE(round.has_value(), "[pvp-extract-box]");
+    CHECK_MESSAGE(round->title == title, "[pvp-extract-box] " << round->title);
+    CHECK_MESSAGE(round->deaths == deaths, "[pvp-extract-box] " << round->deaths);
+    CHECK_MESSAGE(round->record == "記録しました", "[pvp-extract-box] " << round->record);
 }
 
 } // namespace
@@ -12025,14 +13962,25 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         const PC::PlayerSave save = SaveAt(path);
         CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] [pvp-pack-full-carried] " << FileText(path));
         CHECK_MESSAGE(save.record == (PC::PlayerRecord{1 + lap, 4}), "[pvp-extract-solo-record] " << save.record.games);
-        CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-box] " << setup.Binding("title"));
-        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー（" + std::to_string(7 - lap) + "）", "釘 ×30", "バックパック", "　釘 ×12"}),
+        CHECK_MESSAGE(setup.Binding("round_cause") == "extracted", "[pvp-extract-box] " << setup.Binding("round_cause"));
+        CHECK_MESSAGE(Headline(setup) == "撤離成功", "[pvp-result-headline] " << Headline(setup));
+        REQUIRE_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-box]");
+        CHECK_MESSAGE(setup.Screen().round->title == "撤離しました", "[pvp-extract-box] " << setup.Screen().round->title);
+        CHECK_MESSAGE(setup.Screen().round->deaths == 0, "[pvp-extract-box] " << setup.Screen().round->deaths);
+        // The nails in the pack are with those in the pocket.
+        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 42", "バックパック × 1"}),
                       "[pvp-extract-box-items] what the save was written with");
+        CHECK_MESSAGE(setup.Binding("round_items_count") == "4 個", "[pvp-result-count] a stack is one: " << setup.Binding("round_items_count"));
+        CHECK_MESSAGE(setup.Binding("round_record") == "記録しました", "[pvp-extract-box] " << setup.Binding("round_record"));
+        CHECK_MESSAGE(setup.Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup.Binding("round_record_tone"));
+        CHECK_MESSAGE(!SaysKept(setup), "[pvp-result-kept] nothing was lost");
+        CheckFigure(setup, true);
         CHECK_MESSAGE(!Paged(setup), "[pvp-extract-box-pages] one page: no pager");
         // 閉じる: the safehouse, played.
         PressOn(setup, "round");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
                         "[pvp-extract-box] closed, the game goes on: " << Canvas(setup));
+        CheckFigure(setup, false);
     }
 }
 
@@ -12045,7 +13993,13 @@ TEST_CASE("client: extraction: a single player who dies in the raid is back in t
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
     REQUIRE(FramesUntil(setup, [&] { return setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Dead; }, 60));
-    CheckNothingOut(setup, path, 1, "撤離できませんでした");
+    SUBCASE("it waits for the round to end") { CheckNothingOut(setup, path, 1, "撤離できませんでした", "died", "死亡"); }
+    SUBCASE("it gives the round up as it lies dead: it died all the same") {
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 100));
+        PressWayOut(setup);
+        CheckNothingOut(setup, path, 1, "撤離せずに戻りました", "died", "死亡");
+    }
 }
 
 TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
@@ -12055,7 +14009,8 @@ TEST_CASE("client: extraction: a single player still in the raid at the time lim
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
     SoloSafehouse(setup);
     static_cast<void>(IntoRaid(setup));
-    CheckNothingOut(setup, path, 0, "撤離できませんでした");
+    CheckNothingOut(setup, path, 0, "撤離できませんでした", "time_up", "時間切れ");
+    CHECK_MESSAGE(setup.Binding("round_time") == "00:03", "[pvp-result-time] the whole limit: " << setup.Binding("round_time"));
 }
 
 TEST_CASE("client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room") {
@@ -12066,58 +14021,1522 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     SoloSafehouse(setup);
     const K::EntityId own = IntoRaid(setup);
     setup.Solo().GetMut<PW::Magazine>(PW::ItemInSlot(setup.Solo(), own, 1))->rounds = 1;
+    // Nails found in the raid, on the stack it came with.
+    const auto stack = [&]() -> K::EntityId {
+        for (const K::EntityId item : *setup.Solo().Get<PW::HeldItems>(own)) {
+            if (const auto* nails = setup.Solo().Get<PW::Stack>(item); nails != nullptr && nails->count == 30) return item;
+        }
+        return 0;
+    }();
+    REQUIRE(stack != 0);
+    setup.Solo().GetMut<PW::Stack>(stack)->count = 45;
     setup.Frames(2);
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
-    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    // The raid's arena has no name for the player yet: no line for it, the title in the middle of the room it leaves.
+    const std::string raidName = MapName("kiriyu_extraction_250m");
+    const bool named = !raidName.empty();
+    CHECK_MESSAGE(setup.Binding("note") == raidName, "[pvp-pause-map] " << setup.Binding("note"));
+    CHECK_MESSAGE(MiddlesOf(setup, {"title_alone"}).size() == (named ? 0U : 1U), "[pvp-pause-map] the title alone");
+    CHECK_MESSAGE(MiddlesOf(setup, {"note"}).size() == (named ? 1U : 0U), "[pvp-pause-map] its line");
+    PressWayOut(setup);
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還", {"釘 × 15"});
+    CHECK_MESSAGE(setup.Binding("round_items_count") == "1 個", "[pvp-result-count] " << setup.Binding("round_items_count"));
     PressOn(setup, "round");
     REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60));
     const std::string before = FileText(path);
     TapEscape(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
     CHECK_MESSAGE(setup.Binding("evacuate_label") == "部屋に戻る", "[pvp-extract-home-leave] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("note") == "セーフハウス", "[pvp-pause-map] by its name: " << setup.Binding("note"));
+    PressWayOut(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-home-leave]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-extract-home-leave] " << setup.Screen().status);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-extract-home-leave] the save untouched");
 }
 
+TEST_CASE("client: rooms: the pause names the arena as the expedition played does, not as another that begins there") {
+    auto content = std::make_shared<PW::GameContent>(*TwoExpeditions());
+    content->expeditions[1].legs = content->expeditions[0].legs;
+    for (const char* name : {"旅", "固定"}) {
+        TempDirectory directory;
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+        setup.Load();
+        for (int i = 0; i < 2 && setup.Binding("map") != name; ++i) ClickAt(setup, ElementCentre(setup, "map_next"));
+        REQUIRE(setup.Binding("map") == name);
+        ClickAt(setup, ElementCentre(setup, "start"));
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+        PlaySolo(setup);
+        TapEscape(setup);
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+        CHECK_MESSAGE(setup.Binding("note") == name, "[pvp-pause-map-played] " << setup.Binding("note"));
+    }
+}
+
+TEST_CASE("client: rooms: the pause names an arena that the expedition played does not begin at as the one that does") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto raid = std::ranges::find(content->expeditions, "kiriyu_extraction_250m", &PW::ExpeditionContent::id);
+    REQUIRE(raid != content->expeditions.end());
+    raid->name = "霧生";
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    SoloSafehouse(setup);
+    IntoRaid(setup);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    REQUIRE(setup.Screen().expedition != "kiriyu_extraction_250m");
+    CHECK_MESSAGE(setup.Binding("note") == "霧生", "[pvp-pause-map-begun] " << setup.Binding("note"));
+}
+
+// ---- The rooms, the title, the loading page and the pause (pvp-lobby-screens declaration 2.3, 2.4)
+
+namespace {
+
+// A field of a plate of the room (pvp_room.json's list "members"; the places from the left).
+bool PlateFlag(Setup& setup, const std::size_t place, const std::string& field) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* value = bindings != nullptr ? bindings->Find("members") : nullptr;
+    REQUIRE(value != nullptr);
+    return std::get<bool>(std::get<GYO::Engine::Ui::UiList>(*value).items.at(place).fields.at(field));
+}
+
+// The meshes of one figure.
+std::size_t FigureMeshes() { return ShippedContent()->characters.Player().rig->body->meshes.size(); }
+
+// Frames until the screen draws this many figures, all of their meshes, and a few more: it still draws as many (one put
+// there again each frame would be right for one frame only).
+bool FiguresDrawn(Setup& setup, const std::size_t figures) {
+    const auto drawn = [&] { return lastPicture.draws3d == figures * FigureMeshes(); };
+    if (!FramesUntil(setup, drawn, 2000)) return false;
+    setup.Frames(5);
+    return drawn();
+}
+
+// The figures on the screen, from the left: where each stands, in the pages' units from the window's middle, and the mesh
+// it is drawn by (the first of its body's).
+std::vector<std::pair<float, K::EntityId>> Figures(Setup& setup) {
+    std::map<float, K::EntityId> at;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* transform = setup.Client().Get<GYO::Engine::Transform::Transform>(id);
+        if (transform == nullptr || setup.Client().Get<R::SkinPose>(id) == nullptr) continue;
+        const auto [found, added] = at.try_emplace(transform->translation.x, id);
+        if (!added) found->second = std::min(found->second, id);
+    }
+    return {at.begin(), at.end()};
+}
+
+std::string NameOfItem(const std::string& id) {
+    for (const auto& item : ShippedContent()->items) {
+        if (item.id == id) return item.name.text;
+    }
+    return {};
+}
+
+const std::string kReadyOther = R"({"userId":9,"name":"KAI","ready":true})";
+const std::string kWaitingOther = R"({"userId":11,"name":"RIN","ready":false})";
+
+} // namespace
+
+TEST_CASE("client: rooms: the figures are drawn over the backdrop and under the page: only the first pass clears") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setup.Load();
+    REQUIRE_MESSAGE(FiguresDrawn(setup, 1), "[pvp-figure-menu] the menu's one: " << lastPicture.draws3d);
+    // The first camera's clear is a pass of its own (Compose.hpp); then the backdrop, the figure and the page.
+    // (the backdrop's document may load after the figure's model)
+    static_cast<void>(FramesUntil(setup, [&] { return lastPicture.order == "2c232"; }, 400));
+    CHECK_MESSAGE(lastPicture.order == "2c232", "[pvp-figure-order] " << lastPicture.order);
+}
+
+TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the figures' camera shows as much of the canvas as the page does") {
+    namespace C = GYO::Engine::Camera;
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setup.Load();
+    REQUIRE(FiguresDrawn(setup, 1));
+    for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+        ResizeWindow(setup, size);
+        setup.Frames(2);
+        // The pages are laid out on 1920 x 1080 units, more of them where the window is higher or wider than that.
+        const float units = std::max(1080.0F, 1920.0F * size.y / size.x);
+        int cameras = 0;
+        for (const K::EntityId id : setup.Client().Entities()) {
+            if (setup.Client().Get<C::Camera3d>(id) == nullptr) continue;
+            ++cameras;
+            // The figures stand at z = 0, the camera before them.
+            const float distance = -setup.Client().Get<T::Transform>(id)->translation.z;
+            const float fov = std::get<C::PerspectiveProjection>(*setup.Client().Get<C::Projection>(id)).verticalFov;
+            const float seen = 2.0F * distance * std::tan(fov / 2.0F);
+            CHECK_MESSAGE(seen == doctest::Approx(units).epsilon(0.001), "[pvp-figure-fit] " << size.x << " x " << size.y << ": " << seen << " of " << units);
+        }
+        CHECK_MESSAGE(cameras == 1, "[pvp-figure-fit] the figures' camera");
+    }
+}
+
+TEST_CASE("client: rooms: a figure and a plate for each member, the player's own in its place; who leaves goes") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.NameMember("YOU");
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("member_count") == "1"; }));
+    CHECK_MESSAGE(PlateFlag(setup, 1, "own"), "[pvp-room-plates] the own place");
+    CHECK_MESSAGE(ListLine(setup, 1, "members", "tag") == "部屋主・自分", "[pvp-room-plates] " << ListLine(setup, 1, "members", "tag"));
+    CHECK_MESSAGE(PlateFlag(setup, 2, "open"), "[pvp-room-plate-open] alone: where the next one comes");
+    REQUIRE_MESSAGE(FiguresDrawn(setup, 1), "[pvp-figure-members] " << lastPicture.draws3d << " of " << FigureMeshes());
+    gateway.SeatOthers({kReadyOther, kWaitingOther});
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("member_count") == "3"; }));
+    CHECK_MESSAGE(ListLine(setup, 1, "members", "name") == "YOU", "[pvp-room-plates] " << ListLine(setup, 1, "members", "name"));
+    CHECK_MESSAGE((ListLine(setup, 2, "members", "name") == "KAI" && PlateFlag(setup, 2, "ready")), "[pvp-room-plates] " << ListLine(setup, 2, "members", "name"));
+    CHECK_MESSAGE((ListLine(setup, 0, "members", "name") == "RIN" && !PlateFlag(setup, 0, "ready")), "[pvp-room-plates] " << ListLine(setup, 0, "members", "name"));
+    CHECK_MESSAGE((PlateFlag(setup, 1, "tagged") && !PlateFlag(setup, 1, "untagged")), "[pvp-room-name-whole] a tag stands beside the own name");
+    CHECK_MESSAGE((!PlateFlag(setup, 2, "tagged") && PlateFlag(setup, 2, "untagged")), "[pvp-room-name-whole] no tag: the whole plate is the name's");
+    CHECK_FALSE_MESSAGE(PlateFlag(setup, 2, "open"), "[pvp-room-plate-open] taken");
+    // The list cuts what stands out of it: every plate stands whole in it.
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || !node->element->id.ends_with("_plate_edge")) continue;
+        const GYO::Engine::Math::Rect& plate = computed->boundsPixels;
+        const GYO::Engine::Math::Rect& cut = computed->clipPixels;
+        CHECK_MESSAGE((plate.x >= cut.x && plate.x + plate.width <= cut.x + cut.width), "[pvp-room-plate-whole] " << node->element->id << ": " << plate.x << " in " << cut.x);
+    }
+    CHECK_MESSAGE(setup.Binding("ready_count") == "1", "[pvp-room-counts] " << setup.Binding("ready_count"));
+    CHECK_MESSAGE(FiguresDrawn(setup, 3), "[pvp-figure-members] " << lastPicture.draws3d << " of " << 3 * FigureMeshes());
+    // Each stands over its plate.
+    const std::vector<std::pair<float, K::EntityId>> three = Figures(setup);
+    const std::vector<float> plates = MiddlesOf(setup, {"own_plate", "other_plate"});
+    REQUIRE_MESSAGE((three.size() == 3 && plates.size() == 3), "[pvp-figure-over-plate] " << three.size() << " figures, " << plates.size() << " plates");
+    for (std::size_t i = 0; i < three.size(); ++i) {
+        CHECK_MESSAGE(three[i].first == doctest::Approx(plates[i]).epsilon(0.001), "[pvp-figure-over-plate] " << i << ": " << three[i].first << " / " << plates[i]);
+    }
+    // The one on the left leaves: the others are the same figures, where they stood.
+    gateway.SeatOthers({kReadyOther});
+    CHECK_MESSAGE(FiguresDrawn(setup, 2), "[pvp-figure-members] one left: " << lastPicture.draws3d << " of " << 2 * FigureMeshes());
+    const std::vector<std::pair<float, K::EntityId>> two = Figures(setup);
+    REQUIRE(two.size() == 2);
+    CHECK_MESSAGE((two[0] == three[1] && two[1] == three[2]), "[pvp-figure-kept] who stays goes on as it was");
+}
+
+TEST_CASE("client: rooms: the owner is told what the room waits for; 開始 lights once all are ready, and Space starts") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    gateway.SeatOthers({kWaitingOther});
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("member_count") == "2"; }));
+    CHECK_MESSAGE(PageBinding(setup, "room", "owner") == "true", "[pvp-room-owner]");
+    CHECK_MESSAGE(setup.Binding("main") == "開始", "[pvp-room-owner] " << setup.Binding("main"));
+    CHECK_MESSAGE(setup.Binding("status") == "「準備する」を押してください", "[pvp-room-waits] " << setup.Binding("status"));
+    ReadyInRoom(setup, gateway);
+    CHECK_MESSAGE(setup.Binding("status") == "ほかの人の準備を待っています", "[pvp-room-waits] " << setup.Binding("status"));
+    CHECK_MESSAGE(PageBinding(setup, "room", "can_start") == "false", "[pvp-room-can-start]");
+    CHECK_MESSAGE(MiddlesOf(setup, {"start"}).size() == 1, "[pvp-room-owner] the owner's button is there");
+    // A word on the player's last action gives way once the room waits for something else.
+    setup.Press(I::KeyCode::C);
+    CHECK_MESSAGE(setup.Binding("status") == "部屋番号をコピーしました", "[pvp-room-said-gives-way] " << setup.Binding("status"));
+    gateway.SeatOthers({kReadyOther});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "can_start") == "true"; }), "[pvp-room-can-start]");
+    CHECK_MESSAGE(setup.Binding("status") == "全員の準備ができました", "[pvp-room-waits] [pvp-room-said-gives-way] " << setup.Binding("status"));
+    setup.Press(I::KeyCode::Space);
+    setup.Frames(2);
+    CHECK_MESSAGE(Canvas(setup) == "starting", "[pvp-room-space-starts] " << Canvas(setup));
+    // The room's map is known here, whether it has a name (its line) or none.
+    CHECK_MESSAGE((PageBinding(setup, "starting", "has_map") == "true") != (PageBinding(setup, "starting", "no_map") == "true"), "[pvp-loading-map]");
+}
+
+TEST_CASE("client: rooms: the page says what there is to do on the map, and what the player takes: its weapon and how full its bag is") {
+    TempDirectory directory;
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 7, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 12}}}};
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8());
+    setup.Load();
+    // Round to the safehouse by the page's own key (its raid: 15 minutes, extraction points).
+    for (int i = 0; i < 8 && setup.Binding("map") != "セーフハウス"; ++i) {
+        setup.Press(I::KeyCode::ArrowRight);
+        setup.Next().keys.push_back(Key(I::KeyCode::ArrowRight, I::ButtonState::Released));
+        setup.Frames(1);
+    }
+    REQUIRE_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-solo-arrows] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("aim") == "物資を集めて、15 分以内に撤離する", "[pvp-room-aim] " << setup.Binding("aim"));
+    CHECK_MESSAGE(setup.Binding("weapon") == NameOfItem("nailer_v2"), "[pvp-room-gear] " << setup.Binding("weapon"));
+    CHECK_MESSAGE(setup.Binding("pack") == "1 / 18", "[pvp-room-gear] " << setup.Binding("pack"));
+    // A map whose game takes nothing the player carries.
+    const std::string here = setup.Binding("map");
+    const auto& maps = ShippedContent()->expeditions;
+    const auto at = static_cast<std::size_t>(std::ranges::find(maps, here, &PW::ExpeditionContent::name) - maps.begin());
+    REQUIRE(at < maps.size());
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(setup.Binding("map") == MapLabel(maps[(at + maps.size() - 1) % maps.size()].id), "[pvp-solo-arrows] the one before: " << setup.Binding("map"));
+    bool notTaken = false;
+    for (std::size_t i = 0; i < ShippedContent()->expeditions.size() && !notTaken; ++i) {
+        ClickAt(setup, ElementCentre(setup, "map_next"));
+        notTaken = setup.Binding("weapon") == "持ち込めません" && setup.Binding("pack") == "持ち込めません";
+    }
+    CHECK_MESSAGE(notTaken, "[pvp-room-gear] the training takes nothing");
+    // An id is never what the player reads.
+    for (std::size_t i = 0; i < maps.size(); ++i) {
+        ClickAt(setup, ElementCentre(setup, "map_next"));
+        CHECK_MESSAGE(std::ranges::find(maps, setup.Binding("map"), &PW::ExpeditionContent::id) == maps.end(), "[pvp-map-no-id] " << setup.Binding("map"));
+    }
+    // Space starts the map shown.
+    setup.Press(I::KeyCode::Space);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-space-starts]");
+}
+
+TEST_CASE("client: rooms: the pause says how long is left, in the HUD's stead, and opens on 続ける") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    // Away from home (the raid): its limit goes on being told on the pause, which opens on 続ける.
+    static_cast<void>(IntoRaid(setup));
+    const auto hudTells = [&setup] {
+        const auto* sprite = setup.Client().Get<R::Sprite>(3'000'028);
+        return sprite != nullptr && !std::holds_alternative<std::monostate>(sprite->image);
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, hudTells, 60), "[pvp-pause-time] the HUD tells it while playing");
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    const std::string left = setup.Binding("time_left");  // (the raid's 15 minutes, just begun)
+    CHECK_MESSAGE((left == "残り 15:00" || left.find("残り 14:") == 0), "[pvp-pause-time] " << left);
+    setup.Frames(2);
+    CHECK_MESSAGE(!hudTells(), "[pvp-pause-time-once] not over the pause's own");
+    CHECK_MESSAGE(PageBinding(setup, "pause", "has_time_limit") == "true", "[pvp-pause-time]");
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-pause-focus-resume] Enter goes on with the game: " << Canvas(setup));
+}
+
+TEST_CASE("client: rooms: the loading page's words") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloRoom}, directory.Utf8());
+    setup.Load();
+    for (int i = 0; i < 8 && setup.Binding("map") != "セーフハウス"; ++i) ClickAt(setup, ElementCentre(setup, "map_next"));
+    setup.Press(I::KeyCode::Space);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    setup.Frames(1);
+    REQUIRE(Canvas(setup) == "loading");
+    CHECK_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-loading-map] " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("mode") == "シングルプレイ・制限時間 15 分", "[pvp-loading-map] " << setup.Binding("mode"));
+    // (read without waiting for the document to be laid out: the loading may be over by then)
+    const auto* page = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    CHECK_MESSAGE((page != nullptr && page->Find("has_map") != nullptr && std::get<bool>(*page->Find("has_map"))), "[pvp-loading-map]");
+    std::set<std::string> shares;
+    double last = 0.0;
+    bool told = true;
+    bool onwards = true;
+    bool alone = true;
+    static_cast<void>(FramesUntil(setup, [&] {
+        if (Canvas(setup) == "loading") {
+            const double share = std::get<double>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("progress"));
+            told = told && setup.Binding("percent") == std::to_string(std::lround(share * 100.0)) + "%";
+            onwards = onwards && share >= last;
+            last = share;
+            shares.insert(setup.Binding("percent"));
+            alone = alone && setup.Binding("loading") != "ほかのプレイヤーを待っています…";
+        }
+        return Canvas(setup).empty();
+    }, 2000));
+    CHECK_MESSAGE(shares.size() > 1, "[pvp-loading-percent] " << shares.size());
+    CHECK_MESSAGE(told, "[pvp-loading-percent] the bar's own share");
+    CHECK_MESSAGE(onwards, "[pvp-loading-percent] never back");
+    CHECK_MESSAGE(alone, "[pvp-loading-alone] a solo game waits for no other player");
+}
+
+TEST_CASE("client: rooms: a room says why the save does not read, where it cannot say what the player takes") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    std::filesystem::create_directories(directory.path);
+    {
+        std::ofstream out(PC::SavePath(directory.Utf8()), std::ios::binary);
+        out << R"({"version": 7, "carried": []})";
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("member_count") == "1"; }));
+    CHECK_MESSAGE(setup.Binding("status").find("記録の形式が違います") != std::string::npos, "[pvp-room-save-unreadable] " << setup.Binding("status"));
+}
+
+// The pages tell one time limit and one entry of a map, before a team rule is chosen for it.
+TEST_CASE("client: rooms: a stage's time limit and what it takes are the same whichever team rule plays it, alone or together") {
+    const PW::GameContent& game = *ShippedContent();
+    for (std::size_t stage = 0; stage < game.rules.stages.size(); ++stage) {
+        const PW::RuleTables alone = game.RulesOf(PW::WorldEnd::Local, game.rules.solo, stage).tables;
+        for (std::size_t teamRules = 0; teamRules < game.rules.teamRules.size(); ++teamRules) {
+            const PW::RuleTables together = game.RulesOf(PW::WorldEnd::Client, teamRules, stage).tables;
+            CAPTURE(game.rules.stages[stage].id);
+            CAPTURE(game.rules.teamRules[teamRules].id);
+            CHECK_MESSAGE(together.timeLimit.seconds == alone.timeLimit.seconds, "[pvp-map-rules-one]");
+            CHECK_MESSAGE((together.entry.Takes() == alone.entry.Takes() && together.entry.Wears() == alone.entry.Wears()), "[pvp-map-rules-one]");
+        }
+    }
+}
+
+TEST_CASE("client: rooms: on 16:9, 16:10 and 21:9 the menu, the rooms, and the loading page reach the window's edges; their pages and the pause are in the middle, their buttons apart") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    const auto fits = [](Setup& setup, const std::string_view canvas, const std::string& bar, const std::string& content) {
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageShown(setup, canvas) != 0; }, 400), canvas);
+        for (const GYO::Engine::Math::Vec2 size : kWindowSizes) {
+            ResizeWindow(setup, size);
+            CheckPageFits(setup, canvas, bar, content, size);
+        }
+        ResizeWindow(setup, kWindowSizes.front());
+    };
+    {
+        Setup room(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        REQUIRE(FramesUntil(room, [&] { return PageBinding(room, "room", "owner") == "true"; }));
+        fits(room, "room", "room_bar", "room_stage");
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    fits(setup, "menu", "menu_bar", "menu_stage");
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    fits(setup, "solo_room", "solo_bar", "solo_stage");
+    setup.Press(I::KeyCode::Space);
+    fits(setup, "loading", "loading_low", "loading_stage");
+    PlaySolo(setup);
+    TapEscape(setup);
+    fits(setup, "pause", "", "pause");
+}
+
 // However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
+TEST_CASE("client: extraction: the figure stands clear of what the page writes, whatever the window's shape") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
+    HomeWithBox(setup);
+    // 16:9, 16:10, 21:9, 4:3.
+    for (const GYO::Engine::Math::Vec2i window : {GYO::Engine::Math::Vec2i{1920, 1080}, {1920, 1200}, {2520, 1080}, {1440, 1080}}) {
+        CAPTURE(window.x);
+        CAPTURE(window.y);
+        setup.Next().sizes.push_back(W::WindowResized{window, 1.0F, {}});
+        setup.Frames(3);
+        const GYO::Engine::Math::Rect figure = FigureInWindow(setup);
+        const GYO::Engine::Math::Vec2 name = ElementCentre(setup, "round_player");
+        // In the page's units (a window wider than 16:9 has its height's, another its width's).
+        const float unit = std::min(static_cast<float>(window.x) / 1920.0F, static_cast<float>(window.y) / 1080.0F);
+        CHECK_MESSAGE(figure.y + figure.height <= name.y - 26.0F * unit, "[pvp-result-figure-clear] its feet at " << figure.y + figure.height << ", the name's box at " << name.y - 26.0F * unit);
+        CHECK_MESSAGE(name.y + 26.0F * unit <= ElementCentre(setup, "round_bar").y - 40.0F * unit, "[pvp-result-figure-clear] the name above the bar");
+        CHECK_MESSAGE(figure.y >= ElementCentre(setup, "round_head_line").y, "[pvp-result-figure-clear] its head under the heading");
+        CHECK_MESSAGE(figure.x >= ElementCentre(setup, "round_end_line").x + 204.0F * unit, "[pvp-result-figure-clear] right of the results");
+        CHECK_MESSAGE(figure.x + figure.width <= ElementCentre(setup, "round_items_line").x - 204.0F * unit, "[pvp-result-figure-clear] left of the items");
+    }
+}
+
+TEST_CASE("client: extraction: the page's buttons take the pointer: the pages, and both ways to close it") {
+    TempDirectory directory;
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = PC::RoundSummary{.title = "撤離しました", .record = "記録しました", .recorded = true};
+    for (std::uint32_t i = 1; i <= 27; ++i) back.round->items.push_back({"item_" + std::to_string(i), i, 1});
+    Setup setup(1, 4, 0, back, directory.Utf8());
+    HomeWithBox(setup);
+    const auto click = [&](const std::string_view button) {
+        ClickAt(setup, ElementCentre(setup, button));
+        setup.Frames(2);
+    };
+    click("round_next");
+    CHECK_MESSAGE(setup.Binding("round_page") == "2 / 5", "[pvp-result-click] the next page: " << setup.Binding("round_page"));
+    click("round_prev");
+    click("round_prev");
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-result-click] the page before: " << setup.Binding("round_page"));
+    std::string closes;
+    SUBCASE("the button") { closes = "round_close"; }
+    SUBCASE("the bar's Esc") { closes = "round_esc"; }
+    click(closes);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                  "[pvp-result-click] closed, the game goes on: " << closes);
+}
+
 TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
     TempDirectory directory;
-    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました"};
+    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました", .recorded = true};
     std::vector<std::string> expected;
     for (std::uint32_t i = 1; i <= 27; ++i) {
-        round.items.push_back({"nail_ammo", "pack_" + std::to_string(i), 0, i});
-        expected.push_back("釘 ×" + std::to_string(i));
+        // Kinds the game does not have are shown by their ids.
+        const std::string id = "item_" + std::to_string(i);
+        round.items.push_back({id, i, 1});
+        expected.push_back(id + " × " + std::to_string(i));
     }
     PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
     back.round = round;
-    Setup setup(1, 4, 0, back, directory.Utf8());
+    Setup setup(1, 4, 0, back, directory.Utf8(), std::nullopt, {}, 0, [](PC::ClientStart& start) { start.name = "小林"; });
     HomeWithBox(setup);
+    CHECK_MESSAGE(setup.Binding("round_player") == "小林", "[pvp-result-name] " << setup.Binding("round_player"));
     CHECK_MESSAGE(Paged(setup), "[pvp-extract-box-pages] the pager is shown");
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
     std::vector<std::string> seen;
     // Close, ▲, ▼: the third button turns to the next page.
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
-    for (int page = 0; page < 3; ++page) {
-        for (std::string& line : BoxItems(setup)) seen.push_back(std::move(line));
+    for (int page = 0; page < 5; ++page) {
+        std::vector<std::string> lines = BoxItems(setup);
+        // A first page that held everything, the others nothing, would show every item once too.
+        CHECK_MESSAGE(lines.size() == (page < 4 ? 6U : 3U), "[pvp-extract-box-pages] page " << page + 1 << " holds " << lines.size());
+        for (std::string& line : lines) seen.push_back(std::move(line));
         setup.Press(I::KeyCode::Enter);
         setup.Frames(2);
     }
     CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
-    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] past the last, the first again");
-    // ▲, two on from ▼ (past the last button, the first again): from the first page, the last.
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 5", "[pvp-extract-box-pages] past the last, the first again");
+    // ▲, three on from ▼ (Esc's button, past the last the first again): from the first page, the last.
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
+    CHECK_MESSAGE(setup.Binding("round_page") == "5 / 5", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
+}
+
+// Survival's way back (pvp-extraction-loop declaration 2.4; J9 to J11): the Match settles the player's round, and the
+// player is on its own in the safehouse, the room left behind it.
+namespace {
+
+const std::string kAlonePrompt = "[E] 一人で出発する";
+
+// A multiplayer game of a Gateway's room 3 (none given: a Gateway nobody answers at) whose map is the shipped expedition,
+// handed in and played, against a hand-in Match (the leg it plays does not matter here: what the settlement does is the
+// expedition's).
+std::unique_ptr<Setup> RoomGame(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) {
+    WriteStart(directory, MultiSave());
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    game.expedition = "safehouse_team";
+    auto setup = std::make_unique<Setup>(1, 4, 0, game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr, HandInMatch());
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    return setup;
+}
+
+int LeavesAsked(FakeGateway& gateway) {
+    int asked = 0;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/leave" ? 1 : 0;
+    return asked;
+}
+
+// The box closed, the safehouse is played: the game has the pointer, and its gate says the player goes alone.
+void PlayHome(Setup& setup) {
+    PressOn(setup, "round");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                    "[pvp-extract-survival-plays] " << Canvas(setup));
+    const K::EntityId home = PW::OwnPlayer(setup.Solo());
+    REQUIRE(home != 0);
+    setup.Solo().GetMut<PW::PlayerBody>(home)->feet = kAtGateSide;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kAlonePrompt; }), "[pvp-extract-survival-alone] " << Prompt(setup));
+}
+
+// The safehouse's pause leads to the lobby.
+void HomeToLobby(Setup& setup) {
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "ロビーに戻る", "[pvp-extract-survival-lobby] " << setup.Binding("evacuate_label"));
+    PressWayOut(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-survival-lobby]");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-lobby] " << setup.Screen().status);
+}
+
+} // namespace
+
+TEST_CASE("client: extraction: survival: out: the save written, then the room left, the safehouse alone with the box; a slow Gateway holds nothing up; left once") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.Hold("POST", "/v1/rooms/3/leave");
+    auto setup = RoomGame(directory, gateway.Address());
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-extract-survival-home]");
+    REQUIRE_MESSAGE(OnSafehouse(*setup), "[pvp-extract-survival-home] " << setup->Screen().status);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[pvp-extract-survival-save-first] written before the screen changes");
+    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-save-first] the entry cleared");
+    REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
+    HomeWithBox(*setup);
+    CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
+    CHECK_MESSAGE(setup->Binding("round_cause") == "extracted", "[pvp-extract-survival-box] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(Headline(*setup) == "撤離成功", "[pvp-result-headline] " << Headline(*setup));
+    REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-box]");
+    CHECK_MESSAGE(setup->Screen().round->title == "撤離しました", "[pvp-extract-survival-box] " << setup->Screen().round->title);
+    CHECK_MESSAGE(setup->Screen().round->deaths == 0, "[pvp-extract-survival-box] " << setup->Screen().round->deaths);
+    CHECK_MESSAGE(setup->Binding("round_record") == "記録しました", "[pvp-extract-survival-box] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(setup->Binding("round_record_tone") == "good", "[pvp-result-record-tone] " << setup->Binding("round_record_tone"));
+    CHECK_MESSAGE(BoxItems(*setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-survival-box] what the save was written with");
+    PlayHome(*setup);
+    CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
+    gateway.Release();
+    const std::string before = FileText(PC::SavePath(directory.Utf8()));
+    HomeToLobby(*setup);
+    // The lobby lists the rooms once the leave is over: the calls go one at a time.
+    REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    setup->Frames(60);
+    CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave-once] " << LeavesAsked(gateway));
+    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-extract-survival-lobby] the save untouched");
+}
+
+// The user's rule (the inventory excludes going out, and the other way round) where the Match answers: at the raid's own
+// point, over a link that may lose the press. The gate's case is the departure's.
+TEST_CASE("client: extraction: survival: with the inventory open E at a point does nothing; E asked, Tab opens none until the player is home") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto raid = ShippedContent()->FindArena("kiriyu_extraction_250m");
+    const auto stage = ShippedContent()->FindStage("raid");
+    REQUIRE((raid.has_value() && stage.has_value()));
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    game.expedition = "safehouse_team";
+    Setup setup(1, 4, *raid, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr,
+                [stage](PW::WorldOptions& options) {
+                    HandInMatch()(options);
+                    options.stage = *stage;
+                });
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the raid's map was read: " << setup.Screen().status);
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    StandAtPoint(match, own);
+    const auto prompted = [&] { return Prompt(setup) == "[E] 撤離する"; };
+    const auto opens = [&](const int frames) {
+        TapTab(setup);
+        return FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, frames);
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, prompted), "[pvp-extract-prompt] " << Prompt(setup));
+    REQUIRE(opens(400));
+    TapE(setup);
+    setup.Frames(60);
+    CHECK_MESSAGE((CanvasShown(setup, "inventory") && match.Get<PW::PlayerBody>(own) != nullptr), "[pvp-extract-multi-bag-open] still in the raid");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured && prompted(); }, 60));
+    CutLink(setup, true);
+    TapE(setup);
+    CHECK_MESSAGE(!opens(20), "[pvp-extract-multi-bag-asked] the Match not heard");
+    CutLink(setup, false);
+    setup.Frames(60);
+    REQUIRE_MESSAGE(prompted(), "the press was lost: " << Canvas(setup) << ", " << setup.Screen().status);
+    TapE(setup);
+    TapTab(setup);
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return CanvasShown(setup, "inventory") || OnSafehouse(setup); }, 400) && OnSafehouse(setup)),
+                  "[pvp-extract-multi-bag-asked] " << Canvas(setup) << ", " << setup.Screen().status);
+    HomeWithBox(setup);
+    CHECK_MESSAGE(ReadBack(directory).carried == PlayerLoadout(), "[pvp-extract-multi-bag-asked] what it took out is written");
+}
+
+// The same rule where E opened the page (pvp-corpse-open, pvp-opened-target): a chest, a corpse and a pack on the ground,
+// each with an extraction point beside it, over a latency: the page comes some frames after its E, the aim gone on.
+namespace {
+
+enum class Searched : std::uint8_t { Chest, Corpse, Pack };
+
+class BesidePoint final {
+public:
+    // The own player handed in, before what is to be searched and looking down at it.
+    explicit BesidePoint(const Searched what) {
+        WriteStart(directory_, MultiSave());
+        const auto stage = ShippedContent()->FindStage("raid");
+        REQUIRE(stage.has_value());
+        PC::ScreenChange game = GameScreen();
+        game.room = 3;
+        game.expedition = "safehouse_team";
+        const std::string point = R"({"id": 502, "set": "extracts", "data": {"at": [5.4, 0.0, 4.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}})";
+        const std::string chest = what == Searched::Chest ? ChestObject(501, {7.0F, 0.0F, 5.0F}, "known_crate", 12) + ", " : std::string();
+        setup_ = std::make_unique<Setup>(1, 4, 0, game, directory_.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 8,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ChestContent(chest + point), 0, nullptr,
+                                         [stage](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = *stage;
+                                         });
+        REQUIRE(FramesUntil(*setup_, [&] { return Received(directory_); }, 2000));
+        setup_->Shown();
+        WithinRollback(*setup_);
+        K::World& match = Match();
+        own_ = PW::OwnPlayer(setup_->Sim());
+        REQUIRE(own_ != 0);
+        id_ = what == Searched::Chest ? kChest : K::EntityId{7'300'001};
+        layout_ = what == Searched::Chest ? "standing 宝箱" : what == Searched::Corpse ? "standing 死体" : "ground";
+        float height = 0.3F;
+        float ahead = 1.0F;
+        if (what == Searched::Corpse) {
+            match.Insert(id_, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match)});
+            REQUIRE(FramesUntil(*setup_, [&] { return setup_->Sim().Get<GYO::Engine::Transform::Transform>(id_) != nullptr; }));
+            const GYO::Engine::Math::Vec3 middle = setup_->Sim().Get<GYO::Engine::Transform::Transform>(id_)->translation;
+            height = middle.y;
+            ahead = middle.z - 4.0F;
+        } else if (what == Searched::Pack) {
+            match.Insert(id_, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+            match.Insert(id_, PW::OnGround{.position = {7.0F, 0.25F, 5.0F}, .yaw = 0.0F});
+            PutMore(match, id_);
+        }
+        LookDownAt(*setup_, own_, height, ahead);
+        down_ = std::atan2(1.6F - height, ahead) / 0.0025F;
+        REQUIRE(FocusOn(*setup_, id_));
+    }
+
+    // The page closed and the search ended (the player away for a while), looking down at it again.
+    void Again() {
+        ClosePage(*setup_);
+        const GYO::Engine::Math::Vec3 before = Match().Get<PW::PlayerBody>(own_)->feet;
+        Match().GetMut<PW::PlayerBody>(own_)->feet.z -= 6.0F;
+        REQUIRE(FramesUntil(*setup_, [&] { return setup_->Sim().Get<PW::Searching>(own_)->holder == 0U; }));
+        Match().GetMut<PW::PlayerBody>(own_)->feet = before;
+        setup_->Next().motions.push_back(I::MouseMotion{{1.5707963F / object_fps_pvp::present::MouseRadiansPerCount, down_}, {}});
+        REQUIRE(FocusOn(*setup_, id_));
+    }
+
+    Setup& Game() { return *setup_; }
+    K::World& Match() { return GameWorld(*setup_->match); }
+    const TempDirectory& Directory() const { return directory_; }
+    const std::string& Layout() const { return layout_; }
+    bool InRaid() { return Match().Get<PW::PlayerBody>(own_) != nullptr; }
+
+    // E at it, and the aim at once onto the point: there before the Match's answer, no page yet.
+    void SearchThenAim() {
+        TapE(*setup_);
+        setup_->Next().motions.push_back(I::MouseMotion{{-1.5707963F / object_fps_pvp::present::MouseRadiansPerCount, -down_}, {}});
+        REQUIRE_MESSAGE(FramesUntil(*setup_, [&] { return Prompt(*setup_) == "[E] 撤離する"; }, 8), Prompt(*setup_));
+        REQUIRE_MESSAGE((PageOf(*setup_).empty() && setup_->Sim().Get<PW::Searching>(own_)->holder == 0U), "the premise: not answered");
+    }
+
+    // To the frame the Match begins the search. Its answer is a fixed latency away from there; from the press it is not:
+    // how far the Client runs ahead of the Match differs from one game to the next.
+    void SearchBegins() {
+        const auto searched = [&] { return Match().Get<PW::Searching>(own_)->holder == id_; };
+        REQUIRE_MESSAGE(!searched(), "the premise: the Match has not heard of it");
+        REQUIRE(FramesUntil(*setup_, searched, 60));
+        REQUIRE_MESSAGE(PageOf(*setup_).empty(), "the premise: not open yet");
+    }
+
+private:
+    TempDirectory directory_;
+    std::unique_ptr<Setup> setup_;
+    K::EntityId own_ = 0;
+    K::EntityId id_ = 0;
+    std::string layout_;
+    float down_ = 0.0F;
+};
+
+} // namespace
+
+TEST_CASE("client: extraction: survival: a chest, a corpse or a pack: its page open, E at a point does nothing; E at the point before the answer: out, and no page") {
+    for (const Searched what : {Searched::Chest, Searched::Corpse, Searched::Pack}) {
+        CAPTURE(static_cast<int>(what));
+        BesidePoint at(what);
+        Setup& setup = at.Game();
+        at.SearchThenAim();
+        REQUIRE(FramesUntil(setup, [&] { return PageOf(setup) == "inventory"; }, 60));
+        std::vector<std::string> pages = PagesAfterE(setup, 60);
+        CHECK_MESSAGE((pages == std::vector<std::string>{at.Layout()} && PageOf(setup) == "inventory"), "[pvp-extract-searched-open] the page stays");
+        CHECK_MESSAGE(at.InRaid(), "[pvp-extract-searched-open] still in the raid");
+        at.Again();
+        at.SearchThenAim();
+        pages = PagesAfterE(setup, 1);
+        for (int i = 0; i < 400 && !OnSafehouse(setup); ++i) PagesOver(setup, 1, pages);
+        CHECK_MESSAGE(pages.empty(), "[pvp-extract-searched-asked]");
+        HomeWithBox(setup);
+        CHECK_MESSAGE(ReadBack(at.Directory()).carried == PlayerLoadout(), "[pvp-extract-searched-asked] what it took out is written");
+    }
+}
+
+TEST_CASE("client: extraction: survival: E at a chest, then at a point the Match does not take: no page; Tab then opens the own page") {
+    BesidePoint at(Searched::Chest);
+    Setup& setup = at.Game();
+    at.SearchThenAim();
+    at.Match().Despawn(PW::SceneEntity(502));
+    CHECK_MESSAGE(PagesAfterE(setup, 120).empty(), "[pvp-extract-searched-forgotten]");
+    REQUIRE_MESSAGE(at.InRaid(), "the premise: not taken");
+    CHECK_MESSAGE(PagesAfter(setup, I::KeyCode::Tab, 60) == std::vector<std::string>{"worn"}, "[pvp-extract-searched-forgotten] Tab");
+}
+
+// About the frame the page comes in: E at the point is the way out or nothing, never both.
+TEST_CASE("client: extraction: survival: E at a point as a chest's page opens, or in one of the two frames before: out, or the page, never both") {
+    int opens = 0;
+    {
+        BesidePoint at(Searched::Chest);
+        at.SearchThenAim();
+        at.SearchBegins();
+        while (PageOf(at.Game()).empty() && opens < 60) {
+            at.Game().Frame();
+            ++opens;
+        }
+        REQUIRE_MESSAGE((opens > 2 && opens < 60), "the premise: some frames before it opened: " << opens);
+        CHECK_MESSAGE(PagesAfterE(at.Game(), 60) == std::vector<std::string>{at.Layout()}, "[pvp-extract-searched-either] as it opens: the page");
+        CHECK_MESSAGE(at.InRaid(), "[pvp-extract-searched-either] as it opens: not out");
+    }
+    bool out = false;
+    for (const int before : {1, 2}) {
+        CAPTURE(before);
+        BesidePoint at(Searched::Chest);
+        at.SearchThenAim();
+        at.SearchBegins();
+        std::vector<std::string> pages;
+        PagesOver(at.Game(), opens - before, pages);
+        REQUIRE_MESSAGE(pages.empty(), "the premise: not open yet");
+        const bool shown = !PagesAfterE(at.Game(), 120).empty();
+        CHECK_MESSAGE(shown == at.InRaid(), "[pvp-extract-searched-either] page " << shown);
+        out = out || !shown;
+    }
+    CHECK_MESSAGE(out, "the premise: before it opened, the way out is taken");
+}
+
+TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
+    TempDirectory directory;
+    auto setup = RoomGame(directory);
+    K::World& match = GameWorld(*setup->match);
+    const auto life = [&] { return match.Get<PW::PlayerCombat>(PlayerOf(match, 1))->life; };
+    std::string cause;
+    std::string headline;
+    std::optional<std::string> played;
+    std::optional<std::vector<std::string>> lost;
+    SUBCASE("lying dead") {
+        // Played for some seconds, then dead for one: only the first count.
+        setup->Frames(130);
+        match.GetMut<PW::PlayerBody>(PlayerOf(match, 1))->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+        setup->Frames(60);
+        REQUIRE(life() == sim::LifeState::Dead);
+        const std::uint64_t died = match.Get<PW::PlayerCombat>(PlayerOf(match, 1))->lifeTick;
+        played = object_fps_pvp::present::PlayedText(static_cast<std::uint32_t>((died - match.Resource<PW::MatchInfo>()->startTick) / 64));
+        REQUIRE(*played != "00:00");
+        lost = std::vector<std::string>{"ネイラー × 1", "釘 × 240"};
+        cause = "died";
+        headline = "死亡";
+    }
+    SUBCASE("died once, alive again as the time is up") {
+        KillAtMatch(*setup);
+        setup->Frames(60);
+        REQUIRE(life() == sim::LifeState::Alive);
+        cause = "time_up";
+        headline = "時間切れ";
+    }
+    match.ResourceMut<EndRounds>()->failed.push_back(1);
+    HomeWithBox(*setup);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
+    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
+    REQUIRE_MESSAGE(setup->Screen().round.has_value(), "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(setup->Screen().round->title == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Screen().round->title);
+    CHECK_MESSAGE(setup->Screen().round->deaths == 1, "[pvp-extract-survival-failed] " << setup->Screen().round->deaths);
+    CHECK_MESSAGE(setup->Screen().round->record == "記録しました", "[pvp-extract-survival-failed] " << setup->Screen().round->record);
+    CHECK_MESSAGE(setup->Binding("round_cause") == cause, "[pvp-result-cause-multi] " << setup->Binding("round_cause"));
+    CHECK_MESSAGE(setup->Binding("round_record") == "物資は持ち帰れませんでした", "[pvp-result-record-multi] " << setup->Binding("round_record"));
+    CHECK_MESSAGE(Headline(*setup) == headline, "[pvp-result-headline] " << Headline(*setup));
+    if (played) CHECK_MESSAGE(setup->Binding("round_time") == *played, "[pvp-result-time] " << setup->Binding("round_time") << ", not " << *played);
+    if (lost) CHECK_MESSAGE(BoxItems(*setup) == *lost, "[pvp-result-lost-multi] all it had as it died is gone");
+    CHECK_MESSAGE(!SaysKept(*setup), "[pvp-result-kept] handed in, it is lost");
+    PlayHome(*setup);
+}
+
+TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says why, once; the room is kept for the next try") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = RoomGame(directory, gateway.Address());
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    // The player's directory becomes a file: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200);
+    const std::string status = setup->Screen().status;
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(left);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-unwritten]");
+    CHECK_MESSAGE(status.starts_with("対戦が終わりました。記録できません: "), "[pvp-extract-survival-unwritten] " << status);
+    CHECK_MESSAGE(status.find("死亡数") == std::string::npos, "[pvp-extract-survival-unwritten] the deaths are not tried again: " << status);
+    REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-unwritten] the room is kept");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[pvp-extract-survival-unwritten] the entry stays: the next start asks the Match again");
+}
+
+TEST_CASE("client: extraction: survival: from the safehouse the player sets off alone, by the single player's rules; its way out stays the lobby") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0,
+                PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse", .afterMulti = true},
+                directory.Utf8());
+    PlaySolo(setup);
+    static_cast<void>(IntoRaid(setup, kAlonePrompt));
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-extract-survival-solo-rules]");
+    CHECK_MESSAGE(setup.Screen().carried == RaidSave().carried, "[pvp-extract-survival-solo-rules] with what the save carries");
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-solo-rules] no Match");
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    PressWayOut(setup);
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました", "gave_up", "途中で帰還");
+    PlayHome(setup);
+    HomeToLobby(setup);
+}
+
+TEST_CASE("client: extraction: survival: a single player's own game sends no call the lobby left waiting") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.Hold("GET", "/v1/rooms");
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Lobby}, directory.Utf8(), gateway.Address());
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    // Asked while the list is on its way: it waits its turn, and the player goes to play alone.
+    setup.Client().ResourceMut<PC::GatewayClient>()->Ask("leave", PC::LeaveRequest(3, "key"));
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    setup.Frame();
+    REQUIRE(OnSafehouse(setup));
+    gateway.Release();
+    PlaySolo(setup);
+    static_cast<void>(RunUntil(setup, [&] { return LeavesAsked(gateway) != 0; }, 200));
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-leave-only] its answer would find nobody");
+}
+
+// The way back of a team that goes on together (pvp-extraction-loop declaration 2.5; J15 to J17, J19): the shipped
+// cooperation, a trip of the test's own (the raid, then the safehouse, then the raid again), the Match moving on between
+// its frames. The other Client is connected and hands nothing in: it is still in the raid until it leaves (OtherLeaves).
+namespace {
+
+struct CoopGame {
+    std::shared_ptr<PW::ExpeditionProgress> progress;
+    std::shared_ptr<const PW::GameContent> content;
+    std::unique_ptr<Setup> setup;
+    const TempDirectory& directory;
+    std::uint64_t request = 0;  // the first raid's
+
+    // Handed in and played. room: the Gateway's room it came from (0: the Match's address).
+    explicit CoopGame(const TempDirectory& given, const std::uint64_t room = 0, const std::function<void(PC::ClientStart&)>& adjust = QuickReconnect,
+                      std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) : directory(given) {
+        WriteStart(directory, MultiSave());
+        const auto raid = ShippedContent()->FindStage("raid");
+        const auto cooperation = ShippedContent()->FindTeamRules("cooperation");
+        REQUIRE((raid && cooperation));
+        auto [trip, expedition] = WithExpedition(HoldContent(30.0), {Leg{BareArena(), *raid}, Leg{SafehouseArena(), SafehouseStage()}});
+        content = std::move(trip);
+        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
+        PC::ScreenChange game = GameScreen();
+        game.room = room;
+        setup = std::make_unique<Setup>(1, 4, BareArena(), game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0, adjust, nullptr, content,
+                                        *cooperation, nullptr, [progress = progress](PW::WorldOptions& options) {
+                                            HandInMatch(600.0)(options);
+                                            options.expedition = progress;
+                                        });
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 3000), setup->Screen().status);
+        setup->Shown();
+        request = ReadBack(directory).entry->request;
+    }
+    K::World& Match() { return GameWorld(*setup->match); }
+    std::string File() { return FileText(PC::SavePath(directory.Utf8())); }
+    void OtherLeaves() {
+        for (const K::EntityId id : Match().Keys<N::Peer>()) {
+            if (Match().Get<N::Peer>(id)->userId == 2) Match().ResourceMut<Leaves>()->sent.push_back(N::FromPeer<PW::LeaveMatch>{id, 2, {}});
+        }
+        REQUIRE(!Match().Resource<Leaves>()->sent.empty());
+    }
+    // The own player's round over, its Client on the page that waits.
+    void Extract() {
+        Match().ResourceMut<EndRounds>()->users.push_back(1);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "waiting"); }, 200), "[pvp-extract-coop-waits] " << Canvas(*setup));
+    }
+    bool InSafehouse() { return setup->Screen().screen == PC::Screen::MultiGame && setup->Screen().stage == "safehouse" && PC::StatusOf(setup->Client()).playing; }
+    void Home() {
+        OtherLeaves();
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return InSafehouse(); }, 3000), "[pvp-extract-coop-home] " << setup->Screen().stage);
+    }
+    // From the safehouse to the raid again, with whoever the Match has there.
+    void SetOff() {
+        const std::uint64_t moves = progress->moves;
+        Match().ResourceMut<PW::LegEnd>()->ended = true;
+        REQUIRE(FramesUntil(*setup, [&] { return progress->moves == moves + 1; }, 60));
+        REQUIRE(progress->leg == 0);
+    }
+    void CutOff() {
+        CutLink(*setup, true);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400),
+                        "[pvp-extract-coop-resumes] " << setup->Screen().status);
+    }
+};
+
+// The loading screen's 中止 pressed by one that waits there, joined again: asked before it leaves.
+void AbortTheWait(Setup& setup) {
+    REQUIRE(CanvasShown(setup, "loading"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame || CanvasShown(setup, "leave"); }, 60),
+                    "[pvp-extract-coop-abort-ask] " << Canvas(setup));
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-abort-ask] left unasked");
+}
+
+} // namespace
+
+TEST_CASE("client: extraction: cooperation: out before the others: written, then waiting; the way out of it is the lobby, and costs nothing") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    CoopGame game(directory, 3, QuickReconnect, gateway.Address());
+    Setup& setup = *game.setup;
+    KillAtMatch(setup);
+    setup.Frames(60);
+    game.Match().ResourceMut<EndRounds>()->failed.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "waiting"); }, 200), "[pvp-extract-coop-waits] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("title") == "撤離できませんでした", "[pvp-extract-coop-waits] " << setup.Binding("title"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_wait") == "仲間を待っています（1/2）"; }, 60),
+                  "[pvp-extract-coop-count] " << setup.Binding("team_wait"));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((!save.entry && save.carried.empty() && save.record == PC::PlayerRecord{1, 1}), "[pvp-extract-coop-written] " << game.File());
+    const std::string before = game.File();
+    setup.Frames(120);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-waits] the other still plays");
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-coop-waits] still of the room");
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).hudStatus.empty(), "[pvp-extract-coop-no-status] " << PC::StatusOf(setup.Client()).hudStatus);
+    // The other is cut off, its seat kept (as of one that was playing): the count follows, and it is still waited for.
+    game.Match().ResourceMut<PW::SeatedPlayers>()->vacant[2] = {0, game.Match().Resource<WT::Tick>()->value};
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup.second.first.SetOutgoingImpairment(lost);
+    setup.second.second.SetOutgoingImpairment(lost);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_wait") == "仲間を待っています（1/1）"; }, 2000),
+                    "[pvp-extract-coop-count] " << setup.Binding("team_wait"));
+    // The way out asks once: a key too many goes back to waiting.
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60), "[pvp-extract-coop-ask] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-ask] " << setup.Binding("leave_words"));
+    setup.Press(I::KeyCode::Enter);
+    // Some frames on: a page asked for by the same key would be there by then.
+    bool other = false;
+    for (int i = 0; i < 20; ++i) {
+        setup.Frame();
+        other = other || Canvas(setup) == "pause" || Canvas(setup) == "loading";
+    }
+    REQUIRE_MESSAGE(CanvasShown(setup, "waiting"), "[pvp-extract-coop-ask-back] " << Canvas(setup));
+    CHECK_MESSAGE(!other, "[pvp-extract-coop-ask-back] not by way of the pause or the loading screen");
+    CHECK_MESSAGE(setup.Binding("team_wait") == "仲間を待っています（1/1）", "[pvp-extract-coop-ask-back] " << setup.Binding("team_wait"));
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::MultiGame && LeavesAsked(gateway) == 0), "[pvp-extract-coop-ask-back] still of the room");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    ConfirmLeave(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-leave] at once");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return LeavesAsked(gateway) == 1; }), "[pvp-extract-coop-leave] the room too");
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-leave] nothing written: " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: the round over while the game's leave is asked: the wait shows, and asks nothing the player did not") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    // The inventory was open once: a System that reads the UI's actions on its page only holds the ones that came since.
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return !CanvasShown(setup, "inventory"); }, 60));
+    AskLeave(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 200));
+    setup.Frames(20);
+    CHECK_MESSAGE(CanvasShown(setup, "waiting"), "[pvp-extract-coop-unasked] " << Canvas(setup));
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while the wait's leave is asked: the question stays until it is answered") {
+    TempDirectory directory;
+    CoopGame game(directory, 3);
+    Setup& setup = *game.setup;
+    game.Extract();
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 60));
+    CutLink(setup, true);
+    // The screen first: another one has no view of the game to ask.
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame || setup.Client().Resource<PC::ClientView>()->ended; }, 400));
+    setup.Frames(20);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-ask-kept] " << setup.Screen().status);
+    REQUIRE_MESSAGE(CanvasShown(setup, "leave"), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    SUBCASE("it leaves") {
+        ConfirmLeave(setup);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    }
+    SUBCASE("it stays: joined again, as without the question") {
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 60), "[pvp-extract-coop-ask-kept] " << Canvas(setup));
+    }
+}
+
+TEST_CASE("client: extraction: cooperation: home with the team, the box there; the next raid is entered with a new request and what the save carries") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-coop-waits] " << setup.Binding("title"));
+    const PC::PlayerSave out = ReadBack(directory);
+    CHECK_MESSAGE((!out.entry && out.carried == PlayerLoadout()), "[pvp-extract-coop-written]");
+    game.Home();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-box] " << Canvas(setup));
+    CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー × 1", "釘 × 240"}), "[pvp-extract-coop-box] all it carried out");
+    CHECK_MESSAGE(Headline(setup) == "撤離成功", "[pvp-extract-coop-box] " << Headline(setup));
+    CheckFigure(setup, true);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400),
+                  "[pvp-extract-coop-home] it wears what it carried out");
+    PressOn(setup, "round");
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-second]");
+    const PC::PlayerSave again = ReadBack(directory);
+    CHECK_MESSAGE(again.entry->request != game.request, "[pvp-extract-coop-second] another request");
+    CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-second] what the save carried");
+    CHECK_MESSAGE((again.carried.empty() && again.record == PC::PlayerRecord{2, 0}), "[pvp-extract-coop-second] " << game.File());
+    CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-second] seated");
+}
+
+TEST_CASE("client: extraction: cooperation: a settlement that comes together with the next leg is written before the leg is followed") {
+    TempDirectory directory;
+    CoopGame game(directory, 0, {});
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    CutLink(setup, false);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().stage == "safehouse"; }, 2000));
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[pvp-extract-coop-with-move] " << game.File());
+    CHECK_MESSAGE(setup.Screen().round.has_value(), "[pvp-extract-coop-with-move] and its box goes along");
+}
+
+TEST_CASE("client: extraction: cooperation: the entry gone from the save as the team goes home unsettled: there is nothing to lose") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    // Another Client of this directory ended the entry; this game still holds it.
+    PC::PlayerSave save = ReadBack(directory);
+    save.entry.reset();
+    REQUIRE(static_cast<bool>(PC::WriteSave(PC::SavePath(directory.Utf8()), save)));
+    const std::string before = game.File();
+    PW::NextLeg& next = *game.Match().ResourceMut<PW::NextLeg>();
+    next.due = true;
+    next.expect = {1};  // the other is only a link: it would never be ready
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse(); }, 3000), "[pvp-extract-coop-gone] " << setup.Screen().status);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !CanvasShown(setup, "loading"); }, 2000), "[pvp-extract-coop-gone] " << setup.Binding("loading"));
+    AskLeave(setup);
+    REQUIRE(Canvas(setup) == "leave");
+    CHECK_MESSAGE(setup.Binding("leave_words") == "対戦は続きます。", "[pvp-extract-coop-gone] " << setup.Binding("leave_words"));
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-gone] " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: cut off before the settlement came: asked for again in the safehouse, written once") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    game.CutOff();
+    REQUIRE(game.progress->leg == 1);
+    CHECK(ReadBack(directory).entry.has_value());
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && !ReadBack(directory).entry; }, 4000), "[pvp-extract-coop-late] " << setup.Screen().status);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-late] " << game.File());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-coop-late] the box: " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-late] worn");
+    const std::string before = game.File();
+    setup.Frames(200);
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late] once");
+}
+
+TEST_CASE("client: extraction: cooperation: the settlement comes while the safehouse is played: worn, and its box shown") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.OtherLeaves();
+    game.CutOff();
+    REQUIRE(game.progress->leg == 1);
+    // The Match answers late: it does not know the settlement until the game shows here.
+    const auto settled = std::exchange(game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore, {});
+    REQUIRE(settled.contains(1));
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse() && Canvas(setup) != "loading"; }, 4000), "[pvp-extract-coop-while-played] " << setup.Screen().status);
+    setup.Frames(60);
+    REQUIRE_MESSAGE((ReadBack(directory).entry && !CanvasShown(setup, "round")), "[pvp-extract-coop-while-played] " << game.File());
+    REQUIRE(PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)).empty());
+    game.Match().ResourceMut<PW::SeatedPlayers>()->settledBefore = settled;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !ReadBack(directory).entry; }, 400), "[pvp-extract-coop-while-played] asked for again");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 400), "[pvp-extract-coop-while-played] the box: " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(game.Match(), PlayerOf(game.Match(), 1)) == PlayerLoadout(); }, 400), "[pvp-extract-coop-while-played] worn");
+}
+
+TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-late-leave] " << setup.Binding("loading") << setup.Screen().status);
+    CHECK_MESSAGE(Canvas(setup) == "loading", "[pvp-extract-coop-late-leave] " << Canvas(setup));
+    const std::string before = game.File();
+    CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
+    AbortTheWait(setup);
+    REQUIRE_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-late-leave] " << setup.Binding("leave_words"));
+    // Not back to the waiting page, though the round is there to show: the game's picture is not.
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(20);
+    REQUIRE_MESSAGE(CanvasShown(setup, "loading"), "[pvp-extract-coop-abort-back] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-abort-back] still with the team");
+    AbortTheWait(setup);
+    ConfirmLeave(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-late-leave] " << Canvas(setup));
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late-leave] " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the safehouse: back each time, the save untouched") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    const std::string before = game.File();
+    game.CutOff();
+    CHECK_MESSAGE(!setup.Screen().entry, "[pvp-extract-coop-resumes] with nothing to hand in");
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-back] " << setup.Binding("loading"));
+    setup.Frames(120);
+    CHECK_MESSAGE(PlayerOf(game.Match(), 1) == 0, "[pvp-extract-coop-back] not seated again");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-back]");
+    // Its 中止 asks too: a key too many goes back to waiting.
+    AbortTheWait(setup);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "loading") && setup.Binding("loading") == "仲間を待っています（1/2）"; }, 60),
+                    "[pvp-extract-coop-abort-back] " << Canvas(setup));
+    game.Home();
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back] " << game.File());
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return game.InSafehouse(); }, 3000), "[pvp-extract-coop-back-home] " << setup.Screen().status);
+    // It has joined: the flow's give-up (30 s) does not end it any more.
+    setup.Frames(64 * 35);
+    CHECK_MESSAGE(game.InSafehouse(), "[pvp-extract-coop-joined] " << setup.Screen().status);
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back-home] " << game.File());
+    // Joined again with nothing in the save: the leave says so.
+    AskLeave(setup);
+    REQUIRE(Canvas(setup) == "leave");
+    CHECK_MESSAGE(setup.Binding("leave_words") == "対戦は続きます。", "[pvp-extract-coop-leave-words] " << setup.Binding("leave_words"));
+    setup.Press(I::KeyCode::Enter);
+    // And it goes on to the next raid as any other.
+    game.Match().ResourceMut<PW::LegEnd>()->ended = true;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "raid" && Received(directory); }, 4000), "[pvp-extract-coop-back-second]");
+}
+
+TEST_CASE("client: extraction: cooperation: cut off before the settlement came, the others already in the next raid: written, then out of the match") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    CutLink(setup, true);
+    game.Match().ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 1) == 0; }, 60));
+    // Home without waiting for the other, which stays connected: the next raid has one to wait for.
+    game.Match().ResourceMut<PW::NextLeg>()->due = true;
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1; }, 60));
+    game.CutOff();
+    REQUIRE(FramesUntil(setup, [&] { return PlayerOf(game.Match(), 2) != 0; }, 60));
+    SUBCASE("the Match has not found it gone") {}
+    SUBCASE("the Match has") {
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+    }
+    game.SetOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-extract-coop-gone] " << Canvas(setup));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE((!save.entry && save.carried == PlayerLoadout() && save.record == PC::PlayerRecord{1, 0}), "[pvp-extract-coop-gone-written] " << game.File());
+}
+
+TEST_CASE("client: extraction: cooperation: back in the safehouse once, cut off as the team sets off: played on in the next raid if it went along, else out with nothing lost") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000));
+    game.Home();
+    const std::string before = game.File();
+    CutLink(setup, true);
+    SUBCASE("the Match has not found it gone") {
+        game.SetOff();
+        game.CutOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
+                        "[pvp-extract-coop-next-raid] " << setup.Screen().status);
+        CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-next-raid]");
+        CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-extract-coop-next-raid] seated");
+        CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == PlayerLoadout(), "[pvp-extract-coop-next-raid]");
+    }
+    SUBCASE("the Match has") {
+        game.CutOff();
+        REQUIRE(FramesUntil(setup, [&] { return game.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1); }, 2000));
+        game.SetOff();
+        CutLink(setup, false);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 3000), "[pvp-extract-coop-not-along] " << Canvas(setup));
+        CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-not-along] " << game.File());
+    }
+}
+
+TEST_CASE("client: extraction: cooperation: cut off while waiting, the team in the next raid by then: that one is played, not waited in") {
+    TempDirectory directory;
+    CoopGame game(directory);
+    Setup& setup = *game.setup;
+    game.Extract();
+    CutLink(setup, true);
+    game.OtherLeaves();
+    REQUIRE(FramesUntil(setup, [&] { return game.progress->leg == 1 && PlayerOf(game.Match(), 1) != 0; }, 60));
+    game.SetOff();
+    game.CutOff();
+    CutLink(setup, false);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory) && PC::StatusOf(setup.Client()).playing; }, 4000),
+                    "[pvp-extract-coop-later-raid] " << setup.Screen().status);
+    CHECK_MESSAGE(ReadBack(directory).entry->request != game.request, "[pvp-extract-coop-later-raid]");
+}
+
+TEST_CASE("client: extraction: cooperation: the reconnection given up with nothing in the save: the lobby, nothing written") {
+    TempDirectory directory;
+    // Long between two attempts: the reconnection's page stays for the player to press on.
+    CoopGame game(directory, 0, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.reconnect.retry = 20.0;
+    });
+    Setup& setup = *game.setup;
+    game.Extract();
+    const std::string before = game.File();
+    game.CutOff();
+    SUBCASE("by the player") {
+        PressOn(setup, "resume");
+        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "resume_cancel"); }, 60));
+        CHECK_MESSAGE(PageBinding<bool>(setup, "at_stake") == false, "[pvp-extract-coop-cancel-words]");
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-given-up]");
+    }
+    SUBCASE("by the seat rules' time") {
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 64 * 40), "[pvp-extract-coop-given-up]");
+    }
+    CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-given-up] " << game.File());
+}
+
+// What the multiplayer's hand-in, leave and reconnection promise and nothing else here would notice broken (the gaps the
+// first pull request's mutation run found).
+TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not at their first resend; the resend gets through") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    // client.json's hand_in.resend_seconds and reconnect.leave_resend_seconds: a second, 64 frames of a step.
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 40), "[sv-hand-in-at-once]");
+    setup->Shown();
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    AskLeave(*setup);
+    SUBCASE("at once") {
+        ConfirmLeave(*setup);
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 40), "[ks-leave-at-once]");
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+        setup->Frames(5);
+        CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-leave-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
+    }
+    SUBCASE("the Match slow: asked again after a second") {
+        setup->holdMatch = true;
+        ConfirmLeave(*setup);
+        setup->Frames(100);
+        setup->holdMatch = false;
+        REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 60));
+        CHECK_MESSAGE(GameWorld(*setup->match).Resource<Leaves>()->heard == 2, "[ks-leave-first-resend] " << GameWorld(*setup->match).Resource<Leaves>()->heard);
+    }
+}
+
+TEST_CASE("client: multiplayer: a hand-in answered is not given up, however long the game lasts") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    // Not once on the way: a ResumeMatch would be back in the game soon.
+    CHECK_FALSE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 3), "[sv-answered-stays] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: joined again, the game is not given up once the entry's hold_seconds are over") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(4.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    setup->Frames(64 * 5);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[ks-resume-answered-stays] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: an attempt that meets another game counts the deaths once") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(60);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(setup->Screen().deaths == 1);
+    PC::PlayerSave other = ReadBack(directory);
+    other.entry->match = kMatchId + 1;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000));
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
+}
+
+// The leave from an attempt of ResumeMatch (disconnect-keep-seat declaration 4.11): before the Match has said which leg it
+// plays, the attempt's World plays the first installed stage, which takes nothing from the save; the entry is there all
+// the same.
+namespace {
+
+// The loading screen's 中止 pressed once it is shown, and the leave's confirmation it opens.
+void AskLeaveWhileLoading(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && CanvasShown(setup, "loading"); }, 2000),
+                    setup.Screen().status);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "leave"); }, 120));
+}
+
+// A game handed in whose link was cut, on its way back: an attempt of ResumeMatch that reaches nobody, its connection
+// ended by the handshake's timeout (seconds) unless the link is mended. The entry's rules give the game up at no time.
+std::unique_ptr<Setup> CutOffGame(const TempDirectory& directory, const std::int64_t handshake, const double leaveWait) {
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(std::nullopt);
+    auto setup = MultiSetup(directory, 0, content, content, [=](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(handshake);
+        start.config.reconnect.leaveWait = leaveWait;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    return setup;
+}
+
+// The leave's confirmation answered with going back (やめる has the focus as it opens).
+void GoBackFromLeave(Setup& setup) { setup.Press(I::KeyCode::Enter); }
+
+} // namespace
+
+TEST_CASE("client: resume: an attempt left before it connects gives the game up in the save, its deaths counted once") {
+    // What the attempt's World plays before the Match says its leg; one that took the carried items would show nothing here.
+    REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The entry's hold runs out while the leave still waits for the Match's answer.
+    const auto content = HoldContent(8.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) {
+        QuickReconnect(start);
+        start.config.net.handshakeTimeout = std::chrono::seconds(60);
+        start.config.reconnect.leaveWait = 9.0;
+    });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(10);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(setup->Screen().deaths == 1);
+    AskLeaveWhileLoading(*setup);
+    CHECK(ReadBack(directory).entry.has_value());
+    ConfirmLeave(*setup);
+    setup->Frames(2);
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written] the entry cleared: the next start joins nothing");
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-written] the death and the leaving: " << ReadBack(directory).record.deaths);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 12));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-attempt-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-leave-once] " << ReadBack(directory).record.deaths);
+}
+
+TEST_CASE("client: resume: the leave's confirmation stays when the attempt's connection ends; what is answered then is done") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 2, 60.0);
+    AskLeaveWhileLoading(*setup);
+    const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
+    REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::ClientView>()->ended, "the connection ended meanwhile");
+    CHECK(ReadBack(directory).entry.has_value());
+    SUBCASE("離れる: the game is left at once, there is nobody to answer") {
+        ConfirmLeave(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 60), "[ks-leave-ended-goes]");
+        CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-attempt-leave-written]");
+    }
+    SUBCASE("back: the game is tried again") {
+        GoBackFromLeave(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
+        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-cancel-resumes] the entry kept");
+    }
+}
+
+TEST_CASE("client: resume: a leave confirmed before the attempt's connection ends is not joined again") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 2, 60.0);
+    AskLeaveWhileLoading(*setup);
+    ConfirmLeave(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 64 * 4), "[ks-leave-ended-goes]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Menu, "[ks-leave-ended-goes] " << static_cast<int>(setup->Screen().screen));
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-ended-goes] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: the Match's leg is followed while the leave is being confirmed: the others there wait for the player") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 60, 60.0);
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    AskLeaveWhileLoading(*setup);
+    // The Match may not have found the first connection gone yet: joined is another one's.
+    const K::EntityId cut = ControllerAtMatch(*setup, player);
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+        const K::EntityId controller = ControllerAtMatch(*setup, player);
+        return controller != 0 && controller != cut;
+    }, 2000), "[ks-leave-asked-leg] joined, the same player");
+    CHECK(ReadBack(directory).entry.has_value());
+}
+
+TEST_CASE("client: resume: a leave confirmed before the attempt connects does not join the game when it does") {
+    TempDirectory directory;
+    auto setup = CutOffGame(directory, 60, 4.0);
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    AskLeaveWhileLoading(*setup);
+    ConfirmLeave(*setup);
+    setup->Frames(2);
+    CutLink(*setup, false);
+    bool moved = false;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] {
+        // A screen with no game has no view of one.
+        const auto* view = setup->Client().Resource<PC::ClientView>();
+        moved = moved || (view != nullptr && view->movedTo.has_value());
+        return setup->Screen().screen != PC::Screen::MultiGame;
+    }, 64 * 6), "[ks-leave-begun-stays]");
+    CHECK_MESSAGE(moved, "the attempt connected, and the Match said its leg, before the game was left");
+    CHECK_MESSAGE(setup->Screen().status == "この対戦を離れました", "[ks-leave-begun-stays] " << setup->Screen().status);
+    CHECK_MESSAGE(ControllerAtMatch(*setup, player) == 0, "[ks-leave-begun-stays] the player is not taken over");
+}
+
+TEST_CASE("client: multiplayer: the leave's confirmation stays when the hand-in is given up; back, the game is joined again") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    AskLeaveWhileLoading(*setup);
+    const auto closed = [&] { return setup->Screen().screen != PC::Screen::MultiGame || !CanvasShown(*setup, "leave"); };
+    REQUIRE_FALSE_MESSAGE(FramesUntil(*setup, closed, 64 * 4), "[ks-leave-asked-stays] " << setup->Screen().status);
+    GoBackFromLeave(*setup);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 120), "[ks-leave-cancel-resumes]");
 }
 
 // Before a Client leaves a Match of other content it may be told a kind of character its own content does not have: that
@@ -12344,4 +15763,349 @@ TEST_CASE("client: inventory: in a window of any shape the tooltip and the dragg
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_refused") == std::optional<std::string>("枠の上で離してください"), "[pvp-full-drop] at the top");
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), {640.0F, 796.0F});
     CHECK_MESSAGE(FramesUntil(setup, [&] { return item(0).empty(); }), "[pvp-full-drop] on the bar: " << OwnRowsOf(setup));
+}
+
+// The slider's own value is where it stands from 0 to 1: a number beside the count that says nothing (the user's
+// 2026-12-26 "這個滑軌上面的數字是什麼。"). gyo.ui draws it always; the page gives it a colour that does not show.
+TEST_CASE("client: inventory: a split's count box shows the count alone: no number on its slider, wherever it stands") {
+    namespace Ui = GYO::Engine::Ui;
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 4), true);
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+    setup.Frames(3);
+    // The glyphs to be seen with their middle in an element: not those under the box (a panel drawn over them).
+    const auto glyphsIn = [&](const std::string_view id) {
+        const GYO::Engine::Math::Rect in = PixelsOf(setup, id);
+        const auto* state = setup.Client().Get<Ui::UiRootState>(setup.Root());
+        REQUIRE(state != nullptr);
+        int seen = 0;
+        for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+            if (const auto* quad = std::get_if<Ui::UiQuadDraw>(&command)) {
+                const GYO::Engine::Math::Rect& over = quad->rect;
+                const bool covers = quad->color.alpha >= 1.0F && over.x <= in.x && over.y <= in.y && over.x + over.width >= in.x + in.width &&
+                                    over.y + over.height >= in.y + in.height;
+                if (covers) seen = 0;
+            }
+            const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
+            if (glyph == nullptr || glyph->color.alpha <= 0.0F) continue;
+            const float x = glyph->rect.x + glyph->rect.width * 0.5F;
+            const float y = glyph->rect.y + glyph->rect.height * 0.5F;
+            seen += x >= in.x && x < in.x + in.width && y >= in.y && y < in.y + in.height ? 1 : 0;
+        }
+        return seen;
+    };
+    const GYO::Engine::Math::Rect slider = PixelsOf(setup, "inv_split_slider");
+    std::vector<std::int64_t> counts;
+    for (const float at : {0.05F, 0.5F, 0.95F}) {
+        CAPTURE(at);
+        ClickAt(setup, {slider.x + slider.width * at, slider.y + slider.height * 0.5F});
+        setup.Frames(3);
+        CHECK_MESSAGE(glyphsIn("inv_split_slider") == 0, "[pvp-split-slider-number] " << glyphsIn("inv_split_slider"));
+        CHECK_MESSAGE(glyphsIn("inv_split_title") > 0, "the premise: the count beside it is drawn");
+        counts.push_back(PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
+    }
+    CHECK_MESSAGE((counts[0] < 10 && counts[1] > 20 && counts[1] < 40 && counts[2] > 50), "[pvp-split-slider-number] the slider still chooses: "
+                      << counts[0] << ", " << counts[1] << ", " << counts[2]);
+}
+
+// The sky (pvp-map-sky declaration 6.1): the arena the game plays names one, skies/skies.json says what it looks like.
+namespace {
+
+namespace IM = GYO::Engine::Image;
+
+// An image that finishes loading once it is let go: a sky slower than everything else the game loads.
+std::shared_ptr<std::latch> heldImage;
+struct HeldImageLoader final {
+    using Output = IM::ImageData;
+    using Settings = IM::PngSettings;
+    using Code = IM::PngLoaderCode;
+    static constexpr std::string_view kTypeName = "image";
+    static constexpr std::array<std::string_view, 1> kFormats{"held"};
+    static constexpr std::size_t kDefaultMaxBytes = 1024;
+    [[nodiscard]] GYO::Engine::Base::Result<Settings, GYO::Engine::Asset::LoaderFailure<Code>> ParseSettings(std::optional<std::string_view>) const {
+        return Settings{};
+    }
+    [[nodiscard]] GYO::Engine::Base::Result<IM::ImageData, GYO::Engine::Asset::LoaderFailure<Code>> Load(std::span<const std::byte>, const Settings&,
+                                                                                                       GYO::Engine::Asset::LoadContext&) const {
+        heldImage->wait();
+        return IM::ImageData(1, 1, IM::ColorSpace::Srgb, std::vector<std::uint8_t>(4, 255));
+    }
+};
+
+// The skies of the test's own: "first" and "second", each a cube of one texel a face (KTX 2.0, as the sky's processor
+// writes), "unread" (a file no loader reads, as a sky's recipe is before it is processed) and "held" (HeldImageLoader).
+struct TestSkies final : TestContentRoot {
+    TestSkies() {
+        const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
+                                 IM::ImageShape::Cube);
+        const std::vector<std::byte> bytes = IM::WriteKtx2(cube);
+        const std::string file(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
+                 {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
+            Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
+            Write(path, text);
+        }
+        setupPresentation = [](PC::PresentationContent& presentation) {
+            presentation.skies.skies = {{"first", "test.sky.first", 250.0F, 90.0F},
+                                        {"second", "test.sky.second", std::nullopt, 0.0F},
+                                        {"unread", "test.sky.unread", std::nullopt, 0.0F},
+                                        {"held", "test.sky.held", std::nullopt, 0.0F}};
+        };
+    }
+    ~TestSkies() { setupPresentation = nullptr; }
+};
+
+// The Setups made while it lives can read "held", which waits until LetGo (at the latest when this goes).
+struct HeldImage final {
+    HeldImage() {
+        heldImage = std::make_shared<std::latch>(1);
+        setupConfigure = [](O::ProductSetup& setup) {
+            const auto* registry = setup.Buffer().Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+            REQUIRE(registry != nullptr);
+            REQUIRE(registry->Register<HeldImageLoader>().has_value());
+        };
+    }
+    ~HeldImage() {
+        setupConfigure = nullptr;
+        LetGo();
+    }
+    void LetGo() {
+        if (!heldImage->try_wait()) heldImage->count_down();
+    }
+    HeldImage(const HeldImage&) = delete;
+    HeldImage& operator=(const HeldImage&) = delete;
+};
+
+// The shipped content with these arenas (by id) under these skies, the others under none.
+std::shared_ptr<const PW::GameContent> UnderSkies(const std::map<std::string, std::string>& skies) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (sim::ArenaContent& arena : content->arenas) arena.sky.reset();
+    for (const auto& [arena, sky] : skies) {
+        const auto index = content->FindArena(arena);
+        REQUIRE(index.has_value());
+        content->arenas[*index].sky = sky;
+    }
+    return content;
+}
+
+// The arena a Setup plays when it is told no other.
+std::shared_ptr<const PW::GameContent> TrainingUnder(const std::string& sky) { return UnderSkies({{"pvp_training_v1", sky}}); }
+
+std::unique_ptr<Setup> SkyGame(std::shared_ptr<const PW::GameContent> content) {
+    return std::make_unique<Setup>(1, 4, 0, std::nullopt, std::string{}, std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+}
+
+// The world camera: of the cameras at the own player's eye, the one that draws first (0: none yet).
+K::EntityId WorldCamera(K::World& world) {
+    for (const K::EntityId id : EyeCameras(world)) {
+        if (world.Get<GYO::Engine::Camera::Camera>(id)->order == 0) return id;
+    }
+    return 0;
+}
+
+// The departure's cutscene's camera, before it plays too (Bound finds it only then): the one with a letterbox (0: none).
+K::EntityId CutsceneCamera(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Letterbox>(id) != nullptr) return id;
+    }
+    return 0;
+}
+
+std::vector<K::EntityId> WithSkybox(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::Skybox>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+// The asset a camera's sky shows (empty: it has no sky, or one without a picture).
+std::string SkyOn(K::World& world, const K::EntityId camera) {
+    const auto* sky = camera != 0 ? world.Get<R::Skybox>(camera) : nullptr;
+    const auto* image = sky != nullptr ? std::get_if<GYO::Engine::Asset::Handle<IM::ImageData>>(&sky->image) : nullptr;
+    return image != nullptr ? image->Id().Text() : std::string();
+}
+
+GYO::Engine::Asset::AssetState SkyState(Setup& setup, const std::string& id) {
+    const auto handle = setup.Client().Resource<WA::AssetRequests>()->Load<IM::ImageData>(GYO::Engine::Asset::AssetId(id));
+    setup.Frames(2);
+    return setup.Client().Resource<WA::AssetView>()->State(handle);
+}
+
+bool ClearsTo(K::World& world, const K::EntityId camera, const R::Color8 color) {
+    const auto* clear = world.Get<R::ClearColorConfig>(camera);
+    return clear != nullptr && clear->mode == R::ClearColorConfig::Mode::Custom && clear->color == color;
+}
+
+// The world's clear colour before the loading screen covers it, and after.
+constexpr R::Color8 kCoveredBlack{0, 0, 0, 255};
+constexpr R::Color8 kNoSkyColor{120, 150, 180, 255};
+
+} // namespace
+
+TEST_CASE("client: sky: the arena's sky is on the world camera and the cutscene's, never the weapon's or the HUD's, its picture once the loading screen covers the game") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("first"));
+    K::EntityId camera = 0;
+    int before = 0;
+    const bool revealed = FramesUntil(*setup, [&] {
+        camera = WorldCamera(setup->Client());
+        if (camera == 0) return false;
+        if (!ClearsTo(setup->Client(), camera, kCoveredBlack)) return true;
+        ++before;
+        REQUIRE_MESSAGE(setup->Client().Get<R::Skybox>(camera) != nullptr, "[pvp-sky-covered]");
+        CHECK_MESSAGE(SkyOn(setup->Client(), camera).empty(), "[pvp-sky-covered] no picture before the loading screen covers the game");
+        return false;
+    }, 4000);
+    REQUIRE_MESSAGE((revealed && before > 0), "[pvp-sky-covered] frames before it was covered: " << before);
+    setup->Shown();
+    K::World& world = setup->Client();
+    camera = WorldCamera(world);
+    const K::EntityId cutscene = CutsceneCamera(world);
+    REQUIRE(cutscene != 0);
+    std::vector<K::EntityId> expected{camera, cutscene};
+    std::ranges::sort(expected);
+    std::vector<K::EntityId> with = WithSkybox(world);
+    std::ranges::sort(with);
+    CHECK_MESSAGE(with == expected, "[pvp-sky-cameras] only the cameras that draw the world: " << with.size());
+    for (const K::EntityId id : expected) {
+        CAPTURE(id);
+        const auto* sky = world.Get<R::Skybox>(id);
+        REQUIRE_MESSAGE(sky != nullptr, "[pvp-sky-cameras]");
+        CHECK_MESSAGE(SkyOn(world, id) == "test.sky.first", "[pvp-sky-shown] " << SkyOn(world, id));
+        CHECK_MESSAGE(sky->brightness == 250.0F, "[pvp-sky-brightness] " << sky->brightness);
+        // A quarter turn about +Y takes +Z to +X.
+        const GYO::Engine::Math::Vec3 turned = GYO::Engine::Math::Rotate(sky->rotation, {0, 0, 1});
+        CHECK_MESSAGE(GYO::Engine::Math::Length(turned - GYO::Engine::Math::Vec3{1, 0, 0}) < 1e-5F, "[pvp-sky-rotation] " << turned.x << ", " << turned.z);
+    }
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.first") == GYO::Engine::Asset::AssetState::Loaded, "[pvp-sky-loads] the game reads a processed sky");
+}
+
+TEST_CASE("client: sky: a sky that does not write its brightness has render's; an arena that names none, or one that is not there, shows the clear colour") {
+    const TestSkies skies;
+    {
+        const auto setup = SkyGame(TrainingUnder("second"));
+        setup->Shown();
+        const auto* sky = setup->Client().Get<R::Skybox>(WorldCamera(setup->Client()));
+        REQUIRE(sky != nullptr);
+        CHECK_MESSAGE(sky->brightness == R::kDefaultEnvironmentLuminance, "[pvp-sky-default-brightness] " << sky->brightness);
+    }
+    for (const bool named : {false, true}) {
+        CAPTURE(named);
+        const auto setup = SkyGame(named ? TrainingUnder("no_such_sky") : UnderSkies({}));
+        setup->Shown();
+        CHECK_MESSAGE(WithSkybox(setup->Client()).empty(), "[pvp-sky-none]");
+        CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-none] the clear colour");
+    }
+}
+
+TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, over the clear colour, and it is told once") {
+    const TestSkies skies;
+    LogNotes notes("the sky ");
+    const auto setup = SkyGame(TrainingUnder("unread"));
+    setup->Shown();
+    CHECK_MESSAGE(SkyState(*setup, "test.sky.unread") == GYO::Engine::Asset::AssetState::Failed, "[pvp-sky-failed]");
+    CHECK_MESSAGE(ClearsTo(setup->Client(), WorldCamera(setup->Client()), kNoSkyColor), "[pvp-sky-failed] the clear colour under it");
+    setup->Frames(10);
+    REQUIRE_MESSAGE(notes.Lines().size() == 1, "[pvp-sky-failed-told] " << notes.Lines().size());
+    CHECK_MESSAGE(notes.Last().starts_with("test.sky.unread did not load ("), "[pvp-sky-failed-told] " << notes.Last());
+}
+
+TEST_CASE("client: sky: the loading screen waits for the sky") {
+    const TestSkies skies;
+    std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
+    HeldImage held;
+    setup = SkyGame(TrainingUnder("held"));
+    setup->Loaded();
+    const auto reading = [&] {
+        const auto* store = std::as_const(setup->client->Buffer()).Find<GYO::Engine::Asset::AssetStoreDiagnostics>();
+        REQUIRE(store != nullptr);
+        return store->Counts().jobsWaiting + store->Counts().jobsInFlight;
+    };
+    const auto ready = [&] { return PC::StatusOf(setup->Client()).ready; };
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reading() == 1; }, 4000), "[pvp-sky-waits] all but the sky is read: " << reading());
+    // More frames than the game takes to show once its assets are there, as the end of the case checks.
+    constexpr int kFrames = 60;
+    CHECK_MESSAGE(!FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] not ready without its sky");
+    held.LetGo();
+    REQUIRE(FramesUntil(*setup, [&] { return reading() == 0; }, 4000));
+    CHECK_MESSAGE(FramesUntil(*setup, ready, kFrames), "[pvp-sky-waits] ready with it");
+}
+
+TEST_CASE("client: sky: on to the next leg, the sky is the new arena's: none to one, and one to none") {
+    const TestSkies skies;
+    for (const bool toSky : {true, false}) {
+        CAPTURE(toSky);
+        TempDirectory directory;
+        REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
+                    UnderSkies({{toSky ? "kiriyu_extraction_250m" : "safehouse_team", "first"}}));
+        SoloSafehouse(setup);
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "" : "test.sky.first"), "[pvp-sky-leg] in the safehouse");
+        static_cast<void>(IntoRaid(setup));
+        CHECK_MESSAGE(SkyOn(setup.Client(), WorldCamera(setup.Client())) == (toSky ? "test.sky.first" : ""), "[pvp-sky-leg] in the raid");
+        CHECK_MESSAGE(WithSkybox(setup.Client()).size() == (toSky ? 2U : 0U), "[pvp-sky-leg] nothing left of the leg before");
+    }
+}
+
+TEST_CASE("client: sky: without skies.json the presentation reads, told once; a file there that is wrong is an error naming it") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "skies" / "skies.json");
+    std::string error;
+    const auto without = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(without.has_value(), "[pvp-sky-file-absent] " << error);
+    CHECK(without->skies.skies.empty());
+    REQUIRE_MESSAGE(without->leftOut.size() == 1, "[pvp-sky-file-absent]");
+    CHECK_MESSAGE(without->leftOut.front() == folder.root.string() + "/skies/skies.json is not there (the skies are left out)",
+                  "[pvp-sky-file-absent] " << without->leftOut.front());
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a", "image": "a"}]})");
+    const auto with = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(with.has_value(), error);
+    CHECK_MESSAGE((with->skies.skies.size() == 1 && with->leftOut.empty()), "[pvp-sky-file-read]");
+    folder.Write("skies/skies.json", R"({"version": 1, "skies": [{"id": "a"}]})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(folder.root.string(), error).has_value(), "[pvp-sky-file-wrong]");
+    CHECK_MESSAGE(error.find("skies/skies.json") != std::string::npos, "[pvp-sky-file-wrong] " << error);
+}
+
+// Both ways to lose the sky look like an arena that has none: an arena that names none, and an image the catalog does not
+// have. The arenas without a floor of their own to look at (the sky would show under the feet) and the trial map have none.
+TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its image is the catalog's; the arenas that draw no floor name none") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const PW::GameContent& content = *ShippedContent();
+    CHECK_MESSAGE(object_fps_pvp::present::SkyProblems(content.arenas, presentation->skies).empty(), "[pvp-sky-shipped]");
+    for (const char* id : {"kiriyu_extraction_250m", "kiriyu_incident_250m", "kiriyu_town_graybox"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        CAPTURE(sky.id);
+        const GYO::Engine::Asset::CatalogEntry* image = nullptr;
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == sky.image) image = &entry;
+            }
+        }
+        REQUIRE_MESSAGE(image != nullptr, "[pvp-sky-shipped-image] " << sky.image);
+        CHECK_MESSAGE(image->type == "image", "[pvp-sky-shipped-image] " << image->type);
+        CHECK_MESSAGE(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / image->path), "[pvp-sky-shipped-image] " << image->path);
+    }
+    for (const char* id : {"pvp_training_v1", "pvp_corners_v1", "biome_trial", "safehouse_team"}) {
+        CAPTURE(id);
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
+    }
 }

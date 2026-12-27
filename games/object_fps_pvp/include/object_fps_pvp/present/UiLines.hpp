@@ -23,7 +23,8 @@ namespace object_fps_pvp::present {
 // slot.<slot's name> how a slot reads (inventory-i4-ui declaration 4.4: the slot's name as its holder's data writes it,
 // the character's equipment slots and the containers' slots; no placeholder), holder.<name> what a holder standing in the
 // World is called (container-on-object declaration 2.3: the name's id as its data writes it, world::DisplayName; no
-// placeholder).
+// placeholder), console.* what the developer console says of the game (its answers to what was typed are its own:
+// client/Console.cpp), settings.* what the settings page says.
 //
 //   { "version": 1, "lines": [ { "line": "prompt.pickup", "text": "[{key}] 拾う" },
 //                              { "line": "item.count", "text": "{name} ×{count}" },
@@ -44,6 +45,7 @@ enum class UiLine : std::uint8_t {
     Stash,           // prompt.stash: {key}
     Deploy,          // prompt.deploy: {key}
     DeployTogether,  // prompt.deploy.together: {key}, {ready}, {needed}
+    DeployAlone,     // prompt.deploy.alone: {key} (a single player come from a multiplayer game)
     Extract,         // prompt.extract: {key}
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
@@ -82,6 +84,12 @@ enum class UiLine : std::uint8_t {
     StashPutAway,  // stash.put_away: {item}
     StashMoved,    // stash.moved: {item}, {slot}
     StashCount,    // stash.count: {count}
+    TeamWait,      // team.wait: {settled}, {connected} (the others' rounds waited for)
+    TeamLeave,     // team.leave: what leaving them means
+    // console.*: a check turned on with nothing in the game to outline now: what it outlines, once there is one.
+    ConsoleNoHitShapes,  // console.no_hit_shapes
+    ConsoleNoUsables,    // console.no_usables
+    SettingsDeveloperOn,  // settings.developer.on: {folder} (the developer mode turned on: what it does, and where)
     Count,         // not a line: how many there are
 };
 inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);

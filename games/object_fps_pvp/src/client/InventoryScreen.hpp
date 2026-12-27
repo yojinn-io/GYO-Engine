@@ -2,8 +2,8 @@
 
 // The own player's inventory page (inventory-i4-ui declaration 4): Tab while playing opens it (GamePage::Inventory) at
 // one's own alone, E at a loot chest, a corpse or a container on the ground at that too (loot-tables declaration, section
-// 0: what lies in it shows as the search reveals it), Tab or Esc closes it, and so do the own player's death and
-// departure and what was opened gone; the world goes on meanwhile (a single player's too) and the page's box has the
+// 0: what lies in it shows as the search reveals it), Tab or Esc closes it, and so do the own player's hurt (OwnHurt),
+// death and departure and what was opened gone; the world goes on meanwhile (a single player's too) and the page's box has the
 // pointer, so no game input is read (the player stands still: Q3 B).
 //
 // The page shows the own player's tree as the Sim (or Solo) World has it (InventorySnapshot, in the picture): its own

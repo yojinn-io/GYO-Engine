@@ -25,6 +25,7 @@
 # main: the Client (src/client_main.cpp) with the sdl_window, sdl_audio and sdl_gpu Plugins: the menu first; the
 # screens change between two frames of sdl_window's runner.
 # match: the Match (src/match_main.cpp), headless, listening on UDP.
+# inspect: the game answering the level editor (src/inspect_main.cpp), headless; it is not installed.
 # services: the Gateway and the services behind it (docs/gateway-declaration.zh-Hant.md), a Go module of its own
 # (go.mod here, the packages in services/): one executable, a subcommand per service. Native builds never need Go.
 gyo_game_project()
@@ -47,8 +48,10 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
     src/present/RoundTexts.cpp
+    src/present/Skies.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
+    src/sim/AfterExtractRules.cpp
     src/sim/Arena.cpp
     src/sim/BlockColors.cpp
     src/sim/BodyParts.cpp
@@ -99,9 +102,11 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
+    src/world/FieldTable.cpp
     src/world/Fixtures.cpp
     src/world/FinalStats.cpp
     src/world/Targets.cpp
+    src/world/GameDescription.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
     src/world/ItemContentJson.cpp
@@ -119,6 +124,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Interaction.cpp
     src/world/Pickups.cpp
     src/world/RoundEnd.cpp
+    src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -131,8 +137,8 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
-    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay GYO::Logging
+    PRIVATE_LIBRARIES GYO::Json GYO::Picking GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline GYO::WorldLogging
     SOURCES
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
@@ -140,6 +146,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
     src/client/DepartureView.cpp
+    src/client/Console.cpp
+    src/client/DeveloperConsole.cpp
+    src/client/DeveloperMode.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
     src/client/GameEnd.cpp
@@ -148,9 +157,11 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/InventoryScreen.cpp
     src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
+    src/client/OwnHurt.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/ModelDraw.cpp
     src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
     src/client/Stash.cpp
@@ -158,11 +169,20 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
+    src/client/RoomChoices.cpp
+    src/client/RoomWords.cpp
+    src/client/RoundFigure.cpp
     src/client/RoundPage.cpp
+    src/client/WaitingPage.cpp
     src/client/Save.cpp
+    src/client/ScreenFigures.cpp
     src/client/Screens.cpp
+    src/client/SettingsInForce.cpp
+    src/client/SettingsPage.cpp
     src/client/Settings.cpp
+    src/client/SkyView.cpp
     src/client/SoloScreen.cpp
+    src/client/WireShapes.cpp
     src/client/WornSave.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 # ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
@@ -187,6 +207,14 @@ gyo_product_units(${object_fps_pvp_match} MODULES physics_3d)
 # the content both read.
 gyo_install_product_target(TARGET ${object_fps_pvp_match} PRODUCT object_fps_pvp KIND game OWNER object_fps_pvp ROLE match)
 add_dependencies(${object_fps_pvp_match} gyo_object_fps_pvp--content)
+
+# inspect: what the level editor asks of the game (src/inspect_main.cpp). Not installed: a player has no use for it.
+gyo_game_add_executable(inspect OUT_TARGET object_fps_pvp_inspect
+    LIBRARIES ${object_fps_pvp_world} GYO::IO GYO::OS
+    SOURCES
+    src/inspect_main.cpp)
+target_include_directories(${object_fps_pvp_inspect} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+gyo_product_units(${object_fps_pvp_inspect} MODULES physics_3d)
 
 gyo_game_add_go_service(services PACKAGE ./services/cmd/services
     PLATFORMS windows-x64 linux-x64 macos-arm64 macos-x64)

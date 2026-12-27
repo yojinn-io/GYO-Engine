@@ -7,6 +7,7 @@
 #include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/physics_3d/Collider.hpp"
@@ -190,6 +191,41 @@ TEST_CASE("world: corpses: two players who die in one step leave a corpse each, 
     CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpses[1])->user == match.World().Get<PW::Owner>(c)->userId, "[pvp-i4death-both] by ascending id");
     CHECK_MESSAGE(HeldBy(match.World(), corpses[0]) == heldB, "[pvp-i4death-both] each with its own items");
     CHECK_MESSAGE(HeldBy(match.World(), corpses[1]) == heldC, "[pvp-i4death-both] each with its own items");
+}
+
+// What the authority counts of each player's round (pvp-result-page declaration 2.1).
+TEST_CASE("world: corpses: a death counts once, for who struck the dead in that step; one that falls counts for nobody, who struck it before neither") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const auto kills = [&](const K::EntityId id) { return match.World().Get<PW::RoundTally>(id)->playersKilled; };
+    const auto shoot = [&] {
+        match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+        match.Run(1);
+        match.Steer(a, Input(0.0F, ChestPitch(5.0F)));
+    };
+    SUBCASE("shot dead") {
+        const List had = PW::CarriedOf(match.World(), b);
+        REQUIRE(had == WithPack());
+        match.World().GetMut<PW::PlayerCombat>(b)->hp = 1;
+        shoot();
+        REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+        REQUIRE(match.World().Keys<PW::Corpse>().size() == 1);
+        CHECK_MESSAGE(kills(a) == 1U, "[pvp-result-kill] " << kills(a));
+        CHECK_MESSAGE(match.World().Get<PW::RoundTally>(b)->carriedAtDeath == had, "[pvp-result-at-death] though a corpse has it all now");
+        match.Run(20);
+        CHECK_MESSAGE(kills(a) == 1U, "[pvp-result-kill-once] still dead: " << kills(a));
+        CHECK_MESSAGE(kills(b) == 0U, "[pvp-result-kill] the dead killed nobody");
+    }
+    SUBCASE("struck, then fallen") {
+        shoot();
+        REQUIRE(match.Combat(b).life == sim::LifeState::Alive);
+        REQUIRE(match.World().Get<PW::HitLog>(b)->Last() != nullptr);
+        match.FallOut(b);
+        match.Run(1);
+        REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+        CHECK_MESSAGE(kills(a) == 0U, "[pvp-result-kill-fallen] " << kills(a));
+    }
 }
 
 TEST_CASE("world: corpses: a player shot mid-reload: the weapon on its corpse loses the reload and is never loaded") {

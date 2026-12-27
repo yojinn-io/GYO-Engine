@@ -246,7 +246,7 @@ public:
             const Ui::UiElementType type = node->element->type;
             layout.elements.push_back({node->element->id, type, computed->boundsPixels, computed->clipPixels,
                                        computed->drawOrder,
-                                       Ui::IsInteractive(type), node->listItem, id});
+                                       Ui::IsInteractive(type), node->listItem, id, computed->radiusPixels});
         }
         std::sort(layout.elements.begin(), layout.elements.end(),
                   [](const Ui::UiEvaluatedElement& a, const Ui::UiEvaluatedElement& b) { return a.drawOrder < b.drawOrder; });

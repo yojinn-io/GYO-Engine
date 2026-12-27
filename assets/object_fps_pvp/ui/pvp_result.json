@@ -1,0 +1,1491 @@
+{
+  "schema": "gyo.ui",
+  "version": 8,
+  "design_canvas": {
+    "size": [
+      1920,
+      1080
+    ],
+    "scale_mode": "expand"
+  },
+  "fonts": {
+    "ui": "object_fps_pvp.font.ui"
+  },
+  "default_font": "ui",
+  "colors": {
+    "clear": "#00000000",
+    "text": "#EAF1FAFF",
+    "muted": "#B9C9D8FF",
+    "line": "#5B7288FF",
+    "accent": "#F0894FFF",
+    "good": "#92E3B4FF",
+    "bad": "#F0894FFF",
+    "bar": "#1A2B42FF",
+    "lit": "#FFFFFF33",
+    "primary": "#C84B11FF",
+    "primary_focused": "#DB5A1DFF",
+    "primary_pressed": "#A93D0BFF",
+    "primary_text": "#FFFFFFFF"
+  },
+  "actions": [
+    {
+      "id": "pvp.round_close",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.round_prev",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.round_next",
+      "payload": "none"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "round_cause",
+      "type": "enum",
+      "values": [
+        "extracted",
+        "died",
+        "time_up",
+        "gave_up"
+      ],
+      "preview": "extracted"
+    },
+    {
+      "id": "round_time",
+      "type": "string",
+      "preview": "03:42"
+    },
+    {
+      "id": "round_players",
+      "type": "string",
+      "preview": "1"
+    },
+    {
+      "id": "round_player",
+      "type": "string",
+      "preview": "小林"
+    },
+    {
+      "id": "round_items_count",
+      "type": "string",
+      "preview": "2 個"
+    },
+    {
+      "id": "round_items",
+      "type": "list<object>",
+      "item_fields": {
+        "name": "string",
+        "quantity": "string"
+      },
+      "preview": [
+        {
+          "name": "ネイラー",
+          "quantity": "× 1"
+        },
+        {
+          "name": "釘",
+          "quantity": "× 24"
+        }
+      ]
+    },
+    {
+      "id": "round_paged",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "round_page",
+      "type": "string",
+      "preview": "1 / 3"
+    },
+    {
+      "id": "round_record",
+      "type": "string",
+      "preview": "記録しました"
+    },
+    {
+      "id": "round_record_tone",
+      "type": "enum",
+      "values": [
+        "good",
+        "bad"
+      ],
+      "preview": "good"
+    },
+    {
+      "id": "round_kept",
+      "type": "boolean",
+      "preview": false
+    }
+  ],
+  "canvases": [
+    {
+      "id": "round",
+      "backdrop_color": "clear",
+      "default_focus": "round_close",
+      "focus_order": [
+        "round_close",
+        "round_prev",
+        "round_next",
+        "round_esc"
+      ],
+      "children": [
+        {
+          "type": "panel",
+          "id": "round_bar",
+          "rect": {
+            "anchor_min": [
+              0,
+              1
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              0,
+              -80
+            ],
+            "size_delta": [
+              0,
+              80
+            ]
+          },
+          "color": {
+            "color": "bar"
+          }
+        },
+        {
+          "type": "container",
+          "id": "round_stage",
+          "rect": {
+            "anchor_min": [
+              0.5,
+              0
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "position": [
+              0,
+              0
+            ],
+            "size_delta": [
+              1920,
+              0
+            ]
+          },
+          "children": [
+            {
+              "type": "text",
+              "id": "round_heading",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  80,
+                  46
+                ],
+                "size_delta": [
+                  700,
+                  60
+                ]
+              },
+              "text": {
+                "literal": "戦闘報告"
+              },
+              "point_size": 38,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_head_time",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1240,
+                  46
+                ],
+                "size_delta": [
+                  600,
+                  60
+                ]
+              },
+              "text": {
+                "binding": "round_time"
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_head_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0
+                ],
+                "anchor_max": [
+                  0,
+                  0
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  80,
+                  134
+                ],
+                "size_delta": [
+                  1760,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "round_end_mark",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  -231
+                ],
+                "size_delta": [
+                  6,
+                  32
+                ]
+              },
+              "color": {
+                "color": "accent"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_end_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  206,
+                  -237
+                ],
+                "size_delta": [
+                  380,
+                  44
+                ]
+              },
+              "text": {
+                "literal": "行動結果"
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_end_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  -168
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_result",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  -130
+                ],
+                "size_delta": [
+                  560,
+                  100
+                ]
+              },
+              "text": {
+                "select": {
+                  "binding": "round_cause",
+                  "cases": {
+                    "extracted": "撤離成功",
+                    "died": "死亡",
+                    "time_up": "時間切れ",
+                    "gave_up": "途中で帰還"
+                  }
+                }
+              },
+              "point_size": 64,
+              "text_color": {
+                "select": {
+                  "binding": "round_cause",
+                  "cases": {
+                    "extracted": "good",
+                    "died": "bad",
+                    "time_up": "bad",
+                    "gave_up": "bad"
+                  }
+                }
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_time_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  2
+                ],
+                "size_delta": [
+                  280,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "行動時間"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_time_value",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  464,
+                  2
+                ],
+                "size_delta": [
+                  128,
+                  52
+                ]
+              },
+              "text": {
+                "binding": "round_time"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_time_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  62
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_players_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  76
+                ],
+                "size_delta": [
+                  280,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "プレイヤー撃破"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_players_value",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  464,
+                  76
+                ],
+                "size_delta": [
+                  128,
+                  52
+                ]
+              },
+              "text": {
+                "binding": "round_players"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_players_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  136
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_monsters_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  150
+                ],
+                "size_delta": [
+                  280,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "モンスター撃破"
+              },
+              "point_size": 26,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_monsters_value",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  464,
+                  150
+                ],
+                "size_delta": [
+                  128,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "0"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_monsters_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  184,
+                  210
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_player",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.785
+                ],
+                "anchor_max": [
+                  0,
+                  0.785
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  660,
+                  8
+                ],
+                "size_delta": [
+                  600,
+                  52
+                ]
+              },
+              "text": {
+                "binding": "round_player"
+              },
+              "point_size": 32,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "text_overflow": "ellipsis"
+            },
+            {
+              "type": "panel",
+              "id": "round_items_mark",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1328,
+                  -231
+                ],
+                "size_delta": [
+                  6,
+                  32
+                ]
+              },
+              "color": {
+                "color": "accent"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_items_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1350,
+                  -237
+                ],
+                "size_delta": [
+                  260,
+                  44
+                ]
+              },
+              "text": {
+                "select": {
+                  "binding": "round_cause",
+                  "cases": {
+                    "extracted": "持ち帰った物資",
+                    "died": "失った物資",
+                    "time_up": "失った物資",
+                    "gave_up": "失った物資"
+                  }
+                }
+              },
+              "point_size": 28,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_items_count",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1608,
+                  -237
+                ],
+                "size_delta": [
+                  128,
+                  44
+                ]
+              },
+              "text": {
+                "binding": "round_items_count"
+              },
+              "point_size": 28,
+              "text_color": {
+                "select": {
+                  "binding": "round_cause",
+                  "cases": {
+                    "extracted": "good",
+                    "died": "bad",
+                    "time_up": "bad",
+                    "gave_up": "bad"
+                  }
+                }
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center"
+            },
+            {
+              "type": "panel",
+              "id": "round_items_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1328,
+                  -168
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "fixed_step_list",
+              "id": "round_items",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1328,
+                  -156
+                ],
+                "size_delta": [
+                  408,
+                  348
+                ]
+              },
+              "binding": "round_items",
+              "max_items": 6,
+              "item_step": [
+                0,
+                58
+              ],
+              "template": [
+                {
+                  "type": "text",
+                  "id": "round_item_name",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      0,
+                      0
+                    ],
+                    "size_delta": [
+                      290,
+                      54
+                    ]
+                  },
+                  "text": {
+                    "item_field": "name"
+                  },
+                  "point_size": 28,
+                  "text_color": {
+                    "color": "text"
+                  },
+                  "horizontal_align": "left",
+                  "vertical_align": "center",
+                  "text_overflow": "ellipsis"
+                },
+                {
+                  "type": "text",
+                  "id": "round_item_quantity",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      296,
+                      0
+                    ],
+                    "size_delta": [
+                      112,
+                      54
+                    ]
+                  },
+                  "text": {
+                    "item_field": "quantity"
+                  },
+                  "point_size": 28,
+                  "text_color": {
+                    "color": "text"
+                  },
+                  "horizontal_align": "right",
+                  "vertical_align": "center"
+                }
+              ]
+            },
+            {
+              "type": "container",
+              "id": "round_pager",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1328,
+                  198
+                ],
+                "size_delta": [
+                  408,
+                  48
+                ]
+              },
+              "visible": {
+                "binding": "round_paged"
+              },
+              "children": [
+                {
+                  "type": "button",
+                  "id": "round_prev",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      144,
+                      2
+                    ],
+                    "size_delta": [
+                      64,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "literal": "▲"
+                  },
+                  "point_size": 22,
+                  "text_color": {
+                    "color": "text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.round_prev",
+                  "background": {
+                    "normal": "clear",
+                    "focused": "lit",
+                    "pressed": "lit",
+                    "hovered": "lit"
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "round_page",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      208,
+                      2
+                    ],
+                    "size_delta": [
+                      136,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "binding": "round_page"
+                  },
+                  "point_size": 24,
+                  "text_color": {
+                    "color": "muted"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center"
+                },
+                {
+                  "type": "button",
+                  "id": "round_next",
+                  "rect": {
+                    "anchor_min": [
+                      0,
+                      0
+                    ],
+                    "anchor_max": [
+                      0,
+                      0
+                    ],
+                    "pivot": [
+                      0,
+                      0
+                    ],
+                    "position": [
+                      344,
+                      2
+                    ],
+                    "size_delta": [
+                      64,
+                      44
+                    ]
+                  },
+                  "text": {
+                    "literal": "▼"
+                  },
+                  "point_size": 22,
+                  "text_color": {
+                    "color": "text"
+                  },
+                  "horizontal_align": "center",
+                  "vertical_align": "center",
+                  "action": "pvp.round_next",
+                  "background": {
+                    "normal": "clear",
+                    "focused": "lit",
+                    "pressed": "lit",
+                    "hovered": "lit"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "panel",
+              "id": "round_record_line",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1328,
+                  256
+                ],
+                "size_delta": [
+                  408,
+                  2
+                ]
+              },
+              "color": {
+                "color": "line"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_record",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1208,
+                  266
+                ],
+                "size_delta": [
+                  528,
+                  84
+                ]
+              },
+              "text": {
+                "binding": "round_record"
+              },
+              "point_size": 24,
+              "text_color": {
+                "select": {
+                  "binding": "round_record_tone",
+                  "cases": {
+                    "good": "good",
+                    "bad": "bad"
+                  }
+                }
+              },
+              "horizontal_align": "right",
+              "vertical_align": "top"
+            },
+            {
+              "type": "text",
+              "id": "round_kept",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  0.5
+                ],
+                "anchor_max": [
+                  0,
+                  0.5
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1208,
+                  310
+                ],
+                "size_delta": [
+                  528,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "出発時の持ち物は残っています"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "muted"
+              },
+              "horizontal_align": "right",
+              "vertical_align": "center",
+              "visible": {
+                "binding": "round_kept"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "round_esc_edge",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  80,
+                  -60
+                ],
+                "size_delta": [
+                  72,
+                  40
+                ]
+              },
+              "color": {
+                "color": "text"
+              }
+            },
+            {
+              "type": "panel",
+              "id": "round_esc_key",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  81,
+                  -59
+                ],
+                "size_delta": [
+                  70,
+                  38
+                ]
+              },
+              "color": {
+                "color": "bar"
+              }
+            },
+            {
+              "type": "text",
+              "id": "round_esc_text",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  80,
+                  -60
+                ],
+                "size_delta": [
+                  72,
+                  40
+                ]
+              },
+              "text": {
+                "literal": "Esc"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center"
+            },
+            {
+              "type": "text",
+              "id": "round_esc_label",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  164,
+                  -66
+                ],
+                "size_delta": [
+                  120,
+                  52
+                ]
+              },
+              "text": {
+                "literal": "閉じる"
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "left",
+              "vertical_align": "center"
+            },
+            {
+              "type": "button",
+              "id": "round_esc",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  68,
+                  -68
+                ],
+                "size_delta": [
+                  220,
+                  56
+                ]
+              },
+              "text": {
+                "literal": ""
+              },
+              "point_size": 22,
+              "text_color": {
+                "color": "text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.round_close",
+              "background": {
+                "normal": "clear",
+                "focused": "lit",
+                "pressed": "lit",
+                "hovered": "lit"
+              }
+            },
+            {
+              "type": "button",
+              "id": "round_close",
+              "rect": {
+                "anchor_min": [
+                  0,
+                  1
+                ],
+                "anchor_max": [
+                  0,
+                  1
+                ],
+                "pivot": [
+                  0,
+                  0
+                ],
+                "position": [
+                  1520,
+                  -72
+                ],
+                "size_delta": [
+                  320,
+                  64
+                ]
+              },
+              "text": {
+                "literal": "閉じる"
+              },
+              "point_size": 30,
+              "text_color": {
+                "color": "primary_text"
+              },
+              "horizontal_align": "center",
+              "vertical_align": "center",
+              "action": "pvp.round_close",
+              "background": {
+                "normal": "primary",
+                "focused": "primary_focused",
+                "pressed": "primary_pressed",
+                "hovered": "primary_focused"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
