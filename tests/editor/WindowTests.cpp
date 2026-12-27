@@ -2807,6 +2807,7 @@ TEST_CASE("a file that others change is shown as it is now when nothing here wou
 
     WriteFile(file, "<<<<<<<");
     user.Until([&] { return Says("外で変更されましたが、読み込めません"); });
+    CHECK(Says("not JSON")); // and why
     CHECK(Data(user, 803).find("\"slots\":7") != std::string::npos);
     fs::remove(file);
     user.Until([&] { return Says("ファイルがなくなりました"); });
@@ -2848,6 +2849,11 @@ TEST_CASE("when both changed, what differs is said and one is chosen; not under 
     CHECK(Says("撤離地点 804：外の変更だけにある"));
     CHECK_FALSE(Says("801："));
     CHECK_FALSE(Says("ほか "));
+    // Nothing differs from a file that is gone.
+    fs::remove(file);
+    user.Until([&] { return Says("ファイルがなくなりました"); });
+    CHECK_FALSE(Says("違う所"));
+    CHECK_FALSE(Says("物は同じです"));
     // It is asked no more once the file is as it was.
     WriteFile(file, kScene);
     user.Until([&] { return !Says("このファイルは、エディターの外で変更されています"); });
@@ -2913,6 +2919,7 @@ TEST_CASE("the game's lists and maps that others change are read again, and the 
     user.Until([&] { return Says("問題 "); });
     user.Activate({"bar", "###problems"});
     CHECK(Says("このゲームは開けません"));
+    CHECK(Says("arenas.json")); // and why
     WriteFile(content / "maps/arenas.json", R"({"version": 1, "arenas": ["town.json", "bare.json"]})");
     user.Until([&] { return !Says("このゲームは開けません"); });
 }
@@ -2999,6 +3006,8 @@ TEST_CASE("the build that is asked is chosen in the game's menu; one that is gon
 
     fs::remove(elsewhere / bake);
     user.Until([&] { return Says("選択したビルドが使えません"); });
+    user.Settle();
+    CHECK(PartOf({"build"}).Size.x == PartOf({"bar"}).Size.x);
     CHECK(chosen().has_value());
     user.Map().Choose({804});
     user.Tap(KeyCode::Delete);

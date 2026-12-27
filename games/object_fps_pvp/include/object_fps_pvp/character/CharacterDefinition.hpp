@@ -50,6 +50,20 @@ struct HitShapeDefinition final {
     float radius = 0.0F;
 };
 
+// An upright capsule on the entity's own axis, in world units from where it stands: a turn of the entity leaves it as it
+// is.
+struct UprightCapsule final {
+    // The ends of its middle line.
+    float bottom = 0.0F;
+    float top = 0.0F;
+    float radius = 0.0F;
+};
+
+// One around all of the shapes, boxes on the entity (at least one), wherever the entity stands and faces: a ray that
+// misses it meets none of them (monster-body declaration 4.3). A little wider than they are, so that no rounding of a
+// placed shape reaches past it.
+[[nodiscard]] UprightCapsule EnclosingCapsule(const std::vector<HitShapeDefinition>& boxes);
+
 // A kind's hit shapes as hitbox.json gives them.
 struct HitShapes final {
     std::vector<HitShapeDefinition> shapes;
@@ -91,6 +105,8 @@ struct CharacterDefinition final {
     // Without a model: the color of each part's shapes, in the parts' order (sim::ParseBlockColors). Empty: it has one.
     std::vector<Math::Vec3> blocks;
     std::vector<HitShapeDefinition> hitShapes;
+    // Around the hit shapes (EnclosingCapsule). nullopt: a kind with a model, whose pose moves them.
+    std::optional<UprightCapsule> enclosing;
     // The hit shape the name over its head hangs from (HitShapes::label).
     std::optional<std::size_t> labelShape;
     // Its model and what animates it (nullptr: a kind without a model, whose shapes all hang on the entity).
