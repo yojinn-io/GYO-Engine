@@ -1,6 +1,7 @@
 #include "editor/level/Operations.hpp"
 
 #include "editor/foundation/GameProgram.hpp"
+#include "editor/foundation/Settings.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
@@ -194,10 +195,10 @@ void Session::Poll(const Clock::time_point now) {
 }
 
 PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
-    return [project = std::move(project), folder = workspace.WorkFolder()](const Candidate& candidate) -> Result<CheckAnswer> {
-        const auto build = FindBuild(project->folder, project->description.product);
+    return [project = std::move(project), workspace](const Candidate& candidate) -> Result<CheckAnswer> {
+        const auto build = BuildToAsk(*project, workspace);
         if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidate, folder);
+        return CheckGame(*build, project->content, candidate, workspace.WorkFolder());
     };
 }
 
