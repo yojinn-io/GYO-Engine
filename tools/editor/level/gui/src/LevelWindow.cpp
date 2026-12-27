@@ -231,7 +231,7 @@ void LevelWindow::LookOutside() {
     } else if (Document().WhereKept() == KeptIn::File) {
         TakeOutside();
     } else {
-        AskWhich(std::move(*theirs));
+        AskWhich(std::move(**theirs));
     }
 }
 

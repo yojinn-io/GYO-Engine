@@ -272,6 +272,37 @@ TEST_CASE("another's version is found while a map is open, and how it differs") 
     CHECK(look().error().code == ErrorCode::ReadFailed);
 }
 
+TEST_CASE("a draft that is not there any more keeps nothing") {
+    const auto root = MakeTown("level-draft-gone");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    for (const bool isGone : {true, false}) {
+        Session session = Open(root);
+        REQUIRE(session.level.Set(801, "slots", "99").has_value());
+        REQUIRE(Save(session) == SaveState::Draft);
+        CHECK(session.level.WhereKept() == KeptIn::Draft);
+        if (isGone) REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
+        else REQUIRE(workspace.Keep(KeptKind::Draft, kPath, {R"({"version": 1, "objects": []})", VersionOf(kScene)}).has_value());
+        CHECK(Need(session.level.LookOutside()).has_value() != isGone);
+        CHECK(session.level.WhereKept() == KeptIn::Nowhere); // to close now asks
+    }
+}
+
+TEST_CASE("a file that says what is here is no other version, and what is here is saved") {
+    const auto root = MakeTown("level-same");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    Session session = Open(root);
+    REQUIRE(session.level.Set(801, "slots", "99").has_value());
+    REQUIRE(Save(session) == SaveState::Draft);
+    // As the command line saves the draft.
+    WriteFile(ContentFolder(root) / kPath, Need(workspace.Read(KeptKind::Draft, kPath))->text);
+    REQUIRE(workspace.Drop(KeptKind::Draft, kPath).has_value());
+    CHECK_FALSE(Need(session.level.LookOutside()).has_value());
+    CHECK(session.level.WhereKept() == KeptIn::File);
+    CHECK_FALSE(session.level.ChangedOutside());
+    REQUIRE(session.level.Undo());
+    CHECK(session.level.WhereKept() == KeptIn::Nowhere);
+}
+
 TEST_CASE("another's version is not written over: one is chosen, and the other is set aside") {
     const auto root = MakeTown("level-two-versions");
     const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);

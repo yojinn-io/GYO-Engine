@@ -4678,6 +4678,188 @@
    "target": "gyo_editor_window_tests",
    "cases": "the build that is asked*",
    "expect": "end"
+  },
+  {
+   "id": "editor-watch-from-after",
+   "what": "a file is watched from how it is after it was read",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/foundation/include/editor/foundation/Watch.hpp",
+   "find": "files_(std::move(files)) {}",
+   "replace": "files_(std::move(files)) {\n        for (SeenFile& file : files_) file = See(file.path);\n    }",
+   "target": "gyo_editor_tests",
+   "cases": "what a project is read from*",
+   "expect": "Look"
+  },
+  {
+   "id": "editor-gap-scene",
+   "what": "what was written while the map was read is not looked for",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    lookOutside_ |= watch_.Look(now);\n",
+   "replace": "    lookOutside_ = watch_.Look(now);\n",
+   "target": "gyo_editor_window_tests",
+   "cases": "what is written between*",
+   "expect": "slots"
+  },
+  {
+   "id": "editor-unread-not-watched",
+   "what": "a file that could not be read is not watched",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/foundation/src/Project.cpp",
+   "find": "    if (!document) return Base::Err(detail::Invalid(\"not JSON\", Base::CauseDetail(document.error(), path)));",
+   "replace": "    if (!document) content.sources.pop_back();\n    if (!document) return Base::Err(detail::Invalid(\"not JSON\", Base::CauseDetail(document.error(), path)));",
+   "target": "gyo_editor_window_tests",
+   "cases": "a map that cannot be read*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-reopen-closes",
+   "what": "a map that cannot be opened again is closed",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "if (!map && byItself) {",
+   "replace": "if (false) {",
+   "target": "gyo_editor_window_tests",
+   "cases": "a map that cannot be read*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-reopen-gives-up",
+   "what": "a map that could not be opened again is not tried when its file is back",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    outside_.reset();\n    notReopened_.reset();\n",
+   "replace": "    outside_.reset();\n",
+   "target": "gyo_editor_window_tests",
+   "cases": "a map that cannot be read*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-draft-gone-kept",
+   "what": "a draft that is gone or another's still says it keeps what is here",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "!= draft_->version)) draft_->step = 0;",
+   "replace": "!= draft_->version)) draft_->step += 0;",
+   "target": "gyo_editor_tests",
+   "cases": "a draft that is not there*",
+   "expect": "Nowhere"
+  },
+  {
+   "id": "editor-same-outside",
+   "what": "a file that says what is here is another's version",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "if (const auto mine = Written(); !draft && mine && mine->text == *text) {",
+   "replace": "if (false) {",
+   "target": "gyo_editor_tests",
+   "cases": "a file that says what is here*",
+   "expect": "LookOutside"
+  },
+  {
+   "id": "editor-content-elsewhere",
+   "what": "the game's content is another by now, and the map is taken for one of it",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "if (project->content != before.content || project->description.product != before.description.product) {",
+   "replace": "if (false) {",
+   "target": "gyo_editor_window_tests",
+   "cases": "a game whose content*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-first-build-unasked",
+   "what": "a build made while the editor is open is not asked",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    CompareDescription();\n    if (map_) map_->AskAgain();\n",
+   "replace": "    CompareDescription();\n",
+   "target": "gyo_editor_window_tests",
+   "cases": "a build made while*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-given-back-asked",
+   "what": "one is to choose between another's version and nothing of one's own",
+   "guards": [
+    "tools-level-objects-declaration 第 8.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    lookOutside_ |= twoVersions_.has_value();",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "which of the two*",
+   "expect": "このファイルは外で変わっています"
+  },
+  {
+   "id": "editor-build-in-save",
+   "what": "what a save hears from the build before counts as the new one's",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/level/gui/include/editor/level/gui/LevelWindow.hpp",
+   "find": "session_.checked = session_.saving = 0;",
+   "replace": "session_.checked = 0;",
+   "target": "gyo_editor_window_tests",
+   "cases": "a build that is another*",
+   "expect": "end"
+  },
+  {
+   "id": "editor-stale-build-other-game",
+   "what": "what was said of one game's build is said of the next game",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    notOfBuild_.reset();\n    describes_.reset(); // the other game's\n",
+   "replace": "    describes_.reset();\n",
+   "target": "gyo_editor_window_tests",
+   "cases": "what was said of one game's*",
+   "expect": "合っていません"
+  },
+  {
+   "id": "editor-describe-many",
+   "what": "the build is asked for its description while it is still at it",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "    if (describesAgain_) return;\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "a program that hangs*",
+   "expect": "size\\(\\)"
+  },
+  {
+   "id": "editor-description-unread",
+   "what": "a description that cannot be read is said to be another than the build's",
+   "guards": [
+    "tools-level-objects-declaration 第 3.4 節"
+   ],
+   "file": "tools/editor/app/gui/EditorWindow.cpp",
+   "find": "here ? \"project.stale_build\" : \"project.not_compared\"",
+   "replace": "\"project.stale_build\"",
+   "target": "gyo_editor_window_tests",
+   "cases": "a build of another*",
+   "expect": "end"
   }
  ]
 }

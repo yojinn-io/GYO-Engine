@@ -1,6 +1,8 @@
 #pragma once
 
 #include "editor/foundation/Error.hpp"
+#include "editor/foundation/GameProgram.hpp"
+#include "editor/foundation/Project.hpp"
 #include "editor/foundation/Saving.hpp"
 #include "editor/foundation/Words.hpp"
 

@@ -157,8 +157,8 @@ Result<Project> ReadProject(const std::string& folder, Reading& reading) {
             project.problems.push_back(Unread(file, {"project.map", {{"file", file}}}, map.error()));
         }
     }
-    if (const auto text = ReadText(reading.Note(std::string(Asset::kContentManifestName)))) {
-        const auto manifest = Asset::ParseContentManifest(*text, Asset::kContentManifestName);
+    if (const auto listed = ReadText(reading.Note(std::string(Asset::kContentManifestName)))) {
+        const auto manifest = Asset::ParseContentManifest(*listed, Asset::kContentManifestName);
         if (manifest) std::ranges::for_each(manifest->catalogs, [&](const std::string& catalog) { reading.Note(catalog); });
     }
     if (auto catalogs = Asset::ReadContent(project.content)) {

@@ -225,6 +225,9 @@ TEST_CASE("what a project is read from: its description, the maps, the lists and
     }
     std::ranges::sort(wanted);
     CHECK(files == wanted);
+    // Written after it was read, and before anybody watches.
+    WriteFile(ContentFolder(root) / "loot/crate.json", R"({"id": "another"})");
+    CHECK(Watch(sources).Look({}));
 }
 
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
