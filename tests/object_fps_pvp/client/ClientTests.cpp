@@ -3795,39 +3795,74 @@ TEST_CASE("client: content that does not load closes the window from the start s
 }
 
 namespace {
-// What a job submits (a document's font, once the document is read) comes late, as on a busy machine.
-class LateDependencies final : public GYO::Engine::Asset::AssetExecutor {
+// What a job submits (a document's font, once the document is read) waits until Open: as late as a test needs, on any
+// machine.
+class GatedDependencies final : public GYO::Engine::Asset::AssetExecutor {
 public:
-    explicit LateDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
+    explicit GatedDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
     void Submit(Job job) override {
-        threads_.Submit([late = inJob_, job = std::move(job)] {
-            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        if (inJob_) {
+            const std::lock_guard lock(mutex_);
+            if (!open_) {
+                held_.push_back(std::move(job));
+                return;
+            }
+        }
+        threads_.Submit([job = std::move(job)] {
             inJob_ = true;
             job();
             inJob_ = false;
         });
     }
+    void Open() {
+        std::vector<Job> held;
+        {
+            const std::lock_guard lock(mutex_);
+            open_ = true;
+            held.swap(held_);
+        }
+        for (Job& job : held) Submit(std::move(job));
+    }
 
 private:
     static inline thread_local bool inJob_ = false;
     GYO::Engine::Asset::AssetExecutor& threads_;
+    std::mutex mutex_;
+    bool open_ = false;
+    std::vector<Job> held_;
+};
+
+// The Setups made while this lives run their asset jobs on jobs.
+struct AssetJobsOn final {
+    explicit AssetJobsOn(GYO::Engine::Asset::AssetExecutor& jobs) { setupAssetJobs = &jobs; }
+    ~AssetJobsOn() { setupAssetJobs = nullptr; }
+    AssetJobsOn(const AssetJobsOn&) = delete;
+    AssetJobsOn& operator=(const AssetJobsOn&) = delete;
 };
 } // namespace
 
 // A case that looks at what is drawn read a page without its words on a busy runner: it had waited for the layout alone.
 TEST_CASE("client: a screen the tests waited for has its words, however late its font") {
-    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "late assets", .threadCount = 2});
+    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "gated assets", .threadCount = 2});
     REQUIRE(static_cast<bool>(started));
     GYO::Engine::Threads::WorkerPool pool = std::move(started).value();
     WA::WorkerPoolExecutor threads(pool);
-    LateDependencies late(threads);
-    setupAssetJobs = &late;
+    GatedDependencies gate(threads);
+    const AssetJobsOn gated(gate);
     Setup setup(1, 4, 0, PC::ScreenChange{});
-    setupAssetJobs = nullptr;
+    const auto state = [&] { return setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root()); };
+    const auto words = [&] {
+        return std::ranges::any_of(state()->drawList.commands,
+                                   [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); });
+    };
+    REQUIRE(FramesUntil(setup, [&] { return state() != nullptr && state()->shown; }, 2000));
+    REQUIRE_MESSAGE(!words(), "the premise: laid out, its font not there");
+    // The font starts to load only once Load has run some frames, with the page laid out from the first.
+    setup.afterMatchFrame = [&gate, frames = 0]() mutable {
+        if (++frames == 5) gate.Open();
+    };
     setup.Load();
-    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
-    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
-                  "[pvp-test-load-words]");
+    CHECK_MESSAGE(words(), "[pvp-test-load-words]");
 }
 
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
