@@ -179,6 +179,25 @@ set_tests_properties(object_fps_pvp.main_connect PROPERTIES LABELS "gpu" TIMEOUT
 # An SDL assertion ends the run instead of showing SDL's dialog (SDL_ASSERT=abort; render-pipeline declaration 14.9).
 set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERTY ENVIRONMENT "SDL_ASSERT=abort")
 
+# The changing sky's shader on a GPU, against the light computed from the same formulas (client/SkyShaderTests.cpp): through
+# the adapter's interface as sdl_gpu's own tests, no window. The shader is the one the product's content has.
+add_executable(gyo_object_fps_pvp_sky_shader_tests TestMain.cpp client/SkyShaderTests.cpp)
+target_link_libraries(gyo_object_fps_pvp_sky_shader_tests PRIVATE ${object_fps_pvp_logic}
+    GYO::Asset GYO::Image GYO::ImageHdr GYO::Render GYO::SDLGPU gyo_sdl_unattended_assertions doctest::doctest)
+target_include_directories(gyo_object_fps_pvp_sky_shader_tests PRIVATE "${GYO_REPOSITORY_ROOT}/plugins/sdl_gpu/src")
+target_compile_definitions(gyo_object_fps_pvp_sky_shader_tests PRIVATE
+    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_STAGED_CONTENT="$<TARGET_FILE_DIR:${object_fps_pvp_main}>/assets/object_fps_pvp")
+if(MSVC)
+    target_compile_options(gyo_object_fps_pvp_sky_shader_tests PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(gyo_object_fps_pvp_sky_shader_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_object_fps_pvp_sky_shader_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_dependencies(gyo_object_fps_pvp_sky_shader_tests gyo_object_fps_pvp--content)
+add_test(NAME object_fps_pvp.sky_shader COMMAND gyo_object_fps_pvp_sky_shader_tests)
+set_tests_properties(object_fps_pvp.sky_shader PROPERTIES LABELS "gpu" TIMEOUT 120)
+
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
 gyo_get_game_target(object_fps_pvp match object_fps_pvp_match)

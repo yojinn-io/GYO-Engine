@@ -8,6 +8,7 @@
 
 #include "engine/math/scalar/ColorSpace.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
@@ -101,6 +102,8 @@ void PutSkyBox(K::World& world) {
     world.Insert(kSkyBox, std::move(box));
     world.Insert(kSkyBox, R::MeshMaterial3d{});
     world.Insert(kSkyBox, R::RenderLayers{0});
+    // Round the eye of whatever draws it, it would shade everything.
+    world.Insert(kSkyBox, R::NotShadowCaster{});
 }
 
 void BuildSkyCourseView(GYO::Engine::Orchestration::WorldSetup& setup) {

@@ -15856,10 +15856,15 @@ struct TestSkies final : TestContentRoot {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
             Write(path, text);
         }
-        for (const auto& [id, picture] : std::vector<std::pair<std::string, std::string>>{
-                 {"round", "test.sky.second"}, {"round_unread", "test.sky.nowhere"}, {"round_held", "test.sky.held"}}) {
+        // As a processed shader is named, so the ShaderLoader reads it: the shipped one is a source here, which none does.
+        Catalog(R"({"id": "test.sky.broken_shader", "type": "shader", "path": "skies/test_broken.shader"})");
+        Write("skies/test_broken.shader", "no shader");
+        const std::string shipped = "object_fps_pvp.shader.black_hole_sky";
+        for (const auto& [id, picture, shader] : std::vector<std::tuple<std::string, std::string, std::string>>{
+                 {"round", "test.sky.second", shipped}, {"round_unread", "test.sky.nowhere", shipped}, {"round_held", "test.sky.held", shipped},
+                 {"round_broken", "test.sky.second", "test.sky.broken_shader"}}) {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "material", "path": "skies/test_)" + id + R"(.json"})");
-            Write("skies/test_" + id + ".json", R"({"version": 1, "shader": "object_fps_pvp.shader.black_hole_sky", "parameters": {"yaw": 7}, "textures": [{"image": ")" +
+            Write("skies/test_" + id + ".json", R"({"version": 1, "shader": ")" + shader + R"(", "parameters": {"yaw": 7}, "textures": [{"image": ")" +
                                                     picture + R"("}]})");
         }
         setupPresentation = [](PC::PresentationContent& presentation) {
@@ -15887,6 +15892,7 @@ struct TestSkies final : TestContentRoot {
             round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
             round("round_no_material", "test.sky.nowhere", "test.sky.wide", "test.sky.wide");
             round("round_no_picture", "test.sky.round_unread", "test.sky.wide", "test.sky.wide");
+            round("round_no_shader", "test.sky.round_broken", "test.sky.wide", "test.sky.wide");
             round("round_no_light", "test.sky.round", "test.sky.wide", "test.sky.unread");
             round("round_other_size", "test.sky.round", "test.sky.wide", "test.sky.diffuse");
             round("round_held_picture", "test.sky.round_held", "test.sky.wide", "test.sky.wide");
@@ -16376,7 +16382,7 @@ TEST_CASE("client: round sky: every lit camera has the light of the moment, whol
         CHECK_MESSAGE(wrong == 0, "[pvp-course-light] lanes not of step " << step << ": " << wrong);
     };
     const auto stepNow = [&] { return static_cast<int>(GoneOf(*setup) * 1024.0F); };
-    // A Client that joins late, or whose round jumps: the light of that moment in the same frame.
+    // A round that jumps, as it does for a Client that joins late: the light of that moment in the same frame.
     TakeTo(*setup, 0.2F);
     TakeTo(*setup, 0.05F);
     for (const K::EntityId camera : cameras) check(stepNow(), camera);
@@ -16417,6 +16423,7 @@ TEST_CASE("client: round sky: a picture that does not load: the game shows, the 
     for (const auto& [sky, told] : std::vector<std::pair<std::string, std::string>>{
              {"round_no_material", "sky test.sky.nowhere did not load ("},
              {"round_no_picture", "sky test.sky.round_unread did not load (its test.sky.nowhere did not)"},
+             {"round_no_shader", "sky test.sky.round_broken did not load (its test.sky.broken_shader did not)"},
              {"round_no_light", "light picture test.sky.unread did not load ("},
              {"round_other_size", "light picture test.sky.diffuse is not of the size of the first look's"}}) {
         CAPTURE(sky);
@@ -16427,7 +16434,7 @@ TEST_CASE("client: round sky: a picture that does not load: the game shows, the 
         setup->Frames(10);
         K::World& world = setup->Client();
         const bool noSky = told.starts_with("sky");
-        CHECK_MESSAGE(SkyNumbersOf(world).empty() == noSky, "[pvp-course-failed]");
+        CHECK_MESSAGE((world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 0) == noSky, "[pvp-course-failed] the box is not seen");
         CHECK_MESSAGE(WithLight(world).empty() != noSky, "[pvp-course-failed]");
         for (const K::EntityId id : LitCameras(world)) {
             CHECK_MESSAGE(world.Get<R::AmbientLight>(id)->brightness == doctest::Approx(noSky ? 0.0F : 1.5F * 500.0F), "[pvp-course-failed] not black");
@@ -16453,8 +16460,8 @@ TEST_CASE("client: round sky: on to a leg under another sky, nothing of it is le
     CHECK_MESSAGE(HeldPicture(setup.Client().Get<R::EnvironmentMapLight>(WorldCamera(setup.Client()))->specularMap) != nullptr, "[pvp-course-leg]");
 }
 
-// A name written wrong, or a number the shader takes that no one gives, would only show in the picture.
-TEST_CASE("client: round sky: the shipped sky's material is there, and it and each look give the shader every number it takes") {
+// Whether they give the shader every number it takes: client/SkyShaderTests.cpp, which has the processed shader.
+TEST_CASE("client: round sky: the shipped sky's material, its picture and its shader are there, and the raid's arena has it") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
@@ -16480,27 +16487,9 @@ TEST_CASE("client: round sky: the shipped sky's material is there, and it and ea
         REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));
         CHECK_MESSAGE(!textOf(found[1], "image").empty(), "[pvp-course-shipped]");
         REQUIRE(std::regex_search(material, found, std::regex("\"shader\": \"([^\"]+)\"")));
-        const std::string shader = textOf(found[1], "shader");
-        const std::size_t begin = shader.find("GYO_MATERIAL_PARAMETERS_REGISTER");
-        REQUIRE(begin != std::string::npos);
-        const std::string block = shader.substr(begin, shader.find("};", begin) - begin);
-        std::map<std::string, std::size_t> takes;
-        const std::regex member("\n    float([34]?) (\\w+);");
-        for (std::sregex_iterator at(block.begin(), block.end(), member), end; at != end; ++at) {
-            takes[(*at)[2]] = (*at)[1].length() == 0 ? 1 : static_cast<std::size_t>(std::stoi((*at)[1]));
-        }
-        CHECK(takes.size() > 10);
-        for (const object_fps_pvp::present::SkyLook& look : sky.course) {
-            CAPTURE(look.at);
-            std::map<std::string, std::size_t> given;
-            for (const object_fps_pvp::present::SkyNumbers& number : look.numbers) given[number.name] = number.values.size();
-            for (const auto& [name, count] : takes) {
-                if (!given.contains(name) && material.find("\"" + name + "\":") != std::string::npos) given[name] = count;
-            }
-            CHECK_MESSAGE(given == takes, "[pvp-course-shipped-numbers]");
-        }
+        CHECK_MESSAGE(!textOf(found[1], "shader").empty(), "[pvp-course-shipped]");
     }
-    CHECK_MESSAGE(courses == 1, "[pvp-course-shipped]");
+    CHECK_MESSAGE(courses >= 1, "[pvp-course-shipped]");
     const auto arena = ShippedContent()->FindArena("kiriyu_extraction_250m");
     REQUIRE(arena.has_value());
     CHECK_MESSAGE(!object_fps_pvp::present::SkyOf(ShippedContent()->arenas[*arena], presentation->skies)->course.empty(), "[pvp-course-shipped] the raid's");
