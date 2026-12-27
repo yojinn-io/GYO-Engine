@@ -23,9 +23,10 @@ and the CI gate requires its success; CTest also runs it as mutation.catalogs_at
 ctest -L cpu reports a stale find before a push. It is not a test_*.py module, so no unittest discover of a mutant's
 command loads it.
 
-Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV | --tree TREE]
+Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV | --tree TREE] [--since REV]
 --tree checks a tree no commit holds yet: tools/merge_step.py catalogs gives it the tree git merge-tree writes, so
 the merge step sees an entry that each side's own merge commit passes but their merge strands.
+--since adds how many entries more or fewer than at REV there are.
 Exit status: 0 when every entry applies, 3 (a verdict) when one does not or there are too many; anything else is an error of the check
 (1 for an unexpected one, such as a git failure; 2 for wrong arguments), never a verdict.
 """
@@ -44,9 +45,9 @@ import selection
 # The fields the runner reads to apply an entry (run_mutations.py).
 FIELDS = ("file", "find", "replace")
 # The most entries all catalogs may hold together: without a limit they grew by 1,525 in 67 merges, and running them
-# all took days. One more takes the place of another; only the user raises the number (card-flow 4.3), and this is
-# the only place it is written.
-MOST_ENTRIES = 600
+# all took days. It is the user's limit, not an aim (2026-12-28, card-flow 4.3): at it, one more takes the place of
+# another. The program reads the number here only.
+MOST_ENTRIES = 1000
 # A verdict, as tools/merge_step.py's: an uncaught error exits 1 and must not read as one.
 VERDICT = 3
 
@@ -171,6 +172,11 @@ def failure_of(mutant, present, files):
     return None
 
 
+def entries_at(commit, root):
+    """How many entries all the catalogs of a commit hold together."""
+    return sum(map(len, catalogs.catalogs_at(commit, root=root).values()))
+
+
 def texts_at(commit, paths, root):
     """({path: text}, {paths that are not UTF-8}) of files at a commit. One `git cat-file --batch` reads them all;
     only when one is not UTF-8 is each read again on its own, to name it."""
@@ -211,6 +217,7 @@ def main(argv=None, root=catalogs.REPOSITORY):
     where = parser.add_mutually_exclusive_group()
     where.add_argument("--commit", default="HEAD")
     where.add_argument("--tree")
+    parser.add_argument("--since", help="a commit to count the entries of too")
     args = parser.parse_args(argv)
     if args.tree is None:
         treeish = catalogs.git("rev-parse", "--verify", f"{args.commit}^{{commit}}", root=root)
@@ -230,7 +237,9 @@ def main(argv=None, root=catalogs.REPOSITORY):
     result = check(texts, read, present, not_utf8, cases)
     if result.failures:
         print(report(result.failures, label))
-    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files, "
+    since = "" if args.since is None else f" ({result.entries - entries_at(args.since, root):+} since {args.since})"
+    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} of at most {MOST_ENTRIES} entries{since}, "
+          f"{result.files} files, "
           f"{len(cases.unread)} test case names not readable{''.join(f' {place}' for place in cases.unread)}")
     return VERDICT if result.failures else 0
 

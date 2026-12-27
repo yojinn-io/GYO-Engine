@@ -246,7 +246,16 @@ class Main(unittest.TestCase):
         self.commit()
         status, out = self.run_main()
         self.assertEqual(status, 0, out)
-        self.assertIn("1 catalogs, 1 entries, 1 files", out)
+        self.assertIn(f"1 catalogs, 1 of at most {catalog_finds.MOST_ENTRIES} entries, 1 files", out)
+
+    def test_it_says_how_many_entries_there_are_more_or_fewer_than_at_a_commit(self):
+        self.write("src/a.cpp", b"return 1;\n")
+        for ids, change in (("a", "+0"), ("abc", "+2"), ("a", "-2")):
+            self.write("m/x_mutations.json", catalog(*map(mutant, ids)).encode())
+            self.write("ids", f"{ids}{change}".encode())
+            self.commit()
+            self.assertIn(f"entries ({change} since HEAD{'' if change == '+0' else '~1'})",
+                          self.run_main("--since", "HEAD" if change == "+0" else "HEAD~1")[1])
 
     def test_a_stale_entry_fails_with_its_catalog_and_id(self):
         self.write("src/a.cpp", b"return 0;\n")

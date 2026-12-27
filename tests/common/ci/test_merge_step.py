@@ -411,7 +411,7 @@ class CatalogsTests(unittest.TestCase):
         status, output = self.catalogs(code)
         self.assertEqual(0, status, output)
         self.assertIn("checked at tree ", output)
-        self.assertIn("2 catalogs, 3 entries", output)
+        self.assertIn("2 catalogs, 3 of at most 1000 entries (+0 since master)", output)
         self.assertNotIn("would leave a stale find", output)
 
     def test_a_head_that_does_not_merge_cleanly_is_an_error_not_a_verdict(self):

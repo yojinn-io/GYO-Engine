@@ -357,7 +357,7 @@ def run_catalogs(root: Path, arguments) -> int:
     tree = merged.stdout.split("\n", 1)[0].strip()
     # The target repository's own check, run as the CI job runs it; its 3 is a verdict, anything else an error.
     check = subprocess.run([sys.executable, "-B", str(root / "tests" / "common" / "mutation" / "catalog_finds.py"),
-                            "--tree", tree], cwd=root, capture_output=True, text=True)
+                            "--tree", tree, "--since", arguments.base], cwd=root, capture_output=True, text=True)
     print(check.stdout, end="")
     print(check.stderr, end="", file=sys.stderr)
     if check.returncode == VERDICT:
