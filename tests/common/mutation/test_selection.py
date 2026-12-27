@@ -471,6 +471,32 @@ class Tests(Case):
         self.assertEqual([str(r) for r in result.reasons[("cat/mutations.json", "ctest")]], ["test: ctest content changed"])
 
 
+class FirstCases(Case):
+    """The cases that killed a file's mutants before are written into its generated ones, to be run first."""
+
+    def first(self, *kills, **fields):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "run.jsonl").write_text("".join(json.dumps(
+                {"catalog": "auto", "id": "i", "file": "src/lib.cpp", "outcome": "killed", "killed_by": killed,
+                 **fields}) + "\n" for killed in kills), encoding="utf-8")
+            [mutant] = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")},
+                                   ledger_root=directory).auto["mutants"]
+        return mutant.get("first_cases")
+
+    def test_few_cases_that_between_them_killed_all_that_was_killed(self):
+        self.assertEqual(self.first(["alpha"], ["alpha", "Gamma [tag]"], ["beta, with a comma"],
+                                    ["Gamma [tag]", "alpha"]), ["alpha", "beta, with a comma"])
+
+    def test_a_case_the_executable_no_longer_has_is_left_out(self):
+        self.assertEqual(self.first(["alpha as it was named"], ["alpha as it was named", "Gamma [tag]"]),
+                         ["Gamma [tag]"])
+        self.assertIsNone(self.first(["alpha as it was named"]))
+
+    def test_other_files_and_other_outcomes_give_none(self):
+        self.assertIsNone(self.first(["alpha"], file="src/other.cpp"))
+        self.assertIsNone(self.first(["alpha"], outcome="survived"))
+
+
 class Generated(Case):
     def test_a_changed_line_of_a_tested_source_gets_one_mutant_against_the_test_executable(self):
         result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})

@@ -52,6 +52,7 @@ them all, or all are skipped; it says so), 1 otherwise, 2 on a baseline error or
 fit the checkout.
 """
 import argparse
+import collections
 import datetime
 import functools
 import hashlib
@@ -212,11 +213,12 @@ def any_failure_kills(mutant):
 
 
 def related_cases(mutant, catalogs):
-    """The -tc value of the cases the catalogs ({path: mutants}) name for this mutant's file in its executable ("" for
-    none)."""
+    """The -tc value of the cases to run first for this mutant ("" for none): those the catalogs ({path: mutants}) name
+    for its file in its executable, and its "first_cases", which the selection found in the ledgers."""
     named = {case_filter for mutants in catalogs.values() for other in mutants
              if other.get("file") == mutant["file"] and other.get("target") == mutant["target"]
              and "command" not in other for case_filter in case_filters(other.get("cases") or "")}
+    named |= {re.sub(r"([\\,])", r"\\\1", name) for name in mutant.get("first_cases", ())}
     return ",".join(sorted(named))
 
 
@@ -313,6 +315,13 @@ def git_line(*arguments):
     except OSError:
         return None
     return done.stdout.strip() if done.returncode == 0 else None
+
+
+def killed_at(stages):
+    """The line that says which step killed how many of the mutants checked in steps ({stage: count})."""
+    return "killed by: " + ", ".join(f"{name} {stages.get(stage, 0)}" for stage, name in (
+        ("related", "the cases run first"), ("whole", "the whole executable"),
+        ("again", "the whole executable run again")))
 
 
 def related_to_run(mutants, build_dir, head):
@@ -515,7 +524,7 @@ def main():
         print(f"baseline {error}")
         return 2
     related = related_to_run([m for m in in_steps if m["target"] not in whole_only], build_dir, head)
-    killed = 0
+    killed, decided = 0, collections.Counter()
     for mutant in mutants:
         if mutant["id"] in unmatched:
             print(f"{mutant['id']}: no_case ({', '.join(map(repr, unmatched[mutant['id']]))} select no test case)")
@@ -540,6 +549,7 @@ def main():
         if status == detected and re.search(mutant["expect"], output):
             outcome = "killed"
             killed += 1
+            decided[result.stage] += 1
         elif status == detected:
             outcome = "wrong_failure"
         else:
@@ -552,6 +562,8 @@ def main():
     for target in sorted({m["target"] for m in mutants if "target" in m}):
         run([args.cmake, "--build", str(build_dir), "--target", target], 1800)
     print(f"{killed}/{len(mutants)} killed" + (f", {len(skipped)} skipped on this platform" if skipped else ""))
+    if killed > decided[None]:
+        print(killed_at(decided))
     if ledger.not_clean:
         print(f"warning: {ledger.not_clean} of the results are not known to be of a clean checkout: they are "
               f"no results of the head")

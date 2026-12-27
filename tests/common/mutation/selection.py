@@ -1268,16 +1268,36 @@ def generated(path, text, lines, operators):
     return made, skipped
 
 
+def recorded(ledger_root):
+    """Every line of the run ledgers under ledger_root; none without one."""
+    if ledger_root is None or not Path(ledger_root).is_dir():
+        return []
+    return [record for path in ledger.run_files(ledger_root) for record in ledger.read_lines(path)]
+
+
+def first_cases(kills, names):
+    """Few of the cases `names` that between them killed every mutant of `kills` ([the cases that killed one]) that a
+    case of `names` killed: the one that killed most, then the one that killed most of the rest, and so on. All of them
+    would take longer than they save: 45.4 h against 43.5 h on 990 recorded mutants of the pvp client."""
+    named = {name.strip(): name for name in names}  # doctest's report, where a killer is read, drops outer spaces
+    left, chosen = [killed for killed in (named.keys() & set(kill) for kill in kills) if killed], []
+    while left:
+        count = collections.Counter(name for killed in left for name in killed)
+        best = min(count, key=lambda name: (-count[name], name))
+        chosen.append(named[best])
+        left = [killed for killed in left if best not in killed]
+    return sorted(chosen)
+
+
 def operator_order(settings_, ledger_root=None):
     """The order generated mutants are taken in. Each operator with at least usefulness_threshold classified survivors
     in the ledgers (the latest result of each mutant) is ranked by the share of those that were test gaps, highest
     first, in the places the fixed order of select.json gives the ranked ones; the others keep their places."""
     fixed = list(settings_["operator_order"])
-    if ledger_root is None or not Path(ledger_root).is_dir():
+    records = [r for r in recorded(ledger_root) if r.get("catalog") == AUTO and r.get("head")]
+    if not records:
         return fixed
     known = ledger.classifications(ledger.classification_files(ledger_root))
-    records = [r for path in ledger.run_files(ledger_root) for r in ledger.read_lines(path)
-               if r.get("catalog") == AUTO and r.get("head")]
     survivors, gaps = collections.Counter(), collections.Counter()
     for record in ledger.latest(records).values():
         classification = known.get((record["catalog"], record["id"], record["head"]))
@@ -1990,6 +2010,14 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     auto_mutants = [{k: v for k, v in found.auto[i].items() if k not in ("line", "demoted")}
                     | {"what": "generated on a changed line (v8-arch-gyo2-harness-mutation-select 4.3)"}
                     for i in run.get(AUTO, [])]
+    kills = collections.defaultdict(list)
+    for record in recorded(ledger_root) if auto_mutants else ():
+        if record.get("outcome") == "killed" and record.get("killed_by"):
+            kills[record.get("file")].append(record["killed_by"])
+    for mutant in auto_mutants:
+        cases = first_cases(kills[mutant["file"]], chooser.cases_in(mutant["target"])) if "target" in mutant else []
+        if cases:
+            mutant["first_cases"] = cases
     return Selection(
         base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut,
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},

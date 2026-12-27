@@ -160,7 +160,10 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
 - `clean`：その結果が、記録した `head` のツリーそのものの結果かどうか。検査の前後の両方で、未 commit の変更も未追跡のファイルもなく、HEAD も動いていなければ true。git に聞けなければ null。
   true でない結果（この欄ができる前の記録を含む）は、分からないものとして扱う。スナップショットに入れず、生き残りを打ち消さない。commit してから走らせる。
 - `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
-- `stage`：`cases` がなく `expect` が空のミュータント（自動生成のもの）は、清単が同じファイルに書いた `cases` を先に走らせ、通ったときだけ実行ファイル全体を走らせ、どちらも最初の失敗で止まる。どちらで決まったかを `related`／`whole` で、止めずに走らせ直して決めたときは `again` で書く。このとき `killed_by` は最初に失敗した case だけになる。
+- `stage`：`cases` がなく `expect` が空のミュータント（自動生成のもの）は、清単が同じファイルに書いた `cases` と、選択が書いた `first_cases` を先に走らせ、通ったときだけ実行ファイル全体を走らせ、どちらも最初の失敗で止まる。どちらで決まったかを `related`／`whole` で、止めずに走らせ直して決めたときは `again` で書く。このとき `killed_by` は最初に失敗した case だけになる。
+  `first_cases` は、本機の台帳で同じファイルのミュータントを捕まえたことのある case のうち、いまもあるものから、過去の捕獲をすべて覆う少数を選んだもの。順番を変えるだけで、結果は変えない。
+  先に走らせる case は、改変していない同じツリーで一度走らせ、通らなければ使わず、`related cases of <ファイル>: … unmutated, not used` と出す。
+  どちらの段が何本捕まえたかは、runner と `container_run.py collect` の `killed by:` の行に出る。承認ページにはこの行を写す。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
   まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。0 は「記録にある結果はすべて判定済み」で、「いまの head で走らせた」ではない（どの head の結果が何件かは出力に出る）。
 - 全量を走らせたあとに、次のものを作る。

@@ -41,6 +41,7 @@ not 0 unless every mutant of that run is skipped on Linux, no baseline failed an
 head; a mutant is killed only as run_mutations.py decides.
 """
 import argparse
+import collections
 import dataclasses
 import datetime
 import functools
@@ -59,6 +60,7 @@ from pathlib import Path, PurePosixPath
 
 from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, overlap,
                       own_runner, selection_arguments)
+from run_mutations import killed_at
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
@@ -813,6 +815,7 @@ def collect(docker, state):
 
     summary = judge(plan, run_record, records, logs)
     summary["ledger"] = gather_ledger(state, plan, records)
+    summary["stages"] = stages(summary["ledger"])
     versions = state.directory / "seed" / "seed" / "versions.json"
     summary["versions"] = json.loads(versions.read_text(encoding="utf-8")) if versions.exists() else None
     state.save("summary.json", summary)
@@ -842,6 +845,13 @@ def gather_ledger(state, plan, records):
     return path.as_posix()
 
 
+def stages(path):
+    """{step: how many mutants it killed} of a ledger, for the mutants checked in steps ("stage")."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines() if path else ()
+    return dict(collections.Counter(r["stage"] for r in map(json.loads, lines)
+                                    if r.get("stage") and r["outcome"] == "killed"))
+
+
 def summary_text(plan, summary):
     lines = [f"{summary['name']}: head {summary['head']}, base {summary['base']}, scope {summary['scope']}",
              f"run {summary['run']}", f"toolchain {summary['versions']}",
@@ -857,6 +867,8 @@ def summary_text(plan, summary):
                 lines.append(f"{outcome}: {catalog} {identifier}")
     for catalog, ids in plan["not_on_linux"].items():
         lines.append(f"not on Linux (run on their platform): {catalog}: {' '.join(ids)}")
+    if summary.get("stages"):
+        lines.append(killed_at(summary["stages"]))
     means, first = group_means(plan, summary)
     lines.append("seconds per mutant: " + ", ".join(f"{g} {s:.0f}" for g, s in sorted(means.items()))
                  + f"; first of a run (with the baseline) {first:.0f}")

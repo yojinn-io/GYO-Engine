@@ -843,6 +843,20 @@ class GatherTheLedger(unittest.TestCase):
     def test_runs_without_a_ledger_give_none(self):
         self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
 
+    def test_the_report_says_which_step_killed_how_many(self):
+        lines = [{"outcome": "killed", "stage": "related"}, {"outcome": "killed", "stage": "related"},
+                 {"outcome": "killed", "stage": "whole"}, {"outcome": "survived", "stage": "whole"},
+                 {"outcome": "killed", "stage": None}, {"outcome": "killed"}]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "n.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+            stages = container_run.stages(path.as_posix())
+        self.assertEqual((stages, container_run.stages(None)), ({"related": 2, "whole": 1}, {}))
+        summary = {"name": "n", "head": "h", "base": "b", "scope": "change", "run": {}, "versions": None, "valid": True,
+                   "counts": {}, "segments": [], "outcomes": {}, "seconds": {}, "first": {}, "stages": stages}
+        self.assertIn("killed by: the cases run first 2, the whole executable 1, the whole executable run again 0\n",
+                      container_run.summary_text({"not_on_linux": {}, "groups": {}}, summary))
+
     def test_a_plan_from_before_branches_is_detached(self):
         self.assertEqual(self.gather([[("a.jsonl", "1\n")]], {})[0], "mutation-history/detached/n.jsonl")
 
