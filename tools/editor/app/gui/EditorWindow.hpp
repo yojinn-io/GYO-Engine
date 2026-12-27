@@ -8,6 +8,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Product.hpp"
 #include "engine/window/Window.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 
 #include <cstdint>
@@ -31,6 +32,7 @@ public:
         GYO::Kernel::MessageWriter<GYO::Engine::Window::ShowFileDialog>& dialogs;
         GYO::Plugins::ImguiToolWindow::DialogTags& tags;
         level::gui::Picture& picture;
+        GYO::Plugins::ImguiToolWindow::CloseGuard& guard;
     };
 
     explicit EditorWindow(EditorPaths paths);
@@ -41,7 +43,8 @@ public:
     void Draw(Frame& frame);
     void Answer(const GYO::Engine::Window::FileDialogResult& result);
 
-    // What does not open is said on the window. The game that was open stays then; the map that was does not.
+    // At once, whatever is not saved. What does not open is said on the window. The game that was open stays then; the
+    // map that was does not.
     void OpenGame(const std::string& folder);
     void OpenMap(std::string id);
     void Speak(Language language);
@@ -69,6 +72,18 @@ private:
         std::string why;
     };
 
+    // Where one goes from the map that is open, once its changes are saved or given up.
+    struct Leaving final {
+        enum class To : std::uint8_t { Game = 1, Map } to;
+        std::string name;
+        bool asked = false;
+    };
+
+    void Leave(GYO::Plugins::ImguiToolWindow::CloseGuard& guard);
+    // What the prompt before losing changes says, and the save it may ask for.
+    void Guard(const gui::Speech& speech, GYO::Plugins::ImguiToolWindow::CloseGuard& guard);
+    void UseKeys();
+
     void ReadWanted(level::gui::Picture& picture);
     // Keeps where the map was looked at from.
     void Remember();
@@ -79,6 +94,7 @@ private:
     void DrawStart(const gui::Speech& speech, Frame& frame);
     void DrawBar(const gui::Speech& speech, Frame& frame);
     void DrawState(const gui::Speech& speech);
+    void DrawProblems(const gui::Speech& speech);
     [[nodiscard]] std::string SettingsTrouble(const gui::Speech& speech) const;
     void DrawProjectProblems(const gui::Speech& speech) const;
     void DrawGameMenu(const gui::Speech& speech, Frame& frame);
@@ -103,6 +119,9 @@ private:
     std::optional<Wanted> wanted_;
     std::optional<level::gui::LevelWindow> map_;
     std::optional<NotOpened> notOpened_;
+    std::optional<Leaving> leaving_;
+    bool showsProblems_ = false;
+    float stateWidth_ = 0; // of what is at the bar's right, as last drawn
     bool looks_ = false; // the look is on
 };
 

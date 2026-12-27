@@ -7,6 +7,7 @@
 #include "engine/math/geometry/Ray.hpp"
 
 #include <limits>
+#include <cmath>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -19,6 +20,9 @@ struct ObjectBox final {
     GYO::Engine::Math::Vec3 center{};
     GYO::Engine::Math::Vec3 half{};
     float yaw = 0;
+
+    [[nodiscard]] GYO::Engine::Math::Vec3 Right() const { return {std::cos(yaw), 0, -std::sin(yaw)}; }
+    [[nodiscard]] GYO::Engine::Math::Vec3 Forward() const { return {std::sin(yaw), 0, std::cos(yaw)}; }
 };
 
 // Whether it can be a coordinate or an angle: no map is larger, and a float holds it.
@@ -58,6 +62,8 @@ public:
     // the wall's then, and none otherwise.
     [[nodiscard]] Placement Settle(const Kind& kind, const GYO::Engine::Json::ObjectView& data, const Three& point,
                                    double step) const;
+    // From the side of a box that stands against a wall to the nearest wall beside it; none when there is none.
+    [[nodiscard]] std::optional<float> ToCorner(const ObjectBox& box) const;
 
 private:
     struct Met final {

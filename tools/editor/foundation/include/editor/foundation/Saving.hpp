@@ -67,8 +67,8 @@ struct SaveOutcome final {
     Phrase why;
     // The version the document is now made from: the new file's when saved.
     FileVersion base;
-    // What the game said, about any file.
-    Problems problems;
+    // What the game answered, about any file; none when it was not asked.
+    std::optional<Result<CheckAnswer>> answer;
 };
 
 // A document on its way to its file; contentPath and file name the same one.

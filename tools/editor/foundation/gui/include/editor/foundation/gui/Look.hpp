@@ -29,6 +29,8 @@ inline constexpr ImU32 kLabel = IM_COL32(30, 42, 56, 225);
 
 inline constexpr float kTitleSize = 21.0F;
 inline constexpr float kSmallSize = 14.0F;
+// As the hints name it; a keyboard has one of the two.
+inline constexpr const char* kCommandKey = "Ctrl (⌘)";
 
 // The colours, spacing and text size of the design, in the current Dear ImGui context.
 void ApplyLook();
@@ -45,6 +47,8 @@ struct Speech final {
     [[nodiscard]] const std::string& operator()(const LocalText& text) const { return text.In(language); }
 };
 
+// A length in metres, to four digits.
+[[nodiscard]] std::string Metres(double number);
 [[nodiscard]] ImU32 ColorOf(Severity severity) noexcept;
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
@@ -60,7 +64,7 @@ struct Plate final {
 
     Plate(ImVec2 foot, std::string text);
     [[nodiscard]] bool Covers(const Plate& other) const noexcept;
-    void Draw() const;
+    void Draw(ImU32 color = color::kLabel) const;
 };
 // What can be done now, after the last on the same line: the key or the button, then what it does.
 void KeyHint(std::string_view key, std::string_view does);

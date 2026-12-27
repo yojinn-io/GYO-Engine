@@ -1,12 +1,14 @@
 // The game's inspect program in the editor's tests: gyo_editor_inspect_probe check <question> <answer>
 // Beside the question's folder: given_answer.json is copied to <answer> (no file: none is written), given_status holds
-// the exit status (no file: 0). It keeps the text the question names as asked_about.json.
+// the exit status (no file: 0). While given_wait is there, it does not answer, for 30 seconds at most. It keeps the text the question names as asked_about.json.
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 
 int main(const int argc, char** argv) {
     if (argc != 4 || std::string_view(argv[1]) != "check") return 100;
@@ -20,6 +22,9 @@ int main(const int argc, char** argv) {
     std::filesystem::copy_file(std::filesystem::path(std::u8string(about.begin(), about.end())), given / "asked_about.json",
                                std::filesystem::copy_options::overwrite_existing, error);
     if (error) return 101;
+    for (int waited = 0; waited < 30000 && std::filesystem::exists(given / "given_wait"); ++waited) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     if (std::filesystem::exists(given / "given_answer.json")) {
         std::filesystem::copy_file(given / "given_answer.json", argv[3], error);
         if (error) return 102;

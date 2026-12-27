@@ -121,7 +121,7 @@ std::optional<Result<SaveOutcome>> PendingSave::Poll(const Clock::time_point now
     const auto answer = check_.Poll(now);
     if (!answer) return std::nullopt;
     const auto& [text, base] = request_.document;
-    SaveOutcome outcome{SaveState::Draft, {}, base, *answer ? (*answer)->problems : Problems{}};
+    SaveOutcome outcome{SaveState::Draft, {}, base, answer};
     if (auto why = Withheld(request_.contentPath, own_, *answer)) {
         outcome.why = std::move(*why);
         return outcome;
