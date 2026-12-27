@@ -22577,6 +22577,19 @@
    "expect": "pvp\\-description\\-names"
   },
   {
+   "id": "pvp-description-icon-missing",
+   "what": "a kind names no icon: the editor shows it as an unknown one",
+   "guards": [
+    "tools-level-objects-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/editor/description.json",
+   "find": "\"icon\": \"target\"",
+   "replace": "\"icon\": \"\"",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: description: every kind names its icon",
+   "expect": "pvp\\-description\\-icon"
+  },
+  {
    "id": "pvp-console-nothing-not-said",
    "what": "a check turned on with nothing to outline says nothing",
    "guards": [

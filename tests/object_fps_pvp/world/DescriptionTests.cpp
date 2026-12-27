@@ -325,6 +325,16 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
     }
 }
 
+TEST_CASE("world: description: every kind names its icon") {
+    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(kinds.has_value());
+    for (const auto item : kinds.value()) {
+        const Json::ObjectView kind = Object(item);
+        const auto icon = kind.Find("icon");
+        CHECK_MESSAGE((icon && icon->AsString() && !icon->AsString().value().empty()), "[pvp-description-icon] " << Text(kind, "kind") << " names no icon");
+    }
+}
+
 TEST_CASE("world: description: every word is in both languages") {
     std::size_t seen = 0;
     BothLanguages(Description().Root(), "description", seen);
