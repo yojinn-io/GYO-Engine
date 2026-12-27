@@ -742,7 +742,7 @@ TEST_CASE("the wheel goes nearer to a point and back to where it began, from two
     user.Wheel(1);
     CHECK(OffMiddle(behind, view().eye) < 1e-3F);
     // One that comes into the view on the way out does not take the way back.
-    look({4, 5, -4}, 0.6, 0.4);
+    look({8.5, 5, -4}, 0, 0.4);
     const auto beside = view();
     const auto seesIt = [&] { return Gui::Sees(view(), kChest801, PartOf({"view"}).Size.x / PartOf({"view"}).Size.y); };
     CHECK_FALSE(seesIt());
@@ -752,9 +752,9 @@ TEST_CASE("the wheel goes nearer to a point and back to where it began, from two
     CHECK(Math::Length(view().eye - beside.eye) < 1e-2F);
     // An eye that is nearer already is not thrown back.
     look({2, 1.8, 2}, 0, 0.4);
-    const auto near = view();
+    const auto close = view();
     user.Wheel(1);
-    CHECK(Math::Length(view().eye - near.eye) < 1e-3F);
+    CHECK(Math::Length(view().eye - close.eye) < 1e-3F);
     user.Map().Choose({});
     // Down to what is left of the wall once it is cut.
     look({6.5, 10, 8}, 0, 1.5);

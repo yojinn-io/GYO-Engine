@@ -53,6 +53,7 @@ struct Speech final {
 void Colored(ImU32 color, std::string_view text);
 void ColoredWrapped(ImU32 color, std::string_view text);
 void Title(std::string_view text);
+[[nodiscard]] float ButtonWidth(const std::string& text);
 // A button of that text is next: beside the last item where there is room for all of it, or else below.
 void BesideIfRoom(const std::string& text);
 // A line to click whose text goes on below when it is too long, as a path is.
