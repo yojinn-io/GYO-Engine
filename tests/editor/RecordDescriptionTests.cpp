@@ -283,6 +283,23 @@ TEST_CASE("records: a field that depends on another record is there when that ha
     CHECK(CheckValue(content, Need(Json::Parse(R"({"item": "nailer"})")).Root(), {}).empty());
 }
 
+TEST_CASE("records: a field that may be left out can depend on one beside it that may be too") {
+    const std::string container = R"({"name": "container", "type": "list")";
+    const Description description = Written(container, R"({"name": "ammo", "type": "group", "label": {"ja": "弾薬", "en": "Ammo"}, "optional": true, "when": "stack", "fields": [
+          {"name": "caliber", "type": "text", "label": {"ja": "口径", "en": "Caliber"}, "min_bytes": 1}]},
+        )" + container);
+    const std::vector<Field> fields{FieldAt(description.FindRecord("items")->fields, "stack"), FieldAt(description.FindRecord("items")->fields, "ammo")};
+    const auto wrong = [&](const std::string& data) {
+        const Json::Document document = Need(Json::Parse(data));
+        return WordsOf(CheckValues(fields, *document.Root().AsObject(), {}));
+    };
+    CHECK(wrong("{}") == Said{});
+    CHECK(wrong(R"({"stack": 5})") == Said{});
+    CHECK(wrong(R"({"stack": 5, "ammo": {"caliber": "nail"}})") == Said{});
+    CHECK(wrong(R"({"stack": 5, "ammo": {}})") == Said{"ammo.caliber check.missing"});
+    CHECK(wrong(R"({"ammo": {"caliber": "nail"}})") == Said{"ammo check.not_here"});
+}
+
 TEST_CASE("records: a number has no more decimals than its field, however it is written") {
     Field field;
     field.name = "damage";
