@@ -115,6 +115,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/ItemTree.cpp
     src/world/Loot.cpp
     src/world/LootChests.cpp
+    src/world/MonsterSpawns.cpp
+    src/world/Monsters.cpp
     src/world/MoveItems.cpp
     src/world/WearItems.cpp
     src/world/Search.cpp

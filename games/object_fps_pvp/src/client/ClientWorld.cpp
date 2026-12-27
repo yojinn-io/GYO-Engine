@@ -1636,7 +1636,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                 // The hit is heard where it lands (the target's body), by the spatial rules: a far hit is not heard
                 // (the user's decision of 2026-11-26, playtest item 1: B, by distance). The hit marker is the feedback
                 // that does not fade with distance.
-                if (shot.kind == sim::ShotHitKind::Player) {
+                if (shot.kind == sim::ShotHitKind::Body) {
                     if (const auto target = bodies.find(shot.target); target != bodies.end()) {
                         spatial(present::SoundCue::HitConfirmed, target->second);
                     }

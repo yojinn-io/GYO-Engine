@@ -72,7 +72,7 @@ What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-H
 ## Current state and process
 
 - Where the GYO2 line stands now: [`target/v2/HANDOFF.md`](target/v2/HANDOFF.md) (section `現況`).
-- How a card goes from opening to merge (brief, declaration, reviews, merge, milestones):
+- How a card goes from opening to merge (brief, declaration, reviews, merge, whole mutation run at a release):
   [`target/v2/card-flow.zh-Hant.md`](target/v2/card-flow.zh-Hant.md).
 
 ## Other entries
