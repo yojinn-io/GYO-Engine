@@ -14962,13 +14962,14 @@ TEST_CASE("client: extraction: cooperation: cut off before the settlement came: 
 
 TEST_CASE("client: extraction: cooperation: the settlement came once joined again, the others still playing: the way out costs nothing") {
     TempDirectory directory;
-    CoopGame game(directory, 3);
+    CoopGame game(directory);
     Setup& setup = *game.setup;
     CutLink(setup, true);
     game.Match().ResourceMut<EndRounds>()->users.push_back(1);
     game.CutOff();
     CutLink(setup, false);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-late-leave] " << setup.Binding("loading"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("loading") == "仲間を待っています（1/2）"; }, 3000), "[pvp-extract-coop-late-leave] " << setup.Binding("loading") << setup.Screen().status);
+    CHECK_MESSAGE(Canvas(setup) == "loading", "[pvp-extract-coop-late-leave] " << Canvas(setup));
     const std::string before = game.File();
     CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
     setup.Press(I::KeyCode::Enter);
