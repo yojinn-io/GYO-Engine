@@ -6,6 +6,7 @@
 // wherever this header is included.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/sim/AfterExtractRules.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CharacterStats.hpp"
@@ -57,6 +58,7 @@ void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
