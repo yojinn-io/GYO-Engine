@@ -484,3 +484,63 @@ TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order
     PC::SettleSoloGame(solo, PackedEntered(), 0);
     CHECK_MESSAGE(solo.body.items == PackedEntered(), "[pvp-i4d-solo-write-back]");
 }
+
+TEST_CASE("client: save: a death, a game given up and a new game begun leave the stash as it was") {
+    PC::PlayerSave start = EnteredSave();
+    start.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 5, 0}};
+    PC::TakeReceipt(start, 7, Entered(), {});
+    const auto kept = [&](const std::string& what, const auto& change) {
+        PC::PlayerSave save = start;
+        change(save);
+        CHECK_MESSAGE(save.stash == start.stash, "[pvp-mark-stash-untouched] " << what);
+        CHECK_MESSAGE(save.record.deaths == start.record.deaths + 1, "[pvp-mark-stash-untouched] one more death: " << what);
+    };
+    kept("a multiplayer game's death", [&](PC::PlayerSave& save) { PC::SettleMultiGame(save, true, Entered(), {}, std::vector<PW::CarriedItem>{}, 1); });
+    kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
+    kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 0); });
+    kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
+}
+
+// The program's two parts of the save (the stash; the body with the match it is in) are not the file's: the file is as
+// the versions before wrote it (save-mark declaration 3).
+TEST_CASE("client: save: the file is written as before the body had its match, and reads back") {
+    const std::string start = R"({"version":2,"carried":[)";
+    const std::string items = R"({"item":"nailer_v2","slot":"primary","rounds":12})";
+    const std::string rest = R"(],"stash":[{"item":"nail_ammo","count":30}],"record":{"games":3,"deaths":5})";
+    const auto entry = [](const std::string& received) {
+        return R"(,"entry":{"request":"0000000000000007","match":"0000000000000009","user":"0000000000000001","where":{"address":"127.0.0.1:40000"},"received":)" + received + "}";
+    };
+    PC::PlayerSave save;
+    save.stash = {{"nail_ammo", 0, 30}};
+    save.record = {3, 5};
+    const PC::SaveEntry match{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    std::string text;
+    SUBCASE("no match") {
+        save.body.items = {{"nailer_v2", "primary", 12, 0}};
+        text = start + items + rest + "}";
+    }
+    SUBCASE("handed in, no receipt") {
+        save.body = {{{"nailer_v2", "primary", 12, 0}}, match};
+        text = start + items + rest + entry("false") + "}";
+    }
+    SUBCASE("received") {
+        save.body.match = match;
+        save.body.match->received = true;
+        text = start + rest + entry("true") + "}";
+    }
+    SUBCASE("with quests") {
+        save.quests = {{"nails", true}};
+        text = R"({"version":3,"carried":[)" + rest + R"(,"quests":[{"id":"nails","done":true}]})";
+    }
+    SUBCASE("received, and carrying something again") {
+        save.body = {{{"nailer_v2", "primary", 12, 0}}, match};
+        save.body.match->received = true;
+        text = start + items + rest + entry("true") + "}";
+    }
+    SaveDirectory directory;
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text() == text, "[pvp-mark-file-same] " << directory.Text());
+    const auto read = PC::ReadSave(directory.Save());
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE(*read == save, "[pvp-mark-file-same] reads back");
+}

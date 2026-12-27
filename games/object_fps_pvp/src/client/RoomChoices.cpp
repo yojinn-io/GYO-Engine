@@ -8,12 +8,17 @@
 
 namespace object_fps_pvp::client {
 
+namespace {
+
+// Whether an arena (an index into the installed ones) has a place to evacuate from.
 bool HasExtraction(const world::GameContent& game, const std::size_t arena) {
     // (an arena without a scene file has no scene here)
     return arena < game.scenes.size() && std::ranges::any_of(game.scenes[arena].objects, [](const world::SceneObject& object) {
         return object.kind == world::kExtractsKind;
     });
 }
+
+} // namespace
 
 RoomChoices RoomChoicesOf(const world::GameContent& game) {
     RoomChoices choices;

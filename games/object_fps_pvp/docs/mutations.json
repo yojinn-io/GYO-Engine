@@ -16318,8 +16318,8 @@
     "pvp-extraction-loop declaration 5.1 J7"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "PW::RoundResult::Failed, \"撤離せずに戻りました\"",
-   "replace": "PW::RoundResult::Extracted, \"撤離せずに戻りました\"",
+   "find": "PW::RoundResult::Failed, back ?",
+   "replace": "PW::RoundResult::Extracted, back ?",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who gives*",
    "expect": "pvp\\-extract\\-solo\\-kept"
@@ -20830,7 +20830,7 @@
     "pvp-result-page declaration section 8 R1"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;\n",
+   "find": "        if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who gives*",
@@ -24265,6 +24265,144 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a room's game that uses the carried items gives up the last match*",
    "expect": "pvp\\-mark\\-match\\-after"
+  },
+  {
+   "id": "pvp-mark-hand-in-keeps-other",
+   "what": "an entry written over another match does not give that one up",
+   "guards": [
+    "save-mark declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "                AbandonLastMatch(now);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: a game entered without a room*",
+   "expect": "pvp\\-mark\\-match\\-after"
+  },
+  {
+   "id": "pvp-mark-training-solo-gives-up",
+   "what": "a single player's training gives the last match up",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "    if (!rules.Takes() && !rules.Wears()) return game;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: neither a single player*",
+   "expect": "pvp\\-mark\\-training\\-keeps"
+  },
+  {
+   "id": "pvp-mark-training-room-gives-up",
+   "what": "a room's training gives the last match up",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "            if (chosen.bringsCarried) {\n",
+   "replace": "            if (!chosen.id.empty()) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: neither a single player*",
+   "expect": "pvp\\-mark\\-training\\-keeps"
+  },
+  {
+   "id": "pvp-mark-unwritten-solo-enters",
+   "what": "the safehouse is entered though the last match could not be given up",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "(rules.Takes() || save.error().code == SaveFailureCode::WriteFailed)",
+   "replace": "rules.Takes()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a last match that cannot be given up*",
+   "expect": "pvp\\-mark\\-after\\-unwritten",
+   "platforms": [
+    "darwin",
+    "win32"
+   ]
+  },
+  {
+   "id": "pvp-mark-unwritten-room-enters",
+   "what": "a room's game is entered though the last match could not be given up",
+   "guards": [
+    "save-mark declaration 2.2, 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "!ended && ended.error().code == SaveFailureCode::WriteFailed",
+   "replace": "!ended && ended.error().code == SaveFailureCode::NoDirectory",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a last match that cannot be given up*",
+   "expect": "pvp\\-mark\\-after\\-unwritten",
+   "platforms": [
+    "darwin",
+    "win32"
+   ]
+  },
+  {
+   "id": "pvp-mark-merchant-unlocked",
+   "what": "the merchant gives to a carried list that is in a Match",
+   "guards": [
+    "save-mark declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "        unsettled = Unsettled(save);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: while what the player carries is a Match's*",
+   "expect": "pvp\\-mark\\-body\\-locked"
+  },
+  {
+   "id": "pvp-mark-give-up-empties-stash",
+   "what": "a match given up takes the stash too",
+   "guards": [
+    "save-mark declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n",
+   "replace": "    if (save.body.match) AbandonEntry(save, save.body.match->request, 0);\n    save.stash.clear();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a death, a game given up and a new game*",
+   "expect": "pvp\\-mark\\-stash\\-untouched"
+  },
+  {
+   "id": "pvp-mark-file-changed",
+   "what": "the file's member for the carried list is renamed",
+   "guards": [
+    "save-mark declaration 3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    writer.Key(\"carried\");\n",
+   "replace": "    writer.Key(\"body\");\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the file is written as before*",
+   "expect": "pvp\\-mark\\-file\\-same"
+  },
+  {
+   "id": "pvp-mark-pause-takes-out",
+   "what": "a single player's game left by the pause writes what is on the player",
+   "guards": [
+    "save-mark declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "PW::RoundResult::Failed, back ?",
+   "replace": "PW::RoundResult::Extracted, back ?",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: a game left by the pause*",
+   "expect": "pvp\\-solo\\-leave"
+  },
+  {
+   "id": "pvp-mark-training-gives-up-round",
+   "what": "a stage that takes nothing is left as a round given up",
+   "guards": [
+    "save-mark declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "AtHome(origin) || !origin.takesCarried;",
+   "replace": "AtHome(origin);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a single player's game on the training stage*",
+   "expect": "pvp\\-solo\\-leave"
   },
   {
    "id": "qc-deliver-unsettled",

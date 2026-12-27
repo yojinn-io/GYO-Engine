@@ -2075,6 +2075,8 @@ namespace {
 bool CanvasShown(Setup& setup, std::string_view canvas);
 void TapTab(Setup& setup);
 void TapE(Setup& setup);
+// To an extraction point and out by it, the single player's game over (below).
+void ExtractSolo(Setup& setup);
 
 } // namespace
 
@@ -3881,7 +3883,7 @@ namespace {
 
 } // namespace
 
-TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
+TEST_CASE("client: single player: the room, a game without a server, the pause, the leaving counts in the save") {
     TempDirectory directory;
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
@@ -3976,22 +3978,19 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
             if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
-        CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤退する", "[pvp-extract-withdraw] no point to extract at: " << setup.Binding("evacuate_label"));
-        // 撤退する, the last button (the focus is on 続ける): evacuates.
+        CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-withdraw] no point to extract at, no other words: " << setup.Binding("evacuate_label"));
+        // The last button (the focus is on 続ける): leaves.
         PressWayOut(setup);
-        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-solo-evacuate] back to the room: " << setup.Binding("status"));
         CHECK_MESSAGE(setup.Screen().status.find("記録しました") != std::string::npos, setup.Screen().status);
-        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the menu's Solo World plays nothing");
-        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the evacuation wrote the save");
+        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the room's Solo World plays nothing");
+        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the leaving wrote the save");
         const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
         REQUIRE_MESSAGE(save.has_value(), "[pvp-solo-saved]");
         CHECK_MESSAGE(save->record.games == static_cast<std::uint64_t>(game), "[pvp-solo-games] " << save->record.games);
         CHECK_MESSAGE(save->record.deaths == 1, "[pvp-solo-deaths] the first game's death: " << save->record.deaths);
-        CHECK_MESSAGE(save->body.items.empty(), "[pvp-solo-saved] the player had nothing: core PvP writes that back");
+        CHECK_MESSAGE(save->body.items.empty(), "[pvp-solo-saved] the player had nothing");
         // The room reads it.
-        setup.Load();
-        setup.Press(I::KeyCode::Enter);
-        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
         setup.Load();
         CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 " + std::to_string(game) + " 回・死亡 1 回", "[pvp-solo-record] " << setup.Binding("record"));
     }
@@ -4014,8 +4013,8 @@ void PlaySolo(Setup& setup) {
                     "the game took the pointer as the loading screen went");
 }
 
-// The pause page's 撤退する, as the player evacuates.
-void EvacuateSolo(Setup& setup) {
+// The pause page's way out, by its words: the game left, back in the room.
+void LeaveSolo(Setup& setup, const std::string& words) {
     setup.Press(I::KeyCode::Escape);
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
@@ -4024,8 +4023,28 @@ void EvacuateSolo(Setup& setup) {
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == words, "[pvp-solo-leave] " << setup.Binding("evacuate_label"));
     PressWayOut(setup);
-    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-solo-leave] " << setup.Screen().status);
+}
+
+// The own player killed once (it respawns some steps later, alive again).
+void DieOnce(Setup& setup) {
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+}
+
+// PlaySolo on a big map, which takes longer to read.
+void PlayBig(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the map was read");
+    PlaySolo(setup);
 }
 
 std::string FileText(const std::string& path) {
@@ -4046,21 +4065,21 @@ PC::PlayerSave EnteringSave() {
 
 } // namespace
 
-TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; core PvP writes back what it has") {
+TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; taken out, what it has is written back") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
-    ChooseMap(setup, "pvp_training_v1");
+    ChooseMap(setup, "kiriyu_extraction_250m");
     setup.Press(I::KeyCode::Enter);  // 開始
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
     CHECK_MESSAGE(setup.Screen().carried == EnteringSave().body.items, "[sv-solo-entry] the save's carried list, as the room read it");
-    PlaySolo(setup);
+    PlayBig(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
@@ -4079,19 +4098,13 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     const std::string afterEntry = FileText(path);
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == afterEntry, "[sv-solo-refused-once] not written again");
-    // Killed once (it respawns with its items), five rounds fired after (as the game would), then the evacuation: the
-    // carried list is what the player has now.
-    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
-    dead.hp = 0;
-    dead.life = object_fps_pvp::sim::LifeState::Dead;
-    dead.respawnTick = TickOf(solo) + 10;
-    solo.Insert(own, dead);
-    setup.Frames(16);
-    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+    // Killed once (it respawns with its items), five rounds fired after (as the game would), then out by an
+    // extraction point: the carried list is what the player has now.
+    DieOnce(setup);
     REQUIRE_MESSAGE(PW::ItemInSlot(solo, own, 1) == nailer, "the Nailer stays with the player through its death");
     solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
     setup.Frames(2);
-    EvacuateSolo(setup);
+    ExtractSolo(setup);
     save = PC::ReadSave(path);
     REQUIRE(save.has_value());
     CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
@@ -4100,24 +4113,24 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
-TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved by the evacuation") {
+TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved as it is taken out") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().body.items};
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "kiriyu_extraction_250m", .stage = "field", .carried = EnteringSave().body.items};
     Setup setup(1, 4, 0, game, directory.Utf8());
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
     { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
-    PlaySolo(setup);
+    PlayBig(setup);
     setup.Frames(4);
     const std::string atEntry = FileText((moved / "save.json").string());
     std::filesystem::remove(directory.path);
     std::filesystem::rename(moved, directory.path);
     CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
                   "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
-    EvacuateSolo(setup);
+    ExtractSolo(setup);
     const auto save = PC::ReadSave(path);
     REQUIRE(save.has_value());
     CHECK_MESSAGE(save->body.items == (std::vector<PW::CarriedItem>{EnteringSave().body.items[0], EnteringSave().body.items[1]}),
@@ -4185,14 +4198,45 @@ TEST_CASE("client: training: a single player's game on the training stage reads 
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
     CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
-    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
-    dead.hp = 0;
-    dead.life = object_fps_pvp::sim::LifeState::Dead;
-    dead.respawnTick = TickOf(solo) + 10;
-    solo.Insert(own, dead);
-    setup.Frames(16);
-    EvacuateSolo(setup);
+    DieOnce(setup);
+    LeaveSolo(setup, "部屋に戻る");
     CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
+}
+
+// Left by the pause, a round is given up wherever it is played: the map's extraction point decides nothing (save-mark
+// declaration 2.3).
+TEST_CASE("client: single player: a game left by the pause leaves the carried items and the stash as they were, with or without an extraction point") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::string map = "kiriyu_extraction_250m";
+    SUBCASE("a map with an extraction point") {}
+    SUBCASE("a map without one") { map = "pvp_corners_v1"; }
+    PC::PlayerSave start = EnteringSave();
+    start.body.items.pop_back();
+    REQUIRE(PC::WriteSave(path, start).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    ChooseMap(setup, map);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlayBig(setup);
+    // Rounds used, nails found, killed once.
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    solo.GetMut<PW::Magazine>(PW::ItemInSlot(solo, own, 1))->rounds = 2;
+    solo.GetMut<PW::Stack>(PW::ItemInSlot(solo, own, 4))->count = 45;
+    DieOnce(setup);
+    LeaveSolo(setup, "撤離せずに戻る");
+    CHECK_MESSAGE(setup.Screen().expedition == map, "[pvp-solo-leave] the same map chosen: " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Screen().status == "撤離せずに戻りました（死亡 1 回）。記録しました", "[pvp-solo-leave] " << setup.Screen().status);
+    PC::PlayerSave after = start;
+    after.record = {start.record.games + 1, start.record.deaths + 1};
+    const auto now = PC::ReadSave(path);
+    REQUIRE(now.has_value());
+    CHECK_MESSAGE(*now == after, "[pvp-solo-leave] " << FileText(path));
 }
 
 TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
@@ -10051,6 +10095,7 @@ TEST_CASE("client: resume: at the start an entry joins its game first, as the en
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(!save.body.match, "[ks-resume-gives-up] the entry cleared");
     CHECK_MESSAGE(save.record.deaths == 1, "[ks-resume-gives-up] received: the leaving is a death");
+    CHECK_MESSAGE(save.stash == EntrySave(entry).stash, "[pvp-mark-stash-untouched] not joined again");
 }
 
 TEST_CASE("client: resume: an entry without hold_seconds is not given up by time: nobody answers, it is tried again") {
@@ -11560,6 +11605,23 @@ TEST_CASE("client: merchant: a save that does not read is not written; the shop 
     CHECK_MESSAGE(FileText(stage.path) == before, "[mc-save-unreadable] not written");
     CHECK_MESSAGE(!stage.setup->Binding("result").empty(), "[mc-save-unreadable] the result says why");
     CHECK_MESSAGE(stage.setup->Binding("result").find("→") == std::string::npos, "[mc-save-unreadable] " << stage.setup->Binding("result"));
+}
+
+TEST_CASE("client: merchant: while what the player carries is a Match's the shop gives nothing and says why; the receipt written, it does") {
+    MerchantShopStage stage;
+    PC::PlayerSave save = EmptyHanded();
+    save.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, false};
+    REQUIRE(PC::WriteSave(stage.path, save).has_value());
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-mark-body-locked] not written");
+    CHECK_MESSAGE(stage.setup->Binding("result") == "前の対戦の持ち物がまだ確定していません。ゲームを起動し直してください", "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
+    save.body.match->received = true;
+    REQUIRE(PC::WriteSave(stage.path, save).has_value());
+    ClickAt(*stage.setup, ElementCentre(*stage.setup, "offer"));
+    const auto given = PC::ReadSave(stage.path);
+    REQUIRE(given.has_value());
+    CHECK_MESSAGE(!given->body.items.empty(), "[pvp-mark-body-locked] " << stage.setup->Binding("result"));
 }
 
 TEST_CASE("client: merchant: one the data does not have says so in its talk; its shop lists nothing and gives nothing") {
@@ -13792,6 +13854,12 @@ void StandAtPoint(K::World& world, const K::EntityId own) {
     body.feet = world.Get<PW::ExtractPoint>(points.front())->shape.at - GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
 }
 void StandAtPoint(Setup& setup, const K::EntityId own) { StandAtPoint(setup.Solo(), own); }
+void ExtractSolo(Setup& setup) {
+    StandAtPoint(setup, PW::OwnPlayer(setup.Solo()));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400));
+}
 
 // The safehouse again, its round's box shown.
 void HomeWithBox(Setup& setup) {
@@ -13947,8 +14015,7 @@ TEST_CASE("client: single player: a game that takes the carried items gives up t
     CHECK_MESSAGE(entered.record == after, "[pvp-mark-solo-after] deaths " << entered.record.deaths);
     if (!received) return;
     // What is found there and taken out is written as after any game.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the map was read");
-    PlaySolo(setup);
+    PlayBig(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
@@ -13959,10 +14026,7 @@ TEST_CASE("client: single player: a game that takes the carried items gives up t
     solo.Insert(found, PW::WeaponTiming{});
     solo.Insert(found, PW::ItemIn{own, 1});
     setup.Frames(2);
-    StandAtPoint(setup, own);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), Prompt(setup));
-    TapE(setup);
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400));
+    ExtractSolo(setup);
     const PC::PlayerSave out = SaveAt(path);
     CHECK_MESSAGE(out.body.items == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 3, 0}}), "[pvp-mark-solo-after] " << FileText(path));
     CHECK_MESSAGE(out.stash == start.stash, "[pvp-mark-solo-after]");
@@ -13994,6 +14058,134 @@ TEST_CASE("client: gateway: a room's game that uses the carried items gives up t
     CHECK_MESSAGE(SaveAt(path) == after, "[pvp-mark-match-after] empty-handed, one more death, the stash as it was: " << FileText(path));
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
     CHECK_MESSAGE(!PC::TakeOutOfSave(path, rules, 0).value().refused, "[pvp-mark-match-after] the stash can be used");
+}
+
+TEST_CASE("client: multiplayer: a game entered without a room gives up another match the save still names as it writes its own") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory) && ReadBack(directory).body.match->request != 7; }, 2000));
+    CHECK_MESSAGE(ReadBack(directory).record == (PC::PlayerRecord{1, 1}), "[pvp-mark-match-after] the other's death " << ReadBack(directory).record.deaths);
+}
+
+TEST_CASE("client: training: neither a single player's game nor a room's gives up the last match, which can still be joined again") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:47000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    SUBCASE("a single player's") {
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+        setup.Load();
+        setup.Press(I::KeyCode::Enter);  // シングルプレイ
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        setup.Load();
+        ChooseMap(setup, "pvp_training_v1");
+        setup.Press(I::KeyCode::Enter);  // 開始
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+        PlaySolo(setup);
+        LeaveSolo(setup, "部屋に戻る");
+    }
+    SUBCASE("a room's") {
+        FakeGateway gateway;
+        gateway.PlayMap("pvp_training_v1");
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        setup.Load();
+        ReadyInRoom(setup, gateway);
+        gateway.StartRoom();
+        REQUIRE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }));
+        setup.Frames(10);
+    }
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-training-keeps] " << FileText(path));
+    auto again = StartSetup(directory);
+    CHECK_MESSAGE(FramesUntil(*again, [&] { return again->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[pvp-mark-training-keeps] joined again at the next start");
+}
+
+namespace {
+
+// While it lives the save at its path can be read and not written, on a system where permissions stop this process.
+struct LockedSave final {
+    std::filesystem::path directory;
+    explicit LockedSave(std::filesystem::path path) : directory(std::move(path)) { Allow(std::filesystem::perm_options::remove); }
+    ~LockedSave() { Allow(std::filesystem::perm_options::add); }
+    LockedSave(const LockedSave&) = delete;
+    LockedSave& operator=(const LockedSave&) = delete;
+    // The directory for POSIX (a file is written beside and moved over), the file for Windows (a read-only one is not replaced).
+    void Allow(const std::filesystem::perm_options change) const {
+        std::filesystem::permissions(directory, std::filesystem::perms::owner_write, change);
+        std::filesystem::permissions(directory / "save.json", std::filesystem::perms::owner_write, change);
+    }
+    [[nodiscard]] bool Holds() const {
+        const std::string path = PC::SavePath(directory.generic_string());
+        const auto save = PC::ReadSave(path);
+        REQUIRE(save.has_value());
+        const bool written = PC::WriteSave(path, *save).has_value();
+        if (written) MESSAGE("skipped: permissions do not stop this process from writing the save");
+        return !written;
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: a last match that cannot be given up in the save keeps the player in the room, saying why; once it can be, the game is entered") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    PC::PlayerSave start = RaidSave();
+    start.body.items.clear();
+    start.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::nullopt, true};
+    WriteStart(directory, start);
+    const std::string before = FileText(path);
+    std::string map = "kiriyu_extraction_250m";
+    const auto solo = [&] {
+        Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+        setup.Load();
+        setup.Press(I::KeyCode::Enter);  // シングルプレイ
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        setup.Load();
+        ChooseMap(setup, map);
+        {
+            const LockedSave locked(directory.path);
+            if (!locked.Holds()) return;
+            setup.Press(I::KeyCode::Enter);  // 開始
+            setup.Frames(2);
+            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-mark-after-unwritten] not entered");
+            CHECK_MESSAGE(setup.Binding("status").starts_with("記録を書けません"), "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+            CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-after-unwritten] the save as it was");
+        }
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+        CHECK_MESSAGE(!SaveAt(path).body.match, "[pvp-mark-after-unwritten]");
+    };
+    SUBCASE("a single player's, where the items are taken") { solo(); }
+    SUBCASE("a single player's, in the safehouse") {
+        map = "safehouse_team";
+        solo();
+    }
+    SUBCASE("a room's") {
+        FakeGateway gateway;
+        gateway.PlayMap(map);
+        gateway.OwnedByAnother();
+        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+        setup.Load();
+        REQUIRE(FramesUntil(setup, [&] { return PageBinding(setup, "room", "member") == "true"; }));
+        gateway.BeginStarting();
+        REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+        {
+            const LockedSave locked(directory.path);
+            if (!locked.Holds()) return;
+            gateway.StartRoom();
+            REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-mark-after-unwritten] " << Canvas(setup));
+            CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status").starts_with("記録を書けません"); }), "[pvp-mark-after-unwritten] " << setup.Binding("status"));
+            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Room, "[pvp-mark-after-unwritten] not entered");
+            CHECK_MESSAGE(FileText(path) == before, "[pvp-mark-after-unwritten] the save as it was");
+        }
+        CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-mark-after-unwritten] the next read enters it");
+        CHECK_MESSAGE(!SaveAt(path).body.match, "[pvp-mark-after-unwritten]");
+    }
 }
 
 TEST_CASE("client: extraction: a single player goes round twice: out by a point, the safehouse with the box, out again with what was taken out") {

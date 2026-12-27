@@ -240,16 +240,9 @@ std::optional<std::size_t> NextLegOf(const GameOrigin& origin) {
     return expedition != nullptr ? PW::LegAfter(*expedition, origin.leg) : std::nullopt;
 }
 
-// Where the single player's pause leads out of the game (Evacuate does it, SoloWayOut names it).
-enum class SoloWay : std::uint8_t {
-    GiveUp,   // the arena has an extraction point: the round failed, back to the safehouse
-    Back,     // from the expedition's safehouse, to where the game was entered from
-    Withdraw  // no other way out of the arena: taking out what is carried, to the menu
-};
-SoloWay SoloWayOf(const GameOrigin& origin) {
-    if (origin.extraction) return SoloWay::GiveUp;
-    return AtHome(origin) ? SoloWay::Back : SoloWay::Withdraw;
-}
+// Whether the single player's pause leads straight back to where the game was entered from: from the leg the expedition
+// starts over at, and from a stage that takes nothing (no round to give up). Else the round is given up.
+bool LeavesForEntrance(const GameOrigin& origin) { return AtHome(origin) || !origin.takesCarried; }
 
 // Back to where the game was entered from (EntranceOf): the lobby, or the single player's room on the same expedition.
 ScreenChange BackToEntrance(const GameOrigin& origin, std::string status) {
@@ -280,9 +273,9 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
     return std::move(*entered);
 }
 
-// pvp.evacuate: the game ends here. Single player (SoloWayOut's three): from the expedition's safehouse, back to the
-// entrance; where the arena has an extraction point, the round is given up (nothing taken out) and the player is back in
-// the safehouse, or the entrance without one; else EndSoloGame taking out what it carries, back to the menu. Multiplayer,
+// pvp.evacuate: the game ends here. Single player (SoloWayOut's two; nothing is taken out by either): back to the
+// entrance (LeavesForEntrance), or the round given up and the player back in the expedition's safehouse, the entrance
+// without one. Multiplayer,
 // once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); while its team is waited for, the wait's leave, confirmed too
 // (GamePage::WaitingLeave: there is no way back to the team); before, back to the lobby at once (the Sim World of the lobby
@@ -313,17 +306,17 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             BackToLobby(*origin, gateway, request.Get());
             continue;
         }
-        const SoloWay way = SoloWayOf(*origin);
-        if (way == SoloWay::GiveUp) {
-            RoundSummary round = EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Failed, "撤離せずに戻りました");
-            // Given up while it lay dead: it died.
-            if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;
-            std::string status = RoundStatus(round);
-            request->next = GoOnAlone(*origin, HomeLeg(*origin), std::move(status), std::move(round));
+        // Left, not taken out: the save's carried list stays as the player entered with it.
+        const bool back = LeavesForEntrance(*origin);
+        RoundSummary round = EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Failed, back ? "戻りました" : "撤離せずに戻りました");
+        std::string status = RoundStatus(round);
+        if (back) {
+            request->next = BackToEntrance(*origin, std::move(status));
             continue;
         }
-        std::string status = RoundStatus(EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Extracted, "撤退しました"));
-        request->next = way == SoloWay::Back ? BackToEntrance(*origin, std::move(status)) : ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
+        // Given up while it lay dead: it died.
+        if (round.cause != PW::RoundCause::Died) round.cause = PW::RoundCause::GaveUp;
+        request->next = GoOnAlone(*origin, HomeLeg(*origin), std::move(status), std::move(round));
     }
     return {};
 }
@@ -560,7 +553,10 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     const std::optional<std::size_t> home = HomeLeg(*origin);
     if (!written || (!stays && !home)) {
         const std::string ended = failed ? "撤離できませんでした。" : "対戦が終わりました。";
-        LeaveGame(request.Get(), ended + (written ? std::string("記録しました") : "記録できません: " + SaveText(written.error())));
+        std::string said = ended + (written ? std::string("記録しました") : "記録できません: " + SaveText(written.error()));
+        // What was taken out is not lost yet: the entry is still in the save, so the next start asks the Match again.
+        if (!written && !failed) said = WithNote(std::move(said), "ゲームを起動し直すと、対戦が残っていれば記録し直します。新しく始めると失われます");
+        LeaveGame(request.Get(), std::move(said));
         return {};
     }
     entry->inSave = false;
@@ -782,12 +778,8 @@ std::string MismatchText(const PW::ContentMismatch& mismatch) {
 }
 
 std::string SoloWayOut(const GameOrigin& origin) {
-    switch (SoloWayOf(origin)) {
-    case SoloWay::GiveUp: return "撤離せずに戻る";
-    case SoloWay::Back: return EntranceOf(origin) == Screen::Lobby ? "ロビーに戻る" : "部屋に戻る";
-    case SoloWay::Withdraw: break;
-    }
-    return "撤退する";
+    if (!LeavesForEntrance(origin)) return "撤離せずに戻る";
+    return EntranceOf(origin) == Screen::Lobby ? "ロビーに戻る" : "部屋に戻る";
 }
 
 void RegisterGameEndTypes(O::WorldSetup& setup) { setup.Registrar().Resource<SoloEntry>({.name = "object_fps_pvp.SoloEntry"}); }
