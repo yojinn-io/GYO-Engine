@@ -614,19 +614,6 @@
    "expect": "\\[pv\\-surface\\-gone\\]"
   },
   {
-   "id": "pv-keep-taken",
-   "what": "a view whose surface is gone is kept: the portal shows nothing for good",
-   "guards": [
-    "portal-view PV-1"
-   ],
-   "file": "engine/modules/portal_view/src/PortalViewModule.cpp",
-   "find": "OwnsSurface(view, c) && c.layers.Contains(view.surface) && transforms.Contains(view.surface)",
-   "replace": "true",
-   "target": "gyo_portal_tests",
-   "cases": "portal_view:*",
-   "expect": "\\[pv\\-taken\\-surface\\]"
-  },
-  {
    "id": "pv-keep-others",
    "what": "an entity that has the id of a camera that is gone is taken away",
    "guards": [

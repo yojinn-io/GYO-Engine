@@ -226,11 +226,12 @@ TEST_CASE("sdl_gpu portal: the other side through the opening, from afar and aga
         }
     }
 
-    // Looking down at the opening's foot: the ground goes on behind the opening, to the board, in the plane of its lower edge.
+    // Looking down at the opening's foot: the ground goes on behind the opening, in the plane of its lower edge. Its middle
+    // is farther than the surface's origin, so it is drawn after the surface: of two depths alike the later one is seen.
     {
-        T::Transform ground = At({0.0F, 0.0F, 1.0F});
+        T::Transform ground = At({0.0F, 0.0F, -1.0F});
         ground.rotation = M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, -M::Pi / 2.0F);
-        wall(14, kYellow, ground, 8.0F, 2.42F);
+        wall(14, kYellow, ground, 8.0F, 6.4F);
         for (const float distance : {1.0F, 2.0F}) {
             CAPTURE(distance);
             T::Transform eye = At({0.0F, 1.6F, distance}, M::Pi);
