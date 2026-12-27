@@ -147,6 +147,8 @@ class ExpectedSeconds(unittest.TestCase):
         seconds = self.expected([{"c.json": {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0}}])
         self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 40.0})
         self.assertEqual(seconds["d.json"], {"d1": 40.0, "d2": 30.5})
+        # One whose file nobody knows any more, such as a summary's of a mutant since deleted, counts once in all.
+        self.assertEqual(self.expected([{"c.json": {"gone": 10.0, "m1": 100.0}}])["d.json"]["d2"], 55.0)
 
     def test_a_file_never_timed_takes_the_mean_of_the_nearest_folder_that_was(self):
         files = {"t1": "g/a/x/1.cpp", "t2": "g/a/2.cpp", "t3": "g/3.cpp", "t4": "4.cpp",

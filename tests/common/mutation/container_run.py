@@ -147,8 +147,10 @@ def measured(root):
 
 
 def places(file):
-    """`file` and the folders it is in, the nearest first; the last, "", holds every file."""
-    return [file, *(parent.as_posix() for parent in PurePosixPath(file).parents if parent.name), ""]
+    """`file` and the folders it is in, the nearest first, each once; the last, "", holds every file, and is the only
+    place of a mutant whose file is not known ("")."""
+    path = PurePosixPath(file)
+    return [*(place.as_posix() for place in (path, *path.parents) if place.name), ""]
 
 
 def expected_seconds(root, catalogs, selection):

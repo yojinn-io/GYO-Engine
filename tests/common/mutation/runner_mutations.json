@@ -1023,8 +1023,8 @@
       "what": "a file never timed takes the mean of every file, not of its folder",
       "guards": ["container_run.expected_seconds (v8-arch-gyo2-mutation-estimate 2)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "*(parent.as_posix() for parent in PurePosixPath(file).parents if parent.name), \"\"]",
-      "replace": "\"\"]",
+      "find": "for place in (path, *path.parents) if place.name",
+      "replace": "for place in (path,) if place.name",
       "expect": "(?:FAIL|ERROR): test_a_file_never_timed_takes_the_mean_of_the_nearest_folder_that_was",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
