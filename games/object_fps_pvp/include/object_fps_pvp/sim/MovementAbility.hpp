@@ -41,14 +41,14 @@ struct MovementField final {
 
 // Every value of the ability, written once: the reader takes these members and the character digest these values. The
 // players' character has no step height: how a step feels with the view and the prediction on it is not tried.
-inline constexpr std::array<MovementField, 6> kMovementFields{{
+inline constexpr auto kMovementFields = std::to_array<MovementField>({
     {"movement_speed", &MovementAbility::movementSpeed, MemberUse::Required, MemberUse::Required},
     {"crouch_speed_scale", &MovementAbility::crouchSpeedScale, MemberUse::Optional, MemberUse::Optional, 1},
     {"jump_speed", &MovementAbility::jumpSpeed, MemberUse::Optional, MemberUse::Optional},
     {"sprint_speed_scale", &MovementAbility::sprintSpeedScale, MemberUse::Optional, MemberUse::Optional, 3},
     {"step_height", &MovementAbility::stepHeight, MemberUse::Refused, MemberUse::Optional},
     {"turn_degrees_per_second", &MovementAbility::turnDegreesPerSecond, MemberUse::Refused, MemberUse::Required},
-}};
+});
 
 // Reads the movement of a character file (its "movement" member): its mode, how it moves (only "walk" yet), and the
 // abilities (kMovementFields). player: whether it is the players' character. nullopt with error when the file does not

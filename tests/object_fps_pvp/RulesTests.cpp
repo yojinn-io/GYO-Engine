@@ -245,8 +245,10 @@ TEST_CASE("PvP movement ability: a step height and a turn are another character'
     CHECK_MESSAGE(error == "missing member turn_degrees_per_second", "[mm-movement-turn] " << error);
     CHECK_MESSAGE(read(R"(, "turn_degrees_per_second": 240)", false).has_value(), "[mm-movement-step] it need not step: " << error);
     for (const std::string name : {"step_height", "turn_degrees_per_second"}) {
-        CHECK_FALSE_MESSAGE(read(", \"" + name + "\": 1", true).has_value(), "[mm-movement-players] " << name);
-        CHECK_MESSAGE(error == name + " of the players' character", "[mm-movement-players] " << error);
+        for (const std::string value : {"1", "0"}) {
+            CHECK_FALSE_MESSAGE(read(", \"" + name + "\": " + value, true).has_value(), "[mm-movement-players] " << name);
+            CHECK_MESSAGE(error == name + " of the players' character", "[mm-movement-players] " << error);
+        }
     }
     MovementRules world;
     CHECK_MESSAGE(MovementOf(*monster, world).stepHeight == 0.5F, "[mm-movement-step] the body moves with it");

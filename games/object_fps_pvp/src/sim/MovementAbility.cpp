@@ -24,8 +24,9 @@ std::optional<MovementAbility> ParseMovementAbility(const std::string_view chara
             const MemberUse use = player ? field.players : field.others;
             const std::string name(field.name);
             if (!data::HasMember(json, field.name) && use != MemberUse::Required) continue;
-            const float value = data::Positive(data::Member(json, field.name), field.name);
+            // Before its value is read: a value put right would only be refused again.
             if (use == MemberUse::Refused) throw std::runtime_error(name + " of the players' character");
+            const float value = data::Positive(data::Member(json, field.name), field.name);
             if (field.most && value > static_cast<float>(*field.most)) throw std::runtime_error(name + " is above " + std::to_string(*field.most));
             ability.*field.value = value;
         }

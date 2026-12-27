@@ -28,8 +28,8 @@ namespace sim = object_fps_pvp::sim;
 constexpr float kHalfTurn = std::numbers::pi_v<float>;
 
 // The players' kind, then: a monster's size that walks up a step of half a metre; a thin tall one that does; the first
-// without a step height.
-constexpr PW::CharacterKindId kWide{1}, kThin{2}, kFlat{3};
+// without a step height; the second, which crouches and does not jump.
+constexpr PW::CharacterKindId kWide{1}, kThin{2}, kFlat{3}, kLow{4};
 
 std::string KindText(const std::string& body, const std::string& movement) {
     return R"({"version": 10, "body": )" + body + R"(, "movement": )" + movement +
@@ -50,13 +50,21 @@ std::shared_ptr<const PW::GameContent> Walkers() {
         folder.BareArena();
         folder.Kind("post", R"({"version": 10, "body": {"height": 1, "radius": 0.3, "eye_height": 0.9},
             "health": {"maximum_hp": 10, "parts": [{"name": "body", "permille": 1000}]}, "remains_seconds": 1, "blocks": {"body": [1, 1, 1]}})", kHits);
-        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "wide", "thin", "flat", "post"]})");
+        folder.Kind("low", KindText(kThinBody, R"({"mode": "walk", "movement_speed": 2.5, "crouch_speed_scale": 0.5, "turn_degrees_per_second": 240})"), kHits);
+        folder.Write("characters/characters.json", R"({"version": 1, "player": "player", "characters": ["player", "wide", "thin", "flat", "low", "post"]})");
         folder.Write("spawns/post.json", R"({"version": 1, "id": "post", "character": "post"})");
         std::string error;
         auto loaded = PW::LoadGameContent(folder.root.string(), error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
         return std::make_shared<const PW::GameContent>(std::move(*loaded));
     }();
+    return content;
+}
+
+// The same on an arena without a floor plane: its map is the ground.
+std::shared_ptr<const PW::GameContent> WalkersOnTheMap() {
+    auto content = std::make_shared<PW::GameContent>(*Walkers());
+    content->arenas.front().floor.reset();
     return content;
 }
 
@@ -75,7 +83,8 @@ Math::Aabb Across(const std::size_t lane, const float bottom, const float top, c
 
 struct WalkMatch : PlayedMatch {
     P::BoxSet walls;
-    explicit WalkMatch(const std::vector<Math::Aabb>& boxes) : PlayedMatch(Walkers(), 0), walls(Built(boxes)) {
+    explicit WalkMatch(const std::vector<Math::Aabb>& boxes, std::shared_ptr<const PW::GameContent> content = Walkers())
+        : PlayedMatch(std::move(content), 0), walls(Built(boxes)) {
         World().Insert(PW::kArenaEntity, P::Collider{P::Shape{walls}});
     }
     static P::BoxSet Built(const std::vector<Math::Aabb>& boxes) {
@@ -168,7 +177,7 @@ TEST_CASE("world: walk: a body walks up a step as high as its step height and no
     }
 }
 
-TEST_CASE("world: walk: on the way up a step the body stands, however slowly it goes; it goes no faster than it walks") {
+TEST_CASE("world: walk: on the way up a step the body stands, however slowly it goes") {
     WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.5F, 20.0F}}});
     const K::EntityId quick = match.Add(kWide, {3, 0, kFrom});
     const K::EntityId slow = match.Add(kWide, {8, 0, kEdge - 0.6F});
@@ -244,6 +253,36 @@ TEST_CASE("world: walk: stairs are walked up step after step, and down; a body f
     CHECK_MESSAGE(match.Body(bodies[0]).feet.y == 0.0F, "[mm-stairs] and lands");
 }
 
+TEST_CASE("world: walk: stairs no deeper than the body's radius are walked up too, on a floor plane or on the map's ground") {
+    // The maps' cells are half a metre: a slope of them, and stairs of a quarter. Held off the next riser by the skin, the
+    // wide body's middle never comes over a tread's edge.
+    for (const bool ground : {false, true}) {
+        for (const float rise : {0.25F, 0.5F}) {
+            std::vector<Math::Aabb> stairs;
+            if (ground) stairs.push_back({{0.0F, -3.0F, 0.0F}, {20.0F, 0.0F, kEdge}});
+            for (int i = 0; i < 4; ++i) {
+                stairs.push_back({{0.0F, -3.0F, kEdge + rise * static_cast<float>(i)}, {20.0F, rise * static_cast<float>(i + 1), 20.0F}});
+            }
+            for (const float yaw : {0.0F, 0.3F, 0.6F}) {
+                WalkMatch match(stairs, ground ? WalkersOnTheMap() : Walkers());
+                const float feet = ground ? kRest : 0.0F;
+                const std::vector<K::EntityId> bodies{match.Add(kWide, {3.0F, feet, kFrom}), match.Add(kThin, {3.0F, feet, kFrom})};
+                const std::vector<Course> courses = Go(match, bodies, yaw, 200);
+                for (std::size_t i = 0; i < bodies.size(); ++i) {
+                    CAPTURE(ground);
+                    CAPTURE(rise);
+                    CAPTURE(yaw);
+                    CAPTURE(i);
+                    CHECK_MESSAGE(courses[i].free, "[mm-stairs-narrow] in no wall");
+                    CHECK_MESSAGE(courses[i].hung == 0, "[mm-stairs-narrow] " << courses[i].hung);
+                    CHECK_MESSAGE(match.Body(bodies[i]).feet.y == doctest::Approx(4.0F * rise + kRest).epsilon(0.001),
+                                  "[mm-stairs-narrow] " << match.Body(bodies[i]).feet.y);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("world: walk: a step height gives nothing along a wall, and without one the foot only slides up what is lower than its radius") {
     // A wall along the way at the first lane, steps of 0.25 m and of the body's radius at others.
     WalkMatch match({{{2.0F, -1.0F, 0.0F}, {2.5F, 3.0F, 20.0F}}, Across(2, -1.0F, 0.25F, kEdge, 20.0F), Across(4, -1.0F, 0.5F, kEdge, 20.0F)});
@@ -295,12 +334,43 @@ TEST_CASE("world: walk: beside a low ceiling a body goes up a step where there i
                     CHECK_MESSAGE(passed[lane] == (spare(lane) > step), "[mm-ceiling-room]");
                     CHECK_MESSAGE((there[lane].free && back[lane].free), "[mm-ceiling-free]");
                     CHECK_MESSAGE(stood[lane], "[mm-ceiling-stands]");
-                    CHECK_MESSAGE(there[lane].hung <= 16, "[mm-ceiling-stands] " << there[lane].hung);
+                    CHECK_MESSAGE(there[lane].hung == 0, "[mm-ceiling-stands] " << there[lane].hung);
                     CHECK_MESSAGE(match.Body(bodies[lane]).feet.z < kEdge - 1.0F, "[mm-ceiling-back] " << match.Body(bodies[lane]).feet.z);
                     CHECK_MESSAGE(match.Body(bodies[lane]).feet.y == 0.0F, "[mm-ceiling-back] " << match.Body(bodies[lane]).feet.y);
                 }
             }
         }
+    }
+}
+
+TEST_CASE("world: walk: a body is not lifted into a beam over it, and so not through one") {
+    // A narrow beam a little over the body's height, before a step: lifted into it, a body would be pushed out of its far side.
+    const auto walks = [](const PW::CharacterKindId kind, const float height, const float from, const float to) {
+        WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.5F, 20.0F}}, {{0.0F, height + 0.1F, from}, {20.0F, height + 0.3F, to}}});
+        const K::EntityId id = match.Add(kind, {5, 0, kFrom});
+        const std::vector<Course> course = Go(match, {id}, 0.0F, 64 * 2);
+        CHECK_MESSAGE(course[0].free, "[mm-ceiling-beam] in no wall");
+        CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, "[mm-ceiling-beam] " << match.Body(id).feet.y);
+        CHECK_MESSAGE(match.Body(id).feet.z < kEdge, "[mm-ceiling-beam] " << match.Body(id).feet.z);
+    };
+    walks(kThin, 1.8F, 7.4F, 7.5F);
+    walks(kWide, 1.5F, 7.3F, 7.4F);
+}
+
+TEST_CASE("world: walk: a kind that crouches and does not jump stays crouched when it is told to jump") {
+    WalkMatch match({{{0.0F, -1.0F, 18.0F}, {20.0F, 3.0F, 20.0F}}});
+    const K::EntityId id = match.Add(kLow, {5, 0, 5});
+    PW::PlayerInput input{.present = 1};
+    input.Hold(PW::kHoldCrouch, true);
+    match.Steer(id, input);
+    match.Run(1);
+    CHECK(match.Body(id).crouched == 1);
+    input.Press(PW::kPressJump, true);
+    match.Steer(id, input);
+    for (int step = 0; step < 4; ++step) {
+        match.Run(1);
+        CHECK_MESSAGE(match.Body(id).crouched == 1, "[mm-crouch-kept]");
+        CHECK(match.Body(id).feet.y == 0.0F);
     }
 }
 

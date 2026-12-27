@@ -31,6 +31,9 @@ constexpr float kGroundNormalY = 0.5F;
 constexpr Math::Vec3 kUp{0.0F, 1.0F, 0.0F};
 constexpr Math::Vec3 kDown{0.0F, -1.0F, 0.0F};
 
+// How wide the middle of a body is (a radius) that says which floor it is over: wider than the skin it is held off a
+// riser by, narrower than any tread.
+constexpr float kMiddle = 0.03F;
 // What a step of exactly the step height may be off by.
 constexpr float kStepSlack = 0.001F;
 // A try that gets no farther than the slide did by this is not taken.
@@ -40,7 +43,7 @@ constexpr float kLeastGain = 0.0001F;
 constexpr float kLeastFirstForward = 0.03F;
 // The least a contact faces up for the foot to lean on it: under this it is a wall's side. A climb that comes down on
 // less is not taken either: the next step would find the body standing on nothing, high over the edge it grazed.
-constexpr float kLeanNormalY = 0.05F;
+constexpr float kLeanNormalY = 0.1F;
 
 P::MoveAndSlideConfig MoveConfig() { return P::MoveAndSlideConfig{}; }
 float SkinWidth() { return MoveConfig().depenetration.skinWidth; }
@@ -60,45 +63,36 @@ Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math
     return feet;
 }
 
-// The height of the first floor straight down from a point within reach: a wall's face that faces up, or the arena's
-// floor plane. Nothing when there is none, or the first face down is no floor.
-Queried<std::optional<float>> FloorBelow(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& from, const float reach) {
-    auto face = P::CastRay(walls, Math::Ray{from, kDown}, reach);
-    if (!face) return Base::Err(std::move(face).error());
-    std::optional<float> height;
-    if (*face) {
-        const float at = from.y - (*face)->hit.t;
-        if (!arena.floor || at >= *arena.floor) {
-            if ((*face)->hit.normal.y > kGroundNormalY) height = at;
-            return height;
-        }
-    }
-    if (arena.floor && from.y - reach <= *arena.floor) height = *arena.floor;
-    return height;
+// The height of the floor under the body's middle, or nothing when there is none within a step (it hangs over a drop).
+// The middle is a small ball swept down, not a line: a wide body between two risers stands on its tread with the middle a
+// skin short of the edge, and a line would find the tread below.
+Queried<std::optional<float>> FloorUnderMiddle(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet, const WalkShape& shape,
+                                               const float stepHeight) {
+    const Math::Vec3 from = feet + Math::Vec3{0.0F, shape.radius, 0.0F};
+    // A climbing foot may be pushed off its edge by a little more than the skin.
+    const float lowest = feet.y - stepHeight - 4.0F * SkinWidth();
+    auto hit = P::CastMove(walls, P::Ball{kMiddle}, P::Pose{from, {}}, Math::Vec3{0.0F, lowest + kMiddle - from.y, 0.0F}, SkinWidth());
+    if (!hit) return Base::Err(std::move(hit).error());
+    std::optional<float> floor;
+    if (*hit) floor = (*hit)->point.y;
+    if (arena.floor && lowest <= *arena.floor) floor = std::max(floor.value_or(*arena.floor), *arena.floor);
+    return floor;
 }
 
-// The highest a step under the body may be: the step height above the floor under its middle. Nothing when it has no
-// floor there within a step (it hangs over a drop).
-Queried<std::optional<float>> HighestStep(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet, const WalkShape& shape,
-                                          const float stepHeight) {
-    // A climbing foot may be pushed off its edge by a little more than the skin.
-    const float reach = shape.radius + stepHeight + 4.0F * SkinWidth();
-    auto floor = FloorBelow(walls, arena, feet + Math::Vec3{0.0F, shape.radius, 0.0F}, reach);
-    if (!floor) return Base::Err(std::move(floor).error());
-    if (!*floor) return std::optional<float>{};
-    return std::optional<float>(**floor + stepHeight + kStepSlack);
-}
+// The highest a step over that floor may be.
+float HighestStep(const float floor, const float stepHeight) { return floor + stepHeight + kStepSlack; }
 
 // Whether the foot touches the edge of a step it may walk up.
 Queried<bool> LeansOnStep(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet, const WalkShape& shape, const float stepHeight) {
     if (!(stepHeight > 0.0F)) return false;
-    auto highest = HighestStep(walls, arena, feet, shape, stepHeight);
-    if (!highest) return Base::Err(std::move(highest).error());
-    if (!*highest) return false;
+    auto floor = FloorUnderMiddle(walls, arena, feet, shape, stepHeight);
+    if (!floor) return Base::Err(std::move(floor).error());
+    if (!*floor) return false;
+    const float highest = HighestStep(**floor, stepHeight);
     bool leans = false;
     auto visited = P::ForEachContact(walls, ShapeOf(shape), PoseAt(feet, shape), 2.0F * SkinWidth(), P::AcceptAll{},
                                      [&](K::EntityId, std::uint32_t, const P::Contact& contact) {
-                                         leans = contact.normal2.y > kLeanNormalY && contact.point2.y <= **highest;
+                                         leans = contact.normal2.y > kLeanNormalY && contact.point2.y <= highest;
                                          return !leans;
                                      });
     if (!visited) return Base::Err(std::move(visited).error());
@@ -123,11 +117,12 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
     const auto gained = [&](const Math::Vec3& to) { return Math::Dot(to - start, along); };
     if (gained(slid) >= distance - kLeastGain) return held;
 
-    auto highest = HighestStep(walls, arena, start, shape, walk.stepHeight);
-    if (!highest) return Base::Err(std::move(highest).error());
-    if (!*highest) return held;
+    auto floor = FloorUnderMiddle(walls, arena, start, shape, walk.stepHeight);
+    if (!floor) return Base::Err(std::move(floor).error());
+    if (!*floor) return held;
+    const float highest = HighestStep(**floor, walk.stepHeight);
     // The foot keeps the skin over what it stands on.
-    float lift = **highest + SkinWidth() - start.y;
+    float lift = highest + SkinWidth() - start.y;
     if (!(lift > kStepSlack)) return held;
     const P::Shape body = ShapeOf(shape);
     auto ceiling = P::CastMove(walls, body, PoseAt(start, shape), Math::Vec3{0.0F, lift, 0.0F}, SkinWidth());
@@ -135,7 +130,7 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
     if (*ceiling) lift = std::min(lift, (*ceiling)->distance);
     if (!(lift > kStepSlack)) return held;
 
-    const bool atFoot = start.y <= **highest - walk.stepHeight + SkinWidth();
+    const bool atFoot = start.y <= **floor + SkinWidth() + kStepSlack;
     const float forward = atFoot ? std::max(distance, kLeastFirstForward) : distance;
     P::MoveAndSlideConfig level = MoveConfig();
     level.planes = {kUp, kDown};
@@ -153,7 +148,7 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
         return std::optional<Math::Vec3>(end);
     }
     const P::MoveHit& step = **landing;
-    if (!(step.normal.y > kLeanNormalY) || step.point.y > **highest) return held;
+    if (!(step.normal.y > kLeanNormalY) || step.point.y > highest) return held;
     end.y -= step.distance;
     if (arena.floor) end.y = std::max(end.y, *arena.floor);
     return std::optional<Math::Vec3>(end);

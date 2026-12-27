@@ -433,7 +433,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::A
     }
     bool crouched = body.crouched != 0;
     if (steering) {
-        const bool jumpFromGround = input.Pressed(kPressJump) && body.grounded != 0;
+        const bool jumpFromGround = input.Pressed(kPressJump) && movement.jumpSpeed > 0.0F && body.grounded != 0;
         if (input.Held(kHoldCrouch) && movement.crouchSpeedScale > 0.0F && !jumpFromGround) {
             crouched = true;
         } else if (crouched) {

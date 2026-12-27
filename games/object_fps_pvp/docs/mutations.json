@@ -24741,8 +24741,8 @@
     "pvp-monster-brain-declaration 10.1 B3"
    ],
    "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "**floor + stepHeight + kStepSlack",
-   "replace": "**floor + 2.0F * stepHeight + kStepSlack",
+   "find": "float HighestStep(const float floor, const float stepHeight) { return floor + stepHeight + kStepSlack; }",
+   "replace": "float HighestStep(const float floor, const float stepHeight) { return floor + 2.0F * stepHeight + kStepSlack; }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: walk: a body walks up a step*",
    "expect": "mm\\-step\\-too\\-high"
@@ -24754,7 +24754,7 @@
     "pvp-monster-brain-declaration 10.1 B3"
    ],
    "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "if (!(step.normal.y > kLeanNormalY) || step.point.y > **highest) return held;",
+   "find": "if (!(step.normal.y > kLeanNormalY) || step.point.y > highest) return held;",
    "replace": "if (!(step.normal.y > kLeanNormalY)) return held;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: walk: a body walks up a step*",
@@ -24767,8 +24767,8 @@
     "pvp-monster-brain-declaration 10.1 B3"
    ],
    "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
-   "find": "    return std::optional<float>(**floor + stepHeight + kStepSlack);",
-   "replace": "    return std::optional<float>(feet.y + stepHeight + kStepSlack);",
+   "find": "    if (*hit) floor = (*hit)->point.y;",
+   "replace": "    if (*hit) floor = feet.y;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: walk: a step is measured*",
    "expect": "mm\\-step\\-measured"
@@ -24810,7 +24810,7 @@
    "replace": "atFoot ? std::max(distance, 0.0F * kLeastFirstForward) : distance",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: walk: on the way up*",
-   "expect": "mm\\-step\\-(leans|slow)"
+   "expect": "mm\\-step\\-slow"
   },
   {
    "id": "mm-step-leap",
@@ -24835,8 +24835,8 @@
    "find": "if (*ceiling) lift = std::min(lift, (*ceiling)->distance);",
    "replace": "if (*ceiling) lift = std::max(lift, (*ceiling)->distance);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: walk: beside a low ceiling*",
-   "expect": "mm\\-ceiling"
+   "cases": "world: walk: a body is not lifted into a beam*",
+   "expect": "mm\\-ceiling\\-beam"
   },
   {
    "id": "mm-crouch-unsaid",
@@ -24954,6 +24954,32 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement ability: a step height and a turn*",
    "expect": "mm\\-movement\\-step"
+  },
+  {
+   "id": "mm-step-middle-line",
+   "what": "the floor under a body is only what is straight under its middle",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B2"
+   ],
+   "file": "games/object_fps_pvp/src/world/WalkBody.cpp",
+   "find": "constexpr float kMiddle = 0.03F;",
+   "replace": "constexpr float kMiddle = 0.0001F;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: stairs no deeper than*",
+   "expect": "mm\\-stairs\\-narrow"
+  },
+  {
+   "id": "mm-jump-unable-stands",
+   "what": "a kind that does not jump stands up when told to",
+   "guards": [
+    "pvp-monster-brain-declaration 10.1 B5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " && movement.jumpSpeed > 0.0F && body.grounded",
+   "replace": " && body.grounded",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: walk: a kind that crouches and does not jump*",
+   "expect": "mm\\-crouch\\-kept"
   }
  ]
 }
