@@ -282,16 +282,18 @@ std::optional<SceneFault> LinkPortals(SceneContent& scene, const SceneSite& site
         if (auto wrong = WrongOpening(*shell, *room, site.player)) return Fault(i, std::move(*wrong));
         pairs.push_back(Pair{roomAt, i, *room, *shell});
     }
-    for (std::size_t i = 0; i < scene.objects.size(); ++i) {
-        if (std::any_cast<PortalRoom>(&scene.objects[i].data.read) == nullptr) continue;
-        if (std::none_of(pairs.begin(), pairs.end(), [&](const Pair& pair) { return pair.roomAt == i; })) return Fault(i, "no portal shell leads into it");
-    }
     for (std::size_t i = 0; i < pairs.size(); ++i) {
         if (auto wrong = WrongPlace(pairs[i], std::span(pairs).first(i), site.arena)) return Fault(pairs[i].roomAt, std::move(*wrong));
     }
     for (const Pair& pair : pairs) {
         if (auto wrong = Join(scene, pair)) return wrong;
     }
+    // A room no shell leads into is left out: nobody can see it or get there, and a map is made with the one before the
+    // other. After Join: the pairs hold places in the list.
+    std::erase_if(scene.objects, [&](const SceneObject& object) {
+        return std::any_cast<PortalRoom>(&object.data.read) != nullptr &&
+               std::none_of(pairs.begin(), pairs.end(), [&](const Pair& pair) { return pair.shell.to == object.id; });
+    });
     return std::nullopt;
 }
 
@@ -302,7 +304,7 @@ SceneKind PortalShellsKind() {
     kind.name = kPortalShellsKind;
     kind.build = [](O::WorldSetup&) {};
     kind.readScene = &ReadShell;
-    // Both kinds': a room without a shell is found by it too.
+    // Both kinds': the pairs, and the rooms left over.
     kind.link = &LinkPortals;
     return kind;
 }

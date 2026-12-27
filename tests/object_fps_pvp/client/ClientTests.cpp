@@ -16057,24 +16057,38 @@ TEST_CASE("client: portal rooms: one turned by a portal looks as its body faces,
     CHECK_MESSAGE(Apart(*arc, std::atan2(5.0F, -6.0F) - 3.0F) < 0.05F, "[portal-hit-arc] " << *arc);
 }
 
-TEST_CASE("client: portal rooms: a player who comes back to a body a portal has turned leaves it facing as it does") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, FurnishedWith(ShellAndRoom(), 0));
-    std::optional<float> facing;
-    setup.afterMatchFrame = [&] {
-        K::World& match = GameWorld(*setup.match);
-        const K::EntityId own = PlayerOf(match, 1);
-        if (facing || own == 0) return;
+// Declaration 5.5 (f): its seat held, the connection lost and made again (ResumeMatch).
+TEST_CASE("client: portal rooms: a player cut off in the room comes back to it there, facing as it did") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = FurnishedWith(ShellAndRoom(), 0);
+    content->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.seat.holdSeconds = 30.0;
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PlayerOf(match, 1);
+    REQUIRE(own != 0);
+    {
         auto body = match.GetMut<PW::PlayerBody>(own);
+        body->feet = {400.0F, 0.0F, -4.0F};
         body->viewBasis = 1.0F;
         body->crossings = 1;
-        body->yaw = GYO::Engine::Math::WrapRadians(body->yaw + 1.0F);
-        facing = body->yaw;
-    };
-    setup.Shown();
-    setup.Frames(60);
-    REQUIRE(facing.has_value());
-    K::World& match = GameWorld(*setup.match);
-    CHECK_MESSAGE(Apart(match.Get<PW::PlayerBody>(PlayerOf(match, 1))->yaw, *facing) < 1e-3F, "[portal-rejoin]");
+    }
+    setup->Frames(30);
+    const PW::PlayerBody left = *match.Get<PW::PlayerBody>(own);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, own) != 0; }, 400));
+    setup->Frames(60);
+    REQUIRE(match.Get<PW::PlayerInput>(own)->present != 0);
+    for (K::World* world : {&match, &setup->Sim()}) {
+        const PW::PlayerBody back = *world->Get<PW::PlayerBody>(own);
+        CHECK_MESSAGE(Apart(back.yaw, left.yaw) < 1e-3F, "[portal-rejoin] " << back.yaw << ", before " << left.yaw);
+        CHECK_MESSAGE(back.viewBasis == 1.0F, "[portal-rejoin]");
+        CHECK_MESSAGE(GYO::Engine::Math::Length(back.feet - left.feet) < 0.02F, "[portal-rejoin] where it was");
+    }
 }
 
 TEST_CASE("client: portal rooms: another player who goes through is seen on one side or the other, never on the way between") {

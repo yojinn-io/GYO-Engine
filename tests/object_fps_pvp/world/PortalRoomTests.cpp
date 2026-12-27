@@ -192,6 +192,42 @@ TEST_CASE("world: portal rooms: a doorway a little above the ground is gone thro
     CHECK_MESSAGE(match.Walk(id, Look(kIn, 1.0F), 60).back().crossings == 1U, "[portal-sill]");
 }
 
+// Declaration 5.1, no step at the doorway: the arena's floor plane against the room's collider, and two colliders at other
+// heights with no such plane (the shipped town's ground), where going through must not move the feet up or down.
+TEST_CASE("world: portal rooms: through the doorway and back the feet stay on the ground, a plane or a collider, standing or crouched") {
+    for (const bool plane : {true, false}) {
+        for (const bool crouched : {false, true}) {
+            CAPTURE(plane);
+            CAPTURE(crouched);
+            const float ground = plane ? 0.0F : 1.0F, floor = plane ? 0.0F : 3.0F;
+            const auto content = FurnishedWith(ShellAndRoom({.at = {5.0F, ground, 10.0F}}, {.at = {400.0F, floor, 0.0F}}));
+            if (!plane) content->arenas.at(BareArena()).floor = std::nullopt;
+            PortalMatch match(content);
+            if (!plane) {
+                const K::EntityId slab = 6'900'101;
+                match.World().Insert(slab, P::Collider{P::Shape{P::Cuboid{{10.0F, 0.5F, 10.0F}}}});
+                match.World().Insert(slab, T::Transform{.translation = {10.0F, 0.5F, 10.0F}});
+            }
+            const K::EntityId id = match.AddPlayer({5.0F, ground + (plane ? 0.0F : 0.01F), 11.0F}, kIn);
+            match.Run(4);
+            PW::PlayerInput in = Look(kIn, 1.0F), out = Look(0.0F, 1.0F);
+            in.Hold(PW::kHoldCrouch, crouched);
+            out.Hold(PW::kHoldCrouch, crouched);
+            std::vector<PW::PlayerBody> bodies = match.Walk(id, in, 90);
+            CHECK_MESSAGE(bodies.back().crossings == 1U, "[portal-floor] in");
+            const std::vector<PW::PlayerBody> back = match.Walk(id, out, 150);
+            CHECK_MESSAGE(back.back().crossings == 2U, "[portal-floor] and out");
+            bodies.insert(bodies.end(), back.begin(), back.end());
+            for (const PW::PlayerBody& body : bodies) {
+                CHECK_MESSAGE(body.grounded == 1, "[portal-floor] never in the air");
+                CHECK_MESSAGE(body.crouched == (crouched ? 1 : 0), "[portal-floor]");
+                const float above = body.feet.y - (InRoom(body.feet) ? floor : ground);
+                CHECK_MESSAGE((plane ? above > -1e-4F && above < 0.012F : std::abs(above - 0.01F) < 2e-3F), "[portal-floor] above it: " << above);
+            }
+        }
+    }
+}
+
 // Declaration 5.5 (b): the Client's own body put wrong just before the doorway, so its prediction goes through a few steps
 // too early, too late, or where the Match's does not at all.
 TEST_CASE("world: portal rooms: a prediction that goes through at another step than the Match, or alone, comes back to the Match's place and facing") {
@@ -448,7 +484,6 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
     says(ShellAndRoom({.to = 0}), "to is not the id of an object");
     says(ShellAndRoom() + ", " + ShellObject({.at = {14.0F, 0.0F, 5.0F}}, 902),
          "object 2 (id 902): kind 'portal_shells': to 951 is the room another shell leads into (901)");
-    says(RoomObject(), "object 0 (id 951): kind 'portal_rooms': no portal shell leads into it");
     says(ShellAndRoom({.opening = {0.49F, 2.1F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {0.9F, 1.79F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {1.4F, 2.1F}}), shell + "opening leaves nothing of the front");
@@ -468,6 +503,20 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
                               BareArena(), error)
                       .has_value(),
                   "[portal-scene] two of them, far enough apart: " << error);
+}
+
+TEST_CASE("world: portal rooms: a room no shell leads into is left out, wherever it is said to be, and the map is played without it") {
+    std::string error;
+    const auto beside = LinkedScene(*ShippedContent(), ShellAndRoom() + ", " + RoomObject({.at = {5.0F, -50.0F, 5.0F}}, 952), BareArena(), error);
+    REQUIRE_MESSAGE(beside.has_value(), "[portal-alone] " << error);
+    CHECK_MESSAGE(beside->objects.size() == 2U, "[portal-alone] the shell and its room stay");
+    CHECK_MESSAGE(beside->portalRooms.pairs.size() == 1U, "[portal-alone]");
+    const auto alone = LinkedScene(*ShippedContent(), RoomObject(), BareArena(), error);
+    REQUIRE_MESSAGE((alone.has_value() && alone->objects.empty()), "[portal-alone] " << error);
+    PortalMatch match(RoomObject());
+    const K::EntityId id = match.AddPlayer({5.0F, 0.0F, 11.0F}, kIn);
+    match.Run(4);
+    CHECK_MESSAGE(match.Walk(id, Look(kIn, 1.0F), 60).back().crossings == 0U, "[portal-alone]");
 }
 
 TEST_CASE("world: portal rooms: a content whose scene links a room that is not there does not load, and says which map") {
