@@ -3360,7 +3360,7 @@
     "tools-level-objects-declaration K-13"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "    base_ = left.kept.base;\n",
+   "find": "    base_ = left->base;\n",
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
@@ -3373,7 +3373,7 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "    if (auto done = KeepBackup(left.kept); !done) return done;\n",
+   "find": "    if (auto done = KeepBackup(*left); !done) return done;\n",
    "replace": "",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
@@ -4231,8 +4231,8 @@
     "tools-level-objects-declaration 第 8.3 節"
    ],
    "file": "tools/editor/level/src/Level.cpp",
-   "find": "if (auto now = workspace_.Read(KeptKind::Backup, left.name); now && *now) left.kept = std::move(**now);",
-   "replace": "",
+   "find": "    return *now ? std::move(**now) : left_.front().kept;",
+   "replace": "    return left_.front().kept;",
    "target": "gyo_editor_tests",
    "cases": "a backup that was left*",
    "expect": "10"
@@ -4327,6 +4327,32 @@
    "target": "gyo_editor_window_tests",
    "cases": "a save that finds*",
    "expect": "使わなかったほうは"
+  },
+  {
+   "id": "editor-left-broken",
+   "what": "a backup that cannot be read by now goes with the answer",
+   "guards": [
+    "tools-level-objects-declaration 第 8.3 節"
+   ],
+   "file": "tools/editor/level/src/Level.cpp",
+   "find": "    if (!now) return Base::Err(std::move(now).error());\n",
+   "replace": "    if (!now) return left_.front().kept;\n",
+   "target": "gyo_editor_tests",
+   "cases": "a backup that was left*",
+   "expect": "<<<<<<<"
+  },
+  {
+   "id": "editor-late-answer",
+   "what": "the answer about another version is heard",
+   "guards": [
+    "tools-level-objects-declaration 第 4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "    if (session_.check) session_.late = std::exchange(session_.check, std::nullopt);\n",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "what the game says about a version*",
+   "expect": "slots"
   }
  ]
 }

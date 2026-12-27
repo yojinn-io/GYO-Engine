@@ -455,18 +455,19 @@ void Level::DropBackup() {
     if (std::exchange(backedUp_, std::nullopt)) static_cast<void>(workspace_.Drop(KeptKind::Backup, backup_));
 }
 
-const Level::Left& Level::ReadLeft() {
+Result<Kept> Level::ReadLeft() const {
     // The window it is of may have gone on since: the last there is of it goes away with the answer.
-    Left& left = left_.front();
-    if (auto now = workspace_.Read(KeptKind::Backup, left.name); now && *now) left.kept = std::move(**now);
-    return left;
+    auto now = workspace_.Read(KeptKind::Backup, left_.front().name);
+    if (!now) return Base::Err(std::move(now).error());
+    return *now ? std::move(**now) : left_.front().kept;
 }
 
 Result<void> Level::TakeUpLeft() {
     // It would end with a version for a document that is another by then.
     if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "a save goes on"));
-    const Left& left = ReadLeft();
-    auto file = SceneFile::Read(left.kept.text);
+    const auto left = ReadLeft();
+    if (!left) return Base::Err(left.error());
+    auto file = SceneFile::Read(left->text);
     if (!file) return Base::Err(std::move(file).error());
     if (WhereKept() != KeptIn::File) {
         const auto here = Written();
@@ -476,19 +477,21 @@ Result<void> Level::TakeUpLeft() {
         aside_ = std::move(*aside);
     }
     // Before the one that was left goes: there is always one of the two.
-    if (auto done = KeepBackup(left.kept); !done) return done;
+    if (auto done = KeepBackup(*left); !done) return done;
     file->AddMarksOf(file_);
     file_ = std::move(*file);
     history_ = History<Scene>(file_.Objects(), false);
     backedUp_ = StepNumber();
-    base_ = left.kept.base;
+    base_ = left->base;
     if (draft_) draft_->step = 0; // of no step here
     DropLeft();
     return {};
 }
 
 Result<void> Level::SetLeftAside() {
-    auto aside = SetAside(ReadLeft().kept);
+    const auto left = ReadLeft();
+    if (!left) return Base::Err(left.error());
+    auto aside = SetAside(*left);
     if (!aside) return Base::Err(std::move(aside).error());
     aside_ = std::move(*aside);
     DropLeft();

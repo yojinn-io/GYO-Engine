@@ -314,8 +314,12 @@ void LevelWindow::EndEdit() {
 
 void LevelWindow::Another() {
     session_.checked = 0;
+    // One that goes on is not waited for either.
+    if (session_.check) session_.late = std::exchange(session_.check, std::nullopt);
+    session_.answer.reset();
     checked_ = false;
     games_.clear();
+    unheard_.reset();
 }
 
 void LevelWindow::ChooseVersion(const bool mine) {

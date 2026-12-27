@@ -2309,6 +2309,25 @@ TEST_CASE("after a crash one is asked about the backup; a window that is closed 
     CHECK(Says("変更の控えを書けませんでした"));
 }
 
+TEST_CASE("what the game says about a version that was given up is not said about the other") {
+    const auto root = MakeTown("window-late-answer");
+    BuildGame(root, R"([{"path": "scenes/town.json", "object": 803, "member": "table", "detail": "why"}])");
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", Need(OpenProject(ProjectFolder(root))).folder);
+    std::string left = kScene;
+    left.replace(left.find("\"slots\": 6"), 10, "\"slots\": 7");
+    REQUIRE(workspace.Keep(KeptKind::Backup, Workspace::OneMoreOf(kPath), {left, VersionOf(kScene)}).has_value());
+    WriteFile(WaitOf(root), "");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    // It is asked about what is open, and has not answered.
+    user.Until([&] { return fs::exists(workspace.WorkFolder()) && !fs::is_empty(workspace.WorkFolder()); });
+    user.Activate({"notice", "###save.take_up"});
+    fs::remove(WaitOf(root));
+    // The first answer that is heard is about what was taken up.
+    user.Until([&] { return !user.Map().Wrong().empty(); });
+    CHECK(ReadFile(fs::path(workspace.Folder()) / "asked_about.json").find("\"slots\": 7") != std::string::npos);
+}
+
 TEST_CASE("the sides are put away and brought back; what there is no room for is left out of the hints") {
     const auto root = MakeTown("window-sides");
     User user(root, ProjectFolder(root));

@@ -451,6 +451,15 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         CHECK_FALSE(session.level.HasLeft());
         session.level.DropBackup();
         CHECK(Backups(workspace).empty());
+        // What cannot be read by now stays as it is.
+        leave(left);
+        Session other = Open(root);
+        const std::string path = workspace.PathOf(KeptKind::Backup, workspace.AllOf(KeptKind::Backup, kPath).front());
+        WriteFile(path, "<<<<<<<");
+        CHECK_FALSE((takes ? other.level.TakeUpLeft() : other.level.SetLeftAside()).has_value());
+        CHECK(ReadFile(path) == "<<<<<<<");
+        CHECK(other.level.HasLeft());
+        fs::remove(path);
     }
     // One that has what is open, or no change of its own, says nothing and goes; one that cannot be read stays.
     WriteFile(ContentFolder(root) / kPath, left);

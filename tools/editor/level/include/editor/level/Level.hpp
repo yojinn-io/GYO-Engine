@@ -121,10 +121,6 @@ public:
     [[nodiscard]] Result<void> SetLeftAside();
 
 private:
-    struct Left final {
-        std::string name; // Workspace::AllOf
-        Kept kept;
-    };
     struct Taken final {
         std::optional<PendingSave> save; // none: nothing to write
         History<Scene>::Step step;
@@ -144,7 +140,7 @@ private:
     [[nodiscard]] Result<std::string> SetAside(const Kept& kept) const;
     [[nodiscard]] Result<void> KeepBackup(const Kept& kept);
     // The first of them, as it is now.
-    const Left& ReadLeft();
+    [[nodiscard]] Result<Kept> ReadLeft() const;
     // The first of them, which is somewhere else by now: one that stays is only asked about again.
     void DropLeft();
     // Another's draft where this map's would go.
@@ -166,6 +162,10 @@ private:
     std::optional<Drafted> draft_;
     std::string aside_;
     std::optional<Taken> saving_;
+    struct Left final {
+        std::string name; // Workspace::AllOf
+        Kept kept;
+    };
     std::vector<Left> left_;
     std::vector<std::string> unread_;
     std::string backup_;                    // the name of this one's own
