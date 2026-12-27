@@ -4976,7 +4976,7 @@
    "replace": "nearest",
    "target": "gyo_editor_window_tests",
    "cases": "the wheel goes nearer*",
-   "expect": "near"
+   "expect": "close\\.eye"
   },
   {
    "id": "editor-wheel-other-way-back",
@@ -5076,8 +5076,21 @@
     "tools-level-objects-declaration 第 7.4 節"
    ],
    "file": "tools/editor/foundation/gui/src/Look.cpp",
-   "find": "2 * style.FramePadding.x <= right) ImGui::SameLine();",
-   "replace": "2 * style.FramePadding.x <= right || true) ImGui::SameLine();",
+   "find": "ButtonWidth(text) <= right)",
+   "replace": "ButtonWidth(text) <= right || true)",
+   "target": "gyo_editor_window_tests",
+   "cases": "in both languages the words*",
+   "expect": "ScrollMax"
+  },
+  {
+   "id": "editor-notice-narrow",
+   "what": "the box of a question is narrower than its button",
+   "guards": [
+    "tools-level-objects-declaration 第 7.4 節"
+   ],
+   "file": "tools/editor/level/gui/src/LevelWindow.cpp",
+   "find": "std::max(std::min(kWidest, seen.size.x / 2), least)",
+   "replace": "std::min(kWidest, seen.size.x / 2)",
    "target": "gyo_editor_window_tests",
    "cases": "in both languages the words*",
    "expect": "ScrollMax"

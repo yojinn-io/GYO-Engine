@@ -55,10 +55,11 @@ void ColoredWrapped(const ImU32 color, const std::string_view text) {
     ImGui::PopTextWrapPos();
 }
 
+float ButtonWidth(const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x; }
+
 void BesideIfRoom(const std::string& text) {
-    const ImGuiStyle& style = ImGui::GetStyle();
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + ImGui::CalcTextSize(text.c_str()).x + 2 * style.FramePadding.x <= right) ImGui::SameLine();
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ButtonWidth(text) <= right) ImGui::SameLine();
 }
 
 std::string Metres(const double number) {

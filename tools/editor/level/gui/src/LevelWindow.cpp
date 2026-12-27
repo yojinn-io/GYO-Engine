@@ -734,8 +734,11 @@ void LevelWindow::DrawNotice(const Gui::Speech& speech, const MapView::Seen& see
     if (!notice_ && !twoVersions_ && !outside_ && !mapChanged_ && !aside_ && !noBackup_ && unread_.empty() && !Document().HasLeft()) return;
     constexpr float kApart = 14;
     constexpr float kWidest = 560;
-    constexpr float kLeast = 330; // the longest button in it, in either language
-    const float width = std::clamp(seen.size.x / 2, kLeast, kWidest);
+    float least = 0; // each of its buttons is whole
+    for (const char* const word : {"save.keep_mine", "save.take_theirs", "save.take_up", "save.leave_left"}) {
+        least = std::max(least, Gui::ButtonWidth(speech(word)) + 2 * (ImGui::GetStyle().WindowPadding.x + 1));
+    }
+    const float width = std::max(std::min(kWidest, seen.size.x / 2), least);
     ImGui::SetCursorScreenPos({seen.corner.x + (seen.size.x - width) / 2, seen.corner.y + under + kApart});
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
