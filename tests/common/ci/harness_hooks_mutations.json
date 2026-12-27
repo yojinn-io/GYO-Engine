@@ -400,7 +400,7 @@
   },
   {
    "id": "ps-milestone-counts-docs-only",
-   "what": "documentation-only merges are counted toward the milestone",
+   "what": "documentation-only merges are counted as program-changing, so leftovers asks each for a HANDOFF row",
    "file": "tools/merge_step.py",
    "find": "        if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f\"{commit}^1\", commit)):",
    "replace": "        if match:",
