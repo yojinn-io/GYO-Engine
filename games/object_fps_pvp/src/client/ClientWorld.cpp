@@ -35,6 +35,7 @@
 #include "client/WaitingPage.hpp"
 #include "client/SceneLight.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/SkyCourseView.hpp"
 #include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
@@ -84,7 +85,9 @@
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/MaterialLoader.hpp"
 #include "engine/render/Presentation.hpp"
+#include "engine/render/ShaderLoader.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/text/FontLoader.hpp"
@@ -916,7 +919,7 @@ K::SystemResult ShowArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
         if (!reading.complete) return hold();
         auto faces = std::make_shared<const data::ArenaMap>(data::CopyMapPart(*reading.index, reading.regions, data::MapPart::Faces));
         arena.handle = {};
-        arena.palette = PaletteOf(*faces, light->light.has_value());
+        arena.palette = PaletteOf(*faces, !light->looks.empty());
         arena.made.assign(faces->regions.size(), std::nullopt);
         arena.regions.clear();
         arena.regions.reserve(faces->regions.size());
@@ -2030,8 +2033,11 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
         }
         add(a.font);
         add(sky->image);
-        add(light->diffuse);
-        add(light->specular);
+        add(sky->material);
+        for (const LightPictures& look : light->pictures) {
+            add(look.diffuse);
+            add(look.specular);
+        }
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
         add(returned->document);
@@ -2717,6 +2723,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* info = Find<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
+        view.startTick = info->startTick;
         if (info->connected != 0) view.teamWait = ClientView::TeamWait{info->settled, info->connected};
         if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
@@ -3183,6 +3190,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildSkyView(setup);
+    BuildSkyCourseView(setup);
     BuildSceneLight(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
@@ -3881,6 +3889,9 @@ void ConfigureClient(O::ProductSetup& setup) {
     if (refused("fbx", registry->template Register<GYO::Engine::Model::FbxLoader>())) return;
     if (refused("png", registry->template Register<IM::PngLoader>())) return;
     if (refused("ktx2", registry->template Register<IM::Ktx2Loader>())) return;
+    // A sky that changes with the round is the game's own material and shader.
+    if (refused("shader", registry->template Register<R::ShaderLoader>())) return;
+    if (refused("material", registry->template Register<R::MaterialLoader>())) return;
     if (refused("font", registry->template Register<TX::FontLoader>())) return;
     if (refused("ui", registry->template Register<GYO::Engine::Ui::UiDocumentLoader>())) return;
     if (refused("wav", registry->template Register<AU::WavLoader>())) return;

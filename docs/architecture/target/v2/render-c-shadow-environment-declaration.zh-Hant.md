@@ -531,7 +531,7 @@
 
 - **RD-22 環境**（新，暫定號）：`Skybox`、`EnvironmentMapLight` 是相機上的資料；天空畫在同一個 `Pass3D` 裡、不混合且測深度的 draw 之後、其餘之前，只在深度是遠面的地方；環境貼圖是預先濾好的一對 cube（KTX2 或 PNG 疊 6 面），照 Bevy 的式子加到打光的材質上、不取代環境光；GYO 的 cube 空間和世界同手；預先濾波由建置時的處理器做（Q-C3-1 A）。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.environment`、`ibl_bake.*`；突變 `environment_mutations.json`。
 - **RD-4**（補）：`GpuView` 的環境欄位；view 的貼圖格 2、3。**RD-2**（補）：cube、mip、`Rgba16Float` 的貼圖。
-- **RC-C3-1**：天空會變（日夜、天氣）→ 執行時濾波（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）；要 compute（Q-C4-1 A 的 `PassCompute`）。
+- **RC-C3-1**：天空會變（日夜、天氣），而且樣子事先烘不出來 → 執行時濾波（樣子事先都知道的，遊戲混合預先烘好的圖就夠：`v8-product-pvp-black-hole-sky`，2026-12-28 改寫條件）（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）；要 compute（Q-C4-1 A 的 `PassCompute`）。
 - **RC-C3-2**：要局部的反射（室內外不同）→ `LightProbe`＋反射探針（Bevy 最多 8 個、要 binding array，SDL_GPU 沒有，總宣告第 4.7 節）。
 - **RC-C3-3**：Karis 的多項式不夠準（粗糙金屬偏暗）→ DFG LUT（Bevy 的 `dfg_lut`）。
 - **RC-C3-4**：大氣散射的天空（Bevy 的 `Atmosphere`）→ 另一批。

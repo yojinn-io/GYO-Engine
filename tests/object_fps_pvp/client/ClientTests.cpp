@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include "../world/ChestTestSupport.hpp"
+#include "client/FrameEntities.hpp"
 #include "client/SceneLight.hpp"
 #include "../world/WorldTestSupport.hpp"
 
@@ -98,6 +99,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <regex>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -15808,6 +15810,17 @@ struct HeldImageLoader final {
 // And skies with a light: "lit" (kLightColor from every side, half its colour taken out), "lit_plain" (no more than its two
 // pictures), one whose diffuse or specular picture does not load, is held, or is no cube.
 constexpr std::array<float, 3> kLightColor{1.0F, 0.5F, 0.25F};
+// A lane of the "wide" cube: no two texels next to each other the same.
+float WideLane(const std::size_t lane) { return lane % 4 == 3 ? 1.0F : kLightColor[lane % 4] * static_cast<float>(1 + lane / 4 % 7); }
+
+// The looks of a sky that changes with the round, a fifth of it in all: the second twice as bright, half its colour taken
+// out, with a fog the first does not have; the last with that light's specular picture given.
+std::vector<object_fps_pvp::present::SkyLook> RoundLooks(const std::string& light, const std::string& last) {
+    using object_fps_pvp::present::SkyFog;
+    return {{0.0F, {{"size", {1.0}}, {"tint", {1.0, 0.5, 0.0}}}, {light, light, 500.0F, 0.0F}, std::nullopt},
+            {0.1F, {{"size", {11.0}}, {"tint", {0.0, 0.5, 1.0}}}, {light, light, 1000.0F, 0.5F}, SkyFog{{0.5F, 0.0F, 1.0F}, 0.02F}},
+            {0.2F, {{"size", {16.0}}, {"tint", {0.0, 0.0, 0.0}}}, {light, last, 250.0F, 0.0F}, SkyFog{{0.5F, 0.0F, 0.0F}, 0.04F}}};
+}
 struct TestSkies final : TestContentRoot {
     TestSkies() {
         const IM::ImageData cube(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(std::size_t{6} * 8, 0),
@@ -15822,14 +15835,32 @@ struct TestSkies final : TestContentRoot {
                 light.push_back(static_cast<std::uint8_t>(half >> 8U));
             }
         }
+        // A cube whose texels differ, and more of them than one frame mixes.
+        std::vector<std::uint8_t> wide;
+        for (std::size_t texel = 0; texel < std::size_t{6} * 32 * 32; ++texel) {
+            for (std::size_t lane = 0; lane < 4; ++lane) {
+                const std::uint16_t half = IM::ToHalf(WideLane(texel * 4 + lane));
+                wide.push_back(static_cast<std::uint8_t>(half & 0xFFU));
+                wide.push_back(static_cast<std::uint8_t>(half >> 8U));
+            }
+        }
+        const std::vector<std::byte> wideFile = IM::WriteKtx2(
+            IM::ImageData(32, 32, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(wide), IM::ImageShape::Cube));
         const std::vector<std::byte> lit = IM::WriteKtx2(
             IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(light), IM::ImageShape::Cube));
         for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
                  {"diffuse", "skies/test_diffuse.ktx2", std::string(reinterpret_cast<const char*>(lit.data()), lit.size())},
+                 {"wide", "skies/test_wide.ktx2", std::string(reinterpret_cast<const char*>(wideFile.data()), wideFile.size())},
                  {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
                  {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
             Write(path, text);
+        }
+        for (const auto& [id, picture] : std::vector<std::pair<std::string, std::string>>{
+                 {"round", "test.sky.second"}, {"round_unread", "test.sky.nowhere"}, {"round_held", "test.sky.held"}}) {
+            Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "material", "path": "skies/test_)" + id + R"(.json"})");
+            Write("skies/test_" + id + ".json", R"({"version": 1, "shader": "object_fps_pvp.shader.black_hole_sky", "parameters": {"yaw": 7}, "textures": [{"image": ")" +
+                                                    picture + R"("}]})");
         }
         setupPresentation = [](PC::PresentationContent& presentation) {
             presentation.skies.skies = {{"first", "test.sky.first", 250.0F, 90.0F},
@@ -15846,6 +15877,20 @@ struct TestSkies final : TestContentRoot {
             add("no_cube", {"object_fps_pvp.texture.nailer_v2.gun", "test.sky.second", 500.0F});
             add("held_diffuse", {"test.sky.held", "test.sky.second"});
             add("held_specular", {"test.sky.diffuse", "test.sky.held"});
+            const auto round = [&](const std::string& id, const std::string& material, const std::string& diffuse, const std::string& last) {
+                object_fps_pvp::present::Sky sky;
+                sky.id = id;
+                sky.material = material;
+                sky.course = RoundLooks(diffuse, last);
+                presentation.skies.skies.push_back(std::move(sky));
+            };
+            round("round", "test.sky.round", "test.sky.wide", "test.sky.wide");
+            round("round_no_material", "test.sky.nowhere", "test.sky.wide", "test.sky.wide");
+            round("round_no_picture", "test.sky.round_unread", "test.sky.wide", "test.sky.wide");
+            round("round_no_light", "test.sky.round", "test.sky.wide", "test.sky.unread");
+            round("round_other_size", "test.sky.round", "test.sky.wide", "test.sky.diffuse");
+            round("round_held_picture", "test.sky.round_held", "test.sky.wide", "test.sky.wide");
+            round("round_held_light", "test.sky.round", "test.sky.wide", "test.sky.held");
             // The Nailer a metal, everything else not: the shipped roughness and metallic are not these.
             presentation.surfaces.other = {0.8F, 0.0F};
             presentation.surfaces.models = {{"object_fps_pvp.model.nailer_v2", {{"Nailer1_Material", {0.3F, 1.0F}}}},
@@ -16072,7 +16117,7 @@ TEST_CASE("client: sky: a sky that does not load holds nothing: the game shows, 
 
 TEST_CASE("client: sky: the loading screen waits for the sky and for each picture of its light") {
     const TestSkies skies;
-    for (const char* sky : {"held", "held_diffuse", "held_specular"}) {
+    for (const char* sky : {"held", "held_diffuse", "held_specular", "round_held_picture", "round_held_light"}) {
         CAPTURE(sky);
         std::unique_ptr<Setup> setup;  // before the held image: that goes first, letting go of the thread the Setup joins
         HeldImage held;
@@ -16152,6 +16197,10 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
     REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
     std::vector<std::string> images;
     for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        if (!sky.course.empty()) {
+            for (const object_fps_pvp::present::SkyLook& look : sky.course) images.insert(images.end(), {look.light.diffuse, look.light.specular});
+            continue;
+        }
         images.push_back(sky.image);
         REQUIRE_MESSAGE(sky.light.has_value(), "[pvp-light-shipped] the shipped sky lights the arenas");
         images.push_back(sky.light->diffuse);
@@ -16174,6 +16223,287 @@ TEST_CASE("client: sky: the shipped kiriyu arenas name a sky that is there, its 
         REQUIRE(arena.has_value());
         CHECK_MESSAGE(!content.arenas[*arena].sky.has_value(), "[pvp-sky-shipped]");
     }
+}
+
+namespace {
+// The cameras the arena's light is for: the two at the own player's eye and the cutscene's.
+std::vector<K::EntityId> LitCameras(K::World& world) {
+    std::vector<K::EntityId> cameras = EyeCameras(world);
+    REQUIRE(cameras.size() == 2);
+    cameras.push_back(CutsceneCamera(world));
+    REQUIRE(cameras.back() != 0);
+    std::ranges::sort(cameras);
+    return cameras;
+}
+} // namespace
+
+// The sky that changes with the round (v8-product-pvp-black-hole-sky declaration 8.1).
+namespace {
+
+// The training arena under a sky of TestSkies, its round at most this long.
+std::shared_ptr<const PW::GameContent> RoundUnder(const std::string& sky, const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*TrainingUnder(sky));
+    for (auto& stage : content->rules.stages) stage.layer.tables.timeLimit.seconds = seconds;
+    return content;
+}
+
+const PC::ClientView& ViewOf(Setup& setup) { return *setup.Client().Resource<PC::ClientView>(); }
+
+// How much of the round is gone, as the Client's World has it.
+float GoneOf(Setup& setup) {
+    const PC::ClientView& view = ViewOf(setup);
+    REQUIRE(view.limitTick.has_value());
+    return static_cast<float>(view.tick - view.startTick) / static_cast<float>(*view.limitTick - view.startTick);
+}
+
+void BeginAt(Setup& setup, const std::uint64_t start) {
+    GameWorld(*setup.match).ResourceMut<PW::MatchInfo>()->startTick = start;
+    REQUIRE(FramesUntil(setup, [&] { return ViewOf(setup).startTick == start; }));
+}
+
+// Takes the round to where this share of its limit is gone: the Match has begun that much earlier.
+void TakeTo(Setup& setup, const float share) {
+    REQUIRE(ViewOf(setup).limitTick.has_value());
+    const auto gone = static_cast<std::uint64_t>(share * static_cast<float>(*ViewOf(setup).limitTick - ViewOf(setup).startTick));
+    REQUIRE(FramesUntil(setup, [&] { return ViewOf(setup).tick >= gone; }, 4000));
+    BeginAt(setup, ViewOf(setup).tick - gone);
+}
+
+// The numbers the sky's box is drawn with, by name (none: it is not drawn).
+std::map<std::string, std::vector<double>> SkyNumbersOf(K::World& world) {
+    std::map<std::string, std::vector<double>> numbers;
+    const auto* material = world.Get<R::MeshMaterial3d>(PC::kSkyBox);
+    if (material == nullptr || material->material == nullptr || world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 0) return numbers;
+    for (const R::NamedParameter& number : std::get<std::vector<R::NamedParameter>>(material->material->parameters)) numbers[number.name] = number.values;
+    return numbers;
+}
+
+std::vector<K::EntityId> WithFog(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::DistanceFog>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
+std::shared_ptr<const IM::ImageData> HeldPicture(const R::ImageRef& image) {
+    const auto* held = std::get_if<std::shared_ptr<const IM::ImageData>>(&image);
+    return held != nullptr ? *held : nullptr;
+}
+
+float LaneOf(const IM::ImageData& image, const std::size_t lane) {
+    return IM::FromHalf(static_cast<std::uint16_t>(image.Bytes()[lane * 2] | image.Bytes()[lane * 2 + 1] << 8U));
+}
+
+} // namespace
+
+TEST_CASE("client: round sky: the box and the fog follow how much of the round is gone, and the picture has no other sky") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("round", 100.0));
+    setup->Shown();
+    K::World& world = setup->Client();
+    CHECK_MESSAGE(WithSkybox(world).empty(), "[pvp-course-box] no camera has a cube over it");
+    CHECK_MESSAGE(world.Get<R::RenderLayers>(PC::kSkyBox)->mask == 1U << PC::kWorldLayer, "[pvp-course-box] in the world's layer only");
+    // Between the first two looks, between the last two, past the last.
+    for (const float share : {0.05F, 0.15F, 0.3F}) {
+        CAPTURE(share);
+        TakeTo(*setup, share);
+        const float gone = GoneOf(*setup);
+        CHECK(gone == doctest::Approx(share).epsilon(0.01).scale(1.0));
+        auto numbers = SkyNumbersOf(world);
+        const double size = gone < 0.1F ? 1.0 + 100.0 * gone : (gone < 0.2F ? 11.0 + 50.0 * (gone - 0.1F) : 16.0);
+        const double green = gone < 0.1F ? 0.5 : (gone < 0.2F ? 0.5 - 5.0 * (gone - 0.1F) : 0.0);
+        REQUIRE_MESSAGE((numbers["size"].size() == 1 && numbers["tint"].size() == 3), "[pvp-course-numbers]");
+        CHECK_MESSAGE(numbers["size"][0] == doctest::Approx(size).epsilon(1e-4), "[pvp-course-numbers] " << numbers["size"][0]);
+        CHECK_MESSAGE(numbers["tint"][1] == doctest::Approx(green).epsilon(1e-4), "[pvp-course-numbers] " << numbers["tint"][1]);
+        CHECK_MESSAGE(numbers["yaw"] == std::vector<double>{7.0}, "[pvp-course-numbers] the file's own");
+        const float density = gone < 0.1F ? 0.2F * gone : (gone < 0.2F ? 0.02F + 0.2F * (gone - 0.1F) : 0.04F);
+        REQUIRE_MESSAGE(WithFog(world) == std::vector<K::EntityId>{WorldCamera(world)}, "[pvp-course-fog] the world camera's alone");
+        const R::DistanceFog& fog = *world.Get<R::DistanceFog>(WorldCamera(world));
+        const auto* squared = std::get_if<R::DistanceFog::ExponentialSquared>(&fog.falloff);
+        REQUIRE_MESSAGE(squared != nullptr, "[pvp-course-fog]");
+        CHECK_MESSAGE(squared->density == doctest::Approx(density).epsilon(1e-3), "[pvp-course-fog] " << squared->density);
+        CHECK_MESSAGE(fog.color.r == 188, "[pvp-course-fog] linear light 0.5 as a byte: " << static_cast<int>(fog.color.r));
+    }
+    // Before the start: the first look, and the fog that was there gone.
+    BeginAt(*setup, ViewOf(*setup).tick + 1000);
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"] == std::vector<double>{1.0}, "[pvp-course-numbers] before the start");
+    CHECK_MESSAGE(WithFog(world).empty(), "[pvp-course-fog] none at the start");
+    // As the round goes on by itself.
+    TakeTo(*setup, 0.05F);
+    const double before = SkyNumbersOf(world)["size"][0];
+    setup->Frames(60);
+    CHECK_MESSAGE(SkyNumbersOf(world)["size"][0] == doctest::Approx(before + 1.0).epsilon(0.02), "[pvp-course-numbers] a hundredth of the round later");
+    // The box is far before the camera: what is nearer is drawn first.
+    const auto& eye = *world.Get<GYO::Engine::Transform::Transform>(WorldCamera(world));
+    const GYO::Engine::Math::Vec3 to = world.Get<GYO::Engine::Transform::Transform>(PC::kSkyBox)->translation - eye.translation;
+    CHECK_MESSAGE(GYO::Engine::Math::Dot(to, GYO::Engine::Math::Rotate(eye.rotation, {0, 0, 1})) > 500.0F, "[pvp-course-box]");
+}
+
+TEST_CASE("client: round sky: where the round has no time limit the sky stays as at its start") {
+    const TestSkies skies;
+    const auto setup = SkyGame(TrainingUnder("round"));
+    setup->Shown();
+    setup->Frames(60);
+    CHECK_MESSAGE(SkyNumbersOf(setup->Client())["size"] == std::vector<double>{1.0}, "[pvp-course-no-limit]");
+    CHECK_MESSAGE(WithFog(setup->Client()).empty(), "[pvp-course-no-limit]");
+}
+
+TEST_CASE("client: round sky: every lit camera has the light of the moment, whole, a new one a thousandth of the round later") {
+    const TestSkies skies;
+    const auto setup = SkyGame(RoundUnder("round", 100.0));
+    setup->Shown();
+    K::World& world = setup->Client();
+    const std::vector<K::EntityId> cameras = LitCameras(world);
+    // Whether every lane of a camera's pictures is a step's.
+    const auto check = [&](const int step, const K::EntityId camera) {
+        const R::EnvironmentMapLight& light = *world.Get<R::EnvironmentMapLight>(camera);
+        const auto diffuse = HeldPicture(light.diffuseMap);
+        const auto specular = HeldPicture(light.specularMap);
+        REQUIRE_MESSAGE((diffuse != nullptr && specular != nullptr), "[pvp-course-light]");
+        CHECK_MESSAGE(light.intensity == 500.0F, "[pvp-course-light] the first look's");
+        const float share = std::min(static_cast<float>(step) / 1024.0F / 0.1F, 1.0F);
+        int wrong = 0;
+        for (std::size_t lane = 0; lane < std::size_t{6} * 32 * 32 * 4; ++lane) {
+            const std::size_t texel = lane - lane % 4;
+            const float own = WideLane(lane);
+            const float grey = 0.2126F * WideLane(texel) + 0.7152F * WideLane(texel + 1) + 0.0722F * WideLane(texel + 2);
+            // The second look is twice as bright, half its colour out of the diffuse picture.
+            const float half = own + (grey - own) * 0.5F;
+            if (lane % 4 != 3 && std::abs(LaneOf(*diffuse, lane) - (own + (2.0F * half - own) * share)) > 2e-3F * own) ++wrong;
+            if (lane % 4 != 3 && std::abs(LaneOf(*specular, lane) - own * (1.0F + share)) > 2e-3F * own) ++wrong;
+        }
+        CHECK_MESSAGE(wrong == 0, "[pvp-course-light] lanes not of step " << step << ": " << wrong);
+    };
+    const auto stepNow = [&] { return static_cast<int>(GoneOf(*setup) * 1024.0F); };
+    // A Client that joins late, or whose round jumps: the light of that moment in the same frame.
+    TakeTo(*setup, 0.2F);
+    TakeTo(*setup, 0.05F);
+    for (const K::EntityId camera : cameras) check(stepNow(), camera);
+    // Going on: a new one at each step, made over a few frames and shown whole; none in between.
+    const auto pictureOf = [&](const K::EntityId camera) { return HeldPicture(world.Get<R::EnvironmentMapLight>(camera)->diffuseMap); };
+    auto shown = pictureOf(cameras.front());
+    const int first = stepNow();
+    int step = first;
+    int changes = 0;
+    int longest = 0;
+    int waited = 0;
+    for (int frame = 0; frame < 60; ++frame) {
+        setup->Frame();
+        ++waited;
+        if (stepNow() != step) {
+            step = stepNow();
+            waited = 0;
+        }
+        if (pictureOf(cameras.front()) == shown) continue;
+        shown = pictureOf(cameras.front());
+        ++changes;
+        longest = std::max(longest, waited);
+        for (const K::EntityId camera : cameras) check(step, camera);
+    }
+    CHECK_MESSAGE(std::abs(changes - (step - first)) <= 1, "[pvp-course-light-steps] " << changes << " pictures in " << step - first << " steps");
+    CHECK_MESSAGE((longest >= 2 && longest <= 4), "[pvp-course-light-steps] frames to make one: " << longest);
+    // A camera made later has what the others have.
+    const K::EntityId late = world.Entities().front();
+    REQUIRE(world.Get<R::EnvironmentMapLight>(late) == nullptr);
+    world.Insert(late, PC::LitCamera{});
+    setup->Frame();
+    REQUIRE_MESSAGE(world.Get<R::EnvironmentMapLight>(late) != nullptr, "[pvp-course-light-late]");
+    CHECK_MESSAGE(pictureOf(late) == pictureOf(cameras.front()), "[pvp-course-light-late]");
+}
+
+TEST_CASE("client: round sky: a picture that does not load: the game shows, the clear colour or an even light in its place, and it is told once") {
+    const TestSkies skies;
+    for (const auto& [sky, told] : std::vector<std::pair<std::string, std::string>>{
+             {"round_no_material", "sky test.sky.nowhere did not load ("},
+             {"round_no_picture", "sky test.sky.round_unread did not load (its test.sky.nowhere did not)"},
+             {"round_no_light", "light picture test.sky.unread did not load ("},
+             {"round_other_size", "light picture test.sky.diffuse is not of the size of the first look's"}}) {
+        CAPTURE(sky);
+        LogNotes notes("the ");
+        const auto setup = SkyGame(RoundUnder(sky, 100.0));
+        setup->Shown();
+        TakeTo(*setup, 0.05F);
+        setup->Frames(10);
+        K::World& world = setup->Client();
+        const bool noSky = told.starts_with("sky");
+        CHECK_MESSAGE(SkyNumbersOf(world).empty() == noSky, "[pvp-course-failed]");
+        CHECK_MESSAGE(WithLight(world).empty() != noSky, "[pvp-course-failed]");
+        for (const K::EntityId id : LitCameras(world)) {
+            CHECK_MESSAGE(world.Get<R::AmbientLight>(id)->brightness == doctest::Approx(noSky ? 0.0F : 1.5F * 500.0F), "[pvp-course-failed] not black");
+        }
+        const std::vector<std::string> lines = notes.Lines();
+        const auto about = std::ranges::count_if(lines, [](const std::string& line) { return line.starts_with("sky ") || line.starts_with("light picture "); });
+        CHECK_MESSAGE(about == 1, "[pvp-course-failed-told] " << about);
+        CHECK_MESSAGE(std::ranges::any_of(lines, [&](const std::string& line) { return line.starts_with(told); }), "[pvp-course-failed-told] " << notes.Last());
+    }
+}
+
+TEST_CASE("client: round sky: on to a leg under another sky, nothing of it is left") {
+    const TestSkies skies;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr,
+                UnderSkies({{"safehouse_team", "first"}, {"kiriyu_extraction_250m", "round"}}));
+    SoloSafehouse(setup);
+    CHECK_MESSAGE((SkyNumbersOf(setup.Client()).empty() && setup.Client().Get<R::Mesh3d>(PC::kSkyBox) == nullptr), "[pvp-course-leg] in the safehouse");
+    static_cast<void>(IntoRaid(setup));
+    CHECK_MESSAGE(SkyNumbersOf(setup.Client())["size"].size() == 1, "[pvp-course-leg] in the raid");
+    CHECK_MESSAGE(WithSkybox(setup.Client()).empty(), "[pvp-course-leg] the safehouse's is gone");
+    CHECK_MESSAGE(HeldPicture(setup.Client().Get<R::EnvironmentMapLight>(WorldCamera(setup.Client()))->specularMap) != nullptr, "[pvp-course-leg]");
+}
+
+// A name written wrong, or a number the shader takes that no one gives, would only show in the picture.
+TEST_CASE("client: round sky: the shipped sky's material is there, and it and each look give the shader every number it takes") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    const auto shipped = GYO::Engine::Asset::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(shipped.has_value(), GYO::Engine::Base::Describe(shipped.error()));
+    const auto textOf = [&](const std::string& id, const std::string& type) {
+        for (const auto& catalog : shipped->catalogs) {
+            for (const auto& entry : catalog.assets) {
+                if (entry.id.Text() == id && entry.type == type && std::filesystem::exists(root / entry.path)) return FileText((root / entry.path).string());
+            }
+        }
+        FAIL("[pvp-course-shipped] " << id << " is not a " << type << " of the catalog");
+        return std::string();
+    };
+    int courses = 0;
+    for (const object_fps_pvp::present::Sky& sky : presentation->skies.skies) {
+        if (sky.course.empty()) continue;
+        ++courses;
+        CAPTURE(sky.id);
+        const std::string material = textOf(sky.material, "material");
+        std::smatch found;
+        REQUIRE(std::regex_search(material, found, std::regex("\"image\": \"([^\"]+)\"")));
+        CHECK_MESSAGE(!textOf(found[1], "image").empty(), "[pvp-course-shipped]");
+        REQUIRE(std::regex_search(material, found, std::regex("\"shader\": \"([^\"]+)\"")));
+        const std::string shader = textOf(found[1], "shader");
+        const std::size_t begin = shader.find("GYO_MATERIAL_PARAMETERS_REGISTER");
+        REQUIRE(begin != std::string::npos);
+        const std::string block = shader.substr(begin, shader.find("};", begin) - begin);
+        std::map<std::string, std::size_t> takes;
+        const std::regex member("\n    float([34]?) (\\w+);");
+        for (std::sregex_iterator at(block.begin(), block.end(), member), end; at != end; ++at) {
+            takes[(*at)[2]] = (*at)[1].length() == 0 ? 1 : static_cast<std::size_t>(std::stoi((*at)[1]));
+        }
+        CHECK(takes.size() > 10);
+        for (const object_fps_pvp::present::SkyLook& look : sky.course) {
+            CAPTURE(look.at);
+            std::map<std::string, std::size_t> given;
+            for (const object_fps_pvp::present::SkyNumbers& number : look.numbers) given[number.name] = number.values.size();
+            for (const auto& [name, count] : takes) {
+                if (!given.contains(name) && material.find("\"" + name + "\":") != std::string::npos) given[name] = count;
+            }
+            CHECK_MESSAGE(given == takes, "[pvp-course-shipped-numbers]");
+        }
+    }
+    CHECK_MESSAGE(courses == 1, "[pvp-course-shipped]");
+    const auto arena = ShippedContent()->FindArena("kiriyu_extraction_250m");
+    REQUIRE(arena.has_value());
+    CHECK_MESSAGE(!object_fps_pvp::present::SkyOf(ShippedContent()->arenas[*arena], presentation->skies)->course.empty(), "[pvp-course-shipped] the raid's");
 }
 
 // The light (pvp-map-sky declaration 6.2): an arena under a sky with a light is drawn with materials that take light.
@@ -16256,18 +16586,6 @@ TEST_CASE("client: light: under a sky without a light everything is drawn as bef
     for (const K::EntityId id : world.Entities()) CHECK_MESSAGE(world.Get<R::AmbientLight>(id) == nullptr, "[pvp-light-none]");
     CHECK_MESSAGE(ShowsPalette(*world.Get<R::Mesh3d>(drawn.at("map").front()), ShippedMapOf(ShippedContent()->arenas[0])), "[pvp-light-none] the palette as it is");
 }
-
-namespace {
-// The cameras the arena's light is for: the two at the own player's eye and the cutscene's.
-std::vector<K::EntityId> LitCameras(K::World& world) {
-    std::vector<K::EntityId> cameras = EyeCameras(world);
-    REQUIRE(cameras.size() == 2);
-    cameras.push_back(CutsceneCamera(world));
-    REQUIRE(cameras.back() != 0);
-    std::ranges::sort(cameras);
-    return cameras;
-}
-} // namespace
 
 TEST_CASE("client: light: the world's, the weapon's and the cutscene's cameras have the sky's light, turned as the sky, and no ambient light; no other camera has") {
     const TestSkies skies;
@@ -16420,7 +16738,7 @@ TEST_CASE("client: light: the shipped lit arenas' colours are one colour each, s
     int lit = 0;
     for (const sim::ArenaContent& arena : ShippedContent()->arenas) {
         const auto* sky = object_fps_pvp::present::SkyOf(arena, presentation->skies);
-        if (sky == nullptr || !sky->light) continue;
+        if (sky == nullptr || (!sky->light && sky->course.empty())) continue;
         ++lit;
         CAPTURE(arena.id);
         const auto palette = GYO::Engine::VoxelMap::ExpandVoxelPalette(ShippedMapOf(arena).index);
@@ -16442,7 +16760,7 @@ TEST_CASE("client: light: each mesh of a model has its own material's surface, a
     Setup setup;
     const auto gun = setup.Client().Resource<WA::AssetRequests>()->Load<MD::ModelData>(GYO::Engine::Asset::AssetId("gun"));  // no such asset: its id alone
     PC::SceneLight light;
-    light.light.emplace();
+    light.looks.emplace_back();
     light.surfaces.other = {0.8F, 0.0F};
     light.surfaces.models = {{"gun", {{"steel", {0.3F, 1.0F}}}}};
     MD::ModelData model;

@@ -182,6 +182,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/SettingsInForce.cpp
     src/client/SettingsPage.cpp
     src/client/Settings.cpp
+    src/client/SkyCourseView.cpp
     src/client/SkyView.cpp
     src/client/SoloScreen.cpp
     src/client/WireShapes.cpp
