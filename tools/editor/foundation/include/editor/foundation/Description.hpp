@@ -71,6 +71,9 @@ struct Box final {
     std::variant<std::string, Three> color;
 };
 
+// The largest id a scene's object can have (the scene format, section 2).
+inline constexpr std::uint64_t kMaxObjectId = 99'999;
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;

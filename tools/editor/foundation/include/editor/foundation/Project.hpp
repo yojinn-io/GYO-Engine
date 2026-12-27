@@ -19,6 +19,9 @@ struct MapEntry final {
     std::string file;                 // the arena's own file, a content path
     std::string map;                  // the voxel map's id in the catalog
     std::optional<std::string> scene; // what is placed in it, a content path
+    std::optional<double> floor;      // the ground's height; none: the ground is the map's own
+    std::optional<double> width;      // along x from 0, in metres
+    std::optional<double> depth;      // along z
 };
 
 struct PlayerSize final {
@@ -48,5 +51,7 @@ struct Project final {
 // NotAProject for a folder without a description; InvalidFormat for a description the editor does not read; an error of
 // the maps' index, since there is nothing to show without it. A map or a list that cannot be read is a problem.
 [[nodiscard]] Result<Project> OpenProject(const std::string& folder);
+// The game a folder without a description is in: the nearest folder above it that has one. None when it does not open.
+[[nodiscard]] std::optional<Project> ProjectAbove(const std::string& folder);
 
 } // namespace editor

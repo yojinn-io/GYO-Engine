@@ -1,5 +1,6 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
+#include "client/ModelDraw.hpp"
 #include "client/ClientExchange.hpp"
 #include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
@@ -31,6 +32,7 @@
 #include "client/SettingsInForce.hpp"
 #include "client/SettingsPage.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/SkyView.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
 #include "client/WornSave.hpp"
@@ -42,6 +44,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/RoundReport.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
@@ -55,6 +58,7 @@
 #include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
+#include "engine/image/Ktx2Loader.hpp"
 #include "engine/image/PngLoader.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/AudioFormat.hpp"
@@ -186,7 +190,8 @@ struct CoverState final {
     bool revealed = false;
 };
 
-// The world camera's clear colour once the game shows (black before).
+// The world camera's clear colour once the game shows (black before): what is seen where the arena has no
+// sky (R::Skybox), not the sky itself.
 const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120, 150, 180, 255}};
 
 // The Sim World: the controls the Frame World sent, until a step takes them (WriteStepInput).
@@ -1304,7 +1309,7 @@ std::string AmmoText(const HeldView* held) {
 }
 
 // The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
-// cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
+// cutscene shows, the HUD camera draws only that: CoverHud).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
@@ -1994,8 +1999,8 @@ constexpr std::uint64_t kWarmFramesAtMost = 120;
 
 // The steps of the loading, in order; each waits for the ones before it.
 K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAssets> cutscenes, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<DrawnFrames> drawn,
-                               K::Res<PW::MapLoad> map, K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots,
-                               K::ResMut<GameReadiness> readiness) {
+                               K::Res<PW::MapLoad> map, K::Res<ReturnedRound> returned, K::Res<ClientSky> sky,
+                               K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
     next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
@@ -2015,8 +2020,10 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
             for (const auto& model : models) add(model);
         }
         add(a.font);
+        add(sky->image);
         for (const auto& [id, clip] : a.clips) add(clip);
         for (const WA::UntypedHandle& handle : CutsceneHandles(*cutscenes)) add(handle);
+        add(returned->document);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
             if (const auto* document = std::get_if<A::Handle<Ui::UiAsset>>(&overlay->document)) add(*document);
         }
@@ -2084,9 +2091,10 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
 std::uint32_t HudLayers(const DeparturePhase& departure) { return 1U << (departure.cutsceneShows ? kCutsceneHudLayer : kHudLayer); }
 
 // Nothing of the game is drawn before the overlay covers it (its document loads first): the cameras see no layer and
-// the world camera clears to black; then they see theirs.
+// the world camera clears to black, its sky without a picture; then they see theirs.
 K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<DeparturePhase> departure,
-                                 K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras, K::ResMut<CoverState> cover) {
+                                 K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras,
+                                 K::Query<K::Write<R::Skybox>> skies, K::Res<ClientSky> sky, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
     cover->revealed = true;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
@@ -2094,14 +2102,18 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*departure);
     if (auto clear = cameras.GetMut<R::ClearColorConfig>(kCamera)) *clear = kSky;
+    if (auto box = skies.GetMut<R::Skybox>(kCamera)) box->image = sky->image;
     return {};
 }
 
-// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it).
-K::SystemResult CoverHudForCutscene(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Query<K::Write<R::RenderLayers>> cameras) {
+// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it); on
+// the round's page nothing but the page: it covers the whole game.
+K::SystemResult CoverHud(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Res<GamePageState> page,
+                         K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
+    const std::uint32_t mask = page->Current() == GamePage::Round ? 0U : HudLayers(*departure);
     auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
-    if (layers && layers.Read().mask != HudLayers(*departure)) layers->mask = HudLayers(*departure);
+    if (layers && layers.Read().mask != mask) layers->mask = mask;
     return {};
 }
 
@@ -2670,7 +2682,16 @@ WorldSnapshot SnapshotOf(K::World& world) {
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
         view.carried = PW::CarriedOf(world, view.ownPlayer);
-        if (const auto* over = world.Get<PW::RoundOver>(view.ownPlayer)) view.roundOver = over->result;
+        const auto* over = world.Get<PW::RoundOver>(view.ownPlayer);
+        if (over != nullptr) view.roundOver = over->result;
+        // Only where the authority runs is the round counted: another Client is told by the settlement.
+        const auto* tally = world.Get<PW::RoundTally>(view.ownPlayer);
+        const auto* combat = world.Get<PW::PlayerCombat>(view.ownPlayer);
+        const auto* info = Find<PW::MatchInfo>(world);
+        if (tally != nullptr && combat != nullptr && info != nullptr) {
+            view.report = PW::ReportRound(over != nullptr ? over->result : PW::RoundResult::Failed, over, *combat, *tally, view.carried, *info,
+                                          view.tick, view.stepNanoseconds);
+        }
     }
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
@@ -3007,6 +3028,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
+    RegisterSkyTypes(setup);
     RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
@@ -3144,13 +3166,14 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildSkyView(setup);
     BuildOwnHurt(setup);
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
     BuildWornSave(setup);
     BuildRoundPage(setup);
     BuildDeveloperConsole(setup);
-    r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
+    r.AddSystem<&CoverHud>(InUpdate("object_fps_pvp.CoverHud", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3171,10 +3194,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const std::vector<ExpeditionChoice> maps = RoomChoicesOf(*options.content->game).expeditions;
     const ExpeditionChoice map = ChoiceOf(maps, change.expedition);
     const std::string here = ArenaName(maps, change.expedition, options.content->game->arenas[played].id);
-    setup.Prepare([options, port, origin, change, user, played, tables, map, here](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, change, user, played, tables, map, here, player = start->name](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
-        world.SetResource(ReturnedRound{change.round});
+        PrepareRoundPage(world, change.round, player);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
@@ -3220,6 +3243,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Black, seeing no layer, until the overlay covers the game (RevealUnderCover).
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
+        const std::optional<R::Skybox> sky = PrepareSky(world, arena, options.content->presentation->skies);
+        if (sky) {
+            R::Skybox covered = *sky;
+            covered.image = R::ImageRef{};
+            world.Insert(kCamera, std::move(covered));
+        }
         world.Insert(kCamera, EyeCamera{});
         Place(world, kCamera, T::Transform{});
         // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only; its
@@ -3248,6 +3277,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         const bool solo = origin.screen == Screen::SoloGame;
         PrepareDepartureView(world, DepartureViewSetup{.projection = C::Projection{perspective},
                                                        .clear = kSky,
+                                                       .sky = sky,
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
@@ -3764,6 +3794,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
         load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
+        load("skies/skies.json", "the skies", present::ParseSkySettings, [](const auto&) { return std::vector<std::string>{}; }, content.skies);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";
@@ -3822,6 +3853,7 @@ void ConfigureClient(O::ProductSetup& setup) {
     PW::ConfigureGame(setup);
     if (refused("fbx", registry->template Register<GYO::Engine::Model::FbxLoader>())) return;
     if (refused("png", registry->template Register<IM::PngLoader>())) return;
+    if (refused("ktx2", registry->template Register<IM::Ktx2Loader>())) return;
     if (refused("font", registry->template Register<TX::FontLoader>())) return;
     if (refused("ui", registry->template Register<GYO::Engine::Ui::UiDocumentLoader>())) return;
     if (refused("wav", registry->template Register<AU::WavLoader>())) return;
