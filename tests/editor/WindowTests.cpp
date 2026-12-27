@@ -1299,6 +1299,7 @@ TEST_CASE("an arrow has its tip at its end; the one under the mouse is in anothe
         CHECK(arrow.GetHeight() > 8);
         CHECK(arrow.GetHeight() < 16);
         CHECK(arrow.GetCenter().y == doctest::Approx(300).epsilon(0.002));
+        CHECK(drawn(std::nullopt, IM_COL32(56, 108, 214, 255), 0).GetCenter().x == doctest::Approx(500).epsilon(0.002)); // Z, straight up
         const auto thick = [&](const std::optional<Gui::Handle> lit, const ImU32 color) {
             const ImRect ring = drawn(lit, color, 0);
             CHECK(ring.Min.x > 490); // nor a line to what is not seen

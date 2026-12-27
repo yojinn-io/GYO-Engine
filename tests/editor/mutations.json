@@ -4365,7 +4365,7 @@
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "of several*",
-   "expect": "FontSize"
+   "expect": "SquareSide"
   }
  ]
 }
