@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "cooperation",
+  "name": "協力",
+  "solo": false,
+  "rules": {
+    "teammates": "rules/teammates_no_friendly_fire.json",
+    "departure": "rules/departure_together.json",
+    "after_extract": "rules/after_extract_wait.json"
+  }
+}
