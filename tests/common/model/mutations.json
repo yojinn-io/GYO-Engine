@@ -1101,6 +1101,20 @@
    "target": "gyo_model_fbx_tests",
    "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",
    "expect": "\\[mf\\-tangents\\-off\\]"
+  },
+  {
+   "id": "mf-winding-turned",
+   "what": "MD-2: ufbx turns the faces round when it mirrors: a model is lit, culled and normal-mapped from the wrong side",
+   "guards": [
+    "model MD-2",
+    "model MD-6"
+   ],
+   "file": "engine/modules/model/src/adapters/ufbx/UfbxImport.cpp",
+   "find": "    opts.handedness_conversion_retain_winding = true;\n",
+   "replace": "",
+   "target": "gyo_model_fbx_tests",
+   "cases": "FbxLoader winds each triangle*",
+   "expect": "\\[mf\\-winding\\]"
   }
  ]
 }

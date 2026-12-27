@@ -64,6 +64,9 @@ ufbx_load_opts LoadOptions(const ImportOptions& options) {
     // transforms, so the root carries none of it.
     opts.target_axes = ufbx_axes_left_handed_y_up;
     opts.handedness_conversion_axis = UFBX_MIRROR_AXIS_Z;
+    // The mirrored file on a mirrored screen looks the same: its front faces, counter-clockwise, stay so. ufbx would
+    // turn every face round.
+    opts.handedness_conversion_retain_winding = true;
     opts.target_unit_meters = 1.0;
     opts.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
     // Geometry transforms go into the vertices (helper nodes where they
