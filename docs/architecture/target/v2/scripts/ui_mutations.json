@@ -167,7 +167,7 @@
       "guards": [
         "ui 4.7"
       ],
-      "file": "engine/modules/ui_render/src/UiRenderModule.cpp",
+      "file": "engine/modules/ui_render/src/UiShapes.cpp",
       "find": "if (last.texture == texture && last.blend == Render::BlendMode::Alpha && sameClip(last.clip) &&",
       "replace": "if (false && last.texture == texture && last.blend == Render::BlendMode::Alpha && sameClip(last.clip) &&",
       "target": "gyo_ui_tests",
@@ -180,9 +180,9 @@
       "guards": [
         "ui 4.7"
       ],
-      "file": "engine/modules/ui_render/src/UiRenderModule.cpp",
-      "find": "if (clip.width < Ui::kNoClip.width || clip.height < Ui::kNoClip.height) {",
-      "replace": "if (true) {",
+      "file": "engine/modules/ui_render/src/UiShapes.cpp",
+      "find": "if (!(clip.width < Ui::kNoClip.width) && !(clip.height < Ui::kNoClip.height)) return true;",
+      "replace": "if (false) return true;",
       "target": "gyo_ui_tests",
       "cases": "ui_render:*",
       "expect": "\\[ui\\-no\\-clip\\]"
@@ -193,9 +193,9 @@
       "guards": [
         "ui 4.7"
       ],
-      "file": "engine/modules/ui_render/src/UiRenderModule.cpp",
-      "find": "if (!(clip.width > 0.0F) || !(clip.height > 0.0F)) return;",
-      "replace": "if (false) return;",
+      "file": "engine/modules/ui_render/src/UiShapes.cpp",
+      "find": "if (!(clip.width > 0.0F) || !(clip.height > 0.0F)) return false;",
+      "replace": "if (false) return false;",
       "target": "gyo_ui_tests",
       "cases": "ui_render:*",
       "expect": "\\[ui\\-empty\\-skipped\\]"
@@ -207,7 +207,7 @@
         "ui 4.7"
       ],
       "file": "engine/modules/ui_render/src/UiRenderModule.cpp",
-      "find": "if (texture == Render::TextureId{}) return;",
+      "find": "if (picture.texture == Render::TextureId{}) return;",
       "replace": "if (false) return;",
       "target": "gyo_ui_tests",
       "cases": "ui_render:*",
@@ -655,8 +655,8 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});",
-      "replace": "        drawList.commands.emplace_back(UiQuadDraw{pixels, reads.color.value_or(UiColor{}), clipPixels});",
+      "find": "        AppendFill(drawList, laid.boundsPixels, fill, laid.clipPixels);",
+      "replace": "        AppendFill(drawList, laid.boundsPixels, fill.value_or(UiColor{}), laid.clipPixels);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-fill\\-unwritten\\-not\\-drawn\\]"
@@ -707,8 +707,8 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "reads.color.value_or(context.appearance.image.tint), clipPixels});",
-      "replace": "reads.color.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}), clipPixels});",
+      "find": "reads.color.value_or(context.appearance.image.tint), clipPixels, std::nullopt};",
+      "replace": "reads.color.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}), clipPixels, std::nullopt};",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-image\\-tint\\-default\\-white\\]"
@@ -1621,8 +1621,8 @@
         "picking-p3-declaration 4.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (!Ui::ContainsUiPoint(bounds, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;",
-      "replace": "if (!Ui::ContainsUiPoint(bounds, point)) continue;",
+      "find": "if (!Ui::ContainsUiPoint(bounds, node->radiusPixels, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;",
+      "replace": "if (!Ui::ContainsUiPoint(bounds, node->radiusPixels, point)) continue;",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-clip\\]"
@@ -2050,8 +2050,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "hovered && pointer.held.contains(id)});",
-      "replace": "pointer.held.contains(id)});",
+      "find": "hovered && pointer.held.contains(id), computed->radiusPixels});",
+      "replace": "pointer.held.contains(id), computed->radiusPixels});",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-hover\\-look\\]"
@@ -2076,8 +2076,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "StateColor(reads.background, StateOf(editing || pressed, focused, laid.hovered))",
-      "replace": "StateColor(reads.background, StateOf(pressed, focused, laid.hovered))",
+      "find": "StateOf(editing || pressed, focused, laid.hovered);",
+      "replace": "StateOf(pressed, focused, laid.hovered);",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-press\\-focus\\]"
@@ -2628,6 +2628,110 @@
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract:*",
       "expect": "\\[ui\\-v8\\-color\\-preview\\]"
+    },
+    {
+      "id": "ui-v9-v8-accepted",
+      "what": "version 8 reads a border",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (context.document.version < 9) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v9\\-gate\\]"
+    },
+    {
+      "id": "ui-v9-radius-not-written",
+      "what": "an element's radius is not written back",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "        WriteFour(writer, *element.radius);",
+      "replace": "        WriteFour(writer, {});",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v9\\-written\\-back\\]"
+    },
+    {
+      "id": "ui-frame-not-one-pixel",
+      "what": "a border may be less than one pixel",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiLayout.cpp",
+      "find": "return width > 0.0 ? Math::Max(1.0, std::round(width * scale)) : 0.0;",
+      "replace": "return std::round(width * scale);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-frame\\-snap\\]"
+    },
+    {
+      "id": "ui-frame-edges-not-snapped",
+      "what": "a frame's edges stay where the layout put them",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "    const Math::Rect rect = SnapToPixels(laid.boundsPixels);",
+      "replace": "    const Math::Rect rect = laid.boundsPixels;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-frame\\-snap\\]"
+    },
+    {
+      "id": "ui-frame-plain-as-box",
+      "what": "an element without radius and border is drawn as a box",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "    if (!element.radius && !element.border) {",
+      "replace": "    if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-frame\\-old\\]"
+    },
+    {
+      "id": "ui-frame-color-no-state",
+      "what": "a button's border does not follow its state",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "    case UiElementType::Button:\n        AppendBox(laid, StateColor(reads.background, drawn), StateColor(reads.border, drawn), context);",
+      "replace": "    case UiElementType::Button:\n        AppendBox(laid, StateColor(reads.background, drawn), reads.border.normal, context);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-frame\\-state\\]"
+    },
+    {
+      "id": "ui-slice-from-picture",
+      "what": "a slice's lines are measured from the picture's edges, not source_uv's",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/ui_render/src/UiShapes.cpp",
+      "find": "{uv.x + us[column], uv.y + vs[row], us[column + 1] - us[column], vs[row + 1] - vs[row]}",
+      "replace": "{us[column], vs[row], us[column + 1] - us[column], vs[row + 1] - vs[row]}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_render:*",
+      "expect": "\\[ui\\-slice\\]"
+    },
+    {
+      "id": "ui-frame-pick-square",
+      "what": "the pointer hits what a round corner leaves out",
+      "guards": [
+        "UI-18"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (!Ui::ContainsUiPoint(bounds, node->radiusPixels, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;",
+      "replace": "if (!Ui::ContainsUiPoint(bounds, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_picking:*",
+      "expect": "\\[ui\\-frame\\-pick\\]"
     }
   ]
 }

@@ -379,7 +379,8 @@ def run_catalogs(root: Path, arguments) -> int:
     print(check.stdout, end="")
     print(check.stderr, end="", file=sys.stderr)
     if check.returncode == VERDICT:
-        print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}")
+        print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}, or an entry "
+              f"whose cases select no test")
     return check.returncode if check.returncode in (0, VERDICT) else 1
 
 

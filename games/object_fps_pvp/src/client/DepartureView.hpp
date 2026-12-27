@@ -46,6 +46,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,11 +81,12 @@ struct NextScreen final {
     GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> handle;
 };
 
-// What the game screen's prepare gives: the cutscene camera's projection and clear colour (the world camera's), how a
+// What the game screen's prepare gives: the cutscene camera's projection, clear colour and sky (the world camera's), how a
 // cutscene plays, the document of the screen the game goes back to, and the scene's timelines (asset ids).
 struct DepartureViewSetup final {
     GYO::Engine::Camera::Projection projection;
     GYO::Engine::Render::ClearColorConfig clear;
+    std::optional<GYO::Engine::Render::Skybox> sky;
     CutscenePlayback playback;
     std::string nextDocument;
     std::vector<std::string> timelines;

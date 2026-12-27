@@ -11,6 +11,7 @@
 //
 // None of these is decided state (UiRoot.hpp's reason).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -62,6 +63,8 @@ struct UiComputedNode final {
     Math::Rect clipPixels{};
     std::size_t drawOrder{};
     bool shown{};
+    // Its corners as drawn (UiBoxDraw::radius): what is drawn and what the pointer hits read the same ones.
+    std::array<float, 4> radiusPixels{};
 };
 
 // The text field being edited (Design Invariant UI-4), on the field's entity while it is edited (Bevy's EditableText

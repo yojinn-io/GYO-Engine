@@ -1,0 +1,7 @@
+{
+  "schema": "gyo.play_answer",
+  "version": 1,
+  "expedition": "kiriyu_extraction_250m",
+  "at": [25.25, 11.5, 219.75],
+  "moved": true
+}
