@@ -63,7 +63,7 @@ TEST_CASE_FIXTURE(Fixture<int, 2>, "client: "
         self.assertIn("cases: 'client: gone' selects", reason)
 
     def test_a_case_that_is_gone_or_only_in_a_comment_fails(self):
-        for cases in ("client: renamed", "client: a comment", "client: settings"):
+        for cases in ("client: renamed", "client: a comment", "client: settings", "client: skipped once"):
             with self.subTest(cases):
                 self.assertEqual(self.failing(cases), [f"cases: {cases!r} selects no test case of the commit"])
 
