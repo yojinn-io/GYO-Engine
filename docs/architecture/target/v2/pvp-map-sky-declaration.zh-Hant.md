@@ -292,7 +292,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
      - 怪物的「上」是資料裡顏色的 1.25 倍（超過 1 會截掉），「側」才是 1.0 倍（`ui/block_bodies.json`）；地圖的「上」則是 1.0 倍。照「上」做，怪物會比資料寫的顏色亮。接的時候附一張怪物在有光的圖裡的離屏圖，太亮就回報主會話。
 3. **相機**：世界、第一人稱武器、過場三台掛 `EnvironmentMapLight`，並把 `AmbientLight` 設成 0（天空的光已經包含各方向，再加引擎預設的 80 是重複）。`kCutsceneSurround`、戰鬥報告頁、選單的相機不掛。
    - 武器相機可以掛光，不能掛 `Skybox`（第 3.3 節）：光只影響材質，不會蓋住世界。
-4. **讀不到時的退路**：兩張圖有任何一張失敗，三台相機拿掉 `EnvironmentMapLight`，`AmbientLight` 改成 `intensity` 約 1.5 倍的亮度（和 `intensity` 相同時，離屏圖明顯比現在暗；倍率在正式做時附前後對照圖定案），記一次警告。畫面變成均勻的亮，沒有方向，但看得見、能玩。
+4. **讀不到時的退路**：兩張圖有任何一張失敗，三台相機拿掉 `EnvironmentMapLight`，`AmbientLight` 改成 `intensity` 1.5 倍的亮度（主會話 2026-12-28 看對照圖選定：1.0 倍的牆面和人物太暗，看不清敵人；圖：主 checkout `build/evidence/v8-product-pvp-map-sky/light-final-50ef1948a/1-fallback_sky-1.0x-1.5x.png`），記一次警告。畫面變成均勻的亮，沒有方向，但看得見、能玩。
 5. `ClientWorld.cpp` 只加接線。**不加平行光、不開陰影**（第 2 節：太陽已經在環境圖裡）。
 
 ### 4.5 設定頁的亮度
