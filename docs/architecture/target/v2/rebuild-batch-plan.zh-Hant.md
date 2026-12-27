@@ -369,6 +369,7 @@ Engine 機制
 | **3D pipeline 快取的鍵抽成獨立結構**：`plugins/sdl_gpu` 的 `GPUDevice.cpp` 每加一個影響 pipeline 的欄位（這次是 `clipDepth`）就要在好幾處同步改；原本就有的寫法，和裁切的缺陷無關 | 門的裁切的純淨 Code Review（2026-12-27） | `v8-arch-gyo2-portal-near-clip` 合併後 |
 | **突變每組 1 核、組數加倍，試一次再定**：用現成的 `--segments`、`--segment-cpus` 就能試，不必改程式；要看 client 整套會不會超過 900 秒的逾時、12 組的記憶體和本機檢查排不排得下 | 突變加速宣告 Q1（2026-12-27） | `v8-arch-gyo2-mutation-speed` 合併後 |
 | **補一個畫面測試：有自己頂點 shader 的材質，由開著 TAA 的相機畫**：`GPUDevice.cpp` 裡「要不要宣告上一幀的頂點緩衝」的條件，把 AND 改成 OR 沒有測試會失敗；這個條件是 TAA 那批寫的，#651 只在同一行多傳一個參數。突變 id 尾碼 `415c38890f97:logical` | #651 的 Linux 突變（2026-12-27） | `v8-arch-gyo2-portal-near-clip` 合併後 |
+| **修好設定頁一個偶發失敗的測試**：`[pvp-dev-note-whole]`（`tests/object_fps_pvp/client/ClientTests.cpp`，`client.5`）在 Linux L1 有一次 105 個字一個都沒畫（run 52077707051，#652；同樣的遊戲程式上一次通過，Mac 單獨跑 25 次都過）。要分清是測試少等一段，還是玩家也會看到空白。12-27 交給設定頁卡（`local_e1961310`）查修因 | #652 的 L1（2026-12-27） | `v8-product-pvp-extraction-coop` 合併後（改同一個測試檔） |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
