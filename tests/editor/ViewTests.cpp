@@ -123,6 +123,29 @@ TEST_CASE("along an arrow the mouse is where its ray comes nearest, on the ring 
     CHECK_FALSE(Reach(Gui::Handle::Turn, at, {eye, {0, 1, 0}}).has_value());
 }
 
+TEST_CASE("the mouse is over the handle that is nearest, up to a few pixels off its line") {
+    using Gui::Handle;
+    // From above: X to the right of (500, 300), Z up.
+    const auto fromAbove = [](const Math::Vec3 at) { return std::optional(ImVec2{500 + at.x * 100, 300 - at.z * 100}); };
+    const auto over = [&](const float x, const float y) { return Gui::Handles({}, 1, true, fromAbove).Under({x, y}); };
+    CHECK(over(560, 307) == Handle::X);
+    CHECK_FALSE(over(560, 309).has_value());
+    CHECK(over(603, 300) == Handle::X); // past its end, the ring farther
+    CHECK(over(519, 300) == Handle::X);
+    CHECK_FALSE(over(500, 300).has_value()); // the middle is the thing's
+    CHECK_FALSE(over(440, 300).has_value());
+    CHECK(over(507, 240) == Handle::Z);
+    CHECK_FALSE(over(500, 360).has_value());
+    for (const ImVec2 at : {ImVec2{615, 300}, ImVec2{385, 300}, ImVec2{500, 415}, ImVec2{500, 185}, ImVec2{419, 381}}) CHECK(over(at.x, at.y) == Handle::Turn);
+    CHECK_FALSE(Gui::Handles({}, 1, false, fromAbove).Under({500, 415}).has_value());
+    // What of the ring is not seen is not there, and the rest is.
+    const auto right = [&](const Math::Vec3 at) { return at.x >= 0 ? fromAbove(at) : std::nullopt; };
+    const Gui::Handles half({}, 1, true, right);
+    CHECK(half.Under({615, 300}) == Handle::Turn);
+    CHECK_FALSE(half.Under({385, 300}).has_value());
+    CHECK_FALSE(half.Under({0, 0}).has_value());
+}
+
 TEST_CASE("a map cut at a height shows what is below it, its walls shortened") {
     const House house;
     CHECK(house.At(kNoCut) == house.chunk.quads);

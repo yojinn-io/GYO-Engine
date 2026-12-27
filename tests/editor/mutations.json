@@ -2503,7 +2503,7 @@
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "    if (!hand.Fits()) {\n        notice_",
-   "replace": "    if (!hand.Fits() && !hand.Shown()) {\n        notice_",
+   "replace": "    if (!hand.Fits() && !hand.IsShown()) {\n        notice_",
    "target": "gyo_editor_window_tests",
    "cases": "a thing dragged from the tray*",
    "expect": "壁か地面"
@@ -2516,7 +2516,7 @@
    ],
    "file": "tools/editor/level/gui/src/LevelWindow.cpp",
    "find": "    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;\n",
-   "replace": "    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !(hand_ && hand_->Shown())) return;\n",
+   "replace": "    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !(hand_ && hand_->IsShown())) return;\n",
    "target": "gyo_editor_window_tests",
    "cases": "a thing dragged from the tray*",
    "expect": "CanUndo|IsMouse|805|count|ここに置く"

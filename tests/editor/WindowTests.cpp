@@ -364,6 +364,8 @@ void BuildGame(const fs::path& root, const std::string& problems = "[]") {
 
 bool Says(const std::string_view text) { return said.find(text) != std::string::npos; }
 
+constexpr ImU32 kXColor = IM_COL32(214, 62, 62, 255); // of the arrow along it
+
 // How far off the middle of the view a point is, as the sine of the angle.
 float OffMiddle(const Gui::FlyView& view, const Math::Vec3 point) {
     const Math::Vec3 ahead = Math::Rotate(TransformOf(view).rotation, {0, 0, 1});
@@ -834,6 +836,7 @@ TEST_CASE("the properties show what a thing has, what the description does not k
     CHECK(Says("説明ファイルにない種類です"));
     CHECK(Says("null"));
     CHECK_FALSE(Says("寄る")); // it has no place to go to
+    CHECK_FALSE(Has(kXColor));
 }
 
 TEST_CASE("why no map opens is said") {
@@ -1079,6 +1082,68 @@ TEST_CASE("every icon is lines of its own in its square; a name there is none of
     CHECK(alsoDraw == nullptr);
 }
 
+TEST_CASE("an icon is in the middle of its button, or before the button's text") {
+    User user(MakeTown("window-icon-places"));
+    user.Settle();
+    alsoDraw = [] {
+        ImGui::SetNextWindowSize({300, 300});
+        ImGui::Begin("buttons");
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const auto inked = [&](const int first, const int last) {
+            ImRect all(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+            for (int i = first; i < last; ++i) {
+                if (list.VtxBuffer[i].col == ImGui::GetColorU32(ImGuiCol_Text)) all.Add(list.VtxBuffer[i].pos);
+            }
+            return all;
+        };
+        const auto place = [] { return ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); };
+        int first = list.VtxBuffer.Size;
+        Gui::Icon("close", 40);
+        const int ofIcon = list.VtxBuffer.Size - first;
+        const auto isInMiddle = [&] {
+            const ImVec2 ink = inked(first, list.VtxBuffer.Size).GetCenter();
+            const ImVec2 middle = place().GetCenter();
+            return std::abs(ink.x - middle.x) < 1 && std::abs(ink.y - middle.y) < 1;
+        };
+        CHECK(isInMiddle());
+        first = list.VtxBuffer.Size;
+        CHECK_FALSE(Gui::IconButton("close", "", "##button"));
+        CHECK(isInMiddle());
+        first = list.VtxBuffer.Size;
+        CHECK_FALSE(Gui::IconTextButton("close", "Text###a longer name of its own"));
+        const ImRect icon = inked(list.VtxBuffer.Size - ofIcon, list.VtxBuffer.Size);
+        const ImRect text = inked(first, list.VtxBuffer.Size - ofIcon);
+        CHECK(place().Contains(icon));
+        CHECK(place().Contains(text));
+        CHECK(icon.Max.x < text.Min.x);
+        CHECK(text.Min.x - icon.Max.x < 16);
+        ImGui::End();
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
+TEST_CASE("a hint there is no room for is left out, not cut") {
+    User user(MakeTown("window-hints"));
+    user.Settle();
+    alsoDraw = [] {
+        float most = 0;
+        for (int width = 100; width <= 400; width += 10) {
+            ImGui::SetNextWindowSize({static_cast<float>(width), 60});
+            ImGui::Begin(("hints" + std::to_string(width)).c_str());
+            ImGui::TextUnformatted("-");
+            for (int i = 0; i < 3; ++i) Gui::KeyHint("Right mouse button", "look");
+            const float last = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+            CHECK(last <= static_cast<float>(width));
+            most = std::max(most, last);
+            ImGui::End();
+        }
+        CHECK(most > 200);
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+}
+
 TEST_CASE("the names under the tray's icons are whole, in both languages; the longer they are the fewer are in a line") {
     User user(MakeTown("window-tiles"));
     user.Settle(); // in the window's own look
@@ -1112,6 +1177,8 @@ TEST_CASE("the names under the tray's icons are whole, in both languages; the lo
                 ImGui::EndDisabled();
                 const ImRect place(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 CHECK(std::ranges::none_of(places, [&](const ImRect& other) { return other.Overlaps(place); }));
+                CHECK(place.Max.x <= ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x + 1);
+                CHECK((i > 0 && places.back().Min.y == place.Min.y) == (i % all.Columns() != 0));
                 places.push_back(place);
                 int inFull = 0;
                 bool isWithin = true;
@@ -1130,6 +1197,8 @@ TEST_CASE("the names under the tray's icons are whole, in both languages; the lo
             for (const Kind& kind : description.kinds) names.push_back(kind.label.In(language));
             CHECK(tiles(names) == 3);
         }
+        CHECK(tiles({"Chest", "とても長い名前の宝箱"}) == 3);
+        CHECK(tiles({"Chest", "Storage,Storage"}) == 3); // a line may end after a sign
         CHECK(tiles({"Chest", "Straightforward"}) == 2);
         CHECK(tiles({"Chest", "A name that goes on for more than two lines of a third"}) < 3);
         CHECK(tiles({"Chest", "A name that goes on and on, so that not even two beside each other have the room for it in two lines"}) == 1);
@@ -1508,6 +1577,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     user.Settle();
     constexpr ImU32 kRingColor = IM_COL32(150, 84, 190, 255);
     CHECK(Has(kRingColor));
+    CHECK(Has(kXColor));
     user.Map().CutAt(0);
     user.Settle();
     CHECK_FALSE(Has(kRingColor));
@@ -1563,7 +1633,12 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(Says("壁か地面の中には置けません"));
     user.Map().Choose({801, 803});
     user.Key(KeyCode::ShiftLeft, ButtonState::Pressed);
-    drag(on801, {2, 0, 0});
+    user.MoveTo(on801);
+    user.Press(MouseButton::Left);
+    user.MoveTo(on801 + Math::Vec3{1, 0, 0});
+    for (const char* const id : {"805 }", "806 }"}) CHECK(Says(id)); // each copy by a number of its own
+    user.MoveTo(on801 + Math::Vec3{2, 0, 0});
+    user.Release(MouseButton::Left);
     user.Key(KeyCode::ShiftLeft, ButtonState::Released);
     CHECK(user.Map().Chosen() == Ids{805, 806});
     CHECK(PlaceOf(user, 806).at == Three{3.8, 1, 5});
@@ -1578,6 +1653,16 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     user.Map().Choose({801, 803});
     user.Settle();
     const Math::Vec3 middle{1.9F, 1, 4};
+    // They are looked at as one, from as far however they are turned together.
+    const auto lookedAtFrom = [&] {
+        user.Tap(KeyCode::F);
+        const Math::Vec3 center = middle + Math::Vec3{0, 0.3F, 0};
+        CHECK(OffMiddle(user.Map().View(), center) < 1e-3F);
+        const float away = Math::Length(user.Map().View().eye - center);
+        LookDown(user);
+        return away;
+    };
+    const float distance = lookedAtFrom();
     const float ring = 1.15F * 0.13F * Math::Length(middle - user.Map().View().eye);
     user.MoveTo(middle + Math::Vec3{0, 0, ring});
     user.Press(MouseButton::Left);
@@ -1587,6 +1672,7 @@ TEST_CASE("several are chosen with Shift, in the list or by a frame, and are mov
     CHECK(PlaceOf(user, 801).at == Three{0.9, 1, 3.9});
     CHECK(PlaceOf(user, 803).at == Three{2.9, 1, 4.1});
     CHECK(*PlaceOf(user, 803).yaw == doctest::Approx(std::numbers::pi / 2).epsilon(1e-6));
+    CHECK(lookedAtFrom() == doctest::Approx(distance));
 }
 
 TEST_CASE("while the mouse has hold of a thing, the keys do not take it away") {
@@ -1672,7 +1758,8 @@ TEST_CASE("a problem of another map's thing is not this map's; one of this map's
     const auto root = MakeTown("window-problem-place");
     BuildGame(root, R"([{"path": "scenes/other.json", "object": 803, "member": "table", "detail": "a"},
         {"path": "scenes/town.json", "object": 803, "member": "table", "detail": "b"},
-        {"path": "scenes/town.json", "object": 803, "member": "at", "detail": "c"}])");
+        {"path": "scenes/town.json", "object": 803, "member": "at", "detail": "c"},
+        {"path": "scenes/town.json", "object": 803, "member": "table", "detail": "d", "message": {"ja": "also d", "en": "also d"}}])");
     User user(root, ProjectFolder(root));
     user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{1440, 560}, 1.0F});
     user.Settle();
@@ -1694,6 +1781,7 @@ TEST_CASE("a problem of another map's thing is not this map's; one of this map's
     CHECK(FindPart("properties") != nullptr);
     const float there = PartOf({"properties"}).Scroll.y;
     CHECK(there > 0);
+    CHECK(said.find("also d") != said.rfind("also d")); // in the list and at the field, where another is
     user.Activate({"problems", "###2"});
     user.Settle();
     CHECK(PartOf({"properties"}).Scroll.y < there);
@@ -2354,9 +2442,12 @@ TEST_CASE("the sides are put away and brought back; what there is no room for is
     CHECK(Says("置く物"));
     CHECK(Says("open")); // a member around the data
     CHECK(Says("まわりを回る"));
+    CHECK(Says("Delete"));
     const float width = PartOf({"view"}).Size.x;
-    user.Activate({"view", "##list"});
-    user.Activate({"view", "##properties"});
+    for (const char* const side : {"##list", "##properties"}) {
+        user.MoveOver({"view", side});
+        user.Click();
+    }
     user.Settle();
     CHECK_FALSE(Says("置く物"));
     CHECK_FALSE(Says("ドロップ表"));
