@@ -5,6 +5,7 @@
 // What each System does and when: ClientWorld.hpp (LeaveOnEnd, StashRefusedEntries .. WriteDeathsOnLeave).
 
 #include "client/GameOrigin.hpp"
+#include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -41,6 +42,10 @@ struct HandInState final {
     bool deathsWritten = false;
     std::optional<RoundSummary> round;
 };
+
+// The player's round is settled and its team's is not: it waits for them, on the Waiting page or, joined again with no
+// picture of the game to come, on the loading screen.
+[[nodiscard]] inline bool WaitsForTeam(const HandInState& handIn, const ClientView& sim) noexcept { return handIn.settled && sim.teamWait.has_value(); }
 
 // The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
 // when its first and last LeaveMatch were asked (RealTime) and how many, and why the save could not be written (the

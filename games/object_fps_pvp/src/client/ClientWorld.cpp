@@ -2272,7 +2272,7 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
     // Settled with no picture of the game to wait on (joined again): waited here, no player of its own to come.
-    const bool waiting = handIn->settled && sim->teamWait;
+    const bool waiting = WaitsForTeam(*handIn, *sim);
     const std::string text = departing ? DepartureText(*departure, rules->tables.departure.together)
                              : waiting ? TeamWaitText(lines->lines, *sim->teamWait)
                                        : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());

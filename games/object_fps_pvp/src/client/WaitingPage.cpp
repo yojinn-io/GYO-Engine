@@ -1,6 +1,7 @@
 #include "client/WaitingPage.hpp"
 
 #include "client/GameEnd.hpp"
+#include "client/GameReadiness.hpp"
 #include "client/Overlay.hpp"
 #include "client/Pages.hpp"
 #include "client/SystemMounts.hpp"
@@ -44,7 +45,7 @@ K::SystemResult EnterWaiting(K::Res<OverlayDocument> overlay, K::Res<HandInState
 }
 
 // The page comes up by itself, maybe under a key meant for the page before it, and there is no way back to the team: the
-// leave is asked once more, on the canvas of a game's leave.
+// leave is asked once more, on the canvas of a game's leave. So is that of the loading screen (Evacuate), which waits too.
 K::SystemResult EnterWaitingLeave(K::Res<OverlayDocument> overlay, K::Res<InterfaceLines> lines, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("leave_words", present::Say(lines->lines, present::UiLine::TeamLeave, {}).value_or(std::string{}));
@@ -54,13 +55,15 @@ K::SystemResult EnterWaitingLeave(K::Res<OverlayDocument> overlay, K::Res<Interf
 }
 
 // Runs on every page: one that ran on these two only would be given, its first time, the same actions of the pages before.
+// Not leaving goes back to where it was asked: the page if the game shows, the loading screen if it does not.
 K::SystemResult LeaveTheWait(K::MessageReader<Ui::UiAction> actions, K::Res<GamePageState> state, K::Res<GameOrigin> origin,
+                             K::Res<GameReadiness> readiness, K::Res<ClientView> sim,
                              K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         if (action->action == "pvp.wait_leave" && state->Current() == GamePage::Waiting) page->Request(GamePage::WaitingLeave);
         if (state->Current() != GamePage::WaitingLeave) continue;
-        if (action->action == "pvp.leave_cancel") page->Request(GamePage::Waiting);
+        if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Waiting : GamePage::Loading);
         if (action->action == "pvp.leave") BackToLobby(*origin, gateway, request.Get());
     }
     return {};

@@ -284,11 +284,12 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
 // entrance; where the arena has an extraction point, the round is given up (nothing taken out) and the player is back in
 // the safehouse, or the entrance without one; else EndSoloGame taking out what it carries, back to the menu. Multiplayer,
 // once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
-// leave, confirmed on the Leaving page (LeaveByMenu); before, back to the lobby at once (the Sim World of the lobby has
-// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
+// leave, confirmed on the Leaving page (LeaveByMenu); while its team is waited for, the wait's leave, confirmed too
+// (GamePage::WaitingLeave: there is no way back to the team); before, back to the lobby at once (the Sim World of the lobby
+// has no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
 K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
-                         K::Res<EntryCarried> carried, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
-                         K::ResMut<GamePageRequest> page) {
+                         K::Res<EntryCarried> carried, K::Res<HandInState> handIn, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway,
+                         K::ResMut<ScreenRequest> request, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to the entrance, nothing settled;
@@ -303,6 +304,10 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             // Seated at the Match: its entry in the save, or (a stage that takes nothing seats without a hand-in) connected.
             if (carried->inSave || (!origin->takesCarried && sim->connected)) {
                 page->Request(GamePage::Leaving);
+                continue;
+            }
+            if (WaitsForTeam(*handIn, *sim)) {
+                page->Request(GamePage::WaitingLeave);
                 continue;
             }
             BackToLobby(*origin, gateway, request.Get());

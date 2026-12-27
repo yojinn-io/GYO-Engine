@@ -23766,7 +23766,7 @@
     "pvp-extraction-loop-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool waiting = handIn->settled && sim->teamWait;",
+   "find": "    const bool waiting = WaitsForTeam(*handIn, *sim);",
    "replace": "    const bool waiting = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: cut off while waiting*",
@@ -23810,6 +23810,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: cooperation: cut off while the wait's leave is asked*",
    "expect": "pvp-extract-coop-ask-kept"
+  },
+  {
+   "id": "pvp-extract-coop-abort-unasked",
+   "what": "one joined again leaves the wait by the loading screen's way out without being asked",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "            if (WaitsForTeam(*handIn, *sim)) {",
+   "replace": "            if (WaitsForTeam(*handIn, *sim) && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: cut off while waiting\\, then in the safehouse*",
+   "expect": "pvp-extract-coop-abort-ask"
+  },
+  {
+   "id": "pvp-extract-coop-abort-back-page",
+   "what": "not leaving after all puts the waiting page before one joined again, with no game behind it",
+   "guards": [
+    "pvp-extraction-loop-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/WaitingPage.cpp",
+   "find": "readiness->ready && sim->started ? GamePage::Waiting : GamePage::Loading",
+   "replace": "GamePage::Waiting",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: cooperation: the settlement came once joined again*",
+   "expect": "pvp-extract-coop-abort-back"
   },
   {
    "id": "pvp-extract-coop-leave-words",

@@ -14857,6 +14857,15 @@ struct CoopGame {
     }
 };
 
+// The loading screen's 中止 pressed by one that waits there, joined again: asked before it leaves.
+void AbortTheWait(Setup& setup) {
+    REQUIRE(CanvasShown(setup, "loading"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame || CanvasShown(setup, "leave"); }, 60),
+                    "[pvp-extract-coop-abort-ask] " << Canvas(setup));
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-abort-ask] left unasked");
+}
+
 } // namespace
 
 TEST_CASE("client: extraction: cooperation: out before the others: written, then waiting; the way out of it is the lobby, and costs nothing") {
@@ -14892,13 +14901,13 @@ TEST_CASE("client: extraction: cooperation: out before the others: written, then
     CHECK_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-ask] " << setup.Binding("leave_words"));
     setup.Press(I::KeyCode::Enter);
     // Some frames on: a page asked for by the same key would be there by then.
-    bool paused = false;
+    bool other = false;
     for (int i = 0; i < 20; ++i) {
         setup.Frame();
-        paused = paused || Canvas(setup) == "pause";
+        other = other || Canvas(setup) == "pause" || Canvas(setup) == "loading";
     }
     REQUIRE_MESSAGE(CanvasShown(setup, "waiting"), "[pvp-extract-coop-ask-back] " << Canvas(setup));
-    CHECK_MESSAGE(!paused, "[pvp-extract-coop-ask-back] not by way of the pause");
+    CHECK_MESSAGE(!other, "[pvp-extract-coop-ask-back] not by way of the pause or the loading screen");
     CHECK_MESSAGE(setup.Binding("team_wait") == "仲間を待っています（1/1）", "[pvp-extract-coop-ask-back] " << setup.Binding("team_wait"));
     CHECK_MESSAGE((setup.Screen().screen == PC::Screen::MultiGame && LeavesAsked(gateway) == 0), "[pvp-extract-coop-ask-back] still of the room");
     setup.Press(I::KeyCode::Enter);
@@ -15064,7 +15073,15 @@ TEST_CASE("client: extraction: cooperation: the settlement came once joined agai
     CHECK_MESSAGE(Canvas(setup) == "loading", "[pvp-extract-coop-late-leave] " << Canvas(setup));
     const std::string before = game.File();
     CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
+    AbortTheWait(setup);
+    // Not back to the waiting page, though the round is there to show: the game's picture is not.
     setup.Press(I::KeyCode::Enter);
+    setup.Frames(20);
+    REQUIRE_MESSAGE(CanvasShown(setup, "loading"), "[pvp-extract-coop-abort-back] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-abort-back] still with the team");
+    AbortTheWait(setup);
+    CHECK_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-late-leave] " << setup.Binding("leave_words"));
+    ConfirmLeave(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-late-leave] " << Canvas(setup));
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late-leave] " << game.File());
 }
@@ -15082,6 +15099,11 @@ TEST_CASE("client: extraction: cooperation: cut off while waiting, then in the s
     setup.Frames(120);
     CHECK_MESSAGE(PlayerOf(game.Match(), 1) == 0, "[pvp-extract-coop-back] not seated again");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-back]");
+    // Its 中止 asks too: a key too many goes back to waiting.
+    AbortTheWait(setup);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "loading") && setup.Binding("loading") == "仲間を待っています（1/2）"; }, 60),
+                    "[pvp-extract-coop-abort-back] " << Canvas(setup));
     game.Home();
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-back] " << game.File());
     game.CutOff();
