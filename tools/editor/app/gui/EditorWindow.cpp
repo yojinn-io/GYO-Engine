@@ -1,5 +1,6 @@
 #include "EditorWindow.hpp"
 
+#include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
 #include "engine/base/Error.hpp"
@@ -9,6 +10,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace editor::app {
@@ -48,12 +50,12 @@ void EditorWindow::OpenGame(const std::string& folder) {
         if (isNoGame) found_ = ProjectAbove(folder);
         return;
     }
-    Remember();
-    map_.reset();
+    CloseMap();
     wanted_.reset();
     notOpened_.reset();
     project_ = std::make_shared<const Project>(std::move(*project));
     workspace_.emplace(paths_.userFolder, project_->description.product, project_->folder);
+    CleanWork(workspace_->WorkFolder(), std::chrono::system_clock::now());
     dialogError_.reset();
     settings_.Opened(project_->folder);
     KeepSettings();
@@ -72,8 +74,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     if (!wanted_ || !wanted_->said) return;
     const std::string id = std::move(wanted_->map);
     wanted_.reset();
-    Remember();
-    map_.reset();
+    CloseMap();
     picture.Clear();
     auto map = level::gui::LevelWindow::Open(project_, *workspace_, id);
     if (!map) {
@@ -91,6 +92,16 @@ void EditorWindow::Remember() {
     if (!map_->WriteView(last)) return;
     // Not kept, the next time begins with the whole map: nothing of the game's is lost.
     static_cast<void>(WriteLastView(*workspace_, last));
+}
+
+void EditorWindow::Closed() {
+    if (map_) map_->GiveUp();
+}
+
+void EditorWindow::CloseMap() {
+    Remember();
+    Closed();
+    map_.reset();
 }
 
 void EditorWindow::KeepSettings() {
@@ -172,7 +183,7 @@ void EditorWindow::UseKeys() {
 void EditorWindow::Draw(Frame& frame) {
     if (!std::exchange(looks_, true)) gui::ApplyLook();
     const gui::Speech speech{level::AllWords(), settings_.language};
-    if (map_) map_->Update();
+    if (map_) map_->Update(level::Session::Clock::now());
     UseKeys();
     Guard(speech, frame.guard);
     Leave(frame.guard);
@@ -286,7 +297,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
     ImGui::BeginGroup();
     const bool isSevere = severe(project_->problems) || (map_ && severe(map_->Wrong()));
     ImGui::PushStyleColor(ImGuiCol_Text, count == 0 ? color::kGreen : isSevere ? color::kError : color::kWarning);
-    if (ImGui::Button((problems + "###problems").c_str())) showsProblems_ = !showsProblems_;
+    const std::string shown = problems + "###problems";
+    if (count == 0 ? gui::IconTextButton("check", shown) : ImGui::Button(shown.c_str())) showsProblems_ = !showsProblems_;
     ImGui::PopStyleColor();
     if (map_) {
         ImGui::SameLine(0, kApart);
@@ -310,7 +322,8 @@ void EditorWindow::DrawState(const gui::Speech& speech) {
 void EditorWindow::DrawProblems(const gui::Speech& speech) {
     ImGui::BeginChild("problems", {0, kProblemsHeight}, ImGuiChildFlags_AlwaysUseWindowPadding);
     DrawProjectProblems(speech);
-    if (map_) map_->DrawProblems(speech);
+    // What is wrong is at the field.
+    if (map_ && map_->DrawProblems(speech)) showsProperties_ = true;
     ImGui::EndChild();
 }
 
@@ -362,16 +375,20 @@ void EditorWindow::DrawNoMap(const gui::Speech& speech) const {
 void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
     const float height = ImGui::GetContentRegionAvail().y - kHintsHeight -
                          (showsProblems_ ? kProblemsHeight + ImGui::GetStyle().ItemSpacing.y : 0);
-    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH;
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable | ImGuiTableFlags_BordersInnerV |
+                                       ImGuiTableFlags_BordersOuterH;
     if (ImGui::BeginTable("places", 3, kFlags, {0, height})) {
         ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthFixed, kListWidth);
         ImGui::TableSetupColumn("view", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("properties", ImGuiTableColumnFlags_WidthFixed, kPropertiesWidth);
-        ImGui::TableNextColumn();
-        ImGui::BeginChild("list", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        DrawMaps(speech);
-        if (map_) map_->DrawList(speech);
-        ImGui::EndChild();
+        ImGui::TableSetColumnEnabled(0, showsList_);
+        ImGui::TableSetColumnEnabled(2, showsProperties_);
+        if (ImGui::TableNextColumn()) {
+            ImGui::BeginChild("list", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
+            DrawMaps(speech);
+            if (map_) map_->DrawList(speech);
+            ImGui::EndChild();
+        }
         ImGui::TableNextColumn();
         // The picture goes to the edges, text does not.
         const ImGuiChildFlags edges = map_ && !wanted_ ? ImGuiChildFlags_None : ImGuiChildFlags_AlwaysUseWindowPadding;
@@ -384,17 +401,33 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         } else {
             DrawNoMap(speech);
         }
+        DrawSideButtons(speech);
         ImGui::EndChild();
-        ImGui::TableNextColumn();
-        ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-        if (map_) map_->DrawProperties(speech);
-        ImGui::EndChild();
+        if (ImGui::TableNextColumn()) {
+            ImGui::BeginChild("properties", {0, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
+            if (map_) map_->DrawProperties(speech);
+            ImGui::EndChild();
+        }
         ImGui::EndTable();
     }
     if (showsProblems_) DrawProblems(speech);
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
     ImGui::Dummy({0, 0});
     if (map_) map_->DrawHints(speech);
+}
+
+void EditorWindow::DrawSideButtons(const gui::Speech& speech) {
+    constexpr float kMargin = 14;
+    const float side = ImGui::GetFrameHeight();
+    const ImVec2 low = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    const auto button = [&](const char* name, const float x, const ImGuiDir away, const ImGuiDir back, bool& shows) {
+        ImGui::SetCursorScreenPos({x, low.y + size.y - side - kMargin});
+        if (ImGui::ArrowButton(name, shows ? away : back)) shows = !shows;
+        ImGui::SetItemTooltip("%s", speech(shows ? "window.hide_side" : "window.show_side").c_str());
+    };
+    button("##list", low.x + kMargin, ImGuiDir_Left, ImGuiDir_Right, showsList_);
+    button("##properties", low.x + size.x - side - kMargin, ImGuiDir_Right, ImGuiDir_Left, showsProperties_);
 }
 
 // ---- the Product

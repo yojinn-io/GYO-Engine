@@ -205,6 +205,17 @@ TEST_CASE("a program that gives no answer is a failure with what it said") {
     CHECK(CheckGame(gone, kContent, kCandidate, work).error().code == ErrorCode::NotBuilt);
 }
 
+TEST_CASE("what questions left behind is taken away after an hour") {
+    const fs::path work = MakeProject("project-work") / "work";
+    CleanWork(Utf8(work), std::chrono::system_clock::now()); // there is none yet
+    WriteFile(work / "old.json", "{}");
+    WriteFile(work / "new.json", "{}");
+    fs::last_write_time(work / "old.json", fs::file_time_type::clock::now() - std::chrono::hours(2));
+    CleanWork(Utf8(work), std::chrono::system_clock::now());
+    CHECK_FALSE(fs::exists(work / "old.json"));
+    CHECK(fs::exists(work / "new.json"));
+}
+
 TEST_CASE("a check in the background is answered once, and past its limit no more") {
     using Check = Background<CheckAnswer>;
     const Check::Clock::time_point start{};

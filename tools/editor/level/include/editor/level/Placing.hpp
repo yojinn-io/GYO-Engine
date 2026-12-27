@@ -27,6 +27,9 @@ struct ObjectBox final {
 
 // Whether it can be a coordinate or an angle: no map is larger, and a float holds it.
 [[nodiscard]] bool IsInReach(double number);
+[[nodiscard]] GYO::Engine::Math::Vec3 ToVec3(const Three& three);
+// The nearest whole number of steps; as it is with a step of 0.
+[[nodiscard]] double OnGrid(double value, double step);
 
 // Where the data says the thing is; none while its position is not one.
 [[nodiscard]] std::optional<Placement> PlaceOf(const Kind& kind, const GYO::Engine::Json::ObjectView& data);
