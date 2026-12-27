@@ -15074,13 +15074,13 @@ TEST_CASE("client: extraction: cooperation: the settlement came once joined agai
     const std::string before = game.File();
     CHECK_MESSAGE((!ReadBack(directory).entry && ReadBack(directory).carried == PlayerLoadout()), "[pvp-extract-coop-late-leave] " << before);
     AbortTheWait(setup);
+    REQUIRE_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-late-leave] " << setup.Binding("leave_words"));
     // Not back to the waiting page, though the round is there to show: the game's picture is not.
     setup.Press(I::KeyCode::Enter);
     setup.Frames(20);
     REQUIRE_MESSAGE(CanvasShown(setup, "loading"), "[pvp-extract-coop-abort-back] " << Canvas(setup));
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::MultiGame, "[pvp-extract-coop-abort-back] still with the team");
     AbortTheWait(setup);
-    CHECK_MESSAGE(setup.Binding("leave_words") == "結果は記録済みです。仲間のところへは戻れません。", "[pvp-extract-coop-late-leave] " << setup.Binding("leave_words"));
     ConfirmLeave(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 60), "[pvp-extract-coop-late-leave] " << Canvas(setup));
     CHECK_MESSAGE(game.File() == before, "[pvp-extract-coop-late-leave] " << game.File());
