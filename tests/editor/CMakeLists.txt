@@ -1,9 +1,9 @@
 # The editor (tools/editor). The foundation: the contract with a game (contract/, whose examples the game's tests read
 # too), a value's checks and a new thing's values, opening a project, asking the game's program (InspectProbe.cpp stands
-# for it), saving and undo. The objects of a map (LevelTests.cpp). What a
+# for it), saving and undo; the game's data other than its maps (RecordDescriptionTests.cpp, contract/data). The objects of a map (LevelTests.cpp). What a
 # window stands on (ViewTests.cpp), and in the gui variant the window (WindowTests.cpp; WindowGpuTests.cpp on a GPU). No
 # game is linked.
-add_executable(gyo_editor_tests DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
+add_executable(gyo_editor_tests DescriptionTests.cpp LevelTests.cpp ProjectTests.cpp RecordDescriptionTests.cpp SavingTests.cpp TestMain.cpp ViewTests.cpp)
 target_link_libraries(gyo_editor_tests PRIVATE gyo_editor_foundation_gui gyo_editor_level GYO::Json doctest::doctest)
 target_compile_definitions(gyo_editor_tests PRIVATE
     GYO_EDITOR_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/contract"

@@ -14,16 +14,26 @@
 // The values of a thing's fields: what is wrong with them by the description, and those of a new one.
 namespace editor {
 
-// The ids each list has, in order; a list that could not be read is not here, and nothing is said about its references.
+// The ids each list has, in order, by its ListKey; a list that could not be read is not here, and nothing is said about
+// its references.
 using ListIds = std::map<std::string, std::vector<std::string>, std::less<>>;
 
+// Where a reference's values are in ListIds: the list's name, or for one by file the name with ":files".
+[[nodiscard]] std::string ListKey(const Field& reference);
+
+// The record of the list with that id, or that file name: what a Field::when goes on into. None when there is no such
+// one or it is not known; then nothing is said about whether the field belongs there.
+using RecordAt = std::function<std::optional<GYO::Engine::Json::ObjectView>(const std::string& list, bool byFile, std::string_view value)>;
+
 // Every problem in data (severity, member, message; the caller adds where the object is). A member the description does
-// not have is not a problem: the description may be older than the game.
+// not have is not a problem: the description may be older than the game. One of a list's has its place, from 0, in the
+// problem's member: "pools[0].entries[2].weight".
 [[nodiscard]] Problems CheckValues(const std::vector<Field>& fields, const GYO::Engine::Json::ObjectView& data,
-                                   const ListIds& lists);
+                                   const ListIds& lists, const RecordAt& recordAt = {});
 
 // One value alone, as CheckValues does it; the problems' members start with the field's name.
-[[nodiscard]] Problems CheckValue(const Field& field, const GYO::Engine::Json::Value& value, const ListIds& lists);
+[[nodiscard]] Problems CheckValue(const Field& field, const GYO::Engine::Json::Value& value, const ListIds& lists,
+                                  const RecordAt& recordAt = {});
 
 struct Placement final {
     Three at{};
@@ -32,13 +42,14 @@ struct Placement final {
 };
 
 // Why no new one can be made: the field that has nothing to start with, and what the author can do about it.
-[[nodiscard]] std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists);
-// The data of a new one there, as JSON text: each field's initial value, a reference's first id; optional ones are left
-// out. CannotPlace, naming the field, when WhyNoNew has a reason.
-[[nodiscard]] Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists);
+[[nodiscard]] std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists, const RecordAt& recordAt = {});
+// The data of a new one there, as JSON text: each field's initial value, a reference's first id, a OneOf's first case, as
+// many of a List as it must have; optional ones are left out, as is one whose when does not lead anywhere. CannotPlace, naming the field, when WhyNoNew has a reason.
+[[nodiscard]] Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists,
+                                            const RecordAt& recordAt = {});
 
 // What a field that is empty, or holds what it cannot, can be filled with to go on from, as JSON text. None for one the
-// editor only shows as written, and for a reference into an empty list.
-[[nodiscard]] std::optional<std::string> StartValue(const Field& field, const ListIds& lists);
+// editor only shows as written, for a line, whose id is not known here, and for a reference into an empty list.
+[[nodiscard]] std::optional<std::string> StartValue(const Field& field, const ListIds& lists, const RecordAt& recordAt = {});
 
 } // namespace editor

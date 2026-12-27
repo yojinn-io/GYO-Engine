@@ -203,6 +203,11 @@ private:
         case FieldType::Position:
         case FieldType::Size: return detail::ThreeNumbers(*value).has_value();
         case FieldType::Group: return value->AsObject().has_value();
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
         return false;
@@ -213,7 +218,9 @@ private:
         const Value& value = cells.front().now;
         const float at = ImGui::GetCursorPosX();
         ColoredWrapped(value ? color::kInk : color::kMuted, mixed_ ? several_ : value ? detail::TextOf(*value) : speech_("field.none"));
-        const auto start = StartValue(field, shown_.lists);
+        // One this cannot edit is shown the same when nothing is wrong with it: it is not to be started again.
+        const bool isKept = field.type >= FieldType::List && std::ranges::any_of(cells, [](const Cell& one) { return one.now.has_value(); });
+        const auto start = isKept ? std::nullopt : StartValue(field, shown_.lists);
         if (!start) return;
         const std::string fill = speech_("field.fill");
         ImGui::SameLine();
@@ -411,6 +418,11 @@ private:
         case FieldType::Position:
         case FieldType::Size:
         case FieldType::Group:
+        case FieldType::List:
+        case FieldType::OneOf:
+        case FieldType::Span:
+        case FieldType::Line:
+        case FieldType::Mark:
         case FieldType::Raw: break;
         }
     }
