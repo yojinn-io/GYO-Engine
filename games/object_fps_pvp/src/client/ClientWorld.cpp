@@ -3307,6 +3307,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         if (PrepareSceneLight(world, arena, options.content->presentation->skies, options.content->presentation->surfaces,
                               sky ? sky->rotation : Math::Quaternion{})) {
             for (const K::EntityId camera : {kCamera, kViewCamera, kCutsceneCamera}) world.Insert(camera, LitCamera{});
+            // Lighting a pixel costs much more than writing its depth, and much of the arena stands behind something: the
+            // depth first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
+            world.Insert(kCamera, R::DepthPrepass{});
         }
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();

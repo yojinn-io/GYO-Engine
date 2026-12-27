@@ -15947,6 +15947,15 @@ std::vector<K::EntityId> WithLight(K::World& world) {
     return found;
 }
 
+// The cameras that draw the depth of what they see first.
+std::vector<K::EntityId> WithPrepass(K::World& world) {
+    std::vector<K::EntityId> found;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<R::DepthPrepass>(id) != nullptr) found.push_back(id);
+    }
+    return found;
+}
+
 // What the game screen draws of the arena, by what it is: the map's regions, the other player's body and the weapon in its
 // hand, the first person's parts, the door, the targets, the things on the ground and the chest.
 std::map<std::string, std::vector<K::EntityId>> DrawnOf(K::World& world, K::World& sim) {
@@ -16253,6 +16262,7 @@ TEST_CASE("client: light: under a sky without a light everything is drawn as bef
         }
     }
     CHECK_MESSAGE(WithLight(world).empty(), "[pvp-light-none]");
+    CHECK_MESSAGE(WithPrepass(world).empty(), "[pvp-light-prepass-none] unlit pixels cost less than the pass would");
     for (const K::EntityId id : world.Entities()) CHECK_MESSAGE(world.Get<R::AmbientLight>(id) == nullptr, "[pvp-light-none]");
     CHECK_MESSAGE(ShowsPalette(*world.Get<R::Mesh3d>(drawn.at("map").front()), ShippedMapOf(ShippedContent()->arenas[0])), "[pvp-light-none] the palette as it is");
 }
@@ -16280,6 +16290,12 @@ TEST_CASE("client: light: the world's, the weapon's and the cutscene's cameras h
         std::vector<K::EntityId> with = WithLight(world);
         std::ranges::sort(with);
         REQUIRE_MESSAGE(with == cameras, "[pvp-light-cameras] " << with.size());
+        // The world's camera alone (the weapon's draws over it, with a depth of its own).
+        const std::vector<K::EntityId> first = WithPrepass(world);
+        REQUIRE_MESSAGE(first.size() == 1, "[pvp-light-prepass] " << first.size());
+        const std::vector<K::EntityId> eyes = EyeCameras(world);
+        CHECK_MESSAGE((std::ranges::find(eyes, first[0]) != eyes.end() && world.Get<GYO::Engine::Camera::Camera>(first[0])->order == 0),
+                      "[pvp-light-prepass] the world's camera");
         // Half the colour out: half way to its luminance. Not written: as the picture has it.
         const float grey = 0.2126F * kLightColor[0] + 0.7152F * kLightColor[1] + 0.0722F * kLightColor[2];
         for (const K::EntityId id : cameras) {
