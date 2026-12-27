@@ -538,6 +538,10 @@ struct Pass3D final : MeshGeometry {
     // false: the depth the passes before it left (Bevy's Camera3dDepthLoadOp::Load); a depth no pass wrote this frame
     // is undefined, as in Bevy (a depth target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
+    // Whether what lies before near or past far is cut away; false: it is drawn, its depth clamped to them (PassDepth).
+    // Queue3d sets it for a camera whose nearClipPlane is in force: what is between the eye and that plane must not
+    // show. Bevy cuts for every camera (its mesh pipeline's unclipped_depth false, bevy_pbr/src/render/mesh.rs:3777).
+    bool clipDepth = false;
     // The materials its draws name, each one once.
     std::vector<ExtractedMaterial> materials;
     std::vector<Draw3D> draws;
@@ -581,10 +585,9 @@ struct PassFullscreen final {
 
 // A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the lights' shadow passes): meshes drawn
 // into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it. Depths past near and far
-// are clamped to them, not clipped, in every mesh pass (the backend's pipelines: SDL_GPU's enable_depth_clip false,
-// and D3D12 clamps whatever it is told, SDL_gpu.h:1826-1829): so what stands between a light and a cascade's box still
-// casts its shadow, at the box's near face (Bevy asks for unclipped depth for its directional shadows alone,
-// bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
+// are clamped to them, not clipped, in every mesh pass that does not ask for it (clipDepth): so what stands between a
+// light and a cascade's box still casts its shadow, at the box's near face (Bevy asks for unclipped depth for its
+// directional shadows alone, bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
 //
 // A draw is placed by its material's vertex stage when it names a material that has one (the variant ResolveVariant
 // picks for VertexKey(ShaderPass::Prepass): its prepass variant, else its main one), else by the Engine's: so a mesh
@@ -633,6 +636,8 @@ struct PassDepth final : MeshGeometry {
     std::optional<TextureId> depthCopy;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
+    // As Pass3D's; a camera's prepass takes its 3D pass's (PrepassOf), a light's pass never clips.
+    bool clipDepth = false;
     // The materials its draws name, each one once (their textures are not read: a depth-only pass samples nothing).
     std::vector<ExtractedMaterial> materials;
     std::vector<DepthDraw> draws;

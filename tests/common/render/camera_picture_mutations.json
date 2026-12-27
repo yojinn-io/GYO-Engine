@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the author's near plane (PerspectiveProjection::nearClipPlane) and of a drawable that shows what a camera draws (ImageRef's CameraTarget, ScreenTextureMaterial, ExtractedCamera::undrawnTargets) (docs/architecture/target/v2/portal-declaration.zh-Hant.md section 3, v8-arch-gyo2-portal-render; camera CM-8, render RD-35). One per independently wrong decision (tests/common/mutation/README.md). Not added: the order after camera_render's ExtractCameraSettings in sprite_render, mesh_render and effect_render (without it the Kernel still runs them after, as camera_render is registered first, so no test can tell).",
+ "description": "Declared mutants of the author's near plane (PerspectiveProjection::nearClipPlane) and of a drawable that shows what a camera draws (ImageRef's CameraTarget, ScreenTextureMaterial, ExtractedCamera::undrawnTargets) and of which passes cut what lies before their near plane (clipDepth) (docs/architecture/target/v2/portal-declaration.zh-Hant.md section 3, v8-arch-gyo2-portal-render, v8-arch-gyo2-portal-near-clip; camera CM-8, render RD-35, RD-36). One per independently wrong decision (tests/common/mutation/README.md). Not added: the order after camera_render's ExtractCameraSettings in sprite_render, mesh_render and effect_render (without it the Kernel still runs them after, as camera_render is registered first, so no test can tell).",
  "mutants": [
   {
    "id": "cm-near-plane-ignored",
@@ -546,6 +546,118 @@
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu ssao: the arc cosine*",
    "expect": "\\[ss\\-acos\\-past\\-one\\]"
+  },
+  {
+   "id": "cp-clip-never",
+   "what": "a camera's nearClipPlane cuts nothing away",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    pass.clipDepth = camera.computed.clipFromView.values != camera.computed.ordinaryClipFromView.values;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: only a camera whose nearClipPlane*",
+   "expect": "\\[p3\\-clip\\-slanted\\]"
+  },
+  {
+   "id": "cp-clip-slanted-only",
+   "what": "only a slanted plane cuts, not one square to the view (a door looked at from straight before it)",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    pass.clipDepth = camera.computed.clipFromView.values != camera.computed.ordinaryClipFromView.values;\n",
+   "replace": "    pass.clipDepth = camera.computed.clipFromView.values[2] != 0.0F || camera.computed.clipFromView.values[6] != 0.0F;\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: only a camera whose nearClipPlane*",
+   "expect": "\\[p3\\-clip\\-square\\]"
+  },
+  {
+   "id": "cp-clip-every-camera",
+   "what": "a camera without the plane cuts too",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    pass.clipDepth = camera.computed.clipFromView.values != camera.computed.ordinaryClipFromView.values;\n",
+   "replace": "    pass.clipDepth = true;\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: only a camera whose nearClipPlane*",
+   "expect": "\\[p3\\-clip\\-none\\]"
+  },
+  {
+   "id": "cp-clip-prepass-lost",
+   "what": "the prepass does not cut: what its 3D pass cuts away hides what stands behind it",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "    prepass.clipDepth = pass.clipDepth;  // else what the pass cuts away hides what stands behind it\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: only a camera whose nearClipPlane*",
+   "expect": "\\[p3\\-clip\\-prepass\\]"
+  },
+  {
+   "id": "cp-clip-shadow",
+   "what": "a light's pass cuts what stands between the light and its view",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "    pass.clearDepth = true;\n",
+   "replace": "    pass.clearDepth = true;\n    pass.clipDepth = true;\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a cascade's pass*",
+   "expect": "\\[sh\\-pass\\-clamps\\]"
+  },
+  {
+   "id": "cp-clip-backend-never",
+   "what": "the pipelines clamp whatever the pass says",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "enable_depth_clip = clipDepth;",
+   "replace": "enable_depth_clip = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu pass3d: depths past near and far*",
+   "expect": "\\[g3\\-clip\\]"
+  },
+  {
+   "id": "cp-clip-pipeline-shared",
+   "what": "a pass that clips takes the pipeline of one that clamps",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": " &&\n                p.clipDepth == clipDepth) {",
+   "replace": ") {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu pass3d: depths past near and far*",
+   "expect": "\\[g3\\-clip\\]"
+  },
+  {
+   "id": "cp-clip-depth-pass-lost",
+   "what": "the backend does not hand a depth-only pass's clipDepth on",
+   "guards": [
+    "render RD-36",
+    "portal-declaration 3"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "on.texture, pass.clearDepth || undefined, pass.clipDepth, pass,",
+   "replace": "on.texture, pass.clearDepth || undefined, false, pass,",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu phases: a wall between the eye*",
+   "expect": "\\[gc\\-square\\]"
   }
  ]
 }

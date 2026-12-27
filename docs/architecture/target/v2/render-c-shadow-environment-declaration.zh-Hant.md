@@ -279,6 +279,7 @@
    - B：做成 `PassDepth` 的屬性、只給陰影 pass；但 D3D12 上相機的 pass 仍會 clamp，三平台不一致。
    - 證據：偏離表、第 2.9 節第 1 點。
    - **答：A**。維持全域 depth clamp。理由：三平台一致，SDL 預設也是 clamp（`SDL_gpu.h:1826-1829`）。
+   - **2026-12-27 更正**（`v8-arch-gyo2-portal-near-clip`，使用者核准）：上面的「D3D12 不論設定一律 clamp」「D3D12 做不到 clip」是錯的前提。`SDL_gpu.h` 那段說的是 clip 之外**還會** clamp（clamp+clip），不是不 clip；SDL 的 D3D12 後端照設定寫 `DepthClipEnable`（`SDL_gpu_d3d12.c:3068`）。所以三平台都能逐 pipeline 選（這是讀原始碼得到的，沒有在 D3D12 上跑過）。陰影 pass 要 clamp 的理由不變；改的是相機：`nearClipPlane` 生效的相機，`Pass3D` 與它的 prepass 裁切（`clipDepth`），其他相機仍 clamp。第 2.3 節末的偏離表、第 2.9 節第 1 點、第 3.7 節第 5 點寫的「一律 clamp」「沒有開關」，都以這一點為準。
 3. **五格 view 貼圖 ABI 的成本**（純粹 B1 剩餘、第二輪 S3、S4、第三輪 S5、S6）
    - 機制：第 1.2 節第 1 點定下「打光的 shader 宣告全部五格或都不宣告」，後端以「取樣器數＝貼圖數＋5」判斷；DXC 會剝掉沒讀的資源，所以 C1 只有陰影一格有生產者時，其他四格每 pixel 仍各讀一次（佔位）、裝置要建得出備用貼圖、內容的材質少給 5 張貼圖會被誤判、暫存器表要手寫 12 組、`Pbr.hlsli` 以巨集切換。
    - A（現狀）：維持五格，C2～C4 填值時換掉佔位。
