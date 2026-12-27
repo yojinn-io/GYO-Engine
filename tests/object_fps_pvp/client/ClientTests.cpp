@@ -278,6 +278,40 @@ struct TempDirectory final {
     [[nodiscard]] std::string Utf8() const { return path.generic_string(); }
 };
 
+std::string FileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
+// lives.
+struct TestContentRoot {
+    TempDirectory root;
+    TestContentRoot() {
+        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestContentRoot() { setupContentRoot.reset(); }
+    TestContentRoot(const TestContentRoot&) = delete;
+    TestContentRoot& operator=(const TestContentRoot&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
 // The shipped client/client.json (its hand-in seconds: a multiplayer game hands in by them).
 PW::ClientConfig ShippedClientConfig() {
     std::string error;
@@ -3865,6 +3899,65 @@ TEST_CASE("client: a screen the tests waited for has its words, however late its
     CHECK_MESSAGE(words(), "[pvp-test-load-words]");
 }
 
+// The menu's first frames were its boxes without their words, until the font had loaded.
+TEST_CASE("client: the start screen waits for the screens' font: the menu has its words from its first frame") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    HeldJobs assets;
+    const AssetJobsOn held(assets);
+    StartScreen screen(load, off);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(20);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()), "[pvp-splash-wait-font] the content is in, the font is not");
+    for (int i = 0; i < 200 && setup.Screen().screen == PC::Screen::Splash; ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    // With no job run since: the font is the one the start screen loaded.
+    setup.Frames(3);
+    const auto font = setup.Client().ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(GYO::Engine::Asset::AssetId(std::string(PC::kUiFont)));
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<WA::AssetView>()->Get(font) != nullptr, "[pvp-splash-font-kept] the menu's World has it loaded");
+    for (int i = 0; i < 200 && !CanvasShown(setup, "menu"); ++i) {
+        while (assets.RunOne()) {}
+        setup.Frames(1);
+    }
+    REQUIRE(CanvasShown(setup, "menu"));
+    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
+    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
+                  "[pvp-splash-wait-font] the menu's first frame has its words");
+}
+
+// Waited for until it is there alone, such a font would leave the player at a black window.
+TEST_CASE("client: a font that does not load does not hold the start screen") {
+    for (const bool missing : {false, true}) {
+        const TestContentRoot content;
+        const std::string file = "fonts/BIZUDPGothic-Regular.ttf";
+        REQUIRE(std::filesystem::exists(content.root.path / file));
+        if (missing) {
+            std::filesystem::remove(content.root.path / file);
+        } else {
+            content.Write(file, "not a font");
+        }
+        GatedLoad load;
+        load.open->store(true);
+        BL::BootLogoOptions off;
+        off.enabled = false;
+        StartScreen screen(load, off);
+        Setup& setup = *screen.setup;
+        for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+        CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-font-failed] " << (missing ? "no file" : "not a font"));
+        const auto font = setup.Client().ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(GYO::Engine::Asset::AssetId(std::string(PC::kUiFont)));
+        const auto failed = [&] { return setup.Client().Resource<WA::AssetView>()->State(font) == GYO::Engine::Asset::AssetState::Failed; };
+        CHECK_MESSAGE(FramesUntil(setup, failed, 2000), "the premise: it does not load");
+    }
+}
+
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
     Setup setup(1, 4, 0, PC::ScreenChange{});
     setup.Load();
@@ -4061,13 +4154,6 @@ void EvacuateSolo(Setup& setup) {
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
     PressWayOut(setup);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
-}
-
-std::string FileText(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
 }
 
 // A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
@@ -10520,33 +10606,6 @@ struct TestCutsceneOptions final {
     bool together = false;
     bool sceneNamesIt = true;
     std::optional<std::string> timeline = std::nullopt;
-};
-
-// A content root of the test's own, a copy of the shipped one to add to: the Client's assets are read from it while this
-// lives.
-struct TestContentRoot {
-    TempDirectory root;
-    TestContentRoot() {
-        std::filesystem::copy(PVP_CONTENT_ROOT, root.path, std::filesystem::copy_options::recursive);
-        setupContentRoot = root.Utf8();
-    }
-    ~TestContentRoot() { setupContentRoot.reset(); }
-    TestContentRoot(const TestContentRoot&) = delete;
-    TestContentRoot& operator=(const TestContentRoot&) = delete;
-    // An entry put first in its catalog (a JSON object).
-    void Catalog(const std::string& entry) const {
-        std::string catalog = FileText((root.path / "asset_catalog.json").string());
-        const std::string assets = "\"assets\": [";
-        const std::size_t entries = catalog.find(assets);
-        REQUIRE(entries != std::string::npos);
-        catalog.insert(entries + assets.size(), entry + ", ");
-        Write("asset_catalog.json", catalog);
-    }
-    void Write(const std::string& path, const std::string& text) const {
-        std::filesystem::create_directories((root.path / path).parent_path());
-        std::ofstream out(root.path / path, std::ios::binary);
-        out << text;
-    }
 };
 
 // A content root with kTestCutscene in its catalog, and the shipped content with the safehouse's gate naming it.

@@ -5515,6 +5515,45 @@
    ]
   },
   {
+   "id": "pvp-splash-font-not-waited",
+   "what": "the next screen comes before the screens' font is loaded: its boxes without their words",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    (void)font;\n    (void)assets;\n    (void)generation;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-wait-font\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-failed-waited",
+   "what": "a font that does not load holds the start screen for ever",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!assets->Ready({font->font}).allFinished) generation->Hold();\n",
+   "replace": "    if (assets->Ready({font->font}).loaded == 0) generation->Hold();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a font that does not load*",
+   "expect": "\\[pvp-splash-font-failed\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
+   "id": "pvp-splash-font-not-kept",
+   "what": "only the start screen asks for the font: it goes with its World and the next screen loads it again",
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "        w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "replace": "        w.SetResource(ScreenFont{});\n        if (w.Resource<GatewayClient>() == nullptr) w.SetResource(ScreenFont{w.ResourceMut<WA::AssetRequests>()->Load<GYO::Engine::Text::FontData>(A::AssetId(std::string(kUiFont)))});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen waits for the screens' font*",
+   "expect": "\\[pvp-splash-font-kept\\]",
+   "guards": [
+    "boot-logo-declaration 4.5"
+   ]
+  },
+  {
    "id": "pvp-splash-not-filled",
    "what": "the loaded content is not given to the next screens' Worlds",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
