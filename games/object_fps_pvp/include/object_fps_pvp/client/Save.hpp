@@ -53,7 +53,7 @@ enum class SaveFailureCode : std::uint8_t {
     NoDirectory = 1,  // the player has no directory (ClientStart::dataDirectory)
     ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
     BadSave,          // the file is not a save of this version (what was wrong in the detail)
-    WriteFailed,      // the file could not be written
+    WriteFailed,      // the file could not be written, or the save is not one a file can hold; the file is as it was
     Unsettled,        // the carried list was asked for and is not settled (Unsettled below)
 };
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;

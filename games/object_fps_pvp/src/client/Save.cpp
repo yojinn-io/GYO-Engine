@@ -187,7 +187,8 @@ void WriteCarried(J::Writer& writer, const world::CarriedItem& item) {
     writer.EndObject();
 }
 
-std::string EncodeSave(const PlayerSave& save) {
+// The save as the file's text. A failed Finish leaves out empty: it is an error, never a text to write.
+J::JsonResult<std::string> EncodeSave(const PlayerSave& save) {
     std::string out;
     J::Writer writer(out);
     writer.BeginObject();
@@ -259,7 +260,7 @@ std::string EncodeSave(const PlayerSave& save) {
         writer.EndArray();
     }
     writer.EndObject();
-    (void)writer.Finish();
+    if (auto finished = writer.Finish(); !finished) return Base::Err(std::move(finished).error());
     return out;
 }
 
@@ -279,7 +280,9 @@ Base::Result<PlayerSave, SaveFailure> ReadSave(const std::string& path) {
 
 Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& save) {
     if (path.empty()) return Base::Err(SaveFailure::Make(SaveFailureCode::NoDirectory, "no directory for the save"));
-    auto written = WriteLocalText(path, EncodeSave(save));
+    const auto text = EncodeSave(save);
+    if (!text) return Base::Err(SaveFailure::Make(SaveFailureCode::WriteFailed, path, Base::Describe(text.error())));
+    auto written = WriteLocalText(path, *text);
     if (!written) return Base::Err(SaveFailure::Make(SaveFailureCode::WriteFailed, path, Base::Describe(written.error())));
     return {};
 }

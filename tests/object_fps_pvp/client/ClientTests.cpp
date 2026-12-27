@@ -4716,9 +4716,9 @@ TEST_CASE("client: name: the settings' name, or the host name's first label; the
     for (const std::optional<std::string>& name : {std::optional<std::string>{}, std::optional<std::string>{""}, std::optional<std::string>{"名前 \"q\""}}) {
         PC::ClientSettings chosen;
         chosen.name = name;
-        const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+        const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
         REQUIRE_MESSAGE(decoded.has_value(), error);
-        CHECK_MESSAGE(decoded->name == name, "[pvp-settings-name] " << PC::EncodeSettings(chosen));
+        CHECK_MESSAGE(decoded->name == name, "[pvp-settings-name] " << PC::EncodeSettings(chosen).value());
     }
     const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
     REQUIRE_MESSAGE(old.has_value(), error);
@@ -7108,11 +7108,23 @@ K::SystemResult KeepResizes(K::MessageReader<W::ResizeWindow> sent, K::MessageRe
 
 } // namespace
 
+TEST_CASE("client: settings: ones that no file can hold are not written, and the file stays as it was") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    REQUIRE(PC::SaveSettings(path, PC::ClientSettings{}).has_value());
+    const std::string before = FileText(path);
+    PC::ClientSettings bad;
+    SUBCASE("a name that is not UTF-8") { bad.name = "\xFF"; }
+    SUBCASE("a number that is not finite") { bad.brightness = std::numeric_limits<double>::infinity(); }
+    CHECK_MESSAGE(!PC::SaveSettings(path, bad).has_value(), "[pvp-settings-encode-failure]");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-settings-encode-failure] " << FileText(path));
+}
+
 TEST_CASE("client: settings: the sizes offered in turn, applied to the window and saved; the next start reads them") {
     std::string error;
     PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::BorderlessFullscreen, false};
     chosen.performanceOverlay = true;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
     CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-roundtrip]");
     const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
@@ -7213,9 +7225,9 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
     std::string error;
     PC::ClientSettings chosen;
     chosen.mouseSensitivity = 0.55;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen).value());
     // A file of an earlier Client (12-14's form): the sensitivity it played with, the rest as written.
     const auto old = PC::DecodeSettings(
         "{\"version\":1,\"resolution\":[1600,900],\"windowMode\":\"windowed\",\"vsync\":false,\"name\":\"kuro\",\"performanceOverlay\":true}", error);
@@ -7310,9 +7322,9 @@ TEST_CASE("client: settings: the picture, the volume and the turn up and down ar
     chosen.antiAliasing = 4;
     chosen.brightness = 0.75;
     chosen.masterVolume = 0.0;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-items-roundtrip] " << PC::EncodeSettings(chosen).value());
     const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
     const auto without = PC::DecodeSettings(old + "}", error);
     REQUIRE_MESSAGE(without.has_value(), error);
@@ -7664,14 +7676,14 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     PC::ClientSettings chosen;
     chosen.developerMode = true;
     chosen.showInteractables = true;
-    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen).value(), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
-    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen));
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(chosen).value());
     PC::ClientSettings hits;
     hits.showHitShapes = true;
-    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits), error);
+    const auto kept = PC::DecodeSettings(PC::EncodeSettings(hits).value(), error);
     REQUIRE_MESSAGE(kept.has_value(), error);
-    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits));
+    CHECK_MESSAGE(*kept == hits, "[pvp-settings-developer-roundtrip] " << PC::EncodeSettings(hits).value());
     const std::string old = "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true";
     const auto without = PC::DecodeSettings(old + "}", error);
     REQUIRE_MESSAGE(without.has_value(), error);

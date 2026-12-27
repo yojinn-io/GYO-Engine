@@ -24458,6 +24458,32 @@
    "expect": "sv\\-solo\\-stash\\-retried"
   },
   {
+   "id": "pvp-save-encode-failure-ignored",
+   "what": "a save that could not be made into text replaces the file with an empty one",
+   "guards": [
+    "save-loadout-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (auto finished = writer.Finish(); !finished) return Base::Err(std::move(finished).error());\n",
+   "replace": "    (void)writer.Finish();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: one that no file can hold*",
+   "expect": "pvp\\-save\\-encode\\-failure"
+  },
+  {
+   "id": "pvp-settings-encode-failure-ignored",
+   "what": "settings that could not be made into text replace the file with an empty one",
+   "guards": [
+    "game-flow-declaration 4 (segment 5)"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "    if (auto finished = writer.Finish(); !finished) {\n",
+   "replace": "    if (auto finished = writer.Finish(); !finished && !out.empty()) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: ones that no file can hold*",
+   "expect": "pvp\\-settings\\-encode\\-failure"
+  },
+  {
    "id": "pvp-mark-training-gives-up-round",
    "what": "a stage that takes nothing is left as a round given up",
    "guards": [

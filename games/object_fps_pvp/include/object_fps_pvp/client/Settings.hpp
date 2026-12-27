@@ -77,7 +77,8 @@ struct ClientSettings final {
 
 inline constexpr std::uint32_t kSettingsVersion = 1;
 
-[[nodiscard]] std::string EncodeSettings(const ClientSettings& settings);
+// WriteFailed: the settings are not ones a file can hold (a name that is not UTF-8, a number that is not finite).
+[[nodiscard]] GYO::Engine::Base::Result<std::string, GYO::Engine::IO::IOError> EncodeSettings(const ClientSettings& settings);
 // nullopt with error naming what was wrong (not JSON, another version, a size not offered, an unknown mode).
 [[nodiscard]] std::optional<ClientSettings> DecodeSettings(const std::string& text, std::string& error);
 

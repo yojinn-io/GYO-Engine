@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
@@ -499,6 +500,20 @@ TEST_CASE("client: save: a death, a game given up and a new game begun leave the
     kept("a single player's", [&](PC::PlayerSave& save) { PC::FailSoloGame(save, 1); });
     kept("given up", [&](PC::PlayerSave& save) { PC::AbandonEntry(save, 7, 0); });
     kept("a new game begun", [&](PC::PlayerSave& save) { PC::AbandonLastMatch(save); });
+}
+
+TEST_CASE("client: save: one that no file can hold is not written, and the save there stays as it was") {
+    SaveDirectory directory;
+    REQUIRE(PC::WriteSave(directory.Save(), Sample()).has_value());
+    const std::string before = directory.Text();
+    PC::PlayerSave bad = Sample();
+    SUBCASE("a string that is not UTF-8") { bad.stash.front().item = "\xFF"; }
+    SUBCASE("a number that is not finite") {
+        bad.body.match = PC::SaveEntry{7, 9, 1, PC::EntryAddress{"127.0.0.1:40000"}, std::numeric_limits<double>::infinity(), false};
+    }
+    const auto written = PC::WriteSave(directory.Save(), bad);
+    CHECK_MESSAGE((!written && written.error().code == PC::SaveFailureCode::WriteFailed), "[pvp-save-encode-failure]");
+    CHECK_MESSAGE(directory.Text() == before, "[pvp-save-encode-failure] " << directory.Text());
 }
 
 // The program's two parts of the save (the stash; the body with the match it is in) are not the file's: the file is as
