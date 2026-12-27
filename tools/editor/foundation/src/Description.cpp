@@ -7,6 +7,7 @@
 #include "engine/asset/ContentPath.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <set>
 #include <utility>
@@ -74,14 +75,7 @@ public:
         for (const Json::Value value : *placeable) {
             if (auto read = ReadKind(value); !read) return Base::Err(std::move(read).error());
         }
-        // What leads from one kind to another, now that all are there.
-        for (RecordKind& record : result_.records) {
-            if (auto read = Settle(record.fields, record.name, {}); !read) return Base::Err(std::move(read).error());
-            if (auto read = SettleTitle(record); !read) return Base::Err(std::move(read).error());
-        }
-        for (Kind& kind : result_.kinds) {
-            if (auto read = Settle(kind.fields, kind.kind, {}); !read) return Base::Err(std::move(read).error());
-        }
+        if (auto good = Resolve(); !good) return Base::Err(std::move(good).error());
         return std::move(result_);
     }
 
@@ -176,7 +170,9 @@ private:
                 continue;
             }
             record.referencedFirst = order.has_value();
-            if (object->Find("id")) withId_.insert(record.name);
+            if (object->Find("id")) {
+                if (auto text = Text(*object, "id", record.name, record.id); !text) return text;
+            }
             if (auto text = Files(*files, record); !text) return text;
             result_.records.push_back(std::move(record));
             read.push_back(*object);
@@ -215,9 +211,8 @@ private:
         auto fields = Fields(object, where);
         if (!fields) return Base::Err(std::move(fields).error());
         record.fields = std::move(*fields);
-        for (const auto& [key, into] : {std::pair{"id", &record.id}, std::pair{"title", &record.title}}) {
-            if (!object.Find(key)) continue;
-            if (auto read = Text(object, key, where, *into); !read) return read;
+        if (object.Find("title")) {
+            if (auto read = Text(object, "title", where, record.title); !read) return read;
         }
         if (!record.id.empty()) {
             const Field* id = FindIn(record.fields, record.id);
@@ -247,7 +242,7 @@ private:
     }
 
     // Its name for people comes from a field that is one, or that refers to it. None from what this editor does not know.
-    Result<void> SettleTitle(RecordKind& record) const {
+    Result<void> ResolveTitle(RecordKind& record) const {
         if (!record.title.empty()) {
             const Field* title = FindIn(record.fields, record.title);
             if (title != nullptr && title->type == FieldType::Raw) {
@@ -267,31 +262,74 @@ private:
         return {};
     }
 
-    // Where the fields' when leads, and that what they start with is one they take. beside are the fields of the same
-    // object that are not in fields: the ones a OneOf's cases share.
-    Result<void> Settle(std::vector<Field>& fields, const std::string& parent, const std::vector<Field>* const beside) {
+    // Finds where the fields' when leads; one that goes through what this editor does not know becomes Raw. True when one
+    // did: another's way may go through it. beside are the fields of the same object that are not in fields, those a
+    // OneOf's cases share.
+    Result<bool> ResolveWhens(std::vector<Field>& fields, const std::string& parent, const std::vector<Field>* const beside) {
+        bool hasChanged = false;
         for (Field& field : fields) {
             const std::string where = Join(parent, field.name);
             if (!field.when.empty()) {
-                const auto isKnown = SettleWhen(field, fields, beside, Join(where, "when"));
-                if (!isKnown) return Base::Err(isKnown.error());
+                const auto isKnown = ResolveWhen(field, fields, beside, Join(where, "when"));
+                if (!isKnown) return isKnown;
                 if (!*isKnown) MakeRaw(field);
+                hasChanged |= !*isKnown;
             }
-            if (auto read = Settle(field.fields, where, nullptr); !read) return read;
+            const auto within = ResolveWhens(field.fields, where, nullptr);
+            if (!within) return within;
+            hasChanged |= *within;
             for (Case& one : field.cases) {
-                if (auto read = Settle(one.fields, where, &field.fields); !read) return read;
+                const auto also = ResolveWhens(one.fields, where, &field.fields);
+                if (!also) return also;
+                hasChanged |= *also;
             }
+        }
+        return hasChanged;
+    }
+
+    // What leads from one kind to another, when all are there; then what depends on where it leads.
+    Result<void> Resolve() {
+        for (bool isDone = false; !isDone;) {
+            isDone = true;
+            for (RecordKind& record : result_.records) {
+                const auto hasChanged = ResolveWhens(record.fields, record.name, nullptr);
+                if (!hasChanged) return Base::Err(hasChanged.error());
+                isDone &= !*hasChanged;
+            }
+            for (Kind& kind : result_.kinds) {
+                const auto hasChanged = ResolveWhens(kind.fields, kind.kind, nullptr);
+                if (!hasChanged) return Base::Err(hasChanged.error());
+                isDone &= !*hasChanged;
+            }
+        }
+        for (RecordKind& record : result_.records) {
+            if (auto good = ResolveTitle(record); !good) return good;
+            if (auto good = CheckInitials(record.fields, record.name); !good) return good;
+        }
+        for (const Kind& kind : result_.kinds) {
+            if (auto good = CheckInitials(kind.fields, kind.kind); !good) return good;
+        }
+        return {};
+    }
+
+    static Result<void> CheckInitials(const std::vector<Field>& fields, const std::string& parent) {
+        for (const Field& field : fields) {
+            const std::string where = Join(parent, field.name);
             // Which ids a list has is not known here.
             if (field.initial && !CheckValue(field, Json::Parse(*field.initial)->Root(), {}).empty()) {
                 return Base::Err(Invalid("the initial value is not one the field takes", where));
+            }
+            if (auto good = CheckInitials(field.fields, where); !good) return good;
+            for (const Case& one : field.cases) {
+                if (auto good = CheckInitials(one.fields, where); !good) return good;
             }
         }
         return {};
     }
 
     // False when the way goes through what this editor does not know.
-    Result<bool> SettleWhen(Field& field, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
-                            const std::string& where) const {
+    Result<bool> ResolveWhen(Field& field, const std::vector<Field>& siblings, const std::vector<Field>* const beside,
+                             const std::string& where) const {
         const std::vector<Field>* in = &siblings;
         for (std::size_t index = 0; index < field.when.size(); ++index) {
             Step& step = field.when[index];
@@ -430,6 +468,8 @@ private:
         const auto object = value.AsObject();
         if (!object) return Base::Err(Invalid("not an object", Join(parent, "fields")));
         if (auto read = Text(*object, "name", Join(parent, "fields"), field.name); !read) return Base::Err(read.error());
+        // '.' and [ ] are how a member inside another is said.
+        if (field.name.find_first_of(".[]") != std::string::npos) return Base::Err(Invalid("not a name a field can have", Join(parent, field.name)));
         if (auto read = ReadType(*object, Join(parent, field.name), field); !read) return Base::Err(std::move(read).error());
         return field;
     }
@@ -459,6 +499,7 @@ private:
           std::pair{"line_max_bytes", &field.lineMaxBytes}, std::pair{"when", &when});
         if (!rules) return Base::Err(rules.error());
         field.unit = unit.value_or("");
+        if (field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
         if (field.decimals > kMostDecimals) return Base::Err(Invalid("more decimals than a number has", Join(where, "decimals")));
         for (std::size_t from = 0, dot = 0; when && dot != std::string::npos; from = dot + 1) {
             dot = when->find('.', from);
@@ -507,7 +548,7 @@ private:
         if (record == nullptr && (!isList || field.byFile)) {
             return Base::Err(Invalid("refers to a list that is not there: " + field.list, where));
         }
-        if (!field.byFile && !isList && !withId_.contains(field.list)) {
+        if (!field.byFile && !isList && record->id.empty()) {
             return Base::Err(Invalid("refers by id to what has none: " + field.list, where));
         }
         return true;
@@ -516,7 +557,9 @@ private:
     Result<void> ListOf(const Json::ObjectView& object, const std::string& where, Field& field) {
         const auto of = detail::RequireObject(object, "of", where);
         if (!of) return Base::Err(of.error());
-        if (field.min && field.max && *field.min > *field.max) return Base::Err(Invalid("at least more than at most", where));
+        for (const auto& many : {field.min, field.max}) {
+            if (many && (*many < 0 || *many != std::floor(*many))) return Base::Err(Invalid("not how many a list has", where));
+        }
         Field one;
         if (auto read = ReadType(*of, Join(where, "of"), one); !read) return read;
         for (const auto& [key, into] : {std::pair{"unique", &field.unique}, std::pair{"chances", &field.chances}}) {
@@ -584,14 +627,13 @@ private:
             choice.label = std::move(*label);
             field.choices.push_back(std::move(choice));
         }
+        if (field.choices.empty()) return Base::Err(Invalid("a choice of nothing", Join(where, "choices")));
         return {};
     }
 
     Description result_;
     // The records written in a way this editor does not know.
     std::set<std::string, std::less<>> leftOut_;
-    // The records with an id.
-    std::set<std::string, std::less<>> withId_;
 };
 
 } // namespace

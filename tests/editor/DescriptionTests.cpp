@@ -226,7 +226,7 @@ TEST_CASE("the game's own description reads, and each kind it can start a new on
     CHECK(description.untranslated.empty());
     ListIds lists;
     for (const ListSource& list : description.lists) lists[list.name] = {"first"};
-    for (const RecordKind& record : description.records) lists[record.name] = lists[record.name + ":files"] = {"first"};
+    for (const RecordKind& record : description.records) lists[record.name] = lists[ListKey(record.name, true)] = {"first"};
     for (const Kind& kind : description.kinds) {
         CAPTURE(kind.kind);
         if (const auto why = WhyNoNew(kind, lists)) {

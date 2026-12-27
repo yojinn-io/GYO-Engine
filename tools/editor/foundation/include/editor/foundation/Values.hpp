@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The values of a thing's fields: what is wrong with them by the description, and those of a new one.
@@ -18,8 +19,8 @@ namespace editor {
 // its references.
 using ListIds = std::map<std::string, std::vector<std::string>, std::less<>>;
 
-// Where a reference's values are in ListIds: the list's name, or for one by file the name with ":files".
-[[nodiscard]] std::string ListKey(const Field& reference);
+// Where what a reference can name is in ListIds: the ids of the list, or the files its index has.
+[[nodiscard]] std::string ListKey(std::string_view list, bool byFile);
 
 // The record of the list with that id, or that file name: what a Field::when goes on into. None when there is no such
 // one or it is not known; then nothing is said about whether the field belongs there.

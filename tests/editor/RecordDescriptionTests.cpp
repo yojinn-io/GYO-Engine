@@ -48,7 +48,7 @@ struct Content final {
         for (const RecordKind& kind : description.records) {
             const auto folder = std::filesystem::path(kind.index).parent_path();
             const auto index = Need(Json::Parse(ReadFile(kData / "content" / kind.index)));
-            auto& files = lists[kind.name + ":files"];
+            auto& files = lists[ListKey(kind.name, true)];
             for (const Json::Value name : *index.Root().AsObject()->Find(kind.member)->AsArray()) {
                 files.emplace_back(*name.AsString());
                 const std::string path = Utf8(folder / files.back());
@@ -123,7 +123,7 @@ TEST_CASE("records: the contract's values are taken, or not and where, as its li
     const Description description = Example();
     const Content content(description);
     for (const RecordKind& kind : description.records) {
-        for (const std::string& file : content.lists.at(kind.name + ":files")) {
+        for (const std::string& file : content.lists.at(ListKey(kind.name, true))) {
             CAPTURE(file);
             CHECK(WordsOf(CheckValues(kind.fields, content.Data(content.records.at({kind.name, file})), content.lists, content.At())) == Said{});
         }
@@ -159,7 +159,7 @@ TEST_CASE("records: a description's kinds of data are there to use") {
     CHECK_FALSE(items.referencedFirst);
     const Field& weapon = FieldAt(items.fields, "weapon");
     CHECK(weapon.byFile);
-    CHECK(ListKey(weapon) == "weapons:files");
+    CHECK(weapon.list == "weapons");
     CHECK(FieldAt(items.fields, "name").line == "item.{id}.name");
     CHECK(FieldAt(items.fields, "container").unique == "name");
     const RecordKind& weapons = *description.FindRecord("weapons");
@@ -303,6 +303,8 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     REQUIRE(pool.has_value());
     CHECK(CheckValue(pools, Need(Json::Parse(*pool)).Root(), content.lists, content.At()).empty());
     CHECK_FALSE(StartValue(FieldAt(description.FindRecord("items")->fields, "name"), {}).has_value());
+    // One that would be none of its cases is no start.
+    CHECK_FALSE(StartValue(*pickup.FindField("content"), {}).has_value());
     Field span;
     span.type = FieldType::Span;
     span.min = 2;
@@ -310,4 +312,27 @@ TEST_CASE("records: a new thing starts with the first case, as many as a list mu
     Field mark;
     mark.type = FieldType::Mark;
     CHECK(StartValue(mark, {}) == "true");
+}
+
+TEST_CASE("records: what depends on another does so wherever the two are written") {
+    // b is there with a, c with b: written the other way around.
+    const auto text = [](const std::string& name, const std::string& more) {
+        return R"({"name": ")" + name + R"(", "type": "integer", "label": {"ja": "a", "en": "a"}, "initial": 1)" + more + "}";
+    };
+    const std::string group = R"({"name": "g", "type": "group", "label": {"ja": "a", "en": "a"}, "fields": [)" + text("c", R"(, "when": "b")") + "," +
+                              text("b", R"(, "when": "a")") + "," + text("a", "") + "]}";
+    const std::string at = R"("fields": [
+        {"name": "id", "type": "id", "label": {"ja": "ID", "en": "Id"}, "max_bytes": 64},
+        {"name": "name", "type": "text")";
+    const Description description = Written(at, Instead(at, "\"fields\": [", "\"fields\": [" + group + ","));
+    const Field& made = FieldAt(description.FindRecord("merchants")->fields, "g");
+    CHECK(StartValue(made, {}) == R"({"a":1,"b":1,"c":1})");
+
+    // The weapons are read before the items: their title is lost all the same when the items' field turns out to depend on
+    // what this editor does not know, and with it what goes on through that field.
+    const Description raw = Written(R"({"name": "weapon", "type": "reference", )",
+        R"({"name": "later", "type": "newer", "label": {"ja": "a", "en": "a"}}, {"name": "weapon", "type": "reference", "when": "later.x", )");
+    CHECK(FieldAt(raw.FindRecord("items")->fields, "weapon").type == FieldType::Raw);
+    CHECK_FALSE(raw.FindRecord("weapons")->titleOf.has_value());
+    CHECK(FieldAt(raw.FindKind("pickups")->FindField("content")->cases[0].fields, "rounds").type == FieldType::Raw);
 }

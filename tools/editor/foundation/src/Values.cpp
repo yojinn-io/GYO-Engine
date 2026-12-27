@@ -81,12 +81,14 @@ std::optional<Phrase> SpanProblem(const Field& field, const Json::Value& value) 
     return numbers[0] <= numbers[1] ? std::nullopt : std::optional(Phrase{"check.span", {}});
 }
 
-// Where a field's when leads from the object it is in: to something, nowhere, or it cannot be known.
-std::optional<bool> Leads(const std::vector<Step>& when, Json::ObjectView from, const RecordAt& recordAt) {
+// Whether a field belongs in the object it is in, by where its when leads from there.
+enum class Belongs : std::uint8_t { Yes = 1, No, Unknown };
+
+Belongs WhetherBelongs(const std::vector<Step>& when, Json::ObjectView from, const RecordAt& recordAt) {
     for (std::size_t index = 0; index < when.size(); ++index) {
         const Step& step = when[index];
         const auto value = from.Find(step.member);
-        if (!value) return false;
+        if (!value) return Belongs::No;
         if (index + 1 == when.size()) break;
         std::optional<Json::ObjectView> next;
         if (step.list.empty()) {
@@ -94,10 +96,10 @@ std::optional<bool> Leads(const std::vector<Step>& when, Json::ObjectView from, 
         } else if (const auto named = value->AsString(); named && recordAt) {
             next = recordAt(step.list, step.byFile, *named);
         }
-        if (!next) return std::nullopt;
+        if (!next) return Belongs::Unknown;
         from = *next;
     }
-    return true;
+    return Belongs::Yes;
 }
 
 class Checker final {
@@ -108,28 +110,28 @@ public:
         for (const Field& field : fields) {
             std::string member = detail::Join(where, field.name);
             const auto value = data.Find(field.name);
-            const auto belongs = Leads(field.when, data, recordAt_);
-            if (belongs == false && value) {
+            const Belongs belongs = WhetherBelongs(field.when, data, recordAt_);
+            if (belongs == Belongs::No && value) {
                 Say(std::move(member), {"check.not_here", {}});
-            } else if (belongs != false && value) {
-                One(field, *value, member);
-            } else if (belongs == true && !field.optional) {
+            } else if (value) {
+                Value(field, *value, member);
+            } else if (belongs == Belongs::Yes && !field.optional) {
                 Say(std::move(member), {"check.missing", {}});
             }
         }
     }
 
-    void One(const Field& field, const Json::Value& value, const std::string& member) {
+    void Value(const Field& field, const Json::Value& value, const std::string& member) {
         if (auto wrong = ValueProblem(field, value)) {
             Say(member, std::move(*wrong));
         } else if (field.type == FieldType::Group) {
             Fields(field.fields, *value.AsObject(), member);
         } else if (field.type == FieldType::List) {
-            Each(field, *value.AsArray(), member);
+            List(field, *value.AsArray(), member);
         } else if (field.type == FieldType::OneOf) {
-            Cases(field, *value.AsObject(), member);
+            OneOf(field, *value.AsObject(), member);
         } else if (field.type == FieldType::Line) {
-            LineParts(field, *value.AsObject(), member);
+            Line(field, *value.AsObject(), member);
         }
     }
 
@@ -168,14 +170,14 @@ private:
             return known ? std::nullopt : std::optional(Phrase{"check.choice", {}});
         }
         if (field.type == FieldType::Reference) {
-            const auto list = lists_.find(ListKey(field));
+            const auto list = lists_.find(ListKey(field.list, field.byFile));
             const bool known = list == lists_.end() || std::ranges::find(list->second, *text) != list->second.end();
             return known ? std::nullopt : std::optional(Phrase{"check.reference", {{"id", std::string(*text)}}});
         }
         return TextProblem(field, *text);
     }
 
-    void Each(const Field& field, const Json::ArrayView& array, const std::string& where) {
+    void List(const Field& field, const Json::ArrayView& array, const std::string& where) {
         const auto many = static_cast<double>(array.Size());
         if (field.min && many < *field.min) return Say(where, {"check.few", {{"min", NumberText(*field.min)}}});
         if (field.max && many > *field.max) return Say(where, {"check.many", {{"max", NumberText(*field.max)}}});
@@ -183,7 +185,7 @@ private:
         std::size_t index = 0;
         for (const Json::Value value : array) {
             const std::string member = where + "[" + std::to_string(index++) + "]";
-            One(field.fields.front(), value, member);
+            Value(field.fields.front(), value, member);
             const auto object = value.AsObject();
             const auto name = !field.unique.empty() && object ? object->Find(field.unique) : std::nullopt;
             const auto text = (name ? *name : value).AsString();
@@ -193,14 +195,14 @@ private:
         }
     }
 
-    void Cases(const Field& field, const Json::ObjectView& data, const std::string& where) {
+    void OneOf(const Field& field, const Json::ObjectView& data, const std::string& where) {
         const auto isIt = [&](const Case& one) { return data.Find(one.by).has_value(); };
-        const auto it = std::ranges::find_if(field.cases, isIt);
-        if (it == field.cases.end() || std::ranges::count_if(field.cases, isIt) > 1) return Say(where, {"check.case", {}});
+        const auto chosen = std::ranges::find_if(field.cases, isIt);
+        if (chosen == field.cases.end() || std::ranges::count_if(field.cases, isIt) > 1) return Say(where, {"check.case", {}});
         Fields(field.fields, data, where);
-        Fields(it->fields, data, where);
+        Fields(chosen->fields, data, where);
         std::set<std::string> own;
-        for (const Field& one : it->fields) own.insert(one.name);
+        for (const Field& one : chosen->fields) own.insert(one.name);
         for (const Case& other : field.cases) {
             for (const Field& one : other.fields) {
                 if (data.Find(one.name) && own.insert(one.name).second) Say(detail::Join(where, one.name), {"check.not_here", {}});
@@ -208,7 +210,7 @@ private:
         }
     }
 
-    void LineParts(const Field& field, const Json::ObjectView& data, const std::string& where) {
+    void Line(const Field& field, const Json::ObjectView& data, const std::string& where) {
         for (const auto& [key, most] : {std::pair{"line", field.lineMaxBytes}, std::pair{"text", field.maxBytes}}) {
             const auto value = data.Find(key);
             const auto text = value ? std::optional(value->AsString()) : std::nullopt;
@@ -233,19 +235,25 @@ public:
     std::optional<std::string> Object(const std::vector<Field>& fields, const std::string& where,
                                       const std::map<std::string, std::string>& place = {}) {
         std::string text = "{}";
-        // Those that are always there first: the others' when goes from them.
-        for (const bool isConditional : {false, true}) {
-            for (const Field& field : fields) {
-                if (field.when.empty() == isConditional) continue;
-                const auto placed = place.find(field.name);
-                if (field.optional && placed == place.end()) continue;
-                if (isConditional && Leads(field.when, *Json::Parse(text)->Root().AsObject(), recordAt_) != true) continue;
-                const auto value = placed != place.end() ? placed->second : Value(field, detail::Join(where, field.name));
+        std::vector<const Field*> left;
+        for (const Field& field : fields) {
+            if (!field.optional || place.contains(field.name)) left.push_back(&field);
+        }
+        // One whose when leads through another comes after it, wherever it is written: again until none is added.
+        for (bool hasAdded = true; hasAdded;) {
+            hasAdded = false;
+            for (const Field*& field : left) {
+                if (field == nullptr) continue;
+                if (WhetherBelongs(field->when, *Json::Parse(text)->Root().AsObject(), recordAt_) != Belongs::Yes) continue;
+                const auto placed = place.find(field->name);
+                const auto value = placed != place.end() ? placed->second : Value(*field, detail::Join(where, field->name));
+                const Field& added = *std::exchange(field, nullptr);
                 if (!value && isFilling_) continue;
                 if (!value) return std::nullopt;
-                auto with = detail::WithMember(text, field.name, *value);
-                if (!with) return No(detail::Join(where, field.name), {"place.copy", {}}); // a place that is no number
+                auto with = detail::WithMember(text, added.name, *value);
+                if (!with) return Lacks(detail::Join(where, added.name), {"place.copy", {}}); // a place that is no number
                 text = std::move(*with);
+                hasAdded = true;
             }
         }
         return text;
@@ -255,15 +263,18 @@ public:
         if (field.initial) return field.initial;
         switch (field.type) {
         case FieldType::Reference: {
-            const auto list = lists_.find(ListKey(field));
-            if (list == lists_.end() || list->second.empty()) return No(where, {"place.list", {{"list", field.list}}});
+            const auto list = lists_.find(ListKey(field.list, field.byFile));
+            if (list == lists_.end() || list->second.empty()) return Lacks(where, {"place.list", {{"list", field.list}}});
             return Quoted(list->second.front());
         }
         case FieldType::Group: return Object(field.fields, where);
         case FieldType::OneOf: {
             std::vector<Field> all = field.fields;
             all.insert(all.end(), field.cases.front().fields.begin(), field.cases.front().fields.end());
-            return Object(all, where);
+            auto text = Object(all, where);
+            // Without what it is known by it would be none of them.
+            if (text && !Json::Parse(*text)->Root().AsObject()->Find(field.cases.front().by)) return std::nullopt;
+            return text;
         }
         case FieldType::List: {
             std::string text = "[";
@@ -276,15 +287,15 @@ public:
         }
         case FieldType::Mark: return "true";
         case FieldType::Raw:
-        case FieldType::Line: return No(where, {"place.copy", {}});
-        default: return isFilling_ ? std::optional(Any(field)) : No(where, {"place.copy", {}});
+        case FieldType::Line: return Lacks(where, {"place.copy", {}});
+        default: return isFilling_ ? std::optional(Plain(field)) : Lacks(where, {"place.copy", {}});
         }
     }
 
     std::optional<Problem> missing;
 
 private:
-    std::nullopt_t No(const std::string& member, Phrase why) {
+    std::nullopt_t Lacks(const std::string& member, Phrase why) {
         missing = Problem{.member = member, .message = std::move(why)};
         return std::nullopt;
     }
@@ -297,7 +308,7 @@ private:
         return text;
     }
 
-    static std::string Any(const Field& field) {
+    static std::string Plain(const Field& field) {
         switch (field.type) {
         case FieldType::Number:
         case FieldType::Integer:
@@ -342,8 +353,8 @@ std::map<std::string, std::string> PlaceOf(const Kind& kind, const Placement& wh
 
 } // namespace
 
-std::string ListKey(const Field& reference) {
-    return reference.byFile ? reference.list + ":files" : reference.list;
+std::string ListKey(const std::string_view list, const bool byFile) {
+    return std::string(list) + (byFile ? ":files" : "");
 }
 
 Problems CheckValues(const std::vector<Field>& fields, const Json::ObjectView& data, const ListIds& lists, const RecordAt& recordAt) {
@@ -354,7 +365,7 @@ Problems CheckValues(const std::vector<Field>& fields, const Json::ObjectView& d
 
 Problems CheckValue(const Field& field, const Json::Value& value, const ListIds& lists, const RecordAt& recordAt) {
     Checker checker(lists, recordAt);
-    checker.One(field, value, field.name);
+    checker.Value(field, value, field.name);
     return std::move(checker.problems);
 }
 
