@@ -164,6 +164,28 @@ TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, its ro
     for (std::size_t i = 0; i < 16; ++i) inverts = inverts && Near(identity.values[i], (i % 5 == 0) ? 1.0F : 0.0F, 1e-3F);
     CHECK_MESSAGE((inverts && Near(pass->worldFromView.values[12], 1.0F) && Near(pass->worldFromView.values[14], -2.0F)),
                   "[env-sky-matrices] clip to view space; the pass's view to world");
+
+    // A nearClipPlane tilts the near plane the sky's directions are taken on: the sky keeps the one without it.
+    const C::TargetSize size{{40, 24}, 1.0F};  // Camera3d's
+    C::PerspectiveProjection cut;
+    cut.nearClipPlane = GYO::Engine::Math::Plane{{0.6F, 0.0F, 0.8F}, 5.0F};
+    camera.computed = C::Compute(C::Camera{}, C::Projection{cut}, &size);
+    const std::optional<R::Pass3D> tilted = R::Queue3d(camera, {}, {}, {});
+    REQUIRE((tilted.has_value() && tilted->skybox.has_value()));
+    CHECK_MESSAGE(tilted->skybox->viewFromClip.values == sky.viewFromClip.values, "[env-sky-near-plane] the same directions with a nearClipPlane");
+}
+
+TEST_CASE("pipeline3d: a queued draw whose material samples a target this camera has no picture of is left out") {
+    R::ExtractedCamera camera = Camera3d();
+    R::Queued3dDraw draw;
+    draw.mesh = R::MeshId{1};
+    draw.indexCount = 3;
+    draw.instances = {R::Instance3D{}};
+    draw.material.textures = {R::TextureId{4}, R::TextureId{8}};
+    const std::vector<R::Queued3dDraw> draws{draw};
+    REQUIRE(R::Queue3d(camera, {}, {}, draws)->draws.size() == 1);
+    camera.undrawnTargets = {R::TextureId{8}};
+    CHECK_MESSAGE(R::Queue3d(camera, {}, {}, draws)->draws.empty(), "[ct-queued-undrawn] an effect's draw, by any of its textures");
 }
 
 TEST_CASE("pipeline3d: the sky after the opaque depth-tested draws, before the blended and the not depth-tested") {

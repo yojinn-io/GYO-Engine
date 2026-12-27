@@ -5,7 +5,7 @@
 ``timebox start|stop`` opens and closes a time box of the worktree; ``tool-done`` (PostToolUse) adds each gap since
 the last finished tool call to the work time when it is no longer than ``gap_seconds``: a longer gap is waiting (for
 the user, L1, the Linux host), not work. Past ``overrun`` times the estimate every tool call gets a hint that the time
-box is over, and the first overrun is logged for the milestone count.
+box is over, and the first overrun is logged.
 """
 
 from __future__ import annotations

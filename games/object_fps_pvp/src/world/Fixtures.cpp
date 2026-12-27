@@ -111,8 +111,9 @@ FieldTable<FixtureFields> FixtureTable(const std::array<double, 3> size, const s
 FixtureShape ShapeOf(const FixtureFields& read) { return {.at = read.at, .yaw = read.yaw, .size = read.size, .color = read.color}; }
 
 // Every fixture stands on its place, a box of its size.
-Placeable PlaceableFixture(Words label, const std::uint32_t firstId, const bool againstWall, std::vector<FieldNote> fields) {
+Placeable PlaceableFixture(Words label, std::string icon, const std::uint32_t firstId, const bool againstWall, std::vector<FieldNote> fields) {
     return {.label = std::move(label),
+            .icon = std::move(icon),
             .firstId = firstId,
             .at = "at",
             .yaw = "yaw",
@@ -317,11 +318,11 @@ K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Quer
 
 } // namespace
 
-Placeable PlaceableMerchant() { return PlaceableFixture({"商人", "Merchant"}, 301, true, MerchantTable().Notes()); }
-Placeable PlaceableStash() { return PlaceableFixture({"倉庫", "Stash"}, 401, true, StashTable().Notes()); }
-Placeable PlaceableDeploy() { return PlaceableFixture({"出発口", "Departure point"}, 501, false, DeployTable().Notes()); }
-Placeable PlaceableExtract() { return PlaceableFixture({"撤離地点", "Extraction point"}, 601, false, ExtractTable().Notes()); }
-Placeable PlaceableChest() { return PlaceableFixture({"宝箱", "Chest"}, 801, true, ChestTable().Notes()); }
+Placeable PlaceableMerchant() { return PlaceableFixture({"商人", "Merchant"}, "merchant", 301, true, MerchantTable().Notes()); }
+Placeable PlaceableStash() { return PlaceableFixture({"倉庫", "Stash"}, "stash", 401, true, StashTable().Notes()); }
+Placeable PlaceableDeploy() { return PlaceableFixture({"出発口", "Departure point"}, "deploy", 501, false, DeployTable().Notes()); }
+Placeable PlaceableExtract() { return PlaceableFixture({"撤離地点", "Extraction point"}, "extract", 601, false, ExtractTable().Notes()); }
+Placeable PlaceableChest() { return PlaceableFixture({"宝箱", "Chest"}, "chest", 801, true, ChestTable().Notes()); }
 
 SceneKind MerchantsKind() {
     SceneKind kind;

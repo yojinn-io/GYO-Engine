@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -33,5 +34,7 @@ struct Problem final {
 };
 
 using Problems = std::vector<Problem>;
+
+[[nodiscard]] bool HasErrorIn(const Problems& problems, std::string_view path);
 
 } // namespace editor

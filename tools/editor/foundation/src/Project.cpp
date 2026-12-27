@@ -2,7 +2,7 @@
 
 #include "editor/foundation/Files.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/ContentPath.hpp"
@@ -82,7 +82,11 @@ Result<MapEntry> ReadMap(const std::string& content, const std::string& file) {
     if (scene && !Asset::IsRelativeContentPath(*scene)) {
         return Base::Err(detail::Invalid("not a path under the content root", detail::Join(file, "scene")));
     }
-    return MapEntry{std::move(*id), file, std::move(*map), std::move(scene)};
+    MapEntry entry{std::move(*id), file, std::move(*map), std::move(scene), {}, {}, {}};
+    for (const auto& [key, into] : {std::pair{"floor", &entry.floor}, {"width", &entry.width}, {"depth", &entry.depth}}) {
+        if (auto read = detail::Optional(object, key, file, *into); !read) return Base::Err(std::move(read).error());
+    }
+    return entry;
 }
 
 // The number at a member, '.' walking into an object.
@@ -174,6 +178,21 @@ Result<Project> OpenProject(const std::string& folder) {
         project.problems.push_back(Unread(project.description.player.file, {"project.player", {}}, player.error()));
     }
     return project;
+}
+
+std::optional<Project> ProjectAbove(const std::string& folder) {
+    const auto absolute = GYO::Engine::IO::FS::AbsoluteNativePath(folder);
+    if (!absolute) return std::nullopt;
+    std::string above = *absolute;
+    for (std::size_t end = above.rfind('/'); end != std::string::npos && end > 0; end = above.rfind('/')) {
+        above.resize(end);
+        // "C:" is the drive's current folder, not its root.
+        if (above.ends_with(':')) break;
+        auto project = OpenProject(above);
+        if (project) return std::move(*project);
+        if (project.error().code != ErrorCode::NotAProject) return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 } // namespace editor

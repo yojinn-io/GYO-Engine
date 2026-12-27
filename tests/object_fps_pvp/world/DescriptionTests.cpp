@@ -57,6 +57,16 @@ bool Says(const Json::ObjectView& field, const std::string& name) {
     return value && value->AsBool().value();
 }
 
+// The kinds the editor can place.
+std::vector<Json::ObjectView> Kinds() {
+    std::vector<Json::ObjectView> kinds;
+    const auto array = The(Object(Description().Root()), "placeable").AsArray();
+    REQUIRE(array.has_value());
+    for (const auto kind : array.value()) kinds.push_back(Object(kind));
+    REQUIRE(!kinds.empty());
+    return kinds;
+}
+
 std::string Written(const Json::Value& value) {
     std::string text;
     Json::Writer writer(text);
@@ -299,11 +309,9 @@ TEST_CASE("world: description: what it says a field may be is what the game take
         tables.loot.back().id = id;
         tables.loot.back().maxItems = 1;
     }
-    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
-    REQUIRE(kinds.has_value());
-    REQUIRE(kinds.value().Size() > 0);
-    for (const auto item : kinds.value()) {
-        const Json::ObjectView kind = Object(item);
+    tables.monsterSpawns.clear();
+    for (const std::string& id : ReadList("monster_spawns")) tables.monsterSpawns.push_back({.id = id, .character = 1});
+    for (const Json::ObjectView& kind : Kinds()) {
         const std::string name = Text(kind, "kind");
         const auto firstId = static_cast<std::uint32_t>(The(kind, "first_id").AsUint64().value());
         const auto known = raw.find(name);
@@ -351,9 +359,7 @@ TEST_CASE("world: description: where it says the content, the maps and the playe
 
 TEST_CASE("world: description: every kind of the game is in it, once") {
     std::vector<std::string> told;
-    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
-    REQUIRE(kinds.has_value());
-    for (const auto kind : kinds.value()) told.push_back(Text(Object(kind), "kind"));
+    for (const Json::ObjectView& kind : Kinds()) told.push_back(Text(kind, "kind"));
     std::vector<std::string> played;
     for (const PW::SceneKind& kind : PW::SceneKinds()) played.push_back(kind.name);
     CHECK_MESSAGE(told == played, "[pvp-description-kinds] the description has " << told.size() << " kinds, the game " << played.size());
@@ -363,14 +369,15 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
     std::vector<std::string> loot;
     for (const PW::LootTable& table : ShippedContent()->loot) loot.push_back(table.id);
     CHECK_MESSAGE(ReadList("loot_tables") == loot, "[pvp-description-list] the loot tables are not the game's");
+    std::vector<std::string> spawns;
+    for (const PW::MonsterSpawn& spawn : ShippedContent()->monsterSpawns) spawns.push_back(spawn.id);
+    CHECK_MESSAGE(ReadList("monster_spawns") == spawns, "[pvp-description-list] the monsters' spawns are not the game's");
 
     // By kind, the fields that name something of a list.
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> references;
-    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
-    REQUIRE(kinds.has_value());
-    for (const auto kind : kinds.value()) {
-        for (const Json::ObjectView& field : Fields(Object(kind))) {
-            if (Text(field, "type") == "reference") references[Text(Object(kind), "kind")].emplace_back(Text(field, "name"), Text(field, "list"));
+    for (const Json::ObjectView& kind : Kinds()) {
+        for (const Json::ObjectView& field : Fields(kind)) {
+            if (Text(field, "type") == "reference") references[Text(kind, "kind")].emplace_back(Text(field, "name"), Text(field, "list"));
         }
     }
     std::map<std::string, std::size_t> named;
@@ -397,10 +404,7 @@ TEST_CASE("world: description: a list has what the shipped scenes name of it") {
 }
 
 TEST_CASE("world: description: the fields a kind is placed and drawn by are there, of the types the editor asks for") {
-    const auto kinds = The(Object(Description().Root()), "placeable").AsArray();
-    REQUIRE(kinds.has_value());
-    for (const auto item : kinds.value()) {
-        const Json::ObjectView kind = Object(item);
+    for (const Json::ObjectView& kind : Kinds()) {
         std::map<std::string, std::string> types;
         for (const Json::ObjectView& field : Fields(kind)) types[Text(field, "name")] = Text(field, "type");
         const auto names = [&](const std::string& member, const Json::Value& value, const std::string& type) {
@@ -419,6 +423,13 @@ TEST_CASE("world: description: the fields a kind is placed and drawn by are ther
             }
         }
         if (The(box, "color").AsString()) names("box.color", The(box, "color"), "color");
+    }
+}
+
+TEST_CASE("world: description: every kind names its icon") {
+    for (const Json::ObjectView& kind : Kinds()) {
+        const auto icon = kind.Find("icon");
+        CHECK_MESSAGE((icon && icon->AsString() && !icon->AsString().value().empty()), "[pvp-description-icon] " << Text(kind, "kind") << " names no icon");
     }
 }
 

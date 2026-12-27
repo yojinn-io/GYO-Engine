@@ -11,6 +11,7 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/text/FontData.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiRoot.hpp"
 
@@ -45,7 +46,7 @@ inline constexpr K::EntityId kBackdropRoot = 3'000'038;
 using PageRoots = K::CommandsFor<K::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
                                  K::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
 void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document, std::string canvas,
-                 GYO::Engine::Ui::UiBindings bindings, std::int32_t order = 0);
+                 GYO::Engine::Ui::UiBindings bindings, K::EntityId camera = kScreenCamera, std::int32_t order = 0);
 void TakePageRoot(PageRoots& roots, K::EntityId id);
 
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
@@ -59,12 +60,24 @@ struct SettingsFile final {
     std::string path;
 };
 
+// The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
+// scale were 1). A Resource of every Frame World, carried from screen to screen: the window is one.
+struct WindowFit final {
+    static constexpr bool kInSummary = false;
+    float scale = 1.0F;
+};
+
+// The font of the screens' documents (kUiFont). A document is laid out before its font is loaded (gyo.ui draws no words
+// until then), so the start screen waits for it. A Resource of every Frame World: each asks for it as it is built, before
+// the World it replaces goes, so the font stays loaded from screen to screen.
+struct ScreenFont final {
+    static constexpr bool kInSummary = false;
+    GYO::Engine::Asset::Handle<GYO::Engine::Text::FontData> font;
+};
+
 // Writes the settings to the file (SaveSettings): true when written, false when the file has no path (nothing to do).
 [[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file,
                                                                                          const ClientSettings& settings);
-
-// The player's words for the performance overlay's switch (the settings page's and the pause's).
-[[nodiscard]] std::string PerformanceOverlayLabel(bool shown);
 
 // A System in Main/Update (after the given Systems).
 [[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});
@@ -78,19 +91,19 @@ GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::Worl
 
 // Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), SettingsFile,
 // the frame budget (closes the window when it runs out), the watch of the screen's document (FrameNotes::shown,
-// failure) and the performance overlay as the settings in force have it (performance_overlay's
+// failure), ScreenFont and the performance overlay as the settings in force have it (performance_overlay's
 // PerformanceOverlayConfig).
 // In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
 // screens a --frames run checks).
 void BuildScreenCommon(O::WorldSetup& setup);
 
 // The screens' own parts.
-// player: the players' kind of character (the figures on the menu and in the rooms).
-void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player);
+// player: the players' kind of character (the figures on the menu and in the rooms); lines: the interface's texts.
+void BuildMenu(O::WorldSetup& setup, const ScreenChange& change, const character::CharacterDefinition& player, const present::UiLines& lines);
 // The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
-// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
-// content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
-// window (FrameNotes::content).
+// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread) and while
+// the screens' font loads (ScreenFont; one that fails is not waited for), fills content and, once generation has ended
+// (the boot logo faded too), goes to next. Content that did not load closes the window (FrameNotes::content).
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
 // rule, on any installed expedition); game: the installed content.
@@ -127,10 +140,11 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
 // or --connect's game) when the flow began at the start (afterStart: ClientStart::afterSplash), else the lobby; status:
 // why.
 [[nodiscard]] ScreenChange AfterResume(bool atStart, const ScreenChange& afterStart, std::string status);
-// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry is
+// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry (request;
+// none: the save has nothing of the game, and is not written) is
 // cleared and the leaving counted in one write (AbandonEntry: request, the game's deaths); then AfterResume with why (and
 // the write's failure when it failed: the entry stays then, and the next start joins again).
-[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::uint64_t request, std::uint64_t deaths, bool atStart,
+[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::optional<std::uint64_t> request, std::uint64_t deaths, bool atStart,
                                      const ScreenChange& afterStart, std::string why);
 
 // The device id file in the player's directory.

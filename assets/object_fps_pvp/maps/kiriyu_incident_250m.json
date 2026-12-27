@@ -4,6 +4,7 @@
   "width": 250,
   "depth": 250,
   "map": "object_fps_pvp.map.kiriyu_incident_250m",
+  "sky": "kiriyu_mist",
   "kill_height": -10,
   "spawns": [
     {"position": [25.25, 11.5, 219.75], "yaw": 2.35619449},

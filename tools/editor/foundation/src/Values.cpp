@@ -1,6 +1,6 @@
 #include "editor/foundation/Values.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/json/Writer.hpp"
 
@@ -170,6 +170,48 @@ std::optional<Problem> WhyNoNew(const Kind& kind, const ListIds& lists) {
     Json::Writer writer(text);
     writer.BeginObject();
     return WriteNew(writer, kind, kind.fields, {}, lists, "");
+}
+
+std::optional<std::string> StartValue(const Field& field, const ListIds& lists) {
+    if (field.initial) return field.initial;
+    switch (field.type) {
+    case FieldType::Number:
+    case FieldType::Integer:
+    case FieldType::Angle: {
+        const double least = field.min.value_or(field.above ? *field.above + 1 : 0);
+        const double start = field.nonzero && least == 0 ? 1 : least;
+        return NumberText(field.max ? std::min(start, *field.max) : start);
+    }
+    case FieldType::Boolean: return "false";
+    case FieldType::Text:
+    case FieldType::Id: return "\"\"";
+    case FieldType::Position: return "[0, 0, 0]";
+    case FieldType::Size: return "[1, 1, 1]";
+    case FieldType::Color: return "[0.5, 0.5, 0.5]";
+    case FieldType::Choice:
+    case FieldType::Reference:
+    case FieldType::Group: break;
+    case FieldType::Raw: return std::nullopt;
+    }
+    std::string text;
+    Json::Writer writer(text);
+    if (field.type == FieldType::Choice) {
+        writer.String(field.choices.front().value);
+    } else if (field.type == FieldType::Reference) {
+        const auto list = lists.find(field.list);
+        if (list == lists.end() || list->second.empty()) return std::nullopt;
+        writer.String(list->second.front());
+    } else {
+        writer.BeginObject();
+        for (const Field& one : field.fields) {
+            const auto start = one.optional ? std::nullopt : StartValue(one, lists);
+            if (!start) continue;
+            writer.Key(one.name);
+            Json::WriteValue(writer, Json::Parse(*start)->Root());
+        }
+        writer.EndObject();
+    }
+    return writer.Finish() ? std::optional(std::move(text)) : std::nullopt;
 }
 
 Result<std::string> NewValues(const Kind& kind, const Placement& where, const ListIds& lists) {

@@ -402,7 +402,7 @@ struct Coverage {
     std::map<std::string, int> seen;
     void Note(const std::string& what) { ++seen[what]; }
     void Shot(const PW::ShotRecord& shot) {
-        if (shot.kind != sim::ShotHitKind::Player) {
+        if (shot.kind != sim::ShotHitKind::Body) {
             Note("miss");
             return;
         }

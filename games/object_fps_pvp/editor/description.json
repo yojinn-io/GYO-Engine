@@ -27,6 +27,14 @@
       "index": "merchants/merchants.json",
       "member": "merchants"
     },
+    "monster_spawns": {
+      "label": {
+        "ja": "モンスター",
+        "en": "Monsters"
+      },
+      "index": "spawns/spawns.json",
+      "member": "spawns"
+    },
     "timelines": {
       "label": {
         "ja": "カットシーン",
@@ -42,6 +50,7 @@
         "ja": "扉",
         "en": "Door"
       },
+      "icon": "door",
       "first_id": 1,
       "at": "hinge",
       "yaw": "yaw",
@@ -69,6 +78,7 @@
         "ja": "的",
         "en": "Target"
       },
+      "icon": "target",
       "first_id": 101,
       "at": "at",
       "yaw": "yaw",
@@ -95,6 +105,7 @@
         "ja": "拾う物",
         "en": "Pickup"
       },
+      "icon": "pickup",
       "first_id": 201,
       "at": "at",
       "yaw": "yaw",
@@ -117,6 +128,7 @@
         "ja": "商人",
         "en": "Merchant"
       },
+      "icon": "merchant",
       "first_id": 301,
       "at": "at",
       "yaw": "yaw",
@@ -141,6 +153,7 @@
         "ja": "倉庫",
         "en": "Stash"
       },
+      "icon": "stash",
       "first_id": 401,
       "at": "at",
       "yaw": "yaw",
@@ -164,6 +177,7 @@
         "ja": "出発口",
         "en": "Departure point"
       },
+      "icon": "deploy",
       "first_id": 501,
       "at": "at",
       "yaw": "yaw",
@@ -188,6 +202,7 @@
         "ja": "撤離地点",
         "en": "Extraction point"
       },
+      "icon": "extract",
       "first_id": 601,
       "at": "at",
       "yaw": "yaw",
@@ -211,6 +226,7 @@
         "ja": "宝箱",
         "en": "Chest"
       },
+      "icon": "chest",
       "first_id": 801,
       "at": "at",
       "yaw": "yaw",
@@ -228,6 +244,29 @@
         {"name": "reach", "type": "number", "label": {"ja": "届く距離", "en": "Reach"}, "help": {"ja": "空なら、ルールの距離を使います", "en": "Empty: the rules' distance"}, "unit": "m", "optional": true, "above": 0.0},
         {"name": "slots", "type": "integer", "label": {"ja": "枠", "en": "Slots"}, "min": 1, "max": 24, "initial": 12},
         {"name": "table", "type": "reference", "label": {"ja": "ドロップ表", "en": "Loot table"}, "help": {"ja": "箱の中身を決める表", "en": "What the chest holds"}, "list": "loot_tables"}
+      ]
+    },
+    {
+      "kind": "monsters",
+      "label": {
+        "ja": "モンスター",
+        "en": "Monster"
+      },
+      "icon": "monster",
+      "first_id": 701,
+      "at": "at",
+      "yaw": "yaw",
+      "box": {
+        "size": [1.0, 1.5, 1.0],
+        "pivot": [0.5, 0.0, 0.5],
+        "color": [0.75, 0.25, 0.3]
+      },
+      "against_wall": false,
+      "fields": [
+        {"name": "at", "type": "position", "label": {"ja": "位置", "en": "Position"}, "unit": "m"},
+        {"name": "yaw", "type": "angle", "label": {"ja": "向き", "en": "Direction"}, "initial": 0.0},
+        {"name": "spawn", "type": "reference", "label": {"ja": "モンスターの種類", "en": "Monster"}, "list": "monster_spawns"},
+        {"name": "respawn", "type": "group", "label": {"ja": "また出てくる", "en": "Respawn"}, "optional": true, "fields": [{"name": "seconds", "type": "number", "label": {"ja": "何秒後", "en": "After"}, "unit": "s", "above": 0.0, "initial": 30.0}]}
       ]
     }
   ]

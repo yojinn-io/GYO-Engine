@@ -6,7 +6,7 @@ bool KilledBy(const GYO::Kernel::EntityId shooter, const world::ShotRecord& shot
               const world::HitLog* victimHits, const world::TargetState* target) noexcept {
     if (shot.target == 0) return false;
     switch (shot.kind) {
-    case sim::ShotHitKind::Player:
+    case sim::ShotHitKind::Body:
     {
         const world::Hit* last = victimHits != nullptr ? victimHits->Last() : nullptr;
         return victim != nullptr && last != nullptr && victim->life == sim::LifeState::Dead && victim->lifeTick == shot.tick &&

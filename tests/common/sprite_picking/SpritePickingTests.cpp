@@ -17,6 +17,7 @@
 #include "engine/image/PngLoader.hpp"
 #include "engine/math/scalar/Constants.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/RenderTargets.hpp"
 #include "engine/sprite_picking/SpritePickingModule.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_render/WorldRenderModule.hpp"
@@ -273,4 +274,31 @@ TEST_CASE("sprite_picking: a child sprite's events go up ChildOf to its parent")
     REQUIRE(over.size() == 1);
     CHECK(over[0].target == 111);
     CHECK_MESSAGE((over[0].path == Ids{110}), "[spk-childof] the sprite where its parent put it");
+}
+
+TEST_CASE("sprite_picking: a sprite of a camera's picture is hit on its target's size; not while the target has none, nor the main target") {
+    BackendWorld world(SpriteUnits());
+    Camera2d(world);
+    const C::CameraTarget monitor = world.World().ResourceMut<R::RenderTargets>()->Create(R::SourceTargetDesc{R::TargetSize{40, 20}});
+    R::Sprite sprite;
+    sprite.image = monitor;
+    world.World().Insert(60, sprite);
+    world.Place(60, At({0.0F, 0.0F, 0.0F}));
+    world.Frame();
+    CHECK_MESSAGE((HitBy(world, Down(19.5F, 9.5F)) == Ids{60} && HitBy(world, Down(20.5F, 0.0F)).empty()), "[spk-target-size] 40 x 20, as it is drawn");
+    sprite.image = C::CameraTarget{monitor.id + 1};
+    world.World().Insert(60, sprite);
+    CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-target-unknown] no such target: not drawn, not hit");
+    sprite.image = C::kMainTarget;
+    world.World().Insert(60, sprite);
+    CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-target-main] the main target is no picture");
+    // With a size of its own the sprite would still have a rectangle: it is the picture that is missing.
+    sprite.image = monitor;
+    sprite.customSize = M::Vec2{40.0F, 20.0F};
+    world.World().Insert(60, sprite);
+    CHECK_MESSAGE((HitBy(world, Down(0.0F, 0.0F)) == Ids{60}), "[spk-target-empty] a target with a size: hit");
+    for (const M::Vec2i none : {M::Vec2i{0, 20}, M::Vec2i{40, 0}}) {
+        world.World().ResourceMut<C::CameraTargetSizes>()->Set(monitor, C::TargetSize{none, 1.0F});
+        CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-target-empty] one side is 0: not drawn, not hit");
+    }
 }
