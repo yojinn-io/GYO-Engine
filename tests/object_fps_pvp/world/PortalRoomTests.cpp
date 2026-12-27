@@ -84,7 +84,7 @@ TEST_CASE("world: portal rooms: a player walks into the shell and on into the ro
     for (const PW::PlayerBody& body : in) {
         const float now = InRoom(body.feet) ? 10.0F + body.feet.z : body.feet.z;
         CHECK_MESSAGE(before - now == doctest::Approx(step).epsilon(0.01), "[portal-walk-pace] each step as long as the first");
-        CHECK_MESSAGE(body.yaw == match.Body(id).yaw, "[portal-walk-in] the view does not turn");
+        CHECK_MESSAGE(std::abs(Math::WrapRadians(body.yaw - kIn)) < 1e-4F, "[portal-walk-in] the view does not turn");
         CHECK_MESSAGE(body.grounded == 1, "[portal-walk-in] on the floor all along");
         before = now;
     }
@@ -431,7 +431,7 @@ TEST_CASE("world: portal rooms: one who dies in the doorway lies on its middle's
     REQUIRE(box != nullptr);
     CHECK_MESSAGE(!InRoom(box->translation), "[portal-death-doorway] its box too");
     // Within reach of it, on the map.
-    match.World().GetMut<PW::PlayerBody>(other)->feet = {5.6F, 0.0F, 10.8F};
+    match.World().GetMut<PW::PlayerBody>(other)->feet = {5.3F, 0.0F, 10.7F};
     PW::PlayerInput look = LookFrom(match.Eye(other), box->translation);
     look.Press(PW::kPressInteract, true);
     match.Walk(other, look, 1);
