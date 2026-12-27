@@ -827,7 +827,7 @@ TEST_CASE("the list finds a thing in either language, and choosing in it is choo
     CHECK(Says("<unknown>\n> portals")); // only the scene has it
     CHECK(Says("<chest>\n> 宝箱"));
     CHECK(Says("<chest>[ 宝箱 ]"));
-    CHECK(Says("<unknown>[ 拾う物 ]")); // the game names none
+    CHECK(Says("<unknown>[ 拾える ][ アイテム ]")); // the game names none; no letter is alone in a line
     CHECK(Says("804"));
     const auto eye = user.Map().View().eye;
     user.Activate({"list", "##filter"});
@@ -1236,7 +1236,7 @@ TEST_CASE("a hint there is no room for beside the last begins a line, whole") {
     user.Settle();
     alsoDraw = [] {
         std::vector<std::size_t> lines;
-        for (int width = 260; width <= 800; width += 10) {
+        for (int width = 320; width <= 1000; width += 10) { // the narrowest has room for one
             ImGui::SetNextWindowSize({static_cast<float>(width), 200});
             ImGui::Begin(("hints" + std::to_string(width)).c_str());
             const float room = ImGui::GetContentRegionAvail().x;
@@ -1290,7 +1290,7 @@ TEST_CASE("in both languages the words have their room in a narrow window as in 
                     CHECK(Says(hint.does));
                 }
                 // Nothing goes out of its part, and choosing does not change the size of the view.
-                for (const char* const part : {"editor", "bar", "roof"}) {
+                for (const std::string part : {"editor", "bar", "roof"}) {
                     CAPTURE(part);
                     CHECK(PartOf({part}).ScrollMax.x == 0);
                     CHECK(PartOf({part}).ScrollMax.y == 0);

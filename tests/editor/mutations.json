@@ -4108,6 +4108,19 @@
    "expect": "< 3"
   },
   {
+   "id": "editor-tile-lone-letter",
+   "what": "the last letter of a name is alone in a line",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "lines_[i].size() > 1; --width) {",
+   "replace": "false; --width) {",
+   "target": "gyo_editor_window_tests",
+   "cases": "the list finds a thing in either language*",
+   "expect": "アイテム"
+  },
+  {
    "id": "editor-icon-swapped",
    "what": "putting back and taking out look alike",
    "guards": [

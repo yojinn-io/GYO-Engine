@@ -23,7 +23,7 @@ namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 namespace color = editor::gui::color;
 
-constexpr float kBarHeight = 52;
+constexpr float kBarHeight = 54; // a field and the room around it
 constexpr float kHintsHeight = 40; // of one line of them
 constexpr float kProblemsHeight = 180;
 constexpr float kListWidth = 310;
@@ -558,8 +558,9 @@ void EditorWindow::DrawPlaces(const gui::Speech& speech, Frame& frame) {
         ImGui::EndTable();
     }
     if (showsProblems_) DrawProblems(speech);
+    if (!map_) return;
     ImGui::SetCursorPos({0, ImGui::GetCursorPosY() + 9});
-    if (map_) gui::DrawHints(map_->Hints(speech));
+    gui::DrawHints(map_->Hints(speech));
 }
 
 void EditorWindow::DrawSideButtons(const gui::Speech& speech) {

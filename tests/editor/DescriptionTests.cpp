@@ -123,7 +123,7 @@ TEST_CASE("a description's kinds, fields and lists are there to use") {
     REQUIRE(slots != nullptr);
     CHECK(slots->type == FieldType::Integer);
     CHECK(slots->max == 24.0);
-    CHECK(slots->label == LocalText{"枠", "Slots"});
+    CHECK(slots->label == LocalText{"枠の数", "Slots"});
     CHECK(std::get<std::array<std::string, 3>>(description.FindKind("doors")->box.size)[2] == "thickness");
     CHECK(description.lists.size() == 3);
 }
