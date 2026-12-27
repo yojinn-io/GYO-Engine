@@ -1,5 +1,5 @@
-#include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
+#include "editor/foundation/Settings.hpp"
 #include "editor/level/Operations.hpp"
 
 #include "engine/base/Error.hpp"
@@ -51,6 +51,14 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
+// Where the settings, the drafts and the backups are.
+std::optional<std::string> UserFolder() {
+    auto folder = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
+    if (folder) return std::move(*folder);
+    std::cerr << "error: " << Base::Describe(folder.error()) << '\n';
+    return std::nullopt;
+}
+
 int Info(const std::string& folder) {
     const auto project = editor::OpenProject(folder);
     if (!project) {
@@ -71,17 +79,11 @@ int Info(const std::string& folder) {
         if (!problem.detail.empty()) std::cout << ": " << problem.detail;
         std::cout << '\n';
     }
-    const auto build = editor::FindBuild(project->folder, description.product);
+    const auto user = UserFolder();
+    if (!user) return 3;
+    const auto build = editor::BuildToAsk(*project, editor::Workspace(*user, description.product, project->folder));
     std::cout << "build " << (build ? build->directory : Base::Describe(build.error())) << '\n';
     return 0;
-}
-
-// Where the settings, the drafts and the backups are.
-std::optional<std::string> UserFolder() {
-    auto folder = GYO::Engine::OS::Files::UserDataDirectory("GYO", "editor");
-    if (folder) return std::move(*folder);
-    std::cerr << "error: " << Base::Describe(folder.error()) << '\n';
-    return std::nullopt;
 }
 
 int Window([[maybe_unused]] const std::string& game) {
