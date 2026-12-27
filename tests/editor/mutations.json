@@ -4049,11 +4049,11 @@
     "tools-level-objects-declaration 第 7.5 節"
    ],
    "file": "tools/editor/foundation/gui/src/Icons.cpp",
-   "find": "RenderChar(ImGui::GetWindowDrawList(), size, at",
-   "replace": "RenderChar(ImGui::GetWindowDrawList(), kInLine, at",
+   "find": "font.RenderChar(ImGui::GetWindowDrawList(), size, ",
+   "replace": "font.RenderChar(ImGui::GetWindowDrawList(), kInLine, ",
    "target": "gyo_editor_window_tests",
    "cases": "every icon is a character*",
-   "expect": "size / 2"
+   "expect": "size \\* 0\\.75"
   },
   {
    "id": "editor-icon-font-again",
@@ -4062,11 +4062,37 @@
     "tools-level-objects-declaration 第 7.5 節"
    ],
    "file": "tools/editor/foundation/gui/src/Icons.cpp",
-   "find": "if (font != atlas.Fonts.end()) return **font;",
+   "find": "if (known != atlas.Fonts.end()) return **known;",
    "replace": "",
    "target": "gyo_editor_window_tests",
    "cases": "every icon is a character*",
    "expect": "Fonts\\.Size"
+  },
+  {
+   "id": "editor-icon-coarse",
+   "what": "icons are not as fine as the text on a fine screen",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "font.CurrentRasterizerDensity = ImGui::GetFont()->CurrentRasterizerDensity;",
+   "replace": "",
+   "target": "gyo_editor_window_tests",
+   "cases": "every icon is a character*",
+   "expect": "fonts\\[1\\]"
+  },
+  {
+   "id": "editor-icon-low",
+   "what": "an icon is a pixel lower than its square",
+   "guards": [
+    "tools-level-objects-declaration 第 7.5 節"
+   ],
+   "file": "tools/editor/foundation/gui/src/Icons.cpp",
+   "find": "{at.x, at.y + down}",
+   "replace": "at",
+   "target": "gyo_editor_window_tests",
+   "cases": "every icon is a character*",
+   "expect": "pos\\.y <= size"
   },
   {
    "id": "editor-icon-chinese",

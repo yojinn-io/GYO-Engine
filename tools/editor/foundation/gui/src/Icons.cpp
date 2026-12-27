@@ -21,13 +21,16 @@ constexpr float kBetweenTiles = 5;
 constexpr float kOverName = 4;
 constexpr std::size_t kMostLines = 2;
 
-// Dear ImGui's font of the icons. Not merged into the text's: some of its characters are also Chinese ones.
+// Dear ImGui's font of the icons, added when the first is drawn. Not merged into the text's: some of its characters are
+// also Chinese ones. Found by its name: Dear ImGui copies the bytes, and another context has a font of its own.
 ImFont& Font() {
-    const std::string_view bytes = detail::IconsFont();
+    constexpr std::string_view kName = "icons";
     ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
-    const auto font = std::ranges::find(atlas.Fonts, static_cast<const void*>(bytes.data()), [](const ImFont* one) { return one->Sources[0]->FontData; });
-    if (font != atlas.Fonts.end()) return **font;
-    return *GYO::Plugins::Imgui::AddFontFromBytes(atlas, std::as_bytes(std::span(bytes)), kInLine);
+    const auto known = std::ranges::find(atlas.Fonts, kName, [](const ImFont* one) { return std::string_view(one->Sources[0]->Name); });
+    if (known != atlas.Fonts.end()) return **known;
+    ImFont& font = *GYO::Plugins::Imgui::AddFontFromBytes(atlas, std::as_bytes(std::span(detail::IconsFont())), kInLine);
+    std::ranges::copy(kName, font.Sources[0]->Name);
+    return font;
 }
 
 // The name in lines of that width, and whether no word of letters is cut.
@@ -51,7 +54,12 @@ std::pair<std::vector<std::string>, bool> InLines(const std::string& name, const
 void DrawIcon(const std::string_view name, const ImVec2 at, const float size, const ImU32 color) {
     const auto named = [](const std::string_view one) { return std::ranges::find(kIcons, one, &NamedIcon::name); };
     const NamedIcon& icon = named(name) != std::end(kIcons) ? *named(name) : *named("unknown");
-    Font().RenderChar(ImGui::GetWindowDrawList(), size, at, color, icon.codepoint);
+    ImFont& font = Font();
+    // As fine as the text on this screen; Dear ImGui tells it only to a font that text is written in.
+    font.CurrentRasterizerDensity = ImGui::GetFont()->CurrentRasterizerDensity;
+    // The foot of a character is that of its square, but Dear ImGui rounds it up, for some sizes by a whole pixel.
+    const float down = size - font.GetFontBaked(size)->Ascent;
+    font.RenderChar(ImGui::GetWindowDrawList(), size, {at.x, at.y + down}, color, icon.codepoint);
     // Into ImGui's log, as its own widgets' text goes.
     ImGui::LogText("<%s>", std::string(icon.name).c_str());
 }

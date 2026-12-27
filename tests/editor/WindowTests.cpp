@@ -1193,7 +1193,7 @@ TEST_CASE("every icon is a character of its own in its square; a name there is n
                 CHECK(std::ranges::all_of(corners, [&](const ImDrawVert& at) {
                     return at.col == IM_COL32_BLACK && at.pos.x >= -1 && at.pos.y >= -1 && at.pos.x <= size + 1 && at.pos.y <= size + 1;
                 }));
-                CHECK(std::max(corners[2].pos.x - corners[0].pos.x, corners[2].pos.y - corners[0].pos.y) > size / 2);
+                CHECK(std::max(corners[2].pos.x - corners[0].pos.x, corners[2].pos.y - corners[0].pos.y) > size * 0.75F);
             }
             const auto picture = pictureOf(drawn(icon.name, 22));
             CHECK(std::ranges::find(pictures, picture) == pictures.end());
@@ -1201,6 +1201,16 @@ TEST_CASE("every icon is a character of its own in its square; a name there is n
             pictures.push_back(picture);
         }
         CHECK(ImGui::GetIO().Fonts->Fonts.Size == 2); // the text's, and the icons' only once
+    };
+    user.Frames(1);
+    CHECK(alsoDraw == nullptr);
+    // As fine as the text on a screen of two pixels for one.
+    user.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{2560, 1800}, 2.0F});
+    user.Settle();
+    alsoDraw = [] {
+        const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+        CHECK(fonts[0]->CurrentRasterizerDensity == 2);
+        CHECK(fonts[1]->CurrentRasterizerDensity == 2);
     };
     user.Frames(1);
     CHECK(alsoDraw == nullptr);
