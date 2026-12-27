@@ -52,6 +52,8 @@ inline std::filesystem::path MakeTown(const std::string& name) {
     WriteFile(content / "asset_catalog.json",
               R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"}]})");
     WriteFile(content / kPath, kScene);
+    // This game's builds, of which there is none: not those of the repository the tests are in.
+    std::filesystem::create_directories(root / "build/target/_build");
     return root;
 }
 

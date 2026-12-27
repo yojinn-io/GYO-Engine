@@ -1,5 +1,8 @@
 #include "editor/foundation/gui/Look.hpp"
 
+#include <array>
+#include <cstdio>
+
 namespace editor::gui {
 namespace {
 
@@ -52,6 +55,12 @@ void ColoredWrapped(const ImU32 color, const std::string_view text) {
     ImGui::PopTextWrapPos();
 }
 
+std::string Metres(const double number) {
+    std::array<char, 32> text{};
+    static_cast<void>(std::snprintf(text.data(), text.size(), "%.4g m", number));
+    return text.data();
+}
+
 ImU32 ColorOf(const Severity severity) noexcept { return severity == Severity::Error ? color::kError : color::kWarning; }
 
 void Title(const std::string_view text) {
@@ -81,9 +90,9 @@ bool Plate::Covers(const Plate& other) const noexcept {
     return low.x < other.high.x && other.low.x < high.x && low.y < other.high.y && other.low.y < high.y;
 }
 
-void Plate::Draw() const {
+void Plate::Draw(const ImU32 color) const {
     ImDrawList& list = *ImGui::GetWindowDrawList();
-    list.AddRectFilled(low, high, color::kLabel, 5);
+    list.AddRectFilled(low, high, color, 5);
     list.AddText({low.x + kAroundPlate.x, low.y + kAroundPlate.y}, IM_COL32_WHITE, text.c_str());
     // Into ImGui's log, as its own widgets' text goes.
     ImGui::LogText("{ %s }", text.c_str());

@@ -169,6 +169,7 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const SceneTab
 Placeable PlaceableTarget() {
     return {.kind = kTargetsKind,
             .label = {"的", "Target"},
+            .icon = "target",
             .firstId = 101,
             .at = "at",
             .yaw = "yaw",

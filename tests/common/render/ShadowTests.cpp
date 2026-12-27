@@ -369,6 +369,7 @@ TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view;
     const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), materials, cascade, R::TextureId{42}, 3, M::Vec3{});
     CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
                   "[sh-pass] on its layer, cleared, the cascade's clip from world");
+    CHECK_MESSAGE(!pass.clipDepth, "[sh-pass-clamps] a caster between the light and the box is not cut away");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");
     CHECK_MESSAGE((pass.draws[0].instanceCount == 2 && pass.draws[1].instanceCount == 1 && pass.instances.size() == 3),
                   "[sh-pass-instances] the two of mesh 7 instances of one draw; the not caster left out");

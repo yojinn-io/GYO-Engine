@@ -127,6 +127,8 @@ std::function<PC::ClientContent::Loaded()> setupLoad;
 std::function<void(PC::PresentationContent&)> setupPresentation;
 // Where the Setup's assets are read from (none: the shipped content root).
 std::optional<std::string> setupContentRoot;
+// Where the Setup's asset jobs run (none: on its asset threads).
+GYO::Engine::Asset::AssetExecutor* setupAssetJobs = nullptr;
 // What a test adds to the Product after the game's own configure (none: nothing).
 std::function<void(O::ProductSetup&)> setupConfigure;
 
@@ -464,7 +466,7 @@ struct Setup final {
         };
         WA::AssetOptions assets;
         assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
-        assets.executor = executor.get();
+        assets.executor = setupAssetJobs != nullptr ? setupAssetJobs : executor.get();
         description.options.Set(assets);
         auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
         REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -561,13 +563,18 @@ struct Setup final {
         const auto* text = std::get_if<std::string>(value);
         return text != nullptr ? *text : std::string();
     }
-    // Runs frames until the screen's document is laid out (the asset threads load it and its font in the background).
+    // Runs frames until the screen's document is laid out and its words are drawn: the asset threads load it and its font
+    // in the background, and it is laid out (UiRootState::shown) without its words before the font is there.
     void Load() {
-        for (int i = 0; i < 400; ++i) {
-            Frames(1);
+        const auto shown = [this] {
             const auto* state = Client().Get<GYO::Engine::Ui::UiRootState>(Root());
-            if (state != nullptr && state->shown) return;
+            return state != nullptr && state->shown && Client().Resource<GYO::Engine::Ui::UiText>()->HasFont(PC::kUiFont);
+        };
+        for (int i = 0; i < 2000; ++i) {
+            Frames(1);
+            if (shown()) return;
         }
+        FAIL("the screen's document or its font did not load");
     }
     void Press(const I::KeyCode code) {
         Next().keys.push_back(Key(code));
@@ -647,6 +654,9 @@ I::KeyboardInput Key(const I::KeyCode code, const I::ButtonState state) {
 TEST_CASE("client: it connects, shows the arena and the other player, has the pointer once the game shows and walks") {
     Setup setup;
     setup.Loaded();
+    // What it draws needs its assets (the models, the HUD's font), which come after the own player.
+    for (int i = 0; i < 2000 && !PC::StatusOf(setup.Client()).ready; ++i) setup.Frame();
+    REQUIRE(PC::StatusOf(setup.Client()).ready);
     setup.Frames(120);
     PC::ClientStatus status = PC::StatusOf(setup.Client());
     REQUIRE(status.connected);
@@ -3782,6 +3792,42 @@ TEST_CASE("client: content that does not load closes the window from the start s
     CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
     setup.Frames(5);
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
+}
+
+namespace {
+// What a job submits (a document's font, once the document is read) comes late, as on a busy machine.
+class LateDependencies final : public GYO::Engine::Asset::AssetExecutor {
+public:
+    explicit LateDependencies(GYO::Engine::Asset::AssetExecutor& threads) : threads_(threads) {}
+    void Submit(Job job) override {
+        threads_.Submit([late = inJob_, job = std::move(job)] {
+            if (late) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            inJob_ = true;
+            job();
+            inJob_ = false;
+        });
+    }
+
+private:
+    static inline thread_local bool inJob_ = false;
+    GYO::Engine::Asset::AssetExecutor& threads_;
+};
+} // namespace
+
+// A case that looks at what is drawn read a page without its words on a busy runner: it had waited for the layout alone.
+TEST_CASE("client: a screen the tests waited for has its words, however late its font") {
+    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "late assets", .threadCount = 2});
+    REQUIRE(static_cast<bool>(started));
+    GYO::Engine::Threads::WorkerPool pool = std::move(started).value();
+    WA::WorkerPoolExecutor threads(pool);
+    LateDependencies late(threads);
+    setupAssetJobs = &late;
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setupAssetJobs = nullptr;
+    setup.Load();
+    const auto& drawn = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root())->drawList.commands;
+    CHECK_MESSAGE(std::ranges::any_of(drawn, [](const auto& command) { return std::holds_alternative<GYO::Engine::Ui::UiGlyphDraw>(command); }),
+                  "[pvp-test-load-words]");
 }
 
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
