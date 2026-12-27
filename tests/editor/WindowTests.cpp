@@ -2037,6 +2037,16 @@ TEST_CASE("of several, one that has not what the others have keeps what it has, 
     user.Tap(KeyCode::Enter);
     CHECK(Data(user, 101) == named);
     CHECK(Data(user, 102) == nameless);
+    // What is typed on after it was emptied is one step too.
+    user.Enter({"properties", "101", "name", "##value"}, "a");
+    user.Tap(KeyCode::Backspace);
+    user.Type("c");
+    user.Type("d");
+    user.Tap(KeyCode::Enter);
+    CHECK(Data(user, 102).find("\"name\":\"cd\"") != std::string::npos);
+    user.Command(KeyCode::Z);
+    CHECK(Data(user, 101) == named);
+    CHECK(Data(user, 102) == nameless);
 }
 
 TEST_CASE("every type of field can be given a value the description allows") {
