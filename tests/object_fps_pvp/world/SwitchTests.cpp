@@ -289,24 +289,6 @@ TEST_CASE("world: the Match judges a shot on the lowered pose of a player puttin
     CHECK_MESSAGE(record.part == PartNamed("head"), "[tp-judge-change]");
 }
 
-TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
-    const sim::WeaponRules nailer = RulesOf("nailer_v2");
-    const sim::WeaponRules ak = RulesOf("patchwood_ak");
-    CHECK_MESSAGE(nailer.hideSeconds == 0.367, "[ws-content]");
-    CHECK_MESSAGE(nailer.drawSeconds == 0.833, "[ws-content]");
-    CHECK_MESSAGE(!nailer.automatic, "[ws-content]");
-    CHECK_MESSAGE(ak.automatic, "[ws-content]");
-    CHECK(ak.hideSeconds == 0.4);
-    CHECK(ak.drawSeconds == 0.6);
-    CHECK(ak.shotDamage == 20'000U);
-    CHECK(ak.maximumShotDamage == 40'000U);
-    CHECK(ak.cooldownSeconds == 0.1);
-    REQUIRE(ak.magazine.has_value());
-    CHECK(ak.magazine->capacity == 30U);
-    CHECK(ak.magazine->reloadSeconds == 2.0);
-    CHECK_MESSAGE(ak.magazine->caliber == "rifle", "[ws-content] the AK takes rifle rounds, not nails");
-}
-
 TEST_CASE("world: a change of weapons puts the one in hand away, then takes the other out; no shot and no reload until it is ready") {
     SwitchMatch match;
     List list = Both();

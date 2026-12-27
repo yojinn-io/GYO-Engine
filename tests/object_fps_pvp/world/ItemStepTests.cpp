@@ -126,7 +126,7 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
         REQUIRE(step.PlayerTree(worn.wearer).SlotsOf(spare).empty());
         step.Apply(worn.Plan(step, Drop(spare)).effect, PW::WorldSays{.landing = PW::OnGround{{1.0F, 0.0F, 2.0F}, 0.5F}});
         REQUIRE_MESSAGE(step.SearchedTree(spare) != nullptr, "[pvp-pack-dropped] searched as any other");
-        CHECK_MESSAGE(step.SearchedTree(spare)->SlotsOf(spare).size() == 18U, "[pvp-pack-dropped]");
+        CHECK_MESSAGE(step.SearchedTree(spare)->SlotsOf(spare).size() == worn.Rules().items[*PW::FindItem(worn.Rules(), "pack_basic")].container.size(), "[pvp-pack-dropped]");
     }
     {
         WorldStep step = worn.Step();

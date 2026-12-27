@@ -135,13 +135,14 @@ TEST_CASE("world: item plans: a pack leaves the back with what is in it, into a 
     CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(wearing(false, 10, 2), nullptr, Move(20, Plans::kWearer, kPocket1)).effect), "[pvp-pack-not-nested] out");
     CHECK_MESSAGE(p.Refused(wearing(false, 10, 2), nullptr, Move(20, 10, 3)) == PW::ItemRefusal::WrongKind, "[pvp-pack-not-nested] nor to another slot of it");
     // Not worn: no slots.
+    const std::size_t packSlots = p.rules.items[p.pack.definition].container.size();
     CHECK_MESSAGE(p.Refused(spare, nullptr, Move(21, 20, 1)) == PW::ItemRefusal::NoSuchSlot, "[pvp-pack-closed] in a pocket");
-    CHECK_MESSAGE((spare.SlotsOf(20).empty() && spare.SlotsOf(10).size() == 18U), "[pvp-pack-closed]");
-    CHECK_MESSAGE(spare.Places().size() == p.rules.characters.Player().equipmentSlots.size() + 18U, "[pvp-pack-closed] none of its slots is a place");
+    CHECK_MESSAGE((spare.SlotsOf(20).empty() && spare.SlotsOf(10).size() == packSlots), "[pvp-pack-closed]");
+    CHECK_MESSAGE(spare.Places().size() == p.rules.characters.Player().equipmentSlots.size() + packSlots, "[pvp-pack-closed] none of its slots is a place");
     CHECK_MESSAGE(wearing(false, 10, 2).SlotsOf(20).empty(), "[pvp-pack-closed] one in another already (a save of before)");
     const PW::ItemTree shut(p.rules, Plans::kWearer, p.rules.characters.Player().equipmentSlots, 0, {{10, kPocket1, p.pack, std::nullopt, Plans::kWearer}, {14, 2, p.pouch, std::nullopt, 10}});
     CHECK_MESSAGE((shut.SlotsOf(14).empty() && full.SlotsOf(14).size() == 1U), "[pvp-pack-closed] nor what is in one, a container too");
-    CHECK_MESSAGE(bag.SlotsOf(Plans::kLying).size() == 18U, "[pvp-pack-closed] on the ground it holds items");
+    CHECK_MESSAGE(bag.SlotsOf(Plans::kLying).size() == packSlots, "[pvp-pack-closed] on the ground it holds items");
     // An item the rules do not know (a save's), and a holder that is not in the tree.
     const PW::ItemTree odd(p.rules, Plans::kWearer, p.rules.characters.Player().equipmentSlots, 0, {{30, kPocket1, PW::Item{static_cast<std::uint32_t>(p.rules.items.size())}, std::nullopt, Plans::kWearer}});
     CHECK_MESSAGE((odd.SlotsOf(30).empty() && odd.SlotsOf(31).empty()), "[pvp-pack-closed] nor has an unknown item, or none, slots");

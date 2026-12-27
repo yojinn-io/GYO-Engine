@@ -6,6 +6,7 @@
 
 #include "../world/ChestTestSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
+#include "MerchantTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/Console.hpp"
@@ -350,13 +351,12 @@ PW::ClientConfig ShippedClientConfig() {
     return *config;
 }
 
-// The shipped merchants (merchants/), their items checked against the game's.
-std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameContent& game) {
-    std::string error;
-    auto merchants = PC::LoadMerchants(PVP_CONTENT_ROOT, PW::ItemTables{game.weapons, game.items}, error);
-    REQUIRE_MESSAGE(merchants.has_value(), error);
-    return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
+// The slots of the shipped backpack, and how many of them its page shows (a page of the shipped layout has 18 cells).
+std::size_t PackSlots() {
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
+    return rules.items[*PW::FindItem(rules, "pack_basic")].container.size();
 }
+std::size_t PackCells() { return std::min<std::size_t>(PackSlots(), 18); }
 
 // The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
 class LosingLink final : public N::Link {
@@ -449,7 +449,7 @@ struct Setup final {
         } else {
             given->game = content;
             given->presentation = this->presentation;
-            given->merchants = ShippedMerchants(*content);
+            given->merchants = OwnMerchantsOf(*content);
         }
         this->content = given;
         PC::ClientOptions options{std::move(given), 0, 1, jobs};
@@ -3774,7 +3774,7 @@ struct GatedLoad {
             }
             loaded.game = ShippedContent();
             loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
-            loaded.merchants = ShippedMerchants(*loaded.game);
+            loaded.merchants = OwnMerchantsOf(*loaded.game);
             return loaded;
         };
     }
@@ -6502,7 +6502,7 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, PC::PlayerSave{}).has_value());
     const auto content = ShippedContent();
-    const auto merchants = ShippedMerchants(*content);
+    const auto merchants = OwnMerchantsOf(*content);
     const PW::GameRules rules = PW::GameRulesOf(*content, PW::RuleTables{}, 0);
     REQUIRE(!merchants->merchants.empty());
     for (const PC::MerchantOffer& offer : merchants->merchants.front().offers) {
@@ -6523,15 +6523,16 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     const std::uint32_t rounds = solo.Get<PW::Magazine>(gun)->rounds;
     REQUIRE(rounds > 0U);
     OpenInventoryPage(setup);
-    CHECK_MESSAGE(ListBinding(setup, "inv_pack")->items.size() == 18U, "[pvp-invui-through] the pack's 18");
+    const std::size_t shown = PackCells();
+    CHECK_MESSAGE(ListBinding(setup, "inv_pack")->items.size() == shown, "[pvp-invui-through] the pack's slots");
     const auto in = [&](const K::EntityId item) { return *solo.Get<PW::ItemIn>(item); };
     DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_pack_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{pack, 1}; }), "[pvp-invui-through] the gun in the pack: " << RowsOf(setup, "inv_pack"));
-    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", 17));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{pack, 18}; }), "[pvp-invui-through] the box in its last slot");
-    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[17], "item") == "釘 ×60"; }));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", shown - 1));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{pack, static_cast<std::uint32_t>(shown)}; }), "[pvp-invui-through] the box in the last slot shown");
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[shown - 1], "item") == "釘 ×60"; }));
     setup.Frames(3);
-    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 17), RowCentre(setup, "inv_pocket_cell", 5));
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", shown - 1), RowCentre(setup, "inv_pocket_cell", 5));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{own, 9}; }), "[pvp-invui-through] and back");
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), RowCentre(setup, "inv_weapon_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{own, 1}; }), "[pvp-invui-through] and back");
@@ -8646,7 +8647,7 @@ struct NetworkClient final {
         REQUIRE_MESSAGE(presentation.has_value(), error);
         PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
                                       ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)),
-                                      ShippedMerchants(*ShippedContent()), {}}),
+                                      OwnMerchantsOf(*ShippedContent()), {}}),
                                   0, 0, nullptr};
         O::ProductDescription description;
         description.name = "pvp-client";
@@ -11404,8 +11405,8 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     // E: the talk, the merchant's name and greeting; the world goes on; さようなら back to the game, its pointer.
     TapE(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-talk-solo] " << Canvas(setup));
-    CHECK_MESSAGE(setup.Binding("speaker") == "商人", "[mc-talk-solo] " << setup.Binding("speaker"));
-    CHECK_MESSAGE(setup.Binding("words") == "手ぶらか。ネイラーなら持っていけ。", "[mc-talk-solo] " << setup.Binding("words"));
+    CHECK_MESSAGE(setup.Binding("speaker") == "店の人", "[mc-talk-solo] " << setup.Binding("speaker"));
+    CHECK_MESSAGE(setup.Binding("words") == "いらっしゃい。", "[mc-talk-solo] " << setup.Binding("words"));
     const std::uint64_t talkAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > talkAt, "[mc-talk-solo] the single player's game goes on at the talk");
@@ -11424,7 +11425,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     TapE(setup);
     PressOn(setup, "talk");  // 取引する
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
-    CHECK_MESSAGE(setup.Binding("title") == "商人", "[mc-shop-solo]");
+    CHECK_MESSAGE(setup.Binding("title") == "店の人", "[mc-shop-solo]");
     const std::uint64_t shopAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
@@ -11456,7 +11457,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     REQUIRE(PC::ReadSave(path).has_value());
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("result") == "もう持てません。", "[mc-shop-solo] " << setup.Binding("result"));
     CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
     // 戻る: the talk; Esc at the shop: the game.
     ClickAt(setup, ElementCentre(setup, "shop_back"));
@@ -11788,10 +11789,10 @@ PC::PlayerSave PackedStart() {
     return save;
 }
 
-// What the worn pack's 18 slots read when the first three hold these.
+// What the worn pack's slots shown read when the first three hold these.
 std::string PackRows(const std::string& first, const std::string& second, const std::string& third = {}) {
     std::string rows = "[バッグ 1|" + first + "][バッグ 2|" + second + "][バッグ 3|" + third + "]";
-    for (int slot = 4; slot <= 18; ++slot) rows += "[バッグ " + std::to_string(slot) + "|]";
+    for (std::size_t slot = 4; slot <= PackCells(); ++slot) rows += "[バッグ " + std::to_string(slot) + "|]";
     return rows;
 }
 
@@ -14225,7 +14226,7 @@ TEST_CASE("client: rooms: the page says what there is to do on the map, and what
     REQUIRE_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-solo-arrows] " << setup.Binding("map"));
     CHECK_MESSAGE(setup.Binding("aim") == "物資を集めて、15 分以内に撤離する", "[pvp-room-aim] " << setup.Binding("aim"));
     CHECK_MESSAGE(setup.Binding("weapon") == NameOfItem("nailer_v2"), "[pvp-room-gear] " << setup.Binding("weapon"));
-    CHECK_MESSAGE(setup.Binding("pack") == "1 / 18", "[pvp-room-gear] " << setup.Binding("pack"));
+    CHECK_MESSAGE(setup.Binding("pack") == "1 / " + std::to_string(PackSlots()), "[pvp-room-gear] " << setup.Binding("pack"));
     // A map whose game takes nothing the player carries.
     const std::string here = setup.Binding("map");
     const auto& maps = ShippedContent()->expeditions;

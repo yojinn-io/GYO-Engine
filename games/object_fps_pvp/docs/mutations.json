@@ -8618,9 +8618,9 @@
    "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
    "find": "        weapon.rules.automatic = data::Boolean(data::Member(rules, \"automatic\"), \"automatic\");",
    "replace": "        weapon.rules.automatic = false;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the shipped AK*",
-   "expect": "ws-content"
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: the shipped weapon table*",
+   "expect": "pvp-weapon-automatic-read"
   },
   {
    "id": "pvp-ws-capture-click-held",
@@ -18597,7 +18597,7 @@
    "find": "read.wear = data::Boolean(data::Member(slot, \"wear\"), label + \"'s wear\");",
    "replace": "static_cast<void>(data::Boolean(data::Member(slot, \"wear\"), label + \"'s wear\"));",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the shipped content: the Nailer's rules*",
+   "cases": "world: the shipped content: the weapons and items*",
    "expect": "pvp\\-shipped\\-slots"
   },
   {

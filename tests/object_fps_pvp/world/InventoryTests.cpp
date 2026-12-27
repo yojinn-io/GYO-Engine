@@ -11,7 +11,6 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -166,37 +165,37 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 
 // ---- The shipped content
 
-TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and seven slots; death after 3 s") {
+TEST_CASE("world: the shipped content: the weapons and items as their files say, in the tables' order; the character's health and slots; death after 3 s") {
     const PW::GameContent& content = *ShippedContent();
-    // The Nailer, then the AK (weapon-switch declaration 0.6: the weapons the shipped table lists).
-    REQUIRE(content.weapons.size() == 3);
-    CHECK(content.weapons[1].path == "patchwood_ak/weapon.json");
-    // The fists: no item gives them; the character's default weapon (an empty hand fires it).
-    CHECK(content.weapons[2].path == "fists/weapon.json");
-    CHECK_MESSAGE(content.defaultWeapon == 2U, "[pvp-shipped-default-weapon] resolved to the table's index");
-    const sim::WeaponDefinition& nailer = content.weapons.front();
-    CHECK(nailer.path == "nailer_v2/weapon.json");
-    CHECK_MESSAGE(nailer.rules.shotDamage == 25'000U, "[pvp-shipped-weapon] shot damage");
-    CHECK_MESSAGE(nailer.rules.maximumShotDamage == 50'000U, "[pvp-shipped-weapon] maximum shot damage");
-    CHECK_MESSAGE(nailer.rules.shotRange == 100.0F, "[pvp-shipped-weapon] shot range");
-    CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer.rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
-                  "[pvp-shipped-weapon] the cooldown is 1/6 to the bit");
-    REQUIRE_MESSAGE(nailer.rules.magazine.has_value(), "[pvp-shipped-magazine] the Nailer has a magazine");
-    CHECK_MESSAGE(nailer.rules.magazine->capacity == 12U, "[pvp-shipped-magazine] capacity");
-    CHECK_MESSAGE(nailer.rules.magazine->reloadSeconds == 1.5, "[pvp-shipped-magazine] reload");
-    CHECK_MESSAGE(nailer.rules.magazine->caliber == "nail", "[pvp-shipped-magazine] caliber");
-    CHECK_MESSAGE(nailer.world == std::optional<std::string>{"world/character.json"}, "[pvp-shipped-weapon-world]");
-    REQUIRE(content.items.size() == 5);
-    CHECK(content.items[0].id == "nailer_v2");
-    CHECK_MESSAGE(content.items[0].weapon == std::optional<std::uint32_t>{0}, "[pvp-shipped-item-weapon] resolved to the table's index");
-    CHECK(content.items[1].id == "nail_ammo");
-    CHECK(content.items[1].stack == std::optional<std::uint32_t>{60});
-    CHECK(content.items[1].ammoCaliber == std::optional<std::string>{"nail"});
-    CHECK(content.items[2].id == "patchwood_ak");
-    CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
-    CHECK(content.items[3].id == "rifle_ammo");
-    CHECK(content.items[4].id == "pack_basic");
-    CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
+    // Each file read on its own: what the content holds is all of it, nothing of the test's (a value is its author's).
+    const std::filesystem::path root = PVP_CONTENT_ROOT;
+    std::string error;
+    const auto weapons = sim::ParseWeaponList(ContentFolder::ReadText(root / "weapons" / "weapons.json"), error);
+    REQUIRE_MESSAGE(weapons.has_value(), error);
+    REQUIRE_MESSAGE(content.weapons.size() == weapons->size(), "[pvp-shipped-weapon]");
+    for (std::size_t i = 0; i < weapons->size(); ++i) {
+        CAPTURE(weapons->at(i));
+        auto file = sim::ParseWeapon(ContentFolder::ReadText(root / "weapons" / weapons->at(i)), error);
+        REQUIRE_MESSAGE(file.has_value(), error);
+        file->path = weapons->at(i);
+        CHECK_MESSAGE(content.weapons[i] == *file, "[pvp-shipped-weapon]");
+    }
+    const auto items = sim::ParseItemList(ContentFolder::ReadText(root / "items" / "items.json"), error);
+    REQUIRE_MESSAGE(items.has_value(), error);
+    REQUIRE_MESSAGE(content.items.size() == items->size(), "[pvp-shipped-item]");
+    for (std::size_t i = 0; i < items->size(); ++i) {
+        CAPTURE(items->at(i));
+        auto file = sim::ParseItem(ContentFolder::ReadText(root / "items" / items->at(i)), error);
+        REQUIRE_MESSAGE(file.has_value(), error);
+        REQUIRE_MESSAGE(content.items[i].weapon.has_value() == file->weaponPath.has_value(), "[pvp-shipped-item-weapon]");
+        if (file->weaponPath) {
+            CHECK_MESSAGE(content.weapons.at(*content.items[i].weapon).path == *file->weaponPath, "[pvp-shipped-item-weapon] resolved to the table's index");
+        }
+        file->weapon = content.items[i].weapon;
+        CHECK_MESSAGE(content.items[i] == *file, "[pvp-shipped-item]");
+    }
+    // No item gives the character's default weapon; an empty hand fires it.
+    CHECK_MESSAGE(content.weapons.at(content.defaultWeapon).path == content.characters.Player().defaultWeapon, "[pvp-shipped-default-weapon] resolved to the table's index");
     CHECK_MESSAGE(content.characters.Player().stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
     // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3, the arm 4. None has HP of its own.
     const auto number = [&](const std::string_view name) { return static_cast<int>(content.characters.Player().parts.Named(name)); };
