@@ -336,7 +336,7 @@ specular 選 256 而不是 512（16.8 MB）：512 只有像鏡子一樣光滑的
 
 引擎讀 FBX 時，三角形的繞向和引擎自己的規定（畫面上逆時針是正面）相反，兩面都畫的受光材質會把法線反過來，槍、手臂、人物朝太陽的一側反而暗。地圖不經過 FBX，是對的。材質只有 `None` 與 `Back`，遊戲層繞不過去（停止條件 1）。
 
-修法是引擎的另一個小 PR（`UfbxImport.cpp` 的 `LoadOptions` 加 `handedness_conversion_retain_winding`，加測試），使用者 2026-12-28 核准動工（同一句原話），代號 `v8-arch-gyo2-fbx-winding`。它合併之後這一批才能合併。
+修法是引擎的另一個小 PR（`UfbxImport.cpp` 的 `LoadOptions` 加 `handedness_conversion_retain_winding`，加測試），使用者 2026-12-28 核准動工（同一句原話），代號 `v8-arch-gyo2-fbx-winding`。已合併（#661，`368eb32c8`），這一批已併入。
 
 **遊戲自己做的方塊也反了**（2026-12-28 設計審查找到；離屏圖當時只查了 FBX 模型）：`BoxModel.cpp` 的六個面都是同一個毛病，箱子、撤離點、地上的物品、標靶、門會從反面受光。這是遊戲層的程式，在這個 PR 裡改好（L3）；沒有光的圖不看正反面，畫面不變。怪物的方塊用同一個函式，一起好。
 
