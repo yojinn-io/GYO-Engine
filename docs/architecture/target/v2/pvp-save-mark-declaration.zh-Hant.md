@@ -164,7 +164,7 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
   - 守的性質：沒收到收據時去玩單人，交出去的東西不會變兩份或不見。
   - 放寬的面：第一段不再被擋；第 4 節那種「對局收下了、收據沒寫成」時，會變兩份。
   - 收緊的面：開始之前上一場已經了結，之後的收據或結局寫不進存檔。安全屋與收到過這兩段也要了結；訓練場那段不變。
-  - 誰續守：`[pvp-mark-solo-after]`、`[pvp-mark-training-keeps]`。變兩份的那一面沒有人守，是接受的情況。
+  - 誰續守：`[pvp-mark-solo-after]`、`[pvp-mark-training-keeps]`。變兩份的那一面是已知、接受的情況，沒有測試守；測試的說明要寫明不含它，不寫成「不會發生」。
   - 根據：使用者 2026-12-28：「可以玩呀，就是存檔沒了而已。」
 - `[qc-unsettled-stash]`、`[qc-unsettled-deliver]`、`[qc-unsettled-conserved]` 照舊（鎖的條件沒變）。
 - **單人離開後回單人房間的測試**：`ClientTests.cpp` 的 `EvacuateSolo`（寫死回主選單，三處在用），與一圈的 `[pvp-solo-saved]`、`[pvp-solo-games]`、`[pvp-solo-deaths]`、`[pvp-solo-record]`、`[sv-solo-record]`。守的性質不變，改離開後到哪個畫面。
@@ -204,7 +204,7 @@ struct PlayerSave { SavedBody body; std::vector<StashedItem> stash; PlayerRecord
 
 停止條件：
 
-1. 不算換名字的那個 commit，超過 **640 行**（530 的 1.2 倍）。主會話 2026-12-28 同意的是整個 PR 950 行；換名字的行數當時估少了，**這個新的算法要主會話同意**。
+1. 不算換名字的那個 commit，超過 **640 行**（530 的 1.2 倍）。主會話 2026-12-28 同意的是整個 PR 950 行；換名字的行數當時估少了；新的算法主會話同日同意。換名字的 commit 放在最前面，只換名字，測試不改判定就要全過。
 2. 沒有當掉、沒有斷線，卻變兩份或少掉。
 3. 存檔的程式要看是哪張圖才能決定寫什麼（「這張圖收不收身上」除外）。
 4. 需要改 `src/world/**`、連線內容、檔案格式或 `engine/**`。
