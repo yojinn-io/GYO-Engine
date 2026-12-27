@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
+import catalogs
 import container_run
 
 
@@ -99,6 +100,28 @@ class Split(unittest.TestCase):
         self.assertEqual(container_run.split(selection, 2, files, seconds),
                          [{"c.json": ["slow"]}, {"c.json": ["q1", "q2", "r1", "r2", "t1", "t2"]}])
 
+    def split_seconds(self, segments, **files):
+        """The split of a catalog of {file: [seconds]}, whose mutants are named <file><number>."""
+        seconds = {f"{file}{n}": s for file, each in files.items() for n, s in enumerate(each)}
+        parts = container_run.split({"c.json": list(seconds)}, segments, {"c.json": {i: i[0] for i in seconds}},
+                                    {"c.json": seconds})
+        ids = [i for part in parts for i in part["c.json"]]
+        self.assertEqual(sorted(ids), sorted(seconds))  # every mutant once
+        return parts, [sum(seconds[i] for i in part["c.json"]) for part in parts]
+
+    def test_a_file_longer_than_an_even_share_is_dealt_in_pieces(self):
+        parts, loads = self.split_seconds(4, a=[400.0] * 60, b=[400.0] * 5, c=[400.0] * 5)
+        self.assertLessEqual(max(loads), 1.25 * sum(loads) / 4)
+        for file in "bc":
+            self.assertEqual(sum(any(i[0] == file for i in part["c.json"]) for part in parts), 1)
+
+    def test_no_piece_is_expected_to_take_less_than_the_least(self):
+        least = container_run.PIECE_SECONDS
+        for whole, pieces in ((least * 1.9, 1), (least * 2.1, 2), (least * 3.5, 3)):
+            with self.subTest(whole=whole):
+                self.assertEqual(len(self.split_seconds(6, a=[whole / 70] * 70)[0]), pieces)
+        self.assertEqual(self.split_seconds(4, a=[2 * least - 100, 100])[1], [2 * least])  # its pieces are not even
+
 
 class ExpectedSeconds(unittest.TestCase):
     """How long plan expects each mutant to take, from what earlier runs left under the evidence root."""
@@ -120,10 +143,30 @@ class ExpectedSeconds(unittest.TestCase):
         return {"catalog": "c.json", "id": identifier, "platform": platform, "outcome": outcome, "time": time,
                 "build_seconds": build, "test_seconds": test}
 
-    def test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all(self):
+    def test_a_mutant_never_timed_takes_its_files_mean_or_else_the_mean_of_all(self):
         seconds = self.expected([{"c.json": {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0}}])
-        self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 30.0})
-        self.assertEqual(seconds["d.json"], {"d1": 30.0, "d2": 20.0})
+        self.assertEqual(seconds["c.json"], {"m1": 10.0, "m2": 30.0, "m3": 80.0, "n1": 2.0, "w1": 40.0})
+        self.assertEqual(seconds["d.json"], {"d1": 40.0, "d2": 30.5})
+        # One whose file nobody knows any more, such as a summary's of a mutant since deleted, counts once in all.
+        self.assertEqual(self.expected([{"c.json": {"gone": 10.0, "m1": 100.0}}])["d.json"]["d2"], 55.0)
+
+    def test_a_file_never_timed_takes_the_mean_of_the_nearest_folder_that_was(self):
+        files = {"t1": "g/a/x/1.cpp", "t2": "g/a/2.cpp", "t3": "g/3.cpp", "t4": "4.cpp",
+                 "u1": "g/a/x/new.cpp", "u2": "g/a/y/new.cpp", "u3": "g/b/new.cpp", "u4": "h/new.cpp"}
+        self.head = {"c.json": [mutant(i, file=f) for i, f in files.items()]}
+        seconds = self.expected([{"c.json": {"t1": 10.0, "t2": 20.0, "t3": 60.0, "t4": 110.0}}])["c.json"]
+        self.assertEqual([seconds[i] for i in ("u1", "u2", "u3", "u4")], [10.0, 15.0, 30.0, 50.0])
+
+    def test_generated_mutants_and_the_catalogs_ones_say_nothing_of_each_other(self):
+        # The first run a whole executable, the others the cases they name.
+        generated = {"catalog": "auto", "file": "a.cpp"}
+        self.head = {**self.head, container_run.GENERATED: [mutant("auto:a.cpp:2:return")]}
+        ledger = [self.record("m1", 4.0), {**self.record("auto:a.cpp:1:return", 399.0), **generated}]
+        seconds = self.expected(ledger=ledger)
+        self.assertEqual((seconds["c.json"]["m2"], seconds["c.json"]["n1"]), (5.0, 5.0))
+        self.assertEqual(seconds[container_run.GENERATED], {"auto:a.cpp:2:return": 400.0})
+        # Until its kind was timed, one takes the mean of all.
+        self.assertEqual(self.expected(ledger=ledger[:1])[container_run.GENERATED], {"auto:a.cpp:2:return": 5.0})
 
     def test_the_newest_ledger_line_wins_over_the_summaries_median(self):
         summaries = [{"c.json": {"m1": 10.0, "m2": 30.0}}, {"c.json": {"m1": 11.0}}, {"c.json": {"m1": 90.0}}]
@@ -145,8 +188,6 @@ class ExpectedSeconds(unittest.TestCase):
         seconds = self.expected(ledger=ledger)
         self.assertEqual(seconds[container_run.GENERATED],
                          {"auto:a.cpp:1:relational": 41.0, "auto:a.cpp:2:relational": 46.0})
-        # One no longer there still says how long its file takes, the catalogs' mutants included.
-        self.assertEqual((seconds["c.json"]["m1"], seconds["c.json"]["n1"]), (46.0, 8.0))
 
     def test_with_nothing_timed_all_take_the_same(self):
         self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
@@ -935,15 +976,15 @@ HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools
 
 class CaseFilters(unittest.TestCase):
     def test_filters_meet_when_a_name_matches_both(self):
-        self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
-        self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
-        self.assertTrue(container_run.overlap("ab*", "a*c"))
-        self.assertTrue(container_run.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
+        self.assertTrue(catalogs.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
+        self.assertTrue(catalogs.overlap("ab*", "a*c"))
+        self.assertTrue(catalogs.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
 
     def test_filters_that_no_name_matches_both_do_not_meet(self):
-        self.assertFalse(container_run.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
-        self.assertFalse(container_run.overlap("a?c", "abcd"))
-        self.assertFalse(container_run.overlap("*x", "*y"))
+        self.assertFalse(catalogs.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
+        self.assertFalse(catalogs.overlap("a?c", "abcd"))
+        self.assertFalse(catalogs.overlap("*x", "*y"))
 
 
 class CheckedTests(unittest.TestCase):

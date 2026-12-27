@@ -11,6 +11,7 @@
 #include "world/ItemContentJson.hpp"
 #include "world/Overloaded.hpp"
 #include "world/Placeables.hpp"
+#include "world/Respawn.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -159,9 +160,6 @@ std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::Value& valu
 }
 
 // A point's data; an optional respawn.
-struct RespawnFields final {
-    float seconds = 0.0F;
-};
 struct PointFields final {
     Math::Vec3 at{};
     float yaw = 0.0F;
@@ -175,9 +173,7 @@ const FieldTable<PointFields>& PointTable() {
             .Position("at", &PointFields::at, {"位置", "Position"})
             .Angle("yaw", &PointFields::yaw, {"向き", "Direction"}, {.initial = 0.0})
             .Raw("content", &PointFields::content, {"中身", "Content"}, &ReadPointContent)
-            .Group("respawn", &PointFields::respawn, {"また出てくる", "Respawn"},
-                   FieldTable<RespawnFields>().Number("seconds", &RespawnFields::seconds, {"何秒後", "After"},
-                                                      {.range = {.above = 0.0}, .initial = 30.0, .unit = "s"}));
+            .Group("respawn", &PointFields::respawn, {"また出てくる", "Respawn"}, RespawnTable());
     return table;
 }
 
@@ -200,6 +196,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
 
 Placeable PlaceablePickup() {
     return {.label = {"拾う物", "Pickup"},
+            .icon = "pickup",
             .firstId = 201,
             .at = "at",
             .yaw = "yaw",

@@ -71,9 +71,13 @@ struct Box final {
     std::variant<std::string, Three> color;
 };
 
+// The largest id a scene's object can have (the scene format, section 2).
+inline constexpr std::uint64_t kMaxObjectId = 99'999;
+
 struct Kind final {
     std::string kind; // the scene file's "set"
     LocalText label;
+    std::string icon; // a name of the editor's icons; none, or one it does not have, is drawn as "unknown"
     std::uint64_t firstId = 0;
     std::string at;
     std::string yaw;
@@ -81,7 +85,8 @@ struct Kind final {
     bool againstWall = false;
     std::vector<Field> fields;
 
-    [[nodiscard]] const Field* FindField(std::string_view name) const noexcept;
+    // '.' goes into a group.
+    [[nodiscard]] const Field* FindField(std::string_view path) const noexcept;
 };
 
 // Where the ids a reference can name come from: the files an index lists, or the catalog's entries of a type.

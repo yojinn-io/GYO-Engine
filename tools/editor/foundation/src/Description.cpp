@@ -2,7 +2,7 @@
 
 #include "editor/foundation/Values.hpp"
 
-#include "JsonRead.hpp"
+#include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/ContentPath.hpp"
 
@@ -25,9 +25,6 @@ constexpr std::pair<std::string_view, FieldType> kTypes[] = {
     {"choice", FieldType::Choice},     {"position", FieldType::Position},   {"size", FieldType::Size},
     {"color", FieldType::Color},       {"reference", FieldType::Reference}, {"group", FieldType::Group},
 };
-
-// The largest id a scene's object can have (the scene format, section 2).
-constexpr std::uint64_t kMaxObjectId = 99'999;
 
 // Reading one description; the first thing wrong ends it.
 class Reader final {
@@ -132,6 +129,9 @@ private:
         auto label = Label(*object, "label", where, true);
         if (!label) return Base::Err(std::move(label).error());
         kind.label = std::move(*label);
+        std::optional<std::string> icon;
+        if (auto read = detail::Optional(*object, "icon", where, icon); !read) return read;
+        kind.icon = icon.value_or("");
         const auto first = detail::RequireUint(*object, "first_id", where);
         if (!first) return Base::Err(first.error());
         if (*first < 1 || *first > kMaxObjectId) return Base::Err(Invalid("not an id an object can have", Join(where, "first_id")));
@@ -285,9 +285,16 @@ private:
 
 } // namespace
 
-const Field* Kind::FindField(const std::string_view name) const noexcept {
-    const auto found = std::ranges::find(fields, name, &Field::name);
-    return found == fields.end() ? nullptr : &*found;
+const Field* Kind::FindField(const std::string_view path) const noexcept {
+    const std::vector<Field>* in = &fields;
+    for (std::string_view rest = path;;) {
+        const std::size_t dot = rest.find('.');
+        const auto field = std::ranges::find(*in, rest.substr(0, dot), &Field::name);
+        if (field == in->end()) return nullptr;
+        if (dot == std::string_view::npos) return &*field;
+        in = &field->fields;
+        rest.remove_prefix(dot + 1);
+    }
 }
 
 const Kind* Description::FindKind(const std::string_view kind) const noexcept {

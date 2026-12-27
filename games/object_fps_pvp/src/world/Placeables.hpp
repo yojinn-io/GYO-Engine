@@ -27,6 +27,8 @@ struct PlaceableBox final {
 
 struct Placeable final {
     Words label;
+    // Its picture in the editor, by its name there (tools/editor/docs/game-contract.zh-Hant.md 2.2).
+    std::string icon;
     // A new object's id is the first free one from here (world/Scene.hpp: 1 to kMaxSceneObjectId).
     std::uint32_t firstId = 1;
     // The fields that say where it is and which way it faces.
@@ -38,7 +40,7 @@ struct Placeable final {
     std::vector<FieldNote> fields;
 };
 
-// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp).
+// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, Fixtures.cpp, Monsters.cpp).
 [[nodiscard]] Placeable PlaceableDoor();
 [[nodiscard]] Placeable PlaceableTarget();
 [[nodiscard]] Placeable PlaceablePickup();
@@ -47,6 +49,7 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceableDeploy();
 [[nodiscard]] Placeable PlaceableExtract();
 [[nodiscard]] Placeable PlaceableChest();
+[[nodiscard]] Placeable PlaceableMonster();
 
 // One of the game's own kinds: both must be said, so a kind the editor would not know of does not compile.
 struct GameKind final {

@@ -192,6 +192,7 @@ std::string DescribeGame() {
         writer.BeginObject();
         WriteText(writer, "kind", scene.name);
         WriteWords(writer, "label", placeable.label);
+        WriteText(writer, "icon", placeable.icon);
         writer.Key("first_id");
         writer.Uint(placeable.firstId);
         WriteText(writer, "at", placeable.at);

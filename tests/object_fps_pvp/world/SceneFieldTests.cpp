@@ -85,6 +85,12 @@ const Kept kKeptFixtures[] = {
      2935031302697330756ULL},
 };
 
+const Kept kKeptMonsters[] = {
+    {"a monster point that brings out another", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": -1.3, "spawn": "second", "respawn": {"seconds": 7.3}})",
+     2138073788306241923ULL},
+    {"a monster point without its respawn", "monsters", R"({"at": [4.4, 0.1, -2.7], "yaw": 0.7, "spawn": "first"})", 5335302430545691135ULL},
+};
+
 void CheckKept(const std::span<const Kept> objects, const std::uint64_t digestOfAll) {
     std::string all;
     std::uint32_t id = 0;
@@ -104,6 +110,10 @@ TEST_CASE("world: scene fields: each kind reads its data as it did before its ta
 
 TEST_CASE("world: scene fields: each fixture reads its data as it did before its table: the scene digest is the one kept") {
     CheckKept(kKeptFixtures, 6482862191193008587ULL);
+}
+
+TEST_CASE("world: scene fields: a monster point reads its data as it did before its table: the scene digest is the one kept") {
+    CheckKept(kKeptMonsters, 18079047086926274014ULL);
 }
 
 TEST_CASE("world: scene fields: what the scene digest leaves out, the picture's, is read as it says") {

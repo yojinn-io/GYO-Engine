@@ -905,6 +905,30 @@ TEST_CASE("imgui_preview: ImGui::Image of a render target draws the render World
     CHECK_MESSAGE(!still, "[imgui-preview-released] a target let go is an empty place, not an error");
 }
 
+TEST_CASE("imgui_preview: a preview whose camera draws after the UI's camera is an empty place, not a target sampled undrawn") {
+    auto p = Make();
+    K::World& document = DocumentOf(*p);
+    WindowOf(document, 200, 200, 2.0F);
+    CameraAt(document, 1);
+    const C::CameraTarget preview = document.ResourceMut<R::RenderTargets>()->Create(R::SourceTargetDesc{R::TargetSize{64, 32}});
+    CameraAt(document, 2, 1, std::nullopt, preview);
+    widget = [preview] {
+        Panel("p", {0, 0}, {80, 60}, [preview] {
+            ImGui::Image(ImTextureRef(static_cast<ImTextureID>(Img::ImguiTargetTexture(preview))), {32, 16});
+        });
+    };
+    Frames(*p, 3);
+    const R::TextureId* target = drawn.back().targets.Find(preview);
+    REQUIRE(target != nullptr);
+    std::size_t samples = 0;
+    for (const R::RenderPass& pass : drawn.back().commands.passes) {
+        if (const auto* p2 = std::get_if<R::Pass2D>(&pass)) {
+            samples += static_cast<std::size_t>(std::count_if(p2->draws.begin(), p2->draws.end(), [&](const R::Draw2D& d) { return d.texture == *target; }));
+        }
+    }
+    CHECK_MESSAGE(samples == 0, "[imgui-preview-undrawn] no draw samples it");
+}
+
 // ---- T0-j: the context's scope.
 
 namespace {

@@ -25,6 +25,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     PlayerRosterTests.cpp
     RoundTextsTests.cpp
     RulesTests.cpp
+    SkiesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
 target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} GYO::Audio doctest::doctest)
@@ -52,7 +53,7 @@ add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTest
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/LootTests.cpp world/ItemRequestTests.cpp world/WearTests.cpp world/ItemPlanTests.cpp world/ItemStepTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp world/BodyHitTests.cpp
-    world/CharacterKindTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
+    world/CharacterKindTests.cpp world/MonsterTests.cpp world/ExtractionTests.cpp world/NavigationTests.cpp world/LootChestTests.cpp world/SceneFieldTests.cpp world/DescriptionTests.cpp
     hitbox/ViewGrid.cpp hitbox/HitboxCoverage.cpp hitbox/HitboxCoverageTests.cpp hitbox/HitboxFit.cpp hitbox/HitboxFitTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json GYO::Navigation doctest::doctest)
@@ -120,7 +121,8 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/InventoryScreenTests.cpp
-    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp)
+    client/OverheadTests.cpp client/SaveTests.cpp client/WireShapeTests.cpp client/ConsoleTests.cpp
+    client/DeveloperModeTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
@@ -137,15 +139,17 @@ if(MSVC)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Seven ctest entries that run in parallel, each a range of the "client:" cases in their order in the files (doctest's
+# Fourteen ctest entries that run in parallel, each a range of the "client:" cases in their order (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (329 cases, 2026-12-26; for the Linux host, from its total and each case's share of
-# the time on a Mac: 45 s to 54 s, the last 12 s; the Windows runner, the slowest, takes about three times as long: an
-# estimate of up to 162 s; before this cut the open last range of six was at 95 s on the Linux host, near the 300 s
-# timeout there). The last one is the shortest, for the cases to come; cut them again when one entry takes about twice
-# another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:17" "18:65" "66:134" "135:189" "190:209" "210:243" "244:")
+# ranges are cut by the cases' time on the Windows runner, the slowest: it is estimated from each case's time on another
+# machine and the time each earlier range took on that runner (439 cases, 2026-12-27, by the times of a Mac: 116 s to
+# 124 s, the last 63 s). One run of that runner can take about 1.5 times another: a range is to stay under 200 s in such
+# a run too, so under 133 s by the estimate. The order is by file and line; look at it before cutting (doctest -ltc
+# -r=xml): a build that names some files by a relative path has another. The last range is the shortest, for the cases to
+# come; cut them again when one entry takes about twice another (doctest --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:15" "16:21" "22:80" "81:112" "113:162" "163:201" "202:236" "237:244" "245:259"
+    "260:288" "289:313" "314:324" "325:334" "335:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

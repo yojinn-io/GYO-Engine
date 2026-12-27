@@ -21,6 +21,13 @@ bool SameBits(const float a, const float b) noexcept {
     return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
 }
 
+bool SameMatrix(const Math::Matrix4& a, const Math::Matrix4& b) noexcept {
+    for (std::size_t i = 0; i < a.values.size(); ++i) {
+        if (!SameBits(a.values[i], b.values[i])) return false;
+    }
+    return true;
+}
+
 // Bit by bit, as the hash compares (CM-3: written only when it differs; a NaN does not make it write every frame).
 bool SameComputed(const ComputedCamera& a, const ComputedCamera& b) noexcept {
     if (a.valid != b.valid || a.targetPhysicalSize.x != b.targetPhysicalSize.x ||
@@ -30,17 +37,7 @@ bool SameComputed(const ComputedCamera& a, const ComputedCamera& b) noexcept {
         !SameBits(a.viewport.minDepth, b.viewport.minDepth) || !SameBits(a.viewport.maxDepth, b.viewport.maxDepth)) {
         return false;
     }
-    for (std::size_t i = 0; i < a.clipFromView.values.size(); ++i) {
-        if (!SameBits(a.clipFromView.values[i], b.clipFromView.values[i])) return false;
-    }
-    return true;
-}
-
-bool SameMatrix(const Math::Matrix4& a, const Math::Matrix4& b) noexcept {
-    for (std::size_t i = 0; i < a.values.size(); ++i) {
-        if (!SameBits(a.values[i], b.values[i])) return false;
-    }
-    return true;
+    return SameMatrix(a.clipFromView, b.clipFromView) && SameMatrix(a.ordinaryClipFromView, b.ordinaryClipFromView);
 }
 
 bool SameView(const CameraView& a, const CameraView& b) noexcept {

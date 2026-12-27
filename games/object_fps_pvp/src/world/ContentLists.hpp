@@ -32,6 +32,7 @@ struct ContentList final {
     return {"merchants", {"商人", "Merchants"}, ListedFiles{"merchants/merchants.json", "merchants"}};
 }
 [[nodiscard]] inline ContentList LootTableList() { return {"loot_tables", {"ドロップ表", "Loot tables"}, ListedFiles{"loot/loot.json", "tables"}}; }
+[[nodiscard]] inline ContentList MonsterSpawnList() { return {"monster_spawns", {"モンスター", "Monsters"}, ListedFiles{"spawns/spawns.json", "spawns"}}; }
 [[nodiscard]] inline ContentList TimelineList() { return {"timelines", {"カットシーン", "Cutscenes"}, CatalogAssets{"timeline"}}; }
 
 } // namespace object_fps_pvp::world
