@@ -30,6 +30,7 @@
 | `state_machine` | — | no | World の大域状態：現在値、要求、enter／exit の Schedule、子状態、実行条件 | [state-machine](../architecture/target/v2/state-machine.zh-Hant.md) |
 | `transform` | ○ | yes | Entity の姿勢：`Transform`、導出される `GlobalTransform`、親子への伝播 | [transform](../architecture/target/v2/transform.zh-Hant.md) |
 | `camera` | ○ | yes | カメラの設定、目標、透視／正射影、2D／3D の印、座標の換算 | [camera](../architecture/target/v2/camera.zh-Hant.md) |
+| `portal` | ○ | no | つながった二つの開口：片方に入った点・向き・回転がもう片方のどこに出るか、移動や ray が通り抜けたか | [portal](../architecture/target/v2/portal.zh-Hant.md) |
 | `physics_3d` | ○ | no | 剛体のない 3D 物理：形、姿勢、ray・接触・shape cast の問い合わせ、静的な箱 | [physics-3d](../architecture/target/v2/physics-3d.zh-Hant.md) |
 
 ## 3. 入力と窓
