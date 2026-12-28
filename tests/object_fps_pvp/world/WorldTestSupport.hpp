@@ -946,6 +946,8 @@ struct ContentFolder {
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
     }
+    // The arena without its things: for a test whose own spawns the shipped scene's monster is not among.
+    void BareArena() const { Write("scenes/pvp_arena.json", R"({"version": 1, "id": "pvp_arena", "objects": []})"); }
     // A kind of character's two files, for characters/characters.json to list.
     void Kind(const std::string& name, const std::string& character, const std::string& hits) const {
         std::filesystem::create_directories(root / "characters" / name);
