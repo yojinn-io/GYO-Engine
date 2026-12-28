@@ -234,11 +234,10 @@ TEST_CASE("a file that is to go, and one that only the changed index names") {
     const Records all = example.Read();
     CHECK(Wrong(all.With({{"loot/kit.json", nullptr}})) == Said{"loot/loot.json tables[0] records.not_there"});
     example.Write("loot/more.json", R"({"version": 1, "id": "more", "pools": [{"rolls": [1, 1], "entries": [{"weight": 1, "item": "pack"}]}]})");
-    std::vector<SeenFile> sources;
-    const Records with = all.With({{"loot/loot.json", Of(R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})")}}, &sources);
+    fs::remove(example.root / "content/loot/kit.json"); // the others are not read again
+    const Records with = all.With({{"loot/loot.json", Of(R"({"version": 1, "tables": ["kit.json", "crate.json", "more.json"]})")}});
     CHECK(with.Lists().at("loot_tables") == Said{"kit", "crate", "more"});
-    REQUIRE(sources.size() == 1); // the others are not read again
-    CHECK(sources.front().path.ends_with("/content/loot/more.json"));
+    CHECK(Wrong(with) == Said{});
 }
 
 TEST_CASE("what is wrong with a file is said where it is, and the other files are read") {
@@ -335,20 +334,6 @@ TEST_CASE("what is wrong with a file is said where it is, and the other files ar
         CHECK(all.Wrong().front().severity == Severity::Warning);
         fs::remove(example.root / "content/scenes/town.json");
         CHECK(Wrong(example.Read()) == Said{"scenes/town.json  records.not_there"});
-    }
-}
-
-TEST_CASE("every file the records are made of is among the sources, also one that is not there yet") {
-    const Example example("records-sources");
-    example.Change("loot/loot.json", "\"crate.json\"", "\"crate.json\", \"soon.json\"");
-    std::vector<SeenFile> sources;
-    (void)Records::Read(std::make_shared<const Project>(Need(OpenProject(Utf8(example.root)))), &sources);
-    const auto has = [&](const std::string& path) {
-        return std::ranges::count_if(sources, [&](const SeenFile& seen) { return seen.path.ends_with("/content/" + path); });
-    };
-    for (const std::string path : {"loot/loot.json", "loot/kit.json", "loot/soon.json", "weapons/hands/weapon.json", "merchants/smith/merchant.json", "scenes/town.json"}) {
-        CAPTURE(path);
-        CHECK(has(path) == 1);
     }
 }
 

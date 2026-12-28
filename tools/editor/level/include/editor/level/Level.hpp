@@ -20,15 +20,11 @@ namespace editor::level {
 // The editor's words: the foundation's and those of words.json here.
 [[nodiscard]] const Words& AllWords();
 
-enum class KeptIn : std::uint8_t {
-    File = 1, // the game's
-    Draft,
-    Nowhere,
-};
+using editor::KeptIn;
 
 // A map open for placing things: its scene file, its solid boxes, the steps back. Every change is one step, or part of
 // an open drag; one that cannot be made is an error and changes nothing.
-class Level final {
+class Level final : public Savable {
 public:
     // The draft when there is one. Unknown for a map the game does not have, or one without a scene file.
     // walls: SolidOf the map's shape.
@@ -83,15 +79,13 @@ public:
 
     // The last step as it would be written, an open drag left out.
     [[nodiscard]] Result<Candidate> Written() const;
-    // Begins to save the last step, leaving an open drag out. Busy while the save before it goes on. ChangedOutside when
-    // the draft there is another's, as the command line leaves one: it stays as it is. What the game's file already says
-    // is saved without asking the game, and its draft goes. The drafts of other files go with it as the plan finds.
-    [[nodiscard]] Result<void> Save(PendingSave::Plan plan, PendingSave::Ask ask, PendingSave::Clock::time_point now);
+    // The last step, leaving an open drag out. ChangedOutside when the draft there is another's, as the command line
+    // leaves one: it stays as it is. What the game's file already says is not asked about for itself, and its draft goes.
+    [[nodiscard]] Result<std::vector<SaveRequest>> BeginSave() override;
+    void EndSave(const PendingSave::Outcomes* outcomes) override;
     [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
-    // How it ended, once.
-    [[nodiscard]] std::optional<Result<SaveOutcome>> PollSave(PendingSave::Clock::time_point now);
-    // How the last one ended for other files.
-    [[nodiscard]] const PendingSave::Outcomes& SavedToo() const noexcept { return savedToo_; }
+    // How a save it was part of ended for this map.
+    [[nodiscard]] Result<SaveOutcome> OutcomeIn(const PendingSave::Outcomes& outcomes) const;
 
     // Whether the game's file is another than the one this was made from.
     [[nodiscard]] bool ChangedOutside() const;
@@ -139,11 +133,16 @@ public:
     [[nodiscard]] Result<void> SetLeftAside();
 
 private:
+    // The step the draft on the disk is of, and that draft.
+    struct Drafted final {
+        std::uint64_t step;
+        FileVersion version;
+    };
     struct Taken final {
-        PendingSave save;
         History<Scene>::Step step;
         std::string text;
         bool isInFile; // nothing of the map to write
+        std::optional<Drafted> draft; // before it
     };
 
     Level(std::shared_ptr<const Project> project, Workspace workspace, MapEntry map, Solid solid, SceneFile file,
@@ -173,17 +172,11 @@ private:
     SceneFile file_;
     FileVersion base_;
     History<Scene> history_;
-    // The step the draft on the disk is of, and that draft.
-    struct Drafted final {
-        std::uint64_t step;
-        FileVersion version;
-    };
     void SavedAs(const History<Scene>::Step& step, std::string text, FileVersion base);
 
     std::optional<Drafted> draft_;
     std::string aside_;
     std::optional<Taken> saving_;
-    PendingSave::Outcomes savedToo_;
     struct Left final {
         std::string name; // Workspace::AllOf
         Kept kept;
