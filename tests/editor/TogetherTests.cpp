@@ -1,0 +1,158 @@
+// A map and the game's data open at once, saved by one save (K-21).
+#include "editor/data/Operations.hpp"
+#include "editor/data/SaveAll.hpp"
+#include "editor/level/Level.hpp"
+
+#include "RecordsExample.hpp"
+#include "TestSupport.hpp"
+
+#include <array>
+#include <atomic>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace editor;
+using namespace editor_tests;
+
+namespace {
+
+const std::string kTown = "scenes/town.json";
+const std::string kCrate = "loot/crate.json";
+const std::string kInn = "loot/inn.json";
+
+struct Both final {
+    explicit Both(const std::string& name) : example(name) {}
+
+    [[nodiscard]] Workspace Kept() const { return {Utf8(example.root / "user"), "example", Utf8(example.root)}; }
+    [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
+
+    void Turn(const int yaw) { REQUIRE(map.Set(801, "yaw", std::to_string(yaw)).has_value()); }
+    void Roll(const int most) { REQUIRE(data.Set(kCrate, "pools[0].rolls", "[1, " + std::to_string(most) + "]").has_value()); }
+
+    [[nodiscard]] Result<void> Begin(const bool isBuilt = true) {
+        const auto parts = Parts();
+        return save.Begin(parts, [isBuilt](const std::vector<Candidate>& candidates) {
+            if (!isBuilt) return Result<CheckAnswer>(GYO::Engine::Base::Err(Error::Make(ErrorCode::NotBuilt, "no build")));
+            CheckAnswer answer;
+            for (const Candidate& one : candidates) answer.checked.push_back(one.path);
+            return Result<CheckAnswer>(std::move(answer));
+        }, {});
+    }
+    PendingSave::Outcomes End() {
+        const auto parts = Parts();
+        for (;;) {
+            if (auto outcomes = save.Poll(parts, {})) return std::move(*outcomes);
+            std::this_thread::yield();
+        }
+    }
+    [[nodiscard]] std::array<Savable*, 2> Parts() { return {&map, &data}; }
+    [[nodiscard]] bool IsAllInFile() const { return map.WhereKept() == KeptIn::File && data.Changed().empty() && data.Unkept().empty(); }
+
+    Example example;
+    // The catalog is there before anything is opened.
+    std::shared_ptr<const Project> project = [this] {
+        example.Write("asset_catalog.json", R"({"version": 1, "assets": [{"id": "example.loot.crate", "type": "text", "path": "loot/crate.json"},
+            {"id": "example.loot.kit", "type": "text", "path": "loot/kit.json"}]})");
+        return std::make_shared<const Project>(Need(OpenProject(Utf8(example.root))));
+    }();
+    level::Level map = Need(level::Level::Open(project, Kept(), "town"));
+    data::Documents data = data::Documents::Open(project, Kept());
+    SharedSave save{project, Kept(), &data::PlanSave};
+};
+
+} // namespace
+
+TEST_CASE("a map and the data are changed and saved in any order, as drafts too and while a save goes on, and both get into the game") {
+    constexpr std::string_view kDoes = "mdsul"; // the map, the data, a save, one without a build, one that both are changed in
+    int number = 0;
+    for (const char first : kDoes) {
+        for (const char second : kDoes) {
+            for (const char third : kDoes) {
+                const std::string story{first, second, third, 's'};
+                CAPTURE(story);
+                Both both("together");
+                for (const char does : story) {
+                    ++number;
+                    if (does == 'm') both.Turn(number % 90 + 1);
+                    if (does == 'd') both.Roll(number + 3);
+                    if (does != 's' && does != 'u' && does != 'l') continue;
+                    REQUIRE(both.Begin(does != 'u').has_value());
+                    if (does == 'l') {
+                        both.Turn(number % 90 + 2);
+                        both.Roll(number + 4);
+                    }
+                    for (const auto& [path, outcome] : both.End()) {
+                        CAPTURE(path);
+                        REQUIRE(outcome.has_value());
+                        CHECK(outcome->state != SaveState::ChangedOutside);
+                    }
+                    CHECK_FALSE(both.map.Saving());
+                }
+                CHECK(both.IsAllInFile());
+                const auto map = Need(level::Level::Open(both.project, both.Kept(), "town"));
+                CHECK(map.Objects().Find(801)->Text() == both.map.Objects().Find(801)->Text());
+                CHECK(both.Text(kCrate) == Need(both.data.Find("loot_tables", "crate")).content->Text());
+            }
+        }
+    }
+}
+
+TEST_CASE("a thing on the map that names a table made just now goes into the game with it") {
+    Both both("together-new");
+    REQUIRE(both.data.Copy(Need(both.data.Find("loot_tables", "crate")), "inn").has_value());
+    REQUIRE(both.map.Set(801, "table", "\"inn\"").has_value());
+    REQUIRE(both.Begin().has_value());
+    for (const auto& [path, outcome] : both.End()) {
+        CAPTURE(path);
+        CHECK(Need(outcome).state == SaveState::Saved);
+    }
+    CHECK(both.IsAllInFile());
+    CHECK(both.Text(kTown).find("inn") != std::string::npos);
+    CHECK(both.Text("loot/loot.json").find("inn.json") != std::string::npos);
+    CHECK(both.Text("asset_catalog.json").find("loot/inn.json") != std::string::npos);
+}
+
+TEST_CASE("a save that cannot begin leaves both unsaved, and one that is asked for while another goes on changes nothing") {
+    Both both("together-not-begun");
+    both.Turn(10);
+    both.Roll(9);
+    const fs::path inTheWay = both.Kept().PathOf(KeptKind::Draft, kCrate);
+    fs::create_directories(inTheWay / "in the way");
+    CHECK_FALSE(both.Begin().has_value());
+    CHECK_FALSE(both.save.Going());
+    CHECK_FALSE(both.map.Saving());
+    CHECK(both.map.WhereKept() == KeptIn::Nowhere);
+    CHECK(both.data.Unkept() == std::vector{kCrate});
+    fs::remove_all(inTheWay);
+    REQUIRE(both.Begin().has_value());
+    const auto again = both.Begin();
+    REQUIRE_FALSE(again.has_value());
+    CHECK(again.error().code == ErrorCode::Busy);
+    CHECK(both.map.Saving());
+    CHECK(both.End().size() == 2);
+    CHECK(both.IsAllInFile());
+}
+
+TEST_CASE("one check at a time; one that hangs is no more waited for, and is known to go on") {
+    GameCheck check;
+    const auto goes = std::make_shared<std::atomic<bool>>(true);
+    const auto hang = [goes](const std::vector<Candidate>&) {
+        while (*goes) std::this_thread::yield();
+        return Result<CheckAnswer>(CheckAnswer{});
+    };
+    const GameCheck::Clock::time_point begun{};
+    REQUIRE(check.Begin(hang, {}, begun).has_value());
+    CHECK_FALSE(check.Begin(hang, {}, begun).has_value());
+    CHECK_FALSE(check.Poll(begun).has_value());
+    CHECK_FALSE(check.Hangs());
+    const auto answer = check.Poll(begun + kCheckLimit);
+    REQUIRE(answer.has_value());
+    CHECK_FALSE(answer->has_value());
+    CHECK_FALSE(check.Going());
+    CHECK(check.Hangs());
+    *goes = false;
+    while (check.Hangs()) std::this_thread::yield();
+    CHECK_FALSE(check.Poll(begun).has_value());
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor/foundation/Background.hpp"
+#include "editor/foundation/Saving.hpp"
 #include "editor/level/Level.hpp"
 
 #include "engine/shell/OperationTable.hpp"
@@ -43,20 +43,20 @@ struct Session final {
 
     Level level;
     PendingSave::Ask ask;
-    PendingSave::Plan plan;
-    std::optional<Background<CheckAnswer>> check{};
-    // A check whose program did not end in its time, for the caller that would ask again by itself.
-    std::optional<Background<CheckAnswer>> late{};
+    // None in a window, which saves and checks everything that is open together.
+    std::optional<SharedSave> save{};
+    GameCheck check{};
     // What the game last answered to a check, an error when it did not; about the step of that number.
     std::optional<Result<CheckAnswer>> answer{};
     std::uint64_t checked = 0;
     // The step the save took.
     std::uint64_t saving = 0;
-    // How the last save ended.
+    // How the last save ended, for this map and for all that went with it.
     std::optional<Result<SaveOutcome>> saved{};
+    PendingSave::Outcomes all{};
 
     void Poll(Clock::time_point now);
-    [[nodiscard]] bool Waiting() const noexcept { return check || level.Saving(); }
+    [[nodiscard]] bool Waiting() const noexcept { return check.Going() || (save && save->Going()); }
 };
 
 [[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, std::string_view map, const std::string& userFolder,

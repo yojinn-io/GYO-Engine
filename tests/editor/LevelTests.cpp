@@ -452,9 +452,9 @@ TEST_CASE("a backup that was left takes the place of what is open, or is set asi
         wait(level);
         CHECK(Backups(workspace).size() == 2);
         // Not while a save goes on.
-        REQUIRE(level.Save(session.plan, session.ask, {}).has_value());
+        REQUIRE(Need(Operations().CallText(session, op::kSave, "{}")).has_value());
         CHECK(level.TakeUpLeft().error().code == ErrorCode::Busy);
-        while (level.Saving()) static_cast<void>(level.PollSave({}));
+        while (level.Saving()) session.Poll({});
         REQUIRE(level.Undo());
         REQUIRE(level.Remove(801).has_value());
         const std::string later = Need(level.Written()).text;

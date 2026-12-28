@@ -46,8 +46,9 @@ struct Session final {
 
     Documents documents;
     PendingSave::Ask ask;
-    PendingSave::Plan plan;
-    std::optional<Background<CheckAnswer>> check{};
+    // None in a window, which saves and checks everything that is open together.
+    std::optional<SharedSave> save{};
+    GameCheck check{};
     // What the game last answered to a check; an error when it did not.
     std::optional<Result<CheckAnswer>> answer{};
     // How the last save ended.
@@ -56,7 +57,7 @@ struct Session final {
     std::string changed{};
 
     void Poll(Clock::time_point now);
-    [[nodiscard]] bool Waiting() const noexcept { return check || documents.Saving(); }
+    [[nodiscard]] bool Waiting() const noexcept { return check.Going() || (save && save->Going()); }
 };
 
 [[nodiscard]] Result<Session> OpenSession(const std::string& gameFolder, const std::string& userFolder, PendingSave::Plan plan);

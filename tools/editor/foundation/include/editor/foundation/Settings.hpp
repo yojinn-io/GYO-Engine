@@ -42,6 +42,8 @@ struct LastView final {
     double pitch = 0;
     // The build folder chosen by hand; none while the newest is taken.
     std::optional<std::string> build;
+    // The file that was shown in the data's workspace; none when another workspace was.
+    std::optional<std::string> data{};
 };
 
 // None when there is none, or it is not one: opening a project does not fail for it.

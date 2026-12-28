@@ -2,6 +2,7 @@
 
 #include "editor/foundation/Settings.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
@@ -91,20 +92,20 @@ Reply Get(Session& session, const Arguments& arguments) {
 }
 
 Reply Check(Session& session, const Arguments&) {
-    if (session.check) return Base::Err(Error::Make(ErrorCode::Busy, "the check before this one goes on"));
     auto written = session.level.Written();
     if (!written) return Base::Err(std::move(written).error());
+    if (auto begun = session.check.Begin(session.ask, {std::move(*written)}, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     session.answer.reset();
     session.checked = session.level.StepNumber();
-    session.check.emplace([ask = session.ask, candidate = std::move(*written)] { return ask({candidate}); }, kCheckLimit,
-                          Session::Clock::now());
     return Said("");
 }
 
 Reply Save(Session& session, const Arguments&) {
+    GYO_ASSERT(session.save.has_value()); // a window does not call it
     session.saved.reset();
     session.saving = session.level.StepNumber();
-    if (auto begun = session.level.Save(session.plan, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
+    Savable* const part = &session.level;
+    if (auto begun = session.save->Begin({&part, 1}, session.ask, Session::Clock::now()); !begun) return Base::Err(std::move(begun).error());
     return Said("");
 }
 
@@ -166,21 +167,15 @@ void Wait(Session& session) {
 } // namespace
 
 void Session::Poll(const Clock::time_point now) {
-    if (check) {
-        if (auto said = check->Poll(now)) {
-            answer = std::move(said);
-            if (check->Running()) late = std::move(check);
-            check.reset();
-        }
-    }
-    if (auto outcome = level.PollSave(now)) {
-        if (*outcome && (*outcome)->answer) {
-            checked = saving;
-            // One about a step before it has nothing newer to say.
-            if (check) late = std::exchange(check, std::nullopt);
-        }
-        saved = std::move(outcome);
-    }
+    if (auto said = check.Poll(now)) answer = std::move(said);
+    Savable* const part = &level;
+    auto outcomes = save ? save->Poll({&part, 1}, now) : std::nullopt;
+    if (!outcomes) return;
+    all = std::move(*outcomes);
+    saved = level.OutcomeIn(all);
+    if (!*saved || !(*saved)->answer) return;
+    checked = saving;
+    check.GiveUp(); // one about a step before it has nothing newer to say
 }
 
 Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder, const PendingSave::Plan plan) {
@@ -189,9 +184,9 @@ Result<Session> OpenSession(const std::string& gameFolder, const std::string_vie
     const auto project = std::make_shared<const Project>(std::move(*opened));
     Workspace workspace(userFolder, project->description.product, project->folder);
     auto ask = AskGame(project, workspace);
-    auto level = Level::Open(project, std::move(workspace), map);
+    auto level = Level::Open(project, workspace, map);
     if (!level) return Base::Err(std::move(level).error());
-    return Session{std::move(*level), std::move(ask), plan};
+    return Session{std::move(*level), std::move(ask), SharedSave(project, std::move(workspace), plan)};
 }
 
 const OperationTable& Operations() {
@@ -254,11 +249,12 @@ int RunCommand(const std::span<const std::string> words, const std::string& user
         const SaveOutcome& saved = **session->saved;
         Print(out, session->level.Check());
         if (saved.answer && *saved.answer) Print(out, (*saved.answer)->problems);
-        for (const auto& [path, other] : session->level.SavedToo()) {
+        for (const auto& [path, other] : session->all) {
+            if (path == *session->level.Map().scene) continue;
             out << path << ": " << (other ? AllWords().Text(other->why, Language::English) : Base::Describe(other.error())) << '\n';
         }
         out << AllWords().Text(saved.why, Language::English) << '\n';
-        const bool allWritten = std::ranges::all_of(session->level.SavedToo(), [](const auto& other) { return other.second.has_value(); });
+        const bool allWritten = std::ranges::all_of(session->all, [](const auto& one) { return one.second.has_value(); });
         if (!allWritten) return 4;
         if (saved.state == SaveState::Saved) return !saved.answer || *saved.answer ? 0 : 5;
         out << "the draft is " << session->level.DraftPath() << '\n';

@@ -357,8 +357,7 @@ std::vector<Candidate> Documents::Changed() const {
     return changed;
 }
 
-Result<void> Documents::Save(const PendingSave::Plan plan, PendingSave::Ask ask, const PendingSave::Clock::time_point now) {
-    if (saving_) return Base::Err(Error::Make(ErrorCode::Busy, "the save before this one goes on"));
+Result<std::vector<SaveRequest>> Documents::BeginSave() {
     std::vector<SaveRequest> requests;
     for (auto& [path, document] : documents_) {
         if (!IsDone(path, document)) {
@@ -366,24 +365,21 @@ Result<void> Documents::Save(const PendingSave::Plan plan, PendingSave::Ask ask,
             continue;
         }
         // A draft of it would go along. There may be one that kept does not know of, when a save before stopped.
-        if (auto dropped = workspace_.Drop(KeptKind::Draft, path); !dropped) return dropped;
+        if (auto dropped = workspace_.Drop(KeptKind::Draft, path); !dropped) return Base::Err(std::move(dropped).error());
         document.kept.reset();
     }
-    auto save = PendingSave::Begin(project_, workspace_, requests, plan, std::move(ask), now);
-    for (const SaveRequest& one : requests) {
-        Document& document = documents_.at(one.contentPath);
-        document.kept = save ? document.file.StepNumber() : 0; // 0: there may be a draft of it, and not of this step
-    }
-    if (!save) return Base::Err(std::move(save).error());
-    saving_ = std::move(*save);
-    return {};
+    for (const SaveRequest& one : requests) documents_.at(one.contentPath).kept = documents_.at(one.contentPath).file.StepNumber();
+    return requests;
 }
 
-std::optional<PendingSave::Outcomes> Documents::PollSave(const PendingSave::Clock::time_point now) {
-    if (!saving_) return std::nullopt;
-    auto outcomes = saving_->Poll(now);
-    if (!outcomes) return std::nullopt;
-    saving_.reset();
+void Documents::EndSave(const PendingSave::Outcomes* const outcomes) {
+    if (outcomes == nullptr) {
+        // There may be a draft of each, and not of this step.
+        for (auto& [path, document] : documents_) {
+            if (!IsDone(path, document)) document.kept = 0;
+        }
+        return;
+    }
     for (const auto& [path, outcome] : *outcomes) {
         const auto open = documents_.find(path);
         if (open == documents_.end()) continue;
@@ -396,7 +392,6 @@ std::optional<PendingSave::Outcomes> Documents::PollSave(const PendingSave::Cloc
         }
     }
     ReadDisk();
-    return outcomes;
 }
 
 } // namespace editor::data

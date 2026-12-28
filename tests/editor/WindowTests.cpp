@@ -3211,3 +3211,227 @@ TEST_CASE("a program that hangs is not begun again for what changed, but once af
     LookAgain(user);
     CHECK(ReadFile(described).size() == 2);
 }
+
+// ---- the data's workspace
+
+namespace {
+
+// The town, and the kinds of data of the contract's example with their records.
+fs::path MakeTownWithData(const std::string& name) {
+    const auto root = MakeTown(name);
+    const auto content = ContentFolder(root);
+    fs::copy(kContract / "data/content", content, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    const fs::path description = DescriptionPath(ProjectFolder(root));
+    std::string text = ReadFile(description);
+    const std::string kinds = ReadFile(kContract / "data/description.json");
+    text.erase(text.rfind('}'));
+    WriteFile(description, text + ", " + kinds.substr(kinds.find("\"records\"")));
+    WriteFile(content / "asset_catalog.json", R"({"version": 1, "assets": [{"id": "sample.map.town", "type": "voxel_map", "path": "maps/town/map.json"},
+        {"id": "example.loot.crate", "type": "text", "path": "loot/crate.json"}, {"id": "example.loot.kit", "type": "text", "path": "loot/kit.json"}]})");
+    std::string scene = kScene;
+    scene.replace(scene.find("\"rare\""), 6, "\"kit\"");
+    WriteFile(content / kPath, scene);
+    WriteFile(content / "maps/bare.json", R"({"id": "bare", "map": "sample.map.town", "scene": "scenes/bare.json"})");
+    scene.replace(scene.find("801"), 3, "807");
+    WriteFile(content / "scenes/bare.json", scene);
+    return root;
+}
+
+// The game reads every file it is asked about.
+void BuildGameWithData(const fs::path& root, const std::string& problems = "[]") {
+    BuildGame(root);
+    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1, "checked": ["scenes/town.json", "scenes/bare.json",
+        "loot/crate.json", "loot/kit.json", "loot/inn.json", "loot/loot.json", "asset_catalog.json"], "problems": )" + problems + "}");
+}
+
+data::gui::DataWindow& DataOf(User& user) {
+    REQUIRE(user.Window().Data() != nullptr);
+    return *user.Window().Data();
+}
+
+void CopyCrate(User& user, const std::string& id) {
+    REQUIRE(DataOf(user).GoTo("loot/crate.json"));
+    user.Settle();
+    user.Activate({"page", "###copy"});
+    user.Settle();
+    user.Command(KeyCode::A);
+    user.Type(id);
+    user.Tap(KeyCode::Enter);
+    user.Settle();
+}
+
+} // namespace
+
+TEST_CASE("a game without kinds of data has the maps alone; one with them has both, and opens where one was") {
+    const auto bare = MakeTown("window-no-data");
+    {
+        User user(bare, ProjectFolder(bare));
+        user.Settle();
+        CHECK(user.Window().Data() == nullptr);
+        user.Window().Show(true);
+        CHECK_FALSE(user.Window().ShowsData());
+    }
+    const auto root = MakeTownWithData("window-data");
+    {
+        User user(root, ProjectFolder(root));
+        user.Settle();
+        CHECK_FALSE(user.Window().ShowsData());
+        user.Activate({"bar", "###window.data"});
+        user.Settle();
+        CHECK(user.Window().ShowsData());
+        CHECK_FALSE(showsPicture);
+        for (const char* const kind : {"武器", "アイテム", "ドロップ表"}) CHECK(Says(kind));
+        CHECK(DataOf(user).GoTo("loot/kit.json"));
+        user.Settle();
+        CHECK(Says("loot/kit.json"));
+        CHECK_FALSE(DataOf(user).GoTo(kPath));
+    }
+    User user(root);
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "loot/kit.json");
+    user.Activate({"bar", "###window.map"});
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "town");
+    CHECK(showsPicture);
+}
+
+TEST_CASE("one goes back to what was looked at and on again; a new way leaves the old one") {
+    const auto root = MakeTownWithData("window-data-places");
+    User user(root, ProjectFolder(root));
+    user.Window().Show(true);
+    user.Settle();
+    data::gui::DataWindow& data = DataOf(user);
+    const std::string first = data.Place();
+    CHECK_FALSE(data.CanGoBack());
+    CHECK(data.GoTo("loot/kit.json"));
+    CHECK(data.GoTo("loot/kit.json")); // where one is already
+    CHECK(data.GoTo("loot/crate.json"));
+    user.Activate({"bar", "window.back"});
+    CHECK(data.Place() == "loot/kit.json");
+    user.Activate({"bar", "window.back"});
+    CHECK(data.Place() == first);
+    CHECK_FALSE(data.CanGoBack());
+    user.Activate({"bar", "window.on"});
+    CHECK(data.Place() == "loot/kit.json");
+    CHECK(data.GoTo("loot/loot.json"));
+    CHECK_FALSE(data.CanGoOn());
+}
+
+TEST_CASE("a copy is looked at at once and can be named on the map; it is taken back where it is, and brought again from its kind") {
+    const auto root = MakeTownWithData("window-data-copy");
+    BuildGameWithData(root);
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Window().Show(true);
+    CopyCrate(user, "crate"); // which there is
+    CHECK(Says("この ID では複製できません"));
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    user.Tap(KeyCode::Escape);
+    CopyCrate(user, "inn");
+    data::gui::DataWindow& data = DataOf(user);
+    CHECK(data.Place() == "loot/inn.json");
+    CHECK(data.WhereKept() == KeptIn::Nowhere);
+    CHECK(Says("未保存"));
+    const auto isNamed = [&] {
+        const auto& tables = user.Window().Game()->lists.at("loot_tables");
+        return std::ranges::find(tables, "inn") != tables.end();
+    };
+    CHECK(isNamed());
+    user.Command(KeyCode::Z);
+    user.Settle();
+    CHECK(data.Place() == "loot/loot.json");
+    CHECK(data.WhereKept() == KeptIn::File);
+    CHECK_FALSE(isNamed());
+    CHECK_FALSE(data.CanUndo());
+    user.Command(KeyCode::Y);
+    user.Settle();
+    CHECK(data.Place() == "loot/inn.json");
+    // Of another record that step is not.
+    REQUIRE(data.GoTo("loot/kit.json"));
+    CHECK_FALSE(data.CanUndo());
+}
+
+TEST_CASE("one save takes the map and the data, wherever it is asked for, and says what stays out of the game") {
+    const auto root = MakeTownWithData("window-data-save");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto text = [&](const std::string& path) { return ReadFile(ContentFolder(root) / path); };
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    user.Command(KeyCode::S); // the game is not built
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(Says("下書きとして保存しました。ゲームがまだビルドされていません"));
+    CHECK(Says("下書き（このパソコンだけ）"));
+    CHECK(DataOf(user).WhereKept() == KeptIn::Draft);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::Draft);
+    BuildGameWithData(root);
+    user.Window().Show(false);
+    user.Settle();
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    CHECK(user.Map().Document().WhereKept() == KeptIn::File);
+    CHECK(text(kPath).find("\"id\": 804") == std::string::npos);
+    CHECK(text("loot/loot.json").find("inn.json") != std::string::npos);
+    // The data knows of its files' new versions: nothing changed outside.
+    user.Window().Show(true);
+    CopyCrate(user, "barn");
+    WriteFile(WaitOf(root).parent_path() / "given_answer.json", R"({"schema": "gyo.check_answer", "version": 1,
+        "checked": ["loot/barn.json", "loot/loot.json", "asset_catalog.json", "scenes/town.json"], "problems": []})");
+    user.Command(KeyCode::S);
+    user.Until([&] { return !user.Window().Saving(); });
+    user.Settle();
+    CHECK(DataOf(user).WhereKept() == KeptIn::File);
+    CHECK(Says("保存済み"));
+}
+
+TEST_CASE("changed data is asked about before the window closes or another game opens, not before another map does") {
+    using GYO::Plugins::ImguiToolWindow::CloseAnswer;
+    using GYO::Plugins::ImguiToolWindow::CloseGuard;
+    const auto root = MakeTownWithData("window-data-leave");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    const auto guard = [&] { return user.World().ResourceMut<CloseGuard>(); };
+    user.Window().Show(true);
+    CopyCrate(user, "inn");
+    CHECK(guard()->Unsaved());
+    CHECK(guard()->Text().message == "データの変更はまだ保存していません。");
+    user.Window().Show(false);
+    user.Settle();
+    user.Activate({"list", "##map"});
+    user.Activate({"##Combo_00", "bare"});
+    user.Settle();
+    CHECK(user.Map().Document().Map().id == "bare");
+    CHECK(DataOf(user).WhereKept() == KeptIn::Nowhere);
+    CHECK(guard()->Unsaved());
+    user.Map().Choose({804});
+    user.Tap(KeyCode::Delete);
+    user.Settle();
+    CHECK(guard()->Text().message == "このマップの変更はまだ保存していません。\nデータの変更はまだ保存していません。");
+}
+
+TEST_CASE("a click on a problem goes to the record, or to the thing in its map, wherever one is") {
+    const auto root = MakeTownWithData("window-data-problems");
+    BuildGameWithData(root, R"([{"path": "loot/kit.json", "member": "pools[0].rolls", "detail": "a"}, {"path": "scenes/bare.json", "object": 807, "member": "table", "detail": "b"}])");
+    User user(root, ProjectFolder(root));
+    user.Settle();
+    user.Until([&] { return !DataOf(user).Wrong().empty() && !user.Map().Wrong().empty(); });
+    CHECK(DataOf(user).Wrong().size() == 1); // each is said once
+    CHECK(user.Map().Wrong().size() == 1);
+    user.Activate({"bar", "###problems"});
+    CHECK(Says("問題 2"));
+    user.Activate({"problems", "###data0"});
+    user.Settle();
+    CHECK(user.Window().ShowsData());
+    CHECK(DataOf(user).Place() == "loot/kit.json");
+    user.Activate({"problems", "###0"});
+    user.Settle();
+    CHECK_FALSE(user.Window().ShowsData());
+    CHECK(user.Map().Document().Map().id == "bare");
+    CHECK(user.Map().Chosen() == Ids{807});
+}

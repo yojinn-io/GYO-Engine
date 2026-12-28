@@ -23,7 +23,7 @@ namespace editor::data {
 // as they were read. The drafts there are taken up when it opens. That nobody else changes the files while it is open is
 // taken for granted; a save that finds one has changed does not write over it, and says so. A place in a file is written
 // as a problem names it, "pools[0].entries[2].weight".
-class Documents final {
+class Documents final : public Savable {
 public:
     [[nodiscard]] static Documents Open(std::shared_ptr<const Project> project, Workspace workspace);
 
@@ -60,17 +60,17 @@ public:
     bool Undo(const std::string& path);
     bool Redo(const std::string& path);
 
+    // No file was changed here, and none had a draft: read again, all of it would be as it is.
+    [[nodiscard]] bool IsUntouched() const noexcept { return documents_.empty(); }
     // The files with something that is kept nowhere yet, neither in the game's file nor as a draft.
     [[nodiscard]] std::vector<std::string> Unkept() const;
     // Those that are drafts, as they are here or as they were at some step.
     [[nodiscard]] std::vector<std::string> Drafted() const;
     // The files that are not as the disk has them, for asking the game about.
     [[nodiscard]] std::vector<Candidate> Changed() const;
-    // Begins to save the last step of every file; the other drafts there go along. Busy while the save before it goes on.
-    [[nodiscard]] Result<void> Save(PendingSave::Plan plan, PendingSave::Ask ask, PendingSave::Clock::time_point now);
-    [[nodiscard]] bool Saving() const noexcept { return saving_.has_value(); }
-    // How it ended, once.
-    [[nodiscard]] std::optional<PendingSave::Outcomes> PollSave(PendingSave::Clock::time_point now);
+    // The last step of every file.
+    [[nodiscard]] Result<std::vector<SaveRequest>> BeginSave() override;
+    void EndSave(const PendingSave::Outcomes* outcomes) override;
 
 private:
     // A record or an index. One made here is in documents_ also when its index does not name it, and there may be no file.
@@ -116,7 +116,6 @@ private:
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
     Problems draftsLeft_;
-    std::optional<PendingSave> saving_;
 };
 
 } // namespace editor::data
