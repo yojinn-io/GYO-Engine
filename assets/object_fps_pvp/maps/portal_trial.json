@@ -1,0 +1,16 @@
+{
+  "version": 5,
+  "id": "portal_trial",
+  "width": 20,
+  "depth": 20,
+  "map": "object_fps_pvp.map.pvp_corners",
+  "scene": "scenes/portal_trial.json",
+  "floor": 0,
+  "kill_height": -10,
+  "spawns": [
+    {"position": [5, 0, 17], "yaw": 3.14159265},
+    {"position": [17, 0, 17], "yaw": -2.35619449},
+    {"position": [17, 0, 3], "yaw": -0.785398163},
+    {"position": [3, 0, 3], "yaw": 0.785398163}
+  ]
+}

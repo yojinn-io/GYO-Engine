@@ -42,9 +42,11 @@ struct Placeable final {
     std::vector<FieldNote> fields;
 };
 
-// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp).
+// Each is where its kind's fields are (Doors.cpp, Targets.cpp, Pickups.cpp, PortalScene.cpp).
 [[nodiscard]] Placeable PlaceableDoor();
 [[nodiscard]] Placeable PlaceableTarget();
 [[nodiscard]] Placeable PlaceablePickup();
+[[nodiscard]] Placeable PlaceablePortalShell();
+[[nodiscard]] Placeable PlaceablePortalRoom();
 
 } // namespace object_fps_pvp::world

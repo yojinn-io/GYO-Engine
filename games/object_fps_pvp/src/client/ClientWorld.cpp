@@ -21,6 +21,7 @@
 #include "client/MonsterView.hpp"
 #include "client/Overlay.hpp"
 #include "client/OwnHurt.hpp"
+#include "client/PortalRoomsView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/DeveloperMode.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -2093,7 +2094,7 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<Departu
                                  K::Query<K::Write<R::Skybox>> skies, K::Res<ClientSky> sky, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
     cover->revealed = true;
-    if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
+    if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = (1U << kWorldLayer) | (1U << kPortalLayer);
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCutsceneCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*departure);
@@ -3023,6 +3024,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     RegisterMonsterViewTypes(setup);
+    RegisterPortalRoomsViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -3095,6 +3097,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildCorpseView(setup);
     BuildFixtureView(setup);
     BuildMonsterView(setup);
+    BuildPortalRoomsView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
     r.AddSystem<&ShowHitMarker>(InUpdate("object_fps_pvp.ShowHitMarker", {ShowHudSystem{}}));
@@ -3286,6 +3289,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             // depth first, so that only what is seen is lit. Without a light the pass would cost more than it saves.
             world.Insert(kCamera, R::DepthPrepass{});
         }
+        // (an arena without a scene file has no scene here)
+        PreparePortalRooms(world, played < options.content->game->scenes.size() ? options.content->game->scenes[played] : PW::SceneContent{}, sky);
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudWidth, kHudHeight};
@@ -3942,7 +3947,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_picking", "world_ui", "world_timeline", "world_performance_overlay",
+                   "world_render", "visibility", "portal", "portal_view", "world_picking", "world_ui", "world_timeline", "world_performance_overlay",
                    "world_default_fonts"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);

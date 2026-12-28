@@ -8,6 +8,7 @@
 #include "engine/audio/Mixer.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/portal_view/PortalViewModule.hpp"
 #include "engine/render/Drawables.hpp"
 
 #include <cmath>
@@ -18,6 +19,7 @@ namespace AU = GYO::Engine::Audio;
 namespace C = GYO::Engine::Camera;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+namespace PV = GYO::Engine::PortalView;
 namespace R = GYO::Engine::Render;
 
 namespace {
@@ -38,14 +40,18 @@ K::SystemResult FollowMasterVolume(K::Res<ClientSettings> settings, K::Res<Maste
 // The brightness is a gain on linear light, which only a Hdr camera's tonemapping pass applies; Linear is no curve, so
 // that at a gain of 1 the picture would be the plain camera's. Not so on a lit camera: its light goes past 1, which no
 // curve would leave white, and what it draws (LitCamera) applies the grading in its own shaders, before the curve.
+// A doorway's camera is lit as the one that shows its picture is. Lit, it applies the grading as that one does, to its own
+// things only: the picture is shown as it is. Not lit it has none, as that one's tonemapping pass goes over the picture too.
 K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<C::Camera3d>> cameras, K::Query<K::Read<R::Msaa>> samples,
                               K::Query<K::Read<R::ColorGrading>> graded, K::Query<K::Read<R::Hdr>> hdr, K::Query<K::Read<LitCamera>> lit,
+                              K::Query<K::Read<PV::PortalCamera>> doorways,
                               K::CommandsFor<K::Inserts<R::Msaa, R::Hdr, R::Tonemapping, R::ColorGrading>,
                                              K::Removes<R::Msaa, R::Hdr, R::Tonemapping, R::ColorGrading>>
                                   commands) {
     const auto wanted = static_cast<R::Msaa::Samples>(settings->antiAliasing);
-    const auto exposure = static_cast<float>(std::log2(settings->brightness));
+    const auto chosen = static_cast<float>(std::log2(settings->brightness));
     cameras.ForEach([&](const K::EntityId camera, const C::Camera3d&) {
+        const float exposure = doorways.Contains(camera) && !lit.Contains(camera) ? 0.0F : chosen;
         const R::Msaa* msaa = samples.Get<R::Msaa>(camera);
         if (wanted == R::Msaa::Samples::Off) {
             if (msaa != nullptr) commands.Remove<R::Msaa>(camera);
