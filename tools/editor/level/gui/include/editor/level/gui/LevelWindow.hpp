@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // The maps' workspace: one map, the things in it, those that are chosen and those the mouse holds. Every change goes
@@ -27,15 +28,14 @@ inline constexpr ImU32 kFrameColor = IM_COL32(255, 138, 30, 255);
 
 class LevelWindow final {
 public:
-    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map,
-                                                  PendingSave::Plan plan);
+    [[nodiscard]] static Result<LevelWindow> Open(std::shared_ptr<const Project> project, Workspace workspace, const std::string& map);
 
     // From where it was looked at last; one of another map is not used.
     void LookFrom(const LastView& last);
     // Fills in where it is looked at from; false, and nothing is, before it was.
     [[nodiscard]] bool WriteView(LastView& last) const;
 
-    // Once a frame, before what is drawn: what the game answered, and what follows from the last changes.
+    // Once a frame, before what is drawn: what follows from the last changes.
     void Update(Session::Clock::time_point now);
     // The same game read again.
     void Follow(std::shared_ptr<const Project> project);
@@ -45,14 +45,30 @@ public:
     [[nodiscard]] bool IsBusy() const { return hand_ || editing_ || Saving(); }
     // The game is to be asked again: another program answers.
     void AskAgain() { session_.checked = session_.saving = 0; } // nor is what a save hears now the newest
+    // Nothing changed for a while, and the game was not asked about this since.
+    [[nodiscard]] bool WantsCheck() const;
+    // It is being asked: about the map as it is now, or, when it is not to be, without it.
+    [[nodiscard]] std::optional<Candidate> Asked();
+    void Hear(const Result<CheckAnswer>& answer);
+
+    // The window saves everything that is open together: a request, then its beginning, then its end or why it did not begin.
+    [[nodiscard]] bool TakeSaveRequest() { return std::exchange(wantsSave_, false); }
+    [[nodiscard]] Savable& SaveBegins();
+    [[nodiscard]] Savable& Part() noexcept { return session_.level; }
+    void NotSaved(const Error& error);
+    void Saved(const PendingSave::Outcomes& outcomes);
+    // Another workspace is shown.
+    void LookAway() { EndEdit(); }
     // It could not be: what is here stays, until something changes again.
     void NotReopened(std::string why) { notReopened_ = std::move(why); }
     // What can be placed, and the things there are.
     void DrawList(const editor::gui::Speech& speech);
     void DrawView(const editor::gui::Speech& speech, Picture& picture);
     void DrawProperties(const editor::gui::Speech& speech);
-    // Whether the author went to a thing one of them is about.
-    [[nodiscard]] bool DrawProblems(const editor::gui::Speech& speech);
+    // The one the author clicked; none otherwise. Good until the next change.
+    [[nodiscard]] const Problem* DrawProblems(const editor::gui::Speech& speech);
+    // Chooses the thing it is about and shows the field. False, and nothing is done, when it is about none here.
+    bool GoTo(const Problem& problem);
     // What the mouse and the keys do now.
     [[nodiscard]] std::vector<editor::gui::Hint> Hints(const editor::gui::Speech& speech) const;
     // The most lines they take, whatever is chosen: the view does not change its size when something is.
@@ -63,7 +79,7 @@ public:
     void Save();
     [[nodiscard]] bool CanUndo() const { return editing_ || Document().CanUndo(); }
     // Until the game has answered.
-    [[nodiscard]] bool Saving() const noexcept { return session_.level.Saving(); }
+    [[nodiscard]] bool Saving() const noexcept { return wantsSave_ || session_.level.Saving(); }
 
     [[nodiscard]] const Level& Document() const noexcept { return session_.level; }
     // The editor's and the game's.
@@ -115,8 +131,6 @@ private:
     void AskWhich(Level::Theirs theirs);
     // Follows the document, the cut and the hand.
     void Refresh();
-    void AskGame();
-    void Heard();
     void ShowThings(Picture& picture);
 
     // Calls an operation; what it cannot do is said. The id of what it made or changed.
@@ -197,6 +211,7 @@ private:
     bool editing_ = false;
 
     std::optional<Notice> notice_;
+    PendingSave::Outcomes others_; // the files the last save left out of the game; said as long
     std::optional<Phrase> aside_; // where the version not chosen is; said until the next change
     std::string unread_;          // backups that cannot be read, as long
     std::optional<std::string> noBackup_; // why
@@ -206,7 +221,8 @@ private:
     bool lookOutside_ = true;           // at first too: it may have changed since it was read
     bool mapChanged_ = false;
     std::optional<std::string> notReopened_; // why
-    bool saveAgain_ = false; // when the one that goes on has ended
+    bool wantsSave_ = false;
+    bool hears_ = false; // what the game is asked is about this
 };
 
 } // namespace editor::level::gui
