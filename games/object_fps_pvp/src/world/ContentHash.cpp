@@ -109,6 +109,11 @@ void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, stati
 
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }
 
+void HashValue(GYO::Kernel::Hasher& h, const PlayerActionRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.dropAndTakeItems ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.fireGuns ? 1 : 0));
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v) { HashValue(h, static_cast<std::uint8_t>(v.together ? 1 : 0)); }

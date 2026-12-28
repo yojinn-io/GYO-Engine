@@ -554,8 +554,8 @@ TEST_CASE("client: stash: a save of the slots there were before reads, and each 
     const auto read = PC::ReadSave(folder.Path());
     REQUIRE_MESSAGE(read.has_value(), "[pvp-invui-old-save]");
     REQUIRE(read->body.items.size() == 4U);
-    // What a game does with it on entry: every item has its slot, none is refused.
-    const PW::CarriedPlan plan = PW::PlanCarried(ShippedRules(), 1, read->body.items);
+    // What the shipped game does with it on entry: every item has its slot, none is refused.
+    const PW::CarriedPlan plan = PW::PlanCarried(PW::GameRulesOf(*ContentAsShipped(), PW::RuleTables{}, 0), 1, read->body.items);
     CHECK_MESSAGE(plan.refused.empty(), "[pvp-invui-old-save] refused: " << plan.refused.size());
     CHECK_MESSAGE(plan.items.size() == 5U, "[pvp-invui-old-save] with the pack's: " << plan.items.size());
 }

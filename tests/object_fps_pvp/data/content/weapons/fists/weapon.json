@@ -1,0 +1,15 @@
+{
+  "version": 3,
+  "rules": {
+    "shot_damage": 15,
+    "maximum_shot_damage": 30,
+    "shot_range": 1.5,
+    "noise_metres": 0,
+    "cooldown_seconds": 0.5,
+    "hide_seconds": 0.1,
+    "draw_seconds": 0.1,
+    "automatic": false
+  },
+  "third_person": { "hold": "unarmed", "shot_seconds": 0.5 },
+  "viewmodel": "viewmodel/fists_viewmodel.json"
+}
