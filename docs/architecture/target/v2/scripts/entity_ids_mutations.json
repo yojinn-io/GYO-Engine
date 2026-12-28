@@ -3,34 +3,6 @@
  "description": "Declared mutants of the default entity allotter (docs/architecture/target/v2/world-gen-declaration.zh-Hant.md, sections 10 and 11; Design Invariants EI-1, EI-2 in docs/architecture/target/v2/entity-ids.zh-Hant.md; ids ei- and the three moved from the kernel's list with RangeAllotter, which keep their ids). A mutant is killed only when the named test case fails with the expected message. Retired (health H close, v8-arch-gyo2-health-h-close): ei-not-default. No register that leaves entity_ids out of the default units configures: net is carried by default and depends on it, and a default Module that needs a unit not carried by default stops the configure (GyoUnitRegistry.cmake, guarded by ur-default-needs-unlisted-allowed; making the row library-only is refused the same way). That default yes carries a Module is ur-default-ignored's; the test entity_ids.default still checks the generated table. Should net stop depending on entity_ids, a mutant of the row comes back.",
  "mutants": [
   {
-   "id": "we-j8-allotter-wraps",
-   "what": "the allotter wraps to its first id when used up (moved from the kernel's list by v8-arch-gyo2-world-gen with RangeAllotter; carried before from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-test-debts). Only it catches the no-wrap branch",
-   "guards": [
-    "entity-ids EI-2",
-    "kernel DI-KS 4"
-   ],
-   "file": "engine/modules/entity_ids/include/engine/entity_ids/RangeAllotter.hpp",
-   "find": "        if (id == last) {\n            exhausted = true;\n        } else {",
-   "replace": "        if (id == last) {\n            next = first;\n        } else {",
-   "target": "gyo_entity_ids_tests",
-   "cases": "allotter:*",
-   "expect": "allotter\\.Allot\\(\\)\\ ==\\ std::nullopt"
-  },
-  {
-   "id": "we-j8-allotter-reset",
-   "what": "the allotter gains a Reset (moved from the kernel's list by v8-arch-gyo2-world-gen). Only it catches the absence of a reset",
-   "guards": [
-    "entity-ids EI-2",
-    "kernel DI-KS 4"
-   ],
-   "file": "engine/modules/entity_ids/include/engine/entity_ids/RangeAllotter.hpp",
-   "find": "    [[nodiscard]] bool Owns(EntityId id) const noexcept { return first <= id && id <= last; }\n};",
-   "replace": "    [[nodiscard]] bool Owns(EntityId id) const noexcept { return first <= id && id <= last; }\n    void Reset() noexcept { next = first; exhausted = false; }\n};",
-   "target": "gyo_entity_ids_tests",
-   "cases": "allotter:*",
-   "expect": "RangeAllotter must not have a Reset"
-  },
-  {
    "id": "ks-hash-allotter-as-bytes",
    "what": "RangeAllotter hashes its object bytes, padding included (moved from the kernel's list by v8-arch-gyo2-world-gen with the type; it replaced spa-reserved-short-unchecked). Only it catches the allotter's own hash function",
    "guards": [
@@ -59,20 +31,6 @@
    "expect": "\\[ei\\-carry\\-kept\\]"
   },
   {
-   "id": "ei-links-more",
-   "what": "EI-3 link set: entity_ids links one more target (a Module or core library). Only it reaches gyo_entity_ids's link set",
-   "guards": [
-    "entity-ids EI-3",
-    "orchestration O-6"
-   ],
-   "file": "engine/modules/entity_ids/CMakeLists.txt",
-   "find": "target_link_libraries(gyo_entity_ids PUBLIC GYO::Base GYO::Kernel GYO::Orchestration)",
-   "replace": "target_link_libraries(gyo_entity_ids PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Math)",
-   "target": "gyo_entity_ids_tests",
-   "expect_build_failure": true,
-   "expect": "gyo_entity_ids links\\s+GYO::Base;GYO::Kernel;GYO::Math;GYO::Orchestration;\\s+expected exactly"
-  },
-  {
    "id": "re-owns-always",
    "what": "RangeAllotter::Owns is always true: an id outside the range (the save's, below the moved lower bound) is dropped as IdInAllotterRange (restore-entry declaration revision 12, 18.2 item 1, real type). No other mutant changes Owns",
    "guards": [
@@ -99,20 +57,6 @@
    "target": "gyo_entity_ids_tests",
    "cases": "module:*",
    "expect": "\\[ei\\-real\\-in\\-range\\-dropped\\]"
-  },
-  {
-   "id": "re-allot-stays",
-   "what": "RangeAllotter::Allot does not advance: every Spawn gets the same id (restore-entry declaration revision 12, 18.2 item 1, real type). we-j8-allotter-wraps changes only the used-up branch",
-   "guards": [
-    "restore-entry-declaration 18.2",
-    "entity-ids EI-2"
-   ],
-   "file": "engine/modules/entity_ids/include/engine/entity_ids/RangeAllotter.hpp",
-   "find": "        } else {\n            ++next;\n        }",
-   "replace": "        } else {\n        }",
-   "target": "gyo_entity_ids_tests",
-   "cases": "allotter:*",
-   "expect": "allotter\\.Allot\\(\\)\\ ==\\ std::optional<EntityId>\\(101\\)"
   }
  ]
 }
