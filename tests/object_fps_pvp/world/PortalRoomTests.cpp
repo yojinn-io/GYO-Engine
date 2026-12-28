@@ -11,6 +11,7 @@
 
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Queries.hpp"
 #include "engine/transform/Transform.hpp"
 
 #include <algorithm>
@@ -471,6 +472,39 @@ TEST_CASE("world: portal rooms: where a hit came from is behind the doorway, fro
     CHECK_MESSAGE(Math::Length(rooms.SeenFrom(room, {401.0F, 0.0F, -9.0F}) - Math::Vec3{401.0F, 0.0F, -9.0F}) == 0.0F, "[portal-hit-from] in the room");
 }
 
+TEST_CASE("world: portal rooms: the walls of both leave no gap but the doorway, and the shell's outside is the box it says") {
+    PortalMatch match;
+    // The nearest of an object's walls along a ray towards a point, against how far the point is.
+    const auto off = [&](const std::uint32_t object, const Math::Vec3 from, const Math::Vec3 to) {
+        const K::EntityId id = PW::SceneEntity(object);
+        const T::Transform& at = *match.World().Get<T::Transform>(id);
+        const float away = Math::Length(to - from);
+        const auto hit = P::CastRay(match.World().Get<P::Collider>(id)->shape, P::Pose{at.translation, at.rotation}, Math::Ray{from, (to - from) * (1.0F / away)}, 100.0F);
+        return hit ? std::abs(hit->t - away) : 100.0F;
+    };
+    // On each side of a box: its middle and 5 cm from its edges.
+    const auto onSides = [](const Math::Vec3 middle, const Math::Vec3 half, const auto& check) {
+        for (const float side : {-1.0F, 1.0F}) {
+            for (const float u : {-1.0F, 0.0F, 1.0F}) {
+                for (const float v : {-1.0F, 0.0F, 1.0F}) {
+                    check(middle + Math::Vec3{side * half.x, u * (half.y - 0.05F), v * (half.z - 0.05F)}, Math::Vec3{side, 0.0F, 0.0F});
+                    check(middle + Math::Vec3{u * (half.x - 0.05F), side * half.y, v * (half.z - 0.05F)}, Math::Vec3{0.0F, side, 0.0F});
+                    check(middle + Math::Vec3{u * (half.x - 0.05F), v * (half.y - 0.05F), side * half.z}, Math::Vec3{0.0F, 0.0F, side});
+                }
+            }
+        }
+    };
+    const Math::Vec3 inside{400.0F, 3.0F, -8.0F};
+    onSides(inside, {8.0F, 3.0F, 8.0F}, [&](const Math::Vec3 at, Math::Vec3) {
+        if (at.z == 0.0F && at.x == 400.0F && at.y < 2.1F) return;  // the doorway
+        CHECK_MESSAGE(off(kRoomId, inside, at) < 1e-3F, "[portal-closed] the room at " << at.x << ", " << at.y << ", " << at.z);
+    });
+    onSides({5.0F, 1.35F, 9.2F}, {0.8F, 1.35F, 0.8F}, [&](const Math::Vec3 at, const Math::Vec3 outward) {
+        if (outward.y < 0.0F || (outward.z > 0.0F && at.x == 5.0F && at.y < 2.1F)) return;  // no floor of its own; the doorway
+        CHECK_MESSAGE(off(kShellId, at + outward, at) < 1e-3F, "[portal-closed] the shell at " << at.x << ", " << at.y << ", " << at.z);
+    });
+}
+
 TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole file: the object, the field and what is wrong") {
     const auto says = [](const std::string& objects, const std::string& what) {
         std::string error;
@@ -484,6 +518,12 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
     says(ShellAndRoom({.to = 0}), "to is not the id of an object");
     says(ShellAndRoom() + ", " + ShellObject({.at = {14.0F, 0.0F, 5.0F}}, 902),
          "object 2 (id 902): kind 'portal_shells': to 951 is the room another shell leads into (901)");
+    for (const std::string wrong : {"0.9", "[0.9]", "[0.9, 2.1, 1]"}) {
+        std::string objects = ShellAndRoom();
+        const std::size_t from = objects.find("\"opening\": ") + 11;
+        objects.replace(from, objects.find(", \"color\"") - from, wrong);
+        says(objects, "opening is not two numbers");
+    }
     says(ShellAndRoom({.opening = {0.49F, 2.1F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {0.9F, 1.79F}}), shell + "opening is smaller than a player");
     says(ShellAndRoom({.opening = {1.4F, 2.1F}}), shell + "opening leaves nothing of the front");
@@ -497,6 +537,13 @@ TEST_CASE("world: portal rooms: what a scene may not say of them, over the whole
     says(ShellAndRoom() + ", " + ShellObject({.at = {14.0F, 0.0F, 5.0F}, .to = 952}, 902) + ", " + RoomObject({.at = {400.0F, 0.0F, 215.0F}}, 952),
          "object 3 (id 952): kind 'portal_rooms': at is less than 200.00 m from the room 951");
     std::string error;
+    // By the circle around all of the room, which goes on away from the way it faces: 0.1 m either side of far enough, before
+    // the map and behind it.
+    for (const auto& [tooNear, enough, yaw] : {std::tuple{-204.6F, -204.8F, 0.0F}, std::tuple{224.6F, 224.8F, kPi}}) {
+        says(ShellAndRoom({}, {.at = {10.0F, 0.0F, tooNear}, .yaw = yaw}), room + "at is less than 200.00 m from the map");
+        CHECK_MESSAGE(LinkedScene(*ShippedContent(), ShellAndRoom({}, {.at = {10.0F, 0.0F, enough}, .yaw = yaw}), BareArena(), error).has_value(),
+                      "[portal-scene] just far enough from the map: " << error);
+    }
     CHECK_MESSAGE(LinkedScene(*ShippedContent(),
                               ShellAndRoom() + ", " + ShellObject({.at = {14.0F, 0.0F, 5.0F}, .to = 952}, 902) + ", " +
                                   RoomObject({.at = {400.0F, 0.0F, 240.0F}}, 952),
