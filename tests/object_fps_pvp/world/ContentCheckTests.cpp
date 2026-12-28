@@ -100,6 +100,30 @@ TEST_CASE("world: check: every object of a scene that does not read is said, by 
     CHECK_MESSAGE(error.ends_with(std::string(kScene) + ": " + read.problems.front().what.detail), "[pvp-check-first] LoadGameContent: " << error);
 }
 
+TEST_CASE("world: check: what is wrong over the whole scene is said of its object, once every object reads; for two arenas of the scene once") {
+    const Checked content;
+    // A portal's shell that leads into no room.
+    const std::string shell = ObjectOf(901, "portal_shells", R"({"at": [5, 0, 5], "yaw": 0, "size": [1.6, 2.7, 1.6], "opening": [0.9, 2.1],
+        "color": [0.2, 0.3, 0.4], "to": 951})");
+    const auto said = [&](const std::string& objects) { return content.Read({{kScene, SceneOf(objects)}}).problems; };
+    const auto alone = said(shell);
+    REQUIRE_MESSAGE(alone.size() == 1, "[pvp-check-link] " << alone.size() << " problems");
+    CHECK_MESSAGE(alone[0].what.object == 901, "[pvp-check-link] the object");
+    CHECK_MESSAGE(alone[0].what.detail == "object 0 (id 901): kind 'portal_shells': to 951 is no portal room of this scene", "[pvp-check-link] " << alone[0].what.detail);
+    CHECK(alone[0].path == kScene);
+    const auto behind = said(Extract(601, "0") + ", " + shell);
+    REQUIRE_MESSAGE(behind.size() == 1, "[pvp-check-link] one that does not read may be the one named");
+    CHECK(behind[0].what.object == 601);
+
+    const std::string arena = ContentFolder::ReadText(content.folder.root / "maps" / "pvp_arena.json");
+    std::string other = arena;
+    const std::string id = "\"pvp_training_v1\"";
+    REQUIRE(other.find(id) != std::string::npos);
+    other.replace(other.find(id), id.size(), "\"other_arena\"");
+    content.folder.Arenas({{"pvp_arena.json", arena}, {"other.json", other}});
+    CHECK_MESSAGE(said(shell).size() == 1, "[pvp-check-link] once");
+}
+
 TEST_CASE("world: check: the text given is read, not the file; a file that is no arena's scene is not taken") {
     const Checked content;
     CHECK(content.Read({}).problems.empty());
@@ -142,6 +166,8 @@ TEST_CASE("world: check: a scene that is no scene file was checked; behind anoth
     CHECK_MESSAGE(before.problems[0].path == "loot/loot.json", "[pvp-check-path] " << before.problems[0].path);
     CHECK_MESSAGE(before.problems[0].what.detail.find("loot.json") == std::string::npos, "[pvp-check-path] " << before.problems[0].what.detail);
 }
+
+#ifdef PVP_EDITOR_CONTRACT  // the editor is in the tree
 
 TEST_CASE("world: check: the contract's requests are read as it says, and an answer is written as its example") {
     const std::filesystem::path contract(PVP_EDITOR_CONTRACT);
@@ -198,3 +224,5 @@ TEST_CASE("world: check: the contract's requests are read as it says, and an ans
     read.problems = {{.path = "loot/loot.json", .what = {.object = {}, .member = {}, .message = {}, .detail = "tables is not an array"}, .error = {}}};
     same(read, "check_answer_not_checked.json");
 }
+
+#endif

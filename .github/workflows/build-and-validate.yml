@@ -165,12 +165,22 @@ jobs:
       # It builds from the checkout's own paths, not a copy: a compiler-cache hit
       # across two source trees keeps the other tree's std::source_location
       # paths (sccache with MSVC did, and authority.authority_sources failed).
+      # It starts with the archives the first configure restored or fetched
+      # (<name>-tmp) instead of fetching them again from the servers: CMake
+      # checks each against its URL_HASH here too and fetches one that is
+      # missing or differs. SDL's are left out: an sdl entry in this _deps can
+      # only come from this build, which is what the check looks for.
       - name: Build and test core without the SDL Plugins
         id: core
         if: always() && matrix.kind == 'toolchain' && matrix.host == matrix.platform && steps.setup.outcome == 'success'
         run: |
           python build/ci/common/plugin_removal.py remove --repository . --family sdl 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-removal.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $deps = "build/target/_build/$env:PRESET-core/_deps"
+          New-Item -ItemType Directory -Force $deps | Out-Null
+          $archives = @(Get-ChildItem "build/target/_build/$env:PRESET/_deps/*-tmp" -ErrorAction Ignore | Where-Object Name -notlike 'sdl*')
+          $archives | Copy-Item -Destination $deps -Recurse
+          "Copied $($archives.Count) <name>-tmp directories of the first configure." | Write-Output
           python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "build/target/_build/$env:PRESET-core" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-build.log"

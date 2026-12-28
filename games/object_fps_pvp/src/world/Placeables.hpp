@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -51,12 +52,13 @@ struct Placeable final {
 [[nodiscard]] Placeable PlaceableChest();
 [[nodiscard]] Placeable PlaceableMonster();
 
-// One of the game's own kinds: both must be said, so a kind the editor would not know of does not compile.
+// One of the game's own kinds. Both must be said, so a kind is not left out of the editor unseen; nullopt: the editor is
+// not told of it, shows its objects as they are and places none.
 struct GameKind final {
-    GameKind(SceneKind kind, Placeable placeable) : scene(std::move(kind)), editor(std::move(placeable)) {}
+    GameKind(SceneKind kind, std::optional<Placeable> placeable) : scene(std::move(kind)), editor(std::move(placeable)) {}
 
     SceneKind scene;
-    Placeable editor;
+    std::optional<Placeable> editor;
 };
 
 // In registration order (SceneKinds.cpp); SceneKinds is their scene part.

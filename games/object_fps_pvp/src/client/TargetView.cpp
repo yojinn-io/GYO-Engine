@@ -1,6 +1,7 @@
 #include "client/TargetView.hpp"
 
 #include "client/BoxModel.hpp"
+#include "client/SceneLight.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
@@ -62,6 +63,7 @@ void ApplyTargets(K::World& world, const WorldSnapshot& snapshot) {
             R::Mesh3d mesh;
             mesh.model = BoxModel(target.shape.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             mesh.color = TargetColor(target.shape, false);
+            world.Insert(target.id, MaterialOf(*world.Resource<SceneLight>(), mesh));
             world.Insert(target.id, std::move(mesh));
         }
         // No state in this picture (the Match does not send it now): it stands as it was, without one.
