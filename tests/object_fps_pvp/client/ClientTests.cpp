@@ -16326,10 +16326,17 @@ struct TestSkies final : TestContentRoot {
                 light.push_back(static_cast<std::uint8_t>(half >> 8U));
             }
         }
+        // As the light but for one thing each: no cube, and bytes that hold no light past 1.
+        const std::vector<std::byte> flat = IM::WriteKtx2(
+            IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::vector<std::uint8_t>(8, 0), IM::ImageShape::Plane));
+        const std::vector<std::byte> dim = IM::WriteKtx2(
+            IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba8, 1, std::vector<std::uint8_t>(std::size_t{6} * 4, 255), IM::ImageShape::Cube));
         const std::vector<std::byte> lit = IM::WriteKtx2(
             IM::ImageData(1, 1, IM::ColorSpace::Linear, IM::ImageFormat::Rgba16Float, 1, std::move(light), IM::ImageShape::Cube));
         for (const auto& [id, path, text] : std::vector<std::tuple<std::string, std::string, std::string>>{
                  {"diffuse", "skies/test_diffuse.ktx2", std::string(reinterpret_cast<const char*>(lit.data()), lit.size())},
+                 {"flat", "skies/test_flat.ktx2", std::string(reinterpret_cast<const char*>(flat.data()), flat.size())},
+                 {"dim", "skies/test_dim.ktx2", std::string(reinterpret_cast<const char*>(dim.data()), dim.size())},
                  {"first", "skies/test_first.ktx2", file}, {"second", "skies/test_second.ktx2", file},
                  {"unread", "skies/test_unread.ibl", "{}"}, {"held", "skies/test_held.held", "held"}}) {
             Catalog(R"({"id": "test.sky.)" + id + R"(", "type": "image", "path": ")" + path + R"("})");
@@ -16347,7 +16354,8 @@ struct TestSkies final : TestContentRoot {
             add("lit_plain", {"test.sky.diffuse", "test.sky.second"});
             add("unread_diffuse", {"test.sky.unread", "test.sky.second", 500.0F});
             add("unread_specular", {"test.sky.diffuse", "test.sky.unread", 500.0F});
-            add("no_cube", {"object_fps_pvp.texture.nailer_v2.gun", "test.sky.second", 500.0F});
+            add("no_cube", {"test.sky.flat", "test.sky.second", 500.0F});
+            add("no_light", {"test.sky.diffuse", "test.sky.dim", 500.0F});
             add("held_diffuse", {"test.sky.held", "test.sky.second"});
             add("held_specular", {"test.sky.diffuse", "test.sky.held"});
             // The Nailer a metal, everything else not: the shipped roughness and metallic are not these.
@@ -16752,6 +16760,50 @@ TEST_CASE("client: light: under a sky with a light everything of the arena is dr
     }
 }
 
+// A monster's sides are painted light and dark for where nothing lights it (ui/block_bodies.json).
+TEST_CASE("client: light: a monster under a sky with a light is lit in its own colours, without the shade its sides are painted with, hurt and dead too") {
+    const TestSkies skies;
+    for (const char* sky : {"lit", "first"}) {
+        CAPTURE(sky);
+        const bool isLit = std::string_view(sky) == "lit";
+        auto content = std::make_shared<PW::GameContent>(*WithMonster());
+        const auto index = content->FindArena("pvp_training_v1");
+        REQUIRE(index.has_value());
+        content->arenas[*index].sky = sky;
+        MonsterSetup game(std::move(content));
+        K::World& client = game.setup.Client();
+        using object_fps_pvp::present::BlockLook;
+        const std::vector<GYO::Engine::Math::Vec3> colors = ColorsOf(client, game.monster);
+        object_fps_pvp::present::BlockBodySettings settings = game.setup.presentation->blockBodies;
+        REQUIRE((settings.faces.has_value() && settings.faces->top != settings.faces->bottom));
+        if (isLit) settings.faces.reset();
+        const auto shows = [&](const K::EntityId box, const GYO::Engine::Math::Vec3& color, const BlockLook look) {
+            const auto faces = object_fps_pvp::present::BlockFaceColors(color, look, settings);
+            for (std::size_t face = 0; face < faces.size(); ++face) {
+                const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+                if (FaceOf(client, box, face) != Rgb{byte(faces[face].x), byte(faces[face].y), byte(faces[face].z)}) return false;
+            }
+            const auto* on = client.Get<R::MeshMaterial3d>(box);
+            if (!isLit) return on == nullptr || on->material == nullptr;
+            // What is drawn is the material's picture: the look's too.
+            return on != nullptr && on->material != nullptr && !on->material->textures.empty() &&
+                   on->material->textures[0].image == client.Get<R::Mesh3d>(box)->image;
+        };
+        const std::vector<K::EntityId> boxes = BoxesOf(client);
+        REQUIRE(boxes.size() == colors.size());
+        for (std::size_t i = 0; i < boxes.size(); ++i) CHECK_MESSAGE(shows(boxes[i], colors[i], BlockLook::Whole), "[pvp-light-monster] part " << i);
+        bool hit = false;
+        game.Click(40, [&] { hit = hit || shows(boxes[0], colors[0], BlockLook::Hit); });
+        CHECK_MESSAGE(hit, "[pvp-light-monster] lighter when hurt");
+        CHECK_MESSAGE(shows(boxes[0], colors[0], BlockLook::Whole), "[pvp-light-monster] only a moment");
+        game.Match().GetMut<PW::MonsterHealth>(game.monster)->hp = 0;
+        game.Match().GetMut<PW::MonsterHealth>(game.monster)->deathTick = TickOf(game.Match());
+        game.setup.Frames(20);
+        REQUIRE(BoxesOf(client).size() == boxes.size());
+        CHECK_MESSAGE(shows(boxes[0], colors[0], BlockLook::Dead), "[pvp-light-monster] dark when dead");
+    }
+}
+
 TEST_CASE("client: light: under a sky without a light everything is drawn as before: no material, no light on a camera, the map's painted shade") {
     const TestSkies skies;
     const auto setup = LitGame("first");
@@ -16832,7 +16884,8 @@ TEST_CASE("client: light: a light picture that does not load, or is no cube: the
     for (const auto& [sky, picture] : std::vector<std::pair<std::string, std::string>>{
              {"unread_diffuse", "test.sky.unread did not load ("},
              {"unread_specular", "test.sky.unread did not load ("},
-             {"no_cube", "object_fps_pvp.texture.nailer_v2.gun is not a cube of light"}}) {
+             {"no_cube", "test.sky.flat is not a cube of light"},
+             {"no_light", "test.sky.dim is not a cube of light"}}) {
         CAPTURE(sky);
         LogNotes notes("the light picture ");
         const auto setup = SkyGame(TrainingUnder(sky));

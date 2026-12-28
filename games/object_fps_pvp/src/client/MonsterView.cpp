@@ -2,6 +2,7 @@
 
 #include "client/BoxModel.hpp"
 #include "client/ClientScreen.hpp"
+#include "client/SceneLight.hpp"
 #include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 
@@ -109,14 +110,15 @@ struct MonsterPart final {
     std::uint32_t shape = 0;
 };
 
-// What drawing the monsters keeps: each shape's box and its picture in each look (every monster of a kind draws the
-// same ones), and each monster's health as last shown, to see it fall.
+// What drawing the monsters keeps: how each shape is drawn in each look (every monster of a kind draws the same ones), and
+// each monster's health as last shown, to see it fall.
 struct MonsterPictures final {
     static constexpr bool kInSummary = false;
-    struct Drawn final {
-        std::shared_ptr<const GYO::Engine::Model::ModelData> box;
-        std::array<std::shared_ptr<const IM::ImageData>, present::kBlockLooks.size()> looks;
+    struct Look final {
+        R::Mesh3d mesh;
+        R::MeshMaterial3d material;
     };
+    using Drawn = std::array<Look, present::kBlockLooks.size()>;
     std::map<std::pair<std::uint8_t, std::uint32_t>, Drawn> shapes;
     struct Seen final {
         std::uint32_t hp = 0;
@@ -135,30 +137,37 @@ std::shared_ptr<const IM::ImageData> FacePicture(const present::BoxFaceColors& c
     return std::make_shared<const IM::ImageData>(static_cast<std::uint32_t>(colors.size()), 1U, IM::ColorSpace::Srgb, std::move(pixels));
 }
 
-MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, const std::size_t shape, const present::BlockBodySettings& settings) {
+MonsterPictures::Drawn DrawnShape(const character::CharacterDefinition& kind, const std::size_t shape, present::BlockBodySettings settings,
+                                  const SceneLight& light) {
+    // What the arena's light does already: painted in too, a side would be shaded twice.
+    if (light.light) settings.faces.reset();
     const character::HitShapeDefinition& definition = kind.hitShapes[shape];
-    MonsterPictures::Drawn drawn;
-    drawn.box = BoxModel(definition.half * 2.0F, Math::Vec3{0.5F, 0.5F, 0.5F});
+    R::Mesh3d mesh;
+    mesh.model = BoxModel(definition.half * 2.0F, Math::Vec3{0.5F, 0.5F, 0.5F});
+    // Each face is one pixel of its picture.
+    mesh.filter = R::TextureFilter::Nearest;
     const Math::Vec3 color = kind.blocks[sim::IndexOf(definition.part)];
+    MonsterPictures::Drawn drawn;
     for (const present::BlockLook look : present::kBlockLooks) {
-        drawn.looks[static_cast<std::size_t>(look)] = FacePicture(present::BlockFaceColors(color, look, settings));
+        mesh.image = FacePicture(present::BlockFaceColors(color, look, settings));
+        drawn[static_cast<std::size_t>(look)] = MonsterPictures::Look{mesh, MaterialOf(light, mesh)};
     }
     return drawn;
 }
 
 // Frame World, Main/Update: every monster as the boxes a shot is judged by, one entity each, where it stands and in the
 // colours of its look. A box goes with its monster.
-K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<WT::ActiveTime> time,
+K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules, K::Res<WT::ActiveTime> time, K::Res<SceneLight> light,
                              K::Query<K::Read<PW::CharacterKindId>, K::Read<PW::MonsterBody>, K::Read<PW::MonsterHealth>> monsters,
-                             K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>> parts, K::ResMut<MonsterPictures> pictures,
-                             K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, MonsterPart>> spawn, K::Despawn despawn) {
+                             K::Query<K::Read<MonsterPart>, K::Write<T::Transform>, K::Write<R::Mesh3d>, K::Write<R::MeshMaterial3d>> parts,
+                             K::ResMut<MonsterPictures> pictures,
+                             K::Spawn<K::Bundle<R::Mesh3d, R::MeshMaterial3d, T::Transform, T::GlobalTransform, MonsterPart>> spawn, K::Despawn despawn) {
     MonsterPictures& kept = pictures.Get();
     const present::BlockBodySettings& settings = screen->presentation->blockBodies;
     const double now = static_cast<double>(time->elapsed) / 1e9;
     struct Shown final {
         T::Transform at;
-        const MonsterPictures::Drawn* drawn = nullptr;
-        present::BlockLook look = present::BlockLook::Whole;
+        const MonsterPictures::Look* look = nullptr;
     };
     std::map<std::pair<K::EntityId, std::uint32_t>, Shown> shown;
     monsters.ForEach([&](const K::EntityId id, const PW::CharacterKindId& kindId, const PW::MonsterBody& body, const PW::MonsterHealth& health) {
@@ -170,31 +179,31 @@ K::SystemResult ShowMonsters(K::Res<ClientScreen> screen, K::Res<PW::GameRules> 
         const std::vector<character::HitShape> placed = MonsterShapes(kind, body);
         for (std::uint32_t shape = 0; shape < placed.size(); ++shape) {
             auto drawn = kept.shapes.find({kindId.value, shape});
-            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, DrawnShape(kind, shape, settings)).first;
+            if (drawn == kept.shapes.end()) drawn = kept.shapes.emplace(std::pair{kindId.value, shape}, DrawnShape(kind, shape, settings, *light)).first;
             GYO_ASSERT(placed[shape].box && "a kind drawn as blocks has only boxes");
-            shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second, look};
+            shown[{id, shape}] = Shown{T::Transform{placed[shape].a, placed[shape].box->rotation}, &drawn->second[static_cast<std::size_t>(look)]};
         }
     });
     std::erase_if(kept.seen, [&](const auto& entry) { return !monsters.Contains(entry.first); });
-    parts.ForEach([&](const K::EntityId part, const MonsterPart& which, K::Mut<T::Transform> transform, K::Mut<R::Mesh3d> mesh) {
+    parts.ForEach([&](const K::EntityId part, const MonsterPart& which, K::Mut<T::Transform> transform, K::Mut<R::Mesh3d> mesh,
+                      K::Mut<R::MeshMaterial3d> material) {
         const auto found = shown.find({which.of, which.shape});
         if (found == shown.end()) {
             despawn.Entity(part);
             return;
         }
         if (!(transform.Read() == found->second.at)) transform.Get() = found->second.at;
-        const R::ImageRef image = found->second.drawn->looks[static_cast<std::size_t>(found->second.look)];
-        if (mesh.Read().image != image) mesh.Get().image = image;
+        // A lit box is drawn with its material's picture, not the mesh's: both go with the look.
+        const MonsterPictures::Look& look = *found->second.look;
+        if (mesh.Read().image != look.mesh.image) {
+            mesh.Get() = look.mesh;
+            material.Get() = look.material;
+        }
         shown.erase(found);
     });
     // The rest has no box yet.
     for (const auto& [which, one] : shown) {
-        R::Mesh3d mesh;
-        mesh.model = one.drawn->box;
-        mesh.image = one.drawn->looks[static_cast<std::size_t>(one.look)];
-        // Each face is one pixel of it.
-        mesh.filter = R::TextureFilter::Nearest;
-        auto made = spawn.New(std::move(mesh), one.at, T::GlobalTransform{T::ToMatrix(one.at)}, MonsterPart{which.first, which.second});
+        auto made = spawn.New(one.look->mesh, one.look->material, one.at, T::GlobalTransform{T::ToMatrix(one.at)}, MonsterPart{which.first, which.second});
         if (!made) return Base::Err(std::move(made).error());
     }
     return {};
