@@ -127,9 +127,13 @@ TEST_CASE("what makes a file outside of the batch wrong stays, by what the place
     CHECK(map.Judge({}, Answer(map, {ErrorIn(kTown, "content.count", 201)})));
     CHECK(Held(map) == Said{"items/nails/item.json batch.breaks"});
 
-    // The row refers to nothing that changed: by the whole file, and by everything when that says nothing either.
+    Batch pool = given.Of(parts);
+    CHECK(pool.Judge({}, Answer(pool, {ErrorIn(kKit, "pools[1].rolls")})));
+    CHECK(Held(pool) == Said{"items/nails/item.json batch.breaks"});
+
+    // A row that refers to nothing: by the whole file, here by the kit too, and by everything when that says nothing either.
     Batch file = given.Of(parts);
-    CHECK(file.Judge({}, Answer(file, {ErrorIn(kKit, "pools[1].rolls")})));
+    CHECK(file.Judge({}, Answer(file, {ErrorIn(kCrate, "pools[0].entries[3].weight")})));
     CHECK(Held(file) == Said{"items/nails/item.json batch.breaks", kNailer + " batch.breaks"});
     Batch all = given.Of(parts);
     CHECK(all.Judge({}, Answer(all, {ErrorIn("characters/player/character.json", "body")})));
