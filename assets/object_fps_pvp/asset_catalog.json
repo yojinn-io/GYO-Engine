@@ -76,6 +76,7 @@
     {"id": "object_fps_pvp.departure_each", "type": "text", "path": "rules/departure_each.json"},
     {"id": "object_fps_pvp.departure_together", "type": "text", "path": "rules/departure_together.json"},
     {"id": "object_fps_pvp.seat_rules", "type": "text", "path": "rules/seat_rules.json"},
+    {"id": "object_fps_pvp.lag_compensation_rules", "type": "text", "path": "rules/lag_compensation_rules.json"},
     {"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"},
     {"id": "object_fps_pvp.match_config", "type": "text", "path": "match/match.json"},
     {"id": "object_fps_pvp.interaction_rules", "type": "text", "path": "rules/interaction_rules.json"},

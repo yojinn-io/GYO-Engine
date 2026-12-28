@@ -45,6 +45,11 @@ struct RemoteView final {
     present::InterpolationTimeline timeline;
     std::map<K::EntityId, RemoteHistory<RemoteSample>> players;
     std::map<K::EntityId, RemoteHistory<MonsterSample>> monsters;
+    // The Match tick a frame shows them at (the timeline's, or the newest state's once it is past that: a late picture
+    // is held): this frame's, and the frame's before, which is what the player was looking at as it gave the controls this
+    // frame reads. None: not timed yet.
+    std::optional<double> shownAt;
+    std::optional<double> shownBefore;
     bool fresh = false;                                // a picture came since the last frame
     GYO::Engine::WorldTime::Nanoseconds pictureAt = 0;  // the frame's time when the last one came
     std::optional<GYO::Engine::WorldTime::Nanoseconds> lastFrameAt;

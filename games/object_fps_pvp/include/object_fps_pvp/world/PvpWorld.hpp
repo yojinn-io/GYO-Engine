@@ -9,8 +9,11 @@
 //                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
 //                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
-//   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death, of a player or a
-//                                                monster (world/Monsters.hpp)
+//   FixedUpdate/PostUpdate RecordBodies          Match only, with the lag compensation rules: the step's bodies
+//                                                (world/BodyHistory.hpp)
+//                       JudgeShots               Match only: the shot's ray, the hit, the damage, death, of a player or a
+//                                                monster (world/Monsters.hpp), where the shooter saw them with the lag
+//                                                compensation rules
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
 //                                                death rules respawn the dead
 //                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or

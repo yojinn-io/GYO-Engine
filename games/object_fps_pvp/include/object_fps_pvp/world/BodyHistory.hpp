@@ -21,14 +21,18 @@ struct BodySample final {
     K::EntityId id = 0;
     // The tick its life began: two samples of other lives are not of one way walked.
     std::uint64_t lifeTick = 0;
+    // The portals it has gone through in that life (PlayerBody::crossings): it did not walk between two samples of others
+    // either.
+    std::uint32_t crossings = 0;
     Math::Vec3 feet{};
     float yaw = 0.0F;
-    // Its hit shapes as the step's pose placed them. Empty for a kind without a skeleton: feet and yaw place them.
+    // Its hit shapes as the step's pose placed them. Empty for a monster: its feet and yaw place them.
     std::vector<character::HitShape> shapes;
 };
 
 // The body between a and b, fraction of the way: every place and turn between the two, as the Client draws a body
-// between two states. b of another life: a as it is, as the Client draws it. a and b are of one character.
+// between two states. b of another life or beyond a portal: a as it is, as the Client draws it. a and b are of one
+// character.
 [[nodiscard]] BodySample BlendBodies(const BodySample& a, const BodySample& b, float fraction);
 
 // The time a shot of step now is judged at, in ticks with their fraction: the one its shooter saw, at most limit steps
@@ -51,6 +55,10 @@ public:
     void Begin(std::uint64_t tick);
     // One body of the step Begin started; each character once a step.
     void Add(BodySample body);
+    // The time this step's shots of a player are judged at (RewoundTo's), when it is not the step's own; each player once a
+    // step. SeenBy: nullopt: the step's own bodies.
+    void Saw(K::EntityId player, double time);
+    [[nodiscard]] std::optional<double> SeenBy(K::EntityId player) const;
     // Where the character was at time: between the two steps around it, or as the earlier one has it when the later has
     // it no longer. nullopt: not there and alive in the earlier step (not yet, or dead), or that step is not kept.
     [[nodiscard]] std::optional<BodySample> At(K::EntityId id, double time) const;
@@ -62,10 +70,17 @@ private:
     };
     [[nodiscard]] const BodySample* Find(std::uint64_t tick, K::EntityId id) const;
 
+    struct Seen final {
+        K::EntityId player = 0;
+        double time = 0.0;
+    };
+
     double limit_ = 0.0;
     // By tick, modulo the size: the step now, and as many before it as the limit reaches into.
     std::vector<Step> steps_;
     std::size_t current_ = 0;
+    // Of the step Begin started last.
+    std::vector<Seen> seen_;
 };
 
 } // namespace object_fps_pvp::world

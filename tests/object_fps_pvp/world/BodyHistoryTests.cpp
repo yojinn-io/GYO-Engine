@@ -110,6 +110,20 @@ TEST_CASE("world: body history: one not there yet, gone or in another life") {
     const PW::BodySample old = BodyAt(kWalker, 1.0F, 11);
     const PW::BodySample fresh = BodyAt(kWalker, 50.0F, 13);
     CHECK_MESSAGE(PW::BlendBodies(old, fresh, 0.5F).feet.x == 1.0F, "[pvp-lag-life]");
+    // Nor between the two sides of a portal it went through.
+    PW::BodySample beyond = BodyAt(kWalker, 400.0F, 11);
+    beyond.crossings = 1;
+    CHECK_MESSAGE(PW::BlendBodies(old, beyond, 0.5F).feet.x == 1.0F, "[pvp-lag-portal]");
+}
+
+TEST_CASE("world: body history: what each player saw is of one step alone") {
+    PW::BodyHistory history(20.0);
+    history.Begin(10);
+    history.Saw(kWalker, 4.5);
+    CHECK_MESSAGE(history.SeenBy(kWalker) == std::optional<double>(4.5), "[pvp-lag-saw]");
+    CHECK_FALSE_MESSAGE(history.SeenBy(kOther).has_value(), "[pvp-lag-saw] the other saw the step's own");
+    history.Begin(11);
+    CHECK_FALSE_MESSAGE(history.SeenBy(kWalker).has_value(), "[pvp-lag-saw] gone with the step");
 }
 
 TEST_CASE("world: body history: a body turns the short way, and a kind without a skeleton has its feet and yaw alone") {

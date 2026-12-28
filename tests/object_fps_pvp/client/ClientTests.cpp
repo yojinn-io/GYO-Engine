@@ -7,6 +7,7 @@
 #include "../world/ChestTestSupport.hpp"
 #include "../world/PortalRoomSupport.hpp"
 #include "../world/WorldTestSupport.hpp"
+#include "client/RemoteView.hpp"
 #include "client/SceneLight.hpp"
 #include "MerchantTestSupport.hpp"
 
@@ -24,6 +25,7 @@
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/BodyHistory.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
@@ -1136,6 +1138,50 @@ TEST_CASE("client: the other player walks smoothly, a little behind the Match, a
     CHECK_MESSAGE(fractions > 0, "[pvp-interp-view] the view time sent carries the timeline's fraction");
     CHECK_MESSAGE(viewsAhead == 0, "[pvp-interp-view] the view time sent is never past the confirmed tick: " << viewsAhead);
   }
+}
+
+// pvp-lag-compensation declaration 6.2: what a player sees and what its shot is judged on are one place. The controls say
+// the time of the frame before (what was on the screen as they were given), and the Match's own record of the other
+// player at the time a frame shows is where that frame has it.
+TEST_CASE("client: lag compensation: the Match finds the other player where the frame showed it, at the time the controls say") {
+    for (const std::uint32_t delay : {0U, 13U}) {
+        CAPTURE(delay);
+        Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+        setup.Loaded();
+        setup.Frames(480);
+        const K::EntityId rival = PlayerOf(setup.Client(), 2);
+        REQUIRE(rival != 0);
+        PW::PlayerInput walk{.forward = 1.0F, .yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw, .present = 1};
+        setup.otherInput = walk;
+        auto* exchange = setup.client->Buffer().Find<PC::ClientExchange>();
+        REQUIRE(exchange != nullptr);
+        const auto* history = GameWorld(*setup.match).Resource<PW::BodyHistory>();
+        REQUIRE_MESSAGE(history != nullptr, "the premise: every multiplayer match has the lag compensation rules");
+        const auto shownAt = [&setup] { return setup.Client().Resource<PC::RemoteView>()->shownAt; };
+        const GYO::Engine::Math::Vec3 from = GameWorld(*setup.match).Get<PW::PlayerBody>(rival)->feet;
+        float apart = 0.0F;
+        int found = 0, wrong = 0;
+        const int frames = 4 * 40;
+        for (int i = 0; i < frames; ++i) {
+            const std::optional<double> before = shownAt();
+            setup.Frame();
+            // The controls this frame gave, put back for the Sim World.
+            const auto sent = exchange->TakeControls();
+            REQUIRE(sent.has_value());
+            exchange->AddControls(sent->step, sent->viewTick);
+            wrong += sent->viewTick != before ? 1 : 0;
+            const std::optional<double> at = shownAt();
+            REQUIRE(at.has_value());
+            const std::optional<PW::BodySample> was = history->At(rival, *at);
+            if (!was) continue;
+            ++found;
+            apart = std::max(apart, GYO::Engine::Math::Length(was->feet - setup.Client().Get<PW::PlayerBody>(rival)->feet));
+        }
+        CHECK(GYO::Engine::Math::Length(GameWorld(*setup.match).Get<PW::PlayerBody>(rival)->feet - from) > 1.0F);
+        CHECK_MESSAGE(wrong == 0, "[pvp-lag-view-time] controls of another time than the frame before's: " << wrong);
+        CHECK_MESSAGE(found == frames, "[pvp-lag-view] frames whose time the Match still has: " << found);
+        CHECK_MESSAGE(apart <= 0.005F, "[pvp-lag-view] at most " << apart << " m apart");
+    }
 }
 
 namespace {

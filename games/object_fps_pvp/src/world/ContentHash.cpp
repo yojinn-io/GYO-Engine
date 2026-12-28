@@ -128,6 +128,11 @@ void HashValue(GYO::Kernel::Hasher& h, const AfterExtractRules& v) {
     HashValue(h, v.awaySeconds);
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const LagCompensationRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.maxRewindMs.has_value() ? 1 : 0));
+    if (v.maxRewindMs) HashValue(h, *v.maxRewindMs);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
     if (v.holdSeconds) HashValue(h, *v.holdSeconds);

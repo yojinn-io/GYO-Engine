@@ -13,7 +13,7 @@ namespace object_fps_pvp::world {
 BodySample BlendBodies(const BodySample& a, const BodySample& b, const float fraction) {
     GYO_ASSERT(a.id == b.id && "a body is blended with itself at another step");
     BodySample out = a;
-    if (a.lifeTick != b.lifeTick) return out;
+    if (a.lifeTick != b.lifeTick || a.crossings != b.crossings) return out;
     GYO_ASSERT(a.shapes.size() == b.shapes.size() && "one character keeps its kind, and its kind its shapes");
     out.feet = Math::Lerp(a.feet, b.feet, fraction);
     out.yaw = Math::LerpRadiansShortest(a.yaw, b.yaw, fraction);
@@ -43,9 +43,17 @@ void BodyHistory::Begin(const std::uint64_t tick) {
     Step& step = steps_[current_];
     step.tick = tick;
     step.bodies.clear();
+    seen_.clear();
 }
 
 void BodyHistory::Add(BodySample body) { steps_[current_].bodies.push_back(std::move(body)); }
+
+void BodyHistory::Saw(const K::EntityId player, const double time) { seen_.push_back({player, time}); }
+
+std::optional<double> BodyHistory::SeenBy(const K::EntityId player) const {
+    const auto found = std::find_if(seen_.begin(), seen_.end(), [&](const Seen& seen) { return seen.player == player; });
+    return found == seen_.end() ? std::nullopt : std::optional(found->time);
+}
 
 const BodySample* BodyHistory::Find(const std::uint64_t tick, const K::EntityId id) const {
     const Step& step = steps_[static_cast<std::size_t>(tick % steps_.size())];
