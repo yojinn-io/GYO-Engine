@@ -27,7 +27,9 @@ class Documents final : public Savable {
 public:
     [[nodiscard]] static Documents Open(std::shared_ptr<const Project> project, Workspace workspace);
 
-    [[nodiscard]] const Records& All() const noexcept { return all_; }
+    [[nodiscard]] const Records& All() const noexcept { return *all_; }
+    // The same, to keep: another change makes another.
+    [[nodiscard]] const std::shared_ptr<const Records>& AllAsNow() const noexcept { return all_; }
     // As the game's files have them.
     [[nodiscard]] const Records& OnDisk() const noexcept { return disk_; }
     // What the editor itself finds in them, a file no catalog has too.
@@ -121,7 +123,7 @@ private:
     std::shared_ptr<const Project> project_;
     Workspace workspace_;
     Records disk_;
-    Records all_;
+    std::shared_ptr<const Records> all_;
     std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::map<std::string, Document, std::less<>> documents_;
     Problems draftsLeft_;

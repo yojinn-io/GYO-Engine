@@ -2147,7 +2147,6 @@ TEST_CASE("what is one of several is not started again, and what is wrong in it 
     user.Activate({"properties", "201", "content", "table", "##value"});
     user.Activate({"##Combo_00", "###rare"});
     CHECK(Data(user, 201).find(R"("content":{"table":"rare"})") != std::string::npos);
-    CHECK_FALSE(Says("###field.go")); // the data has no records of these
     choose({201, 202}); // the one that has nothing starts, and the other keeps what it has
     CHECK(Says("設定する"));
     user.Activate({"properties", "201", "content", "###field.fill"});
@@ -3822,7 +3821,6 @@ TEST_CASE("a record's rows change it: a range, a row more and one less, another 
     CHECK(on.Holds(R"({"weight":60,"table":"kit"})"));
     on.Press({"pools", "0", "entries", "0", "###field.back"});
     CHECK(on.Holds(R"({"weight":60,"item":"nails","count":[10,40]})"));
-    CHECK_FALSE(Says("元の値に戻す"));
 
     on.Press({"pools", "0", "entries", "###field.add"});
     CHECK(DataOf(on.user).Document().ChancesOf(on.path, "pools[0].entries").value().size() == 5);
@@ -3929,4 +3927,121 @@ TEST_CASE("a problem goes to its row, says there what the game says, and names i
     CHECK(DataOf(on.user).Place() == "loot/crate.json");
     CHECK(FindPart("page")->Scroll.y > 0);
     CHECK(Says("くじ 1 / later"));
+}
+
+TEST_CASE("a reference goes back with what the file had beside it; Enter alone chooses nothing") {
+    const auto root = MakeTownWithData("window-record-back");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    on.Pick({"pools", "0", "entries", "0", "item", "##value"}, "nailer");
+    REQUIRE(on.Text() != before);
+    on.Press({"pools", "0", "entries", "0", "item", "###field.back"});
+    CHECK(on.Text() == before);
+    on.user.Activate(on.At({"pools", "0", "entries", "2", "item", "##value"}));
+    on.user.Settle();
+    on.user.Tap(KeyCode::Enter);
+    on.user.Settle();
+    CHECK(on.Text() == before);
+}
+
+TEST_CASE("a row that is in another's place is not brought back to what that one was; the list is") {
+    const auto root = MakeTownWithData("window-record-place");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    on.Press({"pools", "0", "entries", "0", "###field.remove"});
+    on.Press({"pools", "0", "entries", "###field.add"});
+    const std::string moved = on.Text();
+    REQUIRE(moved != before);
+    on.Press({"pools", "0", "entries", "0", "###field.back"});
+    CHECK(on.Text() == moved);
+    on.Press({"pools", "0", "entries", "###field.back"});
+    CHECK(on.Text() == before);
+}
+
+TEST_CASE("the second of two records of one id is changed itself, and not the first") {
+    const auto root = MakeTownWithData("window-record-twice");
+    const auto loot = ContentFolder(root) / "loot";
+    WriteFile(loot / "crate2.json", ReadFile(loot / "crate.json"));
+    WriteFile(loot / "loot.json", R"({"version": 1, "tables": ["kit.json", "crate.json", "crate2.json"]})");
+    OnRecord on(root, "loot/crate2.json");
+    on.user.Enter(on.At({"pools", "0", "rolls", "##most"}), "12");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(on.Holds(R"("rolls":[1,12])"));
+    CHECK(DataOf(on.user).Document().Unkept() == std::vector<std::string>{"loot/crate2.json"});
+}
+
+TEST_CASE("the button takes back what is being typed into a record, and Escape a number that is dragged") {
+    const auto root = MakeTownWithData("window-record-undo");
+    OnRecord on(root, "loot/crate.json");
+    const std::string before = on.Text();
+    const Widget most{"pools", "0", "rolls", "##most"};
+    on.user.Enter(on.At(most), "9");
+    REQUIRE(on.Text() != before);
+    on.user.MoveOver({"bar", "###window.undo"});
+    on.user.Press(MouseButton::Left);
+    on.user.Release(MouseButton::Left);
+    CHECK(on.Text() == before);
+    on.user.MoveOver(on.At(most));
+    on.user.Press(MouseButton::Left);
+    on.user.MoveBy(60);
+    on.user.MoveBy(60);
+    CHECK(on.Text() != before);
+    on.user.Tap(KeyCode::Escape);
+    CHECK(on.Text() == before);
+    on.user.MoveBy(60);
+    on.user.Release(MouseButton::Left);
+    CHECK(on.Text() == before);
+    CHECK_FALSE(DataOf(on.user).CanUndo());
+}
+
+TEST_CASE("another record is shown from its top") {
+    const auto root = MakeTownWithData("window-record-top");
+    OnRecord on(root, "loot/crate.json");
+    on.user.MoveOver(on.At({"pools", "0", "rolls", "##most"}));
+    for (int i = 0; i < 5; ++i) on.user.Wheel(-3);
+    REQUIRE(FindPart("page")->Scroll.y > 0);
+    on.Go("merchants/smith/merchant.json");
+    CHECK(FindPart("page")->Scroll.y == 0);
+}
+
+TEST_CASE("what a map's things need is as the data has it now, and one of several without a field is given none") {
+    const auto root = MakeTownWithData("window-record-map");
+    const fs::path file = DescriptionPath(ProjectFolder(root));
+    std::string description = ReadFile(file);
+    const std::string raw = R"({"name": "content", "type": "raw", "label": {"ja": "中身", "en": "Contents"}})";
+    const std::string example = ReadFile(kContract / "data/description.json");
+    const std::size_t from = example.find(R"({"name": "content", "type": "one_of")");
+    const std::string end = "\n        ]}";
+    REQUIRE(description.find(raw) != std::string::npos);
+    description.replace(description.find(raw), raw.size(), example.substr(from, example.find(end, from) + end.size() - from));
+    WriteFile(file, description);
+    std::string scene = ReadFile(ContentFolder(root) / kPath);
+    scene.insert(scene.find("{\"id\": 804,"), R"({"id": 201, "set": "pickups", "data": {"at": [12.0, 1.0, 9.0], "yaw": 0.0, "content": {"item": "nailer", "rounds": 5}, "respawn": {"seconds": 5}}},
+    {"id": 202, "set": "pickups", "data": {"at": [12.0, 1.0, 12.0], "yaw": 0.0, "content": {"item": "nails", "count": 60}, "respawn": {"seconds": 5}}},
+    )");
+    WriteFile(ContentFolder(root) / kPath, scene);
+    OnRecord on(root, "items/nailer/item.json");
+    on.user.Window().Show(false);
+    on.user.Map().Choose({201, 202});
+    on.user.Settle();
+    REQUIRE(on.user.Map().Wrong().empty());
+    on.user.Enter({"properties", "201", "content", "rounds", "##value"}, "7");
+    on.user.Tap(KeyCode::Enter);
+    CHECK(Data(on.user, 201).find(R"({"item":"nailer","rounds":7})") != std::string::npos);
+    CHECK(Data(on.user, 202).find(R"({"item":"nails","count":60})") != std::string::npos);
+    on.user.Map().Choose({201});
+    on.user.Settle();
+    on.user.Activate({"properties", "201", "content", "item", "##value"});
+    on.user.Activate({"##Combo_00", "###nails"});
+    on.user.Settle();
+    CHECK(Data(on.user, 201).find(R"({"item":"nails","count":1})") != std::string::npos);
+    CHECK(on.user.Map().Wrong().empty());
+    on.user.Command(KeyCode::Z);
+    on.user.Settle();
+    // Without its weapon it has no rounds.
+    on.user.Window().Show(true);
+    on.user.Settle();
+    on.Press({"weapon", "###field.take_out"});
+    REQUIRE(on.user.Map().Wrong().size() == 1);
+    CHECK(on.user.Map().Wrong().front().member == "content.rounds");
 }

@@ -157,10 +157,13 @@ void EditorWindow::ReadData() {
     else showsData_ = false;
 }
 
-void EditorWindow::ShareLists() {
-    if (!data_ || (map_ && map_->IsBusy())) return;
+void EditorWindow::ShareRecords() {
+    if (!data_ || data_->Document().IsDragged() || (map_ && map_->IsBusy())) return;
+    const std::shared_ptr<const data::Records>& records = data_->Document().AllAsNow();
+    if (records == shared_ && project_->recordAt) return;
+    shared_ = records;
     // The other lists are the project's.
-    const ListIds& now = data_->Document().All().Lists();
+    const ListIds& now = records->Lists();
     ListIds lists = project_->lists;
     for (const RecordKind& kind : project_->description.records) {
         for (const bool byFile : {false, true}) {
@@ -169,9 +172,9 @@ void EditorWindow::ShareLists() {
             else lists.erase(key);
         }
     }
-    if (lists == project_->lists) return;
     auto project = std::make_shared<Project>(*project_);
     project->lists = std::move(lists);
+    project->recordAt = [records](const std::string& list, const bool byFile, const std::string_view value) { return records->At()(list, byFile, value); };
     project_ = std::move(project);
     if (map_) map_->Follow(project_);
 }
@@ -459,7 +462,7 @@ void EditorWindow::Draw(Frame& frame) {
     HearGame(now);
     if (map_) map_->Update(now);
     if (data_) data_->Update(ImGui::GetIO().DeltaTime);
-    ShareLists();
+    ShareRecords();
     AskGame(now);
     UseKeys();
     Guard(speech, frame.guard);

@@ -48,7 +48,7 @@ public:
     // again from its kind's page.
     void Undo();
     void Redo();
-    [[nodiscard]] bool CanUndo() const { return !UndoneIn().empty(); }
+    [[nodiscard]] bool CanUndo() const { return !editing_.empty() || !UndoneIn().empty(); }
     [[nodiscard]] bool CanRedo() const { return !RedoneIn().empty(); }
 
     // Whether a file is one of this workspace: a record, or the index of a kind.
@@ -87,6 +87,7 @@ private:
     // The entry is a copy: a change makes others in its place.
     void Apply(Entry entry, const editor::gui::FieldEdits& edits);
     void EndEdit();
+    void GiveUpEdit(); // as it was before it
     [[nodiscard]] const RecordKind* IndexOf(std::string_view path) const;
     [[nodiscard]] const Entry* Shown() const { return Document().All().EntryAt(visited_[at_].path); }
     [[nodiscard]] const RecordKind& ShownKind() const { return *Document().All().Kinds().FindRecord(visited_[at_].kind); }
@@ -131,6 +132,7 @@ private:
     std::size_t at_ = 0;
     bool reveal_ = true; // in the list
     std::string revealField_; // on the page
+    std::string drawn_; // the place the page was of
     std::string editing_; // the file whose value is being typed or dragged; empty: none
     std::map<std::string, Copies, std::less<>> copies_; // by the index
     std::string filter_;

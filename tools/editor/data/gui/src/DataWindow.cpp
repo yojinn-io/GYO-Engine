@@ -6,6 +6,7 @@
 #include "engine/base/Error.hpp"
 #include "engine/shell/ObjectText.hpp"
 
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
@@ -50,6 +51,11 @@ void DataWindow::Changed() {
 void DataWindow::Update(const float seconds) {
     // Its row may be gone from the window before it said that it has ended.
     if (!ImGui::IsAnyItemActive()) EndEdit();
+    // A value that is dragged; a text takes its own back.
+    if (!editing_.empty() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        ImGui::ClearActiveID(); // the button still is down: it would go on from there
+        GiveUpEdit();
+    }
     still_ += seconds;
     if (!std::exchange(isNew_, false)) return;
     own_ = Document().Check();
@@ -183,7 +189,7 @@ std::string DataWindow::Do(const std::string_view operation, const Entry& entry,
         writer.Key(arg::kKind);
         writer.String(entry.kind->name);
         writer.Key(arg::kRecord);
-        writer.String(IdOf(entry));
+        writer.String(entry.name); // two may have one id
         arguments(writer);
     });
     if (!text) return Base::Describe(text.error()); // what is typed may be no text at all
@@ -200,15 +206,18 @@ void DataWindow::EndEdit() {
     isNew_ = true;
 }
 
+void DataWindow::GiveUpEdit() {
+    if (std::exchange(editing_, {}).empty()) return;
+    session_.documents.CancelDrag();
+    Changed();
+}
+
 void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
     if (editing_ != entry.path) EndEdit();
-    if (edits.isGivenUp) {
-        if (std::exchange(editing_, {}).empty()) return;
-        session_.documents.CancelDrag();
-        return Changed();
-    }
+    if (edits.isGivenUp) return GiveUpEdit();
     // All that follows from one click, and all of one typing, is one step.
-    if (!edits.made.empty() && editing_.empty()) {
+    const bool begins = !edits.made.empty() && editing_.empty();
+    if (begins) {
         if (const auto begun = session_.documents.BeginDrag(entry.path); !begun) {
             notChanged_ = Base::Describe(begun.error());
             return;
@@ -229,6 +238,7 @@ void DataWindow::Apply(const Entry entry, const Gui::FieldEdits& edits) {
             writer.String(*edit.values.front());
         });
         if (why.empty()) continue;
+        if (begins) GiveUpEdit(); // all of it or nothing
         notChanged_ = std::move(why);
         break;
     }
@@ -319,6 +329,11 @@ void DataWindow::DrawList(const Gui::Speech& speech) {
 // ---- the page
 
 std::optional<Use> DataWindow::DrawPage(const Gui::Speech& speech) {
+    if (drawn_ != Place()) {
+        drawn_ = Place();
+        notChanged_.clear();
+        ImGui::SetScrollY(0); // a field that is gone to is scrolled to after this
+    }
     DrawNotice(speech);
     if (const Entry* const entry = Shown()) return DrawRecord(speech, *entry);
     DrawKind(speech, ShownKind());
@@ -389,7 +404,7 @@ std::optional<Use> DataWindow::DrawUses(const Gui::Speech& speech, const Entry& 
         std::string line = use.path;
         if (const Entry* const other = all.EntryAt(use.path)) {
             line = speech(other->kind->label) + "  " + all.TitleOf(*other) + "  " + Gui::NameOfPlace(speech, other->kind->fields, other->content->Root(), use.member);
-        } else if (const auto thing = all.ThingAt(use.path, use.object.value_or(0))) {
+        } else if (const auto thing = use.object ? all.ThingAt(use.path, *use.object) : std::nullopt) {
             const auto map = std::ranges::find(all.Game().maps, std::optional(use.path), &MapEntry::scene);
             line = speech("data.map") + "  " + (map != all.Game().maps.end() ? map->id : use.path) + "  " + speech(thing->kind->label) + " " + std::to_string(*use.object) + "  " +
                    Gui::NameOfPlace(speech, thing->kind->fields, thing->data, use.member);

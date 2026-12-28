@@ -141,6 +141,31 @@ const Case* CaseOf(const Field& field, const Value& value) {
     return is;
 }
 
+// Whether each row is where it was, so that a row and the one in the file are the same one: which it is is said by the case and
+// what that names, by the member no two of them share, or by all of it. One that is new at its place still is that place's;
+// one that was at a place where another is now has moved.
+bool IsInPlace(const Field& list, const Value& now, const Value& saved) {
+    const auto names = [&](const Value& value) {
+        std::vector<std::string> all;
+        for (const Json::Value& row : RowsOf(value)) {
+            const Case* const is = CaseOf(list.fields.front(), row);
+            const std::string by = is != nullptr ? is->by : list.unique;
+            const auto own = row.AsObject() ? row.AsObject()->Find(by) : std::nullopt;
+            all.push_back(own ? by + TextOf(own) : TextOf(row));
+        }
+        return all;
+    };
+    const std::vector<std::string> here = names(now);
+    const std::vector<std::string> there = names(saved);
+    if (here.size() != there.size()) return false;
+    for (std::size_t i = 0; i < here.size(); ++i) {
+        for (std::size_t other = 0; other < here.size(); ++other) {
+            if (here[i] != there[i] && here[other] != there[other] && here[i] == there[other]) return false;
+        }
+    }
+    return true;
+}
+
 // Whether a place is that one, or in it.
 bool IsWithin(const std::string_view member, const std::string_view path) {
     return member.starts_with(path) && (member.size() == path.size() || member[path.size()] == '.' || member[path.size()] == '[');
@@ -189,6 +214,11 @@ public:
             ImGui::PushID(field.name.c_str());
             Row(field, cells, path, {.label = speech_(field.label), .canGo = field.optional || !belongs});
             ImGui::PopID();
+            // One of several may not have it at all: it is given nothing.
+            for (std::size_t one = 0; one < of.size(); ++one) {
+                if (cells[one].now || (!isForeign && mayBeIn(of[one]))) continue;
+                for (std::size_t i = before; i < edits.made.size(); ++i) edits.made[i].values[one].reset();
+            }
             for (std::size_t i = before, end = edits.made.size(); i < end; ++i) {
                 if (edits.made[i].member == path) Follow(rows.own, of, within, field.name, edits.made[i].values);
             }
@@ -252,7 +282,11 @@ private:
                 const auto with = values[i] ? detail::WithMember(detail::TextOf(*of[i].now), member, *values[i] == "null" ? std::nullopt : std::optional<std::string_view>(*values[i]))
                                             : Result<std::string>(std::string("{}"));
                 const auto object = Json::Parse(with ? *with : "{}");
-                if (values[i]) value = Following(*field, *object->Root().AsObject(), member, shown_.lists, shown_.referred.at);
+                const Json::ObjectView now = *object->Root().AsObject();
+                if (values[i]) value = Following(*field, now, member, shown_.lists, shown_.referred.at);
+                // As it is in the file again, it has what it had there.
+                const auto saved = of[i].saved ? of[i].saved->AsObject() : of[i].now->AsObject();
+                if (value && *value != "null" && IsSame(now.Find(member), saved->Find(member)) && saved->Find(field->name)) value = TextOf(saved->Find(field->name));
             }
             if (std::ranges::any_of(edit.values, [](const auto& value) { return value.has_value(); })) edits.made.push_back(std::move(edit));
         }
@@ -277,7 +311,7 @@ private:
         const bool isOpen = std::ranges::all_of(cells, holds) && (isGroup || isOneOf || (isList && !mixed_));
         const auto isChanged = [](const Cell& one) { return one.isInFile && !IsSame(one.now, one.saved); };
         const auto isChangedHere = [&](const Cell& one) {
-            const bool isInside = isOpen && (isGroup || (isList ? RowsOf(one.now).size() == RowsOf(one.saved).size() : CaseOf(field, one.now) == CaseOf(field, one.saved)));
+            const bool isInside = isOpen && (isGroup || (isList ? IsInPlace(field, one.now, one.saved) : CaseOf(field, one.now) == CaseOf(field, one.saved)));
             return isChanged(one) && !isInside;
         };
         const bool isFixed = path == shown_.idField;
@@ -361,8 +395,7 @@ private:
         for (const Cell& one : cells) {
             const std::vector<Json::Value> now = RowsOf(one.now);
             const std::vector<Json::Value> saved = RowsOf(one.saved);
-            // Where one was added or taken out, which was which is not known.
-            const bool isInFile = one.isInFile && saved.size() == size;
+            const bool isInFile = one.isInFile && IsInPlace(field, one.now, one.saved);
             for (std::size_t i = 0; i < size; ++i) rows[i].push_back({now[i], isInFile ? Value(saved[i]) : std::nullopt, isInFile});
         }
         for (std::size_t i = 0; i < size; ++i) {
@@ -582,9 +615,10 @@ private:
         edits.made.push_back(std::move(edit));
     }
 
-    void Choices(const std::string& now, const std::string& path, const std::vector<std::pair<std::string, std::string>>& choices, const bool isFiltered) {
-        const auto chosen = std::ranges::find(choices, now, &std::pair<std::string, std::string>::first);
-        if (!ImGui::BeginCombo("##value", (mixed_ ? several_ : chosen != choices.end() ? chosen->second : now).c_str(), ImGuiComboFlags_HeightLarge)) return;
+    // nameOf: what is shown for a value.
+    void Choices(const std::string& now, const std::string& path, const std::vector<std::string>& choices, const std::function<std::string(const std::string&)>& nameOf,
+                 const bool isFiltered) {
+        if (!ImGui::BeginCombo("##value", (mixed_ ? several_ : nameOf(now)).c_str(), ImGuiComboFlags_HeightLarge)) return;
         static std::string part; // one is open at a time
         bool isEntered = false;
         if (isFiltered) {
@@ -593,9 +627,10 @@ private:
                 ImGui::SetKeyboardFocusHere();
             }
             ImGui::SetNextItemWidth(-1);
-            isEntered = ImGui::InputText("##part", &part, ImGuiInputTextFlags_EnterReturnsTrue);
+            isEntered = ImGui::InputText("##part", &part, ImGuiInputTextFlags_EnterReturnsTrue) && !part.empty();
         }
-        for (const auto& [value, name] : choices) {
+        for (const std::string& value : choices) {
+            const std::string name = nameOf(value);
             if (isFiltered && !Contains(name, part)) continue;
             const bool isTaken = ImGui::Selectable((name + "###" + value).c_str(), !mixed_ && value == now) || std::exchange(isEntered, false);
             if (!isTaken) continue;
@@ -686,16 +721,19 @@ private:
         case FieldType::Choice:
         case FieldType::Reference: {
             const bool isReference = field.type == FieldType::Reference;
-            std::vector<std::pair<std::string, std::string>> choices;
-            for (const Choice& choice : field.choices) choices.emplace_back(choice.value, speech_(choice.label));
-            if (const auto list = shown_.lists.find(ListKey(field.list, field.byFile)); isReference && list != shown_.lists.end()) {
-                for (const std::string& id : list->second) {
-                    const std::string title = shown_.referred.titleOf ? shown_.referred.titleOf(field.list, field.byFile, id) : std::string();
-                    choices.emplace_back(id, title.empty() || title == id ? id : title + "  " + id);
+            std::vector<std::string> choices;
+            for (const Choice& choice : field.choices) choices.push_back(choice.value);
+            if (const auto list = shown_.lists.find(ListKey(field.list, field.byFile)); isReference && list != shown_.lists.end()) choices = list->second;
+            const auto nameOf = [&](const std::string& one) {
+                if (isReference) {
+                    const std::string title = shown_.referred.titleOf ? shown_.referred.titleOf(field.list, field.byFile, one) : std::string();
+                    return title.empty() || title == one ? one : title + "  " + one;
                 }
-            }
+                const auto choice = std::ranges::find(field.choices, one, &Choice::value);
+                return choice != field.choices.end() ? speech_(choice->label) : one;
+            };
             if (isReference) ImGui::PushStyleColor(ImGuiCol_FrameBg, color::kBlueSoft);
-            Choices(std::string(*value.AsString()), path, choices, isReference);
+            Choices(std::string(*value.AsString()), path, choices, nameOf, isReference);
             if (isReference) ImGui::PopStyleColor();
             return;
         }
@@ -747,21 +785,24 @@ std::string NameOfPlace(const Speech& speech, const std::vector<Field>& fields, 
     const auto steps = detail::StepsOf(member);
     if (!steps) return std::string(member);
     std::string path;
-    std::string name;
+    std::vector<std::string> names;
     const Field* last = nullptr;
     for (const detail::PathStep& step : *steps) {
         if (const auto* const row = std::get_if<std::size_t>(&step)) {
             path = detail::JoinPlace(path, *row);
-            name += " " + std::to_string(*row + 1);
+            const std::string list = std::exchange(names.back(), {});
+            names.back() = (last != nullptr && last->type == FieldType::List ? speech(last->fields.front().label) : list) + " " + std::to_string(*row + 1);
             continue;
         }
         const std::string_view key = std::get<std::string_view>(step);
         path = detail::Join(path, key);
         const Field* const field = FindField(fields, data, path);
         if (field != nullptr && field == last) continue; // a line's text
-        name += (name.empty() ? "" : " / ") + (field != nullptr ? speech(field->label) : std::string(key));
+        names.push_back(field != nullptr ? speech(field->label) : std::string(key));
         last = field;
     }
+    std::string name;
+    for (const std::string& one : names) name += (name.empty() ? "" : " / ") + one;
     return name;
 }
 

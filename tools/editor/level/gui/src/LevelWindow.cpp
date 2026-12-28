@@ -53,11 +53,6 @@ R::Color8 ColorOf(const Kind& kind, const Json::ObjectView& data) {
     return {part(0), part(1), part(2), 255};
 }
 
-bool Contains(const std::string& text, const std::string& part) {
-    const auto lower = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-    return !std::ranges::search(text, part, {}, lower, lower).empty() || part.empty();
-}
-
 Json::Value DataOf(const SceneObject& object) { return *object.Root().AsObject()->Find("data"); }
 
 } // namespace
@@ -98,7 +93,7 @@ void LevelWindow::Follow(std::shared_ptr<const Project> project) {
     }
     session_.level.Use(std::move(project));
     whyNoNew_.clear();
-    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
+    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists, Document().Game().recordAt));
     checked_ = false;
     AskAgain();
 }
@@ -193,7 +188,7 @@ const Hand::Thing* LevelWindow::HeldAs(const SceneObject& shown) const {
 
 bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) const {
     return std::ranges::any_of(std::array{Language::Japanese, Language::English}, [&](const Language language) {
-        return Contains(NameOf({speech.words, language}, object), filter_);
+        return Gui::Contains(NameOf({speech.words, language}, object), filter_);
     });
 }
 
