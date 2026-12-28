@@ -44,7 +44,7 @@ struct MonsterBrain final {
     bool heard = false;
     bool hurt = false;
     // The first tick each of its kind's attacks may begin again, in their order.
-    std::vector<std::uint64_t> attackReady;
+    std::vector<std::uint64_t> attackReady{};
 };
 void HashValue(K::Hasher& h, const MonsterBrain& v);
 
