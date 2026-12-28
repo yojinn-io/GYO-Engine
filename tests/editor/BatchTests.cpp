@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace editor;
@@ -267,7 +268,7 @@ TEST_CASE("wherever the writing stops, everything reads, and all of the new ones
         if (one.text) given.example.Write(one.path, *one.text);
         else fs::remove(given.example.root / "content" / one.path);
         const Records now = given.example.Read();
-        CHECK_FALSE(HasError(now.Wrong()));
+        CHECK(std::ranges::none_of(now.Wrong(), [](const Problem& wrong) { return wrong.severity == Severity::Error; }));
         CHECK(now.WrongInScene(kTown).empty());
         CHECK(Unregistered(now, given.Catalogs()).size() <= before);
     }
@@ -292,7 +293,7 @@ TEST_CASE("one a catalog cannot take stays with what needs it, and an entry of s
                                   {"loot/old.json", {}}},
                                  {tables});
     CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json batch.waits loot/inn.json"});
-    CHECK(batch.Held().front().problems.front().message == Phrase{"batch.cannot_register", {{"id", "example.loot.inn"}}});
+    CHECK(batch.Held().front().problems.front().message == std::variant<Phrase, LocalText>(Phrase{"batch.cannot_register", {{"id", "example.loot.inn"}}}));
     CHECK(Away(batch) == Said{"loot/old.json"});
     CHECK(batch.Writes().size() == 2); // the index and the file: no catalog
 }
