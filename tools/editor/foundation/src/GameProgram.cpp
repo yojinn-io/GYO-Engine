@@ -25,10 +25,6 @@ namespace Os = GYO::Engine::OS;
 constexpr std::int64_t kBakeVersion = 1;
 constexpr std::string_view kInspect = "inspect";
 
-std::string BakePath(const std::string& buildDirectory, const std::string& product) {
-    return buildDirectory + "/content/" + product + "/bake.json";
-}
-
 // Where the repository keeps its builds, one folder each; none above the project.
 std::optional<std::string> BuildsAbove(std::string folder) {
     while (true) {
@@ -59,17 +55,17 @@ private:
 
 // Runs inspect with the arguments; the text it wrote to answer.
 Result<std::string> Ask(const GameBuild& build, std::vector<std::string> arguments, const std::string& answer) {
-    const auto program = build.programs.find(kInspect);
-    if (program == build.programs.end()) {
+    const auto program = build.Inspect();
+    if (!program) {
         return Base::Err(Error::Make(ErrorCode::NotBuilt, "the build has no program that answers", build.directory));
     }
-    arguments.insert(arguments.begin(), program->second);
+    arguments.insert(arguments.begin(), *program);
     std::string printed;
     const auto ended = Os::Process::Run(arguments, [&](const std::string_view piece) { printed += piece; });
     if (!ended) {
         const bool missing = ended.error().code == Os::OSErrorCode::NotFound;
         return Base::Err(Error::Make(missing ? ErrorCode::NotBuilt : ErrorCode::ProgramFailed, "the game's program did not start",
-                                     Base::CauseDetail(ended.error(), program->second)));
+                                     Base::CauseDetail(ended.error(), *program)));
     }
     if (ended->code != 0) {
         const std::string end = ended->code ? "exit status " + std::to_string(*ended->code) : "ended by a signal";
@@ -82,6 +78,15 @@ Result<std::string> Ask(const GameBuild& build, std::vector<std::string> argumen
 }
 
 } // namespace
+
+std::optional<std::string> GameBuild::Inspect() const {
+    const auto program = programs.find(kInspect);
+    return program != programs.end() ? std::optional(program->second) : std::nullopt;
+}
+
+std::string BakePath(const std::string& buildDirectory, const std::string& product) {
+    return buildDirectory + "/content/" + product + "/bake.json";
+}
 
 Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string& product) {
     const std::string path = BakePath(buildDirectory, product);
@@ -108,6 +113,14 @@ Result<GameBuild> ReadBuild(const std::string& buildDirectory, const std::string
     return build;
 }
 
+Result<GameBuild> ReadBuildToAsk(const std::string& buildDirectory, const std::string& product) {
+    auto build = ReadBuild(buildDirectory, product);
+    if (!build) return build;
+    const auto program = build->Inspect();
+    if (program && Os::Files::Stat(*program)) return build;
+    return Base::Err(Error::Make(ErrorCode::NotBuilt, "the build has no program that answers", program.value_or(buildDirectory)));
+}
+
 Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string& product) {
     std::optional<GameBuild> newest;
     std::chrono::nanoseconds newestTime{};
@@ -119,8 +132,8 @@ Result<GameBuild> FindBuild(const std::string& projectFolder, const std::string&
             // A build that is not configured, not built or not readable is not the one to ask.
             auto build = ReadBuild(*builds + "/" + name, product);
             if (!build && build.error().code != ErrorCode::NotBuilt) unread += "\n" + Base::Describe(build.error());
-            if (!build || !build->programs.contains(kInspect)) continue;
-            const auto status = Os::Files::Stat(build->programs.find(kInspect)->second);
+            if (!build || !build->Inspect()) continue;
+            const auto status = Os::Files::Stat(*build->Inspect());
             if (!status || (newest && status->modifiedSinceUnixEpoch <= newestTime)) continue;
             newestTime = status->modifiedSinceUnixEpoch;
             newest = std::move(*build);
@@ -220,6 +233,12 @@ Result<CheckAnswer> CheckGame(const GameBuild& build, const std::string& content
     const auto said = Ask(build, {"check", question, answer}, answer);
     if (!said) return Base::Err(said.error());
     return ParseCheckAnswer(*said);
+}
+
+Result<std::string> DescribeGame(const GameBuild& build, const std::string& workFolder) {
+    const std::string answer = workFolder + "/" + UniqueName() + "-description.json";
+    const Litter litter({answer});
+    return Ask(build, {"describe", answer}, answer);
 }
 
 void CleanWork(const std::string& workFolder, const std::chrono::system_clock::time_point now) {
