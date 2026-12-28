@@ -113,3 +113,10 @@ TEST_CASE("interpolation: a pose blends where it stands and looks, but not acros
     CHECK_MESSAGE(respawned.feet.x == 0.0F, "[pvp-interp-life] no walk from the death to the spawn");
     CHECK(respawned.feet.z == 0.0F);
 }
+
+TEST_CASE("interpolation: a pose is not blended across a portal: one side or the other, never a place on the way") {
+    const RemotePose a{{0.0F, 0.0F, 0.0F}, 0.0F, 0.0F, 100, 2};
+    const RemotePose b{{2.0F, 0.0F, 4.0F}, 1.0F, 0.5F, 100, 3};
+    const RemotePose through = BlendPose(a, b, 0.9);
+    CHECK_MESSAGE((through.feet.x == 0.0F && through.feet.z == 0.0F && through.yaw == 0.0F), "[pvp-interp-portal] the old side until the new state's tick");
+}

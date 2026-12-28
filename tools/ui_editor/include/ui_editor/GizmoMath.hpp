@@ -93,8 +93,8 @@ struct GizmoModifiers final {
 
 // Why the gizmo does not move an element of this rect: world_ui lays it out by members the gizmo's rect (anchors,
 // pivot, position, size_delta) leaves out (gyo.ui version 4: its position read from a binding or a list item, its size
-// from its content, or held within limits), so a drag from where it is drawn would not land where world_ui puts it.
-// None: the gizmo and world_ui's layout agree.
+// from its content, or held within limits; version 10: its anchors read), so a drag from where it is drawn would not
+// land where world_ui puts it. None: the gizmo and world_ui's layout agree.
 [[nodiscard]] std::optional<std::string_view> GizmoUnsupported(const GYO::Engine::Ui::UiRectTransform& rect) noexcept;
 
 } // namespace ui_editor
