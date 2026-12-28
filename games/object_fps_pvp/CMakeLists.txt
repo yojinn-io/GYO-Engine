@@ -124,6 +124,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/PlayerActions.cpp
     src/world/RoundEnd.cpp
     src/world/RoundReport.cpp
     src/world/PvpWorld.cpp
