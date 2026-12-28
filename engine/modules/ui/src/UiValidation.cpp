@@ -199,7 +199,7 @@ struct ValidationContext final {
 }
 
 // A rect's anchors: numbers in [0, 1] in order, or (version 10) value sources, whose values the layout holds to the
-// same. The number under a source is not used, so nothing is asked of it: an editor may leave any there.
+// same. The number under a source is not used, so any finite one may stay there: an editor may leave it.
 [[nodiscard]] UiResult<void> ValidateAnchors(
     const UiRectTransform& rect,
     const ValidationContext& context,

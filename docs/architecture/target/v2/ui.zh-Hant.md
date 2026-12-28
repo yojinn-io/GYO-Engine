@@ -116,7 +116,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
   - rect 的 `fit_content`（`[x, y]` 兩個 boolean）與 `min_width`、`max_width`、`min_height`、`max_height`（設計單位）。C++ `fitContent`（`std::optional<std::array<bool, 2>>`，沒寫＝空）、`minSize`、`maxSize`。`fit_content` 的軸錨點要是一點（撐開 → `ValidationFailed`，指到 `/rect/fit_content`）；上下限負數、非有限值、max 比 min 小 → `ValidationFailed`（指到那個鍵；max 比 min 小時指到 max）。
 - version 10 的錨點（[宣告](pvp-hud-declaration.zh-Hant.md)第 3 節）：rect 的 `anchor_min`、`anchor_max` 每一軸是數字或值來源，寫法與型別（`number`／`integer`）和 `position` 相同。C++ `UiRectTransform::anchorMinSources`、`anchorMaxSources`（有值的那一軸讀它，錨點的那一軸不用）。
   - v1～v9 文件寫了 → `UnsupportedVersion`，指到那一軸（`/rect/anchor_max/0`）。
-  - 兩端都是數字的軸照舊要在 [0,1]、照順序；一端是值來源時，另一端的數字仍要在 [0,1]，順序到排版時才知道，驗證不擋（第 4.5 節）。值來源那一端的數字用不到，不檢查，也不寫回。
+  - 兩端都是數字的軸照舊要在 [0,1]、照順序；一端是值來源時，另一端的數字仍要在 [0,1]，順序到排版時才知道，驗證不擋（第 4.5 節）。值來源那一端的數字用不到，不檢查範圍與順序（仍要是有限值），也不寫回。
   - 有值來源的軸不能同時寫 `fit_content` → `ValidationFailed`，指到 `/rect/fit_content`：依內容決定大小的軸，錨點要是一點，讀來的錨點隨時可能分開。
 - version 8 的顏色（[宣告](ui-runtime-color-declaration.zh-Hant.md)第 3 節）：
   - 每個顏色屬性的來源是三選一（C++ `UiColorSource` 的 `kind`：`Color`、`Select`、`Value`）：具名色、`select`、值來源。一個屬性只有一份來源，不會同時寫了名字又寫了來源。
