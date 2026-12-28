@@ -1,0 +1,5 @@
+{ "version": 1, "id": "gun_kit",
+  "pools": [
+    { "rolls": [1, 1], "entries": [
+      { "weight": 60, "table": "nailer_kit" },
+      { "weight": 40, "table": "rifle_kit" } ] } ] }
