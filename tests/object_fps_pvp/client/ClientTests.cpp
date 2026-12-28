@@ -16898,7 +16898,9 @@ namespace {
 // The safehouse with nothing of the save's worn there (where a player wears it, E searches nothing).
 std::shared_ptr<const PW::GameContent> SearchedSafehouse() {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables.entry.carried = sim::CarriedEntry::None;
+    PW::RuleTables& rulesThere = std::ranges::find(content->rules.stages, "safehouse", &PW::StageContent::id)->layer.tables;
+    rulesThere.entry.carried = sim::CarriedEntry::None;
+    rulesThere.playerActions.dropAndTakeItems = true;
     return content;
 }
 
