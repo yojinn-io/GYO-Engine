@@ -1328,6 +1328,7 @@ class Found:
     spans: dict = dataclasses.field(default_factory=dict)       # (catalog, id): (file, first line, last line)
     auto: dict = dataclasses.field(default_factory=dict)        # id: generated mutant
     errors: list = dataclasses.field(default_factory=list)
+    unmatched: dict = dataclasses.field(default_factory=dict)   # (catalog, id): why it does not match the program
     untested: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     not_built: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     other_platform: dict = dataclasses.field(default_factory=dict)  # path: changed lines whose mutants run elsewhere
@@ -1567,16 +1568,15 @@ class Chooser:
         return path in self.diff.paths
 
     def check_find(self, catalog, mutant, found):
-        """The span of a catalog mutant's find at the head, or None with an error recorded."""
+        """The span of a catalog mutant's find at the head, or None with the mutant put in found.unmatched."""
         path = mutant["file"]
         data = self.repository.blob(self.head, path)
         if data is None:
-            found.errors.append(f"{catalog} {mutant['id']}: {path} is not at the head (removed or renamed); "
-                                f"retire or rewrite the mutant in this change")
+            found.unmatched[catalog, mutant["id"]] = f"{path} is not at the head (removed or renamed)"
             return None
         span = span_of(data, mutant["find"])
         if isinstance(span, int):
-            found.errors.append(f"{catalog} {mutant['id']}: find is in {path} {span} times at the head, not once")
+            found.unmatched[catalog, mutant["id"]] = f"find is in {path} {span} times at the head, not once"
             return None
         return span
 
@@ -1770,14 +1770,13 @@ class Chooser:
                 brought = set(re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("replace", ""))) - set(
                     re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("find", "")))
                 for name in brought & removed:
-                    users[name].append(f"{catalog} {mutant['id']}")
+                    users[name].append((catalog, mutant["id"]))
         if not users:
             return
         present = self.words_at_head(sorted(users), found)
         for name in sorted(set(users) - present):
             for user in users[name]:
-                found.errors.append(f"{user}: its replace uses {name}, which this change removed from the code; "
-                                    f"rewrite or retire it in this change")
+                found.unmatched[user] = f"its replace uses {name}, which this change removed from the code"
 
     def words_at_head(self, names, found):
         """The names that are a whole word of a text file at the head outside the documents and the catalogs. One grep lists
@@ -1828,6 +1827,7 @@ class Selection:
     no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
     no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
+    unmatched: dict     # (catalog, id): why a mutant this change met does not match the program and is not run
     skipped_lines: int
     clauses: list
     outside_tests: dict  # path: the executable outside the test directories its generated mutants run
@@ -1843,7 +1843,7 @@ class Selection:
                         for c, i in self.cut],
                 "untested": self.untested, "not_built": self.not_built, "other_platform": self.other_platform,
                 "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
-                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
+                "unmatched": keyed(self.unmatched), "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
                 "checked_by": self.checked_by}
 
     def through(self, key):
@@ -1880,6 +1880,8 @@ class Selection:
                          + (", outside the test directories" if path in self.outside_tests else ""))
         for catalog in self.own_runner:
             lines.append(f"  run by its own runner, not here: {catalog}")
+        for (catalog, identifier), why in sorted(self.unmatched.items()):
+            lines.append(f"  not run, does not match the program any more: {catalog} {identifier}: {why}")
         if self.skipped_lines:
             lines.append(f"  changed lines whose generated find is not once in its file: {self.skipped_lines}")
         return lines
@@ -1926,20 +1928,20 @@ def take_clauses(chooser, found, labels):
                 found.reasons[(catalog, mutant["id"])].append(Reason(CLAUSE, held[0]))
 
 
-def unbuilt_names(at_head, found, model, platform):
-    """What the chosen catalog mutants that run on `platform` name and the build does not define: a target, or an
-    executable of a command ({exe:NAME})."""
-    errors = []
+def unbuilt_names(at_head, model, platform):
+    """{(catalog, id): what a catalog mutant that runs on `platform` names and the build does not define}: a target, or
+    an executable of a command ({exe:NAME}). Chosen or not: nothing else says so before a release runs them all."""
+    unbuilt = {}
     for catalog, mutants in sorted(at_head.items()):
         for mutant in mutants:
-            if (catalog, mutant["id"]) not in found.reasons or not runs_on(mutant, platform):
+            if not runs_on(mutant, platform):
                 continue
             if mutant.get("target") and mutant["target"] not in model.targets:
-                errors.append(f"{catalog}: target {mutant['target']} is not a target of the build")
+                unbuilt[catalog, mutant["id"]] = f"target {mutant['target']} is not a target of the build"
             for part, name in executables_named(mutant):
                 if name not in model.targets:
-                    errors.append(f"{catalog} {mutant['id']}: {part} names no target of the build")
-    return errors
+                    unbuilt[catalog, mutant["id"]] = f"{part} names no target of the build"
+    return unbuilt
 
 
 def covered_lines(found, chooser, platform):
@@ -2005,9 +2007,15 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     found = chooser.find(order, platform)
     labels = set(clauses) | found.new_labels
     take_clauses(chooser, found, labels)
-    found.errors.extend(unbuilt_names(chooser.at_head, found, model, platform))
+    found.unmatched.update(unbuilt_names(chooser.at_head, model, platform))
+    # One the program moved away from is left out and listed (card-flow 4.3); one this change wrote has to match.
+    found.errors.extend(f"{catalog} {identifier}: {why}; this change added or edited it"
+                        for (catalog, identifier), why in found.unmatched.items()
+                        if any(r.kind == ENTRY for r in found.reasons.get((catalog, identifier), ())))
     if found.errors:
         raise Unresolved(found.errors)
+    for key in found.unmatched:
+        found.reasons.pop(key, None)
     files = program_files(chooser.diff, repository, settings_)
     cap = settings_["cap_per_file"] * len(files)
     covered = covered_lines(found, chooser, platform)
@@ -2037,7 +2045,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         other_platform=uncovered(found.other_platform, covered),
         no_mutant=uncovered(found.no_mutant, covered),
         no_language=sorted(p for p, v in found.no_language.items() if not v or uncovered({p: v}, covered)),
-        own_runner=found.own_runner,
+        own_runner=found.own_runner, unmatched=found.unmatched,
         skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests),
         checked_by=dict(found.checked_by))
 
