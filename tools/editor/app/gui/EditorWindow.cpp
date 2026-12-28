@@ -1,5 +1,6 @@
 #include "EditorWindow.hpp"
 
+#include "editor/data/SaveAll.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/foundation/gui/Look.hpp"
 
@@ -89,7 +90,7 @@ void EditorWindow::ReadWanted(level::gui::Picture& picture) {
     if (byItself && !(map_ && map_->IsToReopen())) return; // changed since
     Remember();
     Closed();
-    auto map = level::gui::LevelWindow::Open(project_, *workspace_, id);
+    auto map = level::gui::LevelWindow::Open(project_, *workspace_, id, &data::PlanSave);
     if (!map && byItself) {
         map_->NotReopened(Base::Describe(map.error()));
         return;

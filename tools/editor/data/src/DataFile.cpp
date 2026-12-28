@@ -74,7 +74,7 @@ DataFile DataFile::New(std::shared_ptr<const FileContent> content, std::string p
     return DataFile(std::nullopt, std::move(path), State{std::move(content)});
 }
 
-Result<void> DataFile::Set(const std::span<const Change> changes) {
+Result<void> DataFile::Set(const std::span<const Change> changes, const std::map<std::string, Chances>& chances) {
     std::string text = Now()->Text();
     for (const Change& change : changes) {
         auto changed = detail::WithMember(text, change.member, change.value);
@@ -83,8 +83,16 @@ Result<void> DataFile::Set(const std::span<const Change> changes) {
     }
     auto content = FileContent::Read(text, path_);
     if (!content) return Base::Err(std::move(content).error());
-    history_.Commit({std::move(*content)});
+    State next{std::move(*content), history_.Current().chances};
+    for (const auto& [list, one] : chances) next.chances.insert_or_assign(list, one);
+    history_.Commit(std::move(next));
     return {};
+}
+
+const Chances* DataFile::ChancesOf(const std::string& list) const {
+    const auto& all = history_.Current().chances;
+    const auto one = all.find(list);
+    return one == all.end() ? nullptr : &one->second;
 }
 
 std::string DataFile::Write() const {

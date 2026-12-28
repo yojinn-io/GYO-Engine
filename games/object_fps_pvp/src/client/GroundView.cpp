@@ -2,6 +2,7 @@
 
 #include "client/BoxModel.hpp"
 #include "client/InteractionView.hpp"
+#include "client/SceneLight.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
@@ -102,6 +103,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             const Math::Vec3 color = colorOf(item.item);
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
+            world.Insert(item.id, MaterialOf(*world.Resource<SceneLight>(), mesh));
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
         } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->searchable != now.searchable) {
