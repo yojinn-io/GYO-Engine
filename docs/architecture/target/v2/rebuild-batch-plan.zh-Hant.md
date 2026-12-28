@@ -383,6 +383,7 @@ Engine 機制
 | `engine/modules/default_fonts/EmbedFont.cmake` 第 17～18 行要每 32 bytes 換行，但 CMake 的正規表示式不支援 `{32}`，實際沒有換行，註解與事實不符。拿掉這兩行，或改成真的會換行的寫法〔會動到：`EmbedFont.cmake`〕 | 圖示批（`v8-arch-gyo2-tools-icons`）發現，2026-12-28 | `v8-arch-gyo2-tools-icons` 合併後 |
 | 出發口在編輯器裡選目的地：場景檔的 `deploy` 加「行き先」〔遠征的清單，一個就直接出發，多個讓玩家選；規則仍寫在遠征〕，多人時由誰選要定；使用者 12-28 說等工具完成再看 | `v8-product-pvp-departure-destinations-later`；`tools-design.zh-Hant.md` 第 3 節第 12 件、第 3.1 節 | 工具設計第 8 步〔新地圖〕寫宣告時 |
 | `local_check.py run` 加「只跑 Mac 段」（現在只有 `--only linux`）：Linux 主機被別張卡獨佔時，Mac 段也不能先跑，兩台機器一起等；兩段在同一個 commit 各自通過就算完整的一次 | 主會話 2026-12-28 排程時遇到（天空的光量 GPU、突變加速卡在等） | `v8-arch-gyo2-mutation-speed` 合併後 |
+| `object_fps_pvp.world` 切成幾段並行跑，像 `object_fps_pvp.client.*` 那樣。Windows 的 L1 上單獨這一個測試要 64～118 秒，原本的上限 120 秒在 #667 超時過一次；上限先提高到 300 秒，只是防卡死，沒有變快 | 主會話（2026-12-28，#667 的 L1 run 52191266676） | 這個測試在 Windows 的 L1 超過 200 秒時，或下一次重切 `object_fps_pvp.client.*` 時 |
 
 ### 觀察中（發生了才做，`leftovers` 讀不到）
 
