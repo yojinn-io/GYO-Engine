@@ -1947,17 +1947,17 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
 }
 
 // Whether a standing body has room where a Local World was asked to begin: inside the arena's bounds (the first step
-// would move it there), not under its floor and free of the walls. In the air is room: it falls.
+// would move it there), not under its floor, above its kill height and free of the walls. In the air is room: it falls.
 Base::Result<bool, P::Physics3dError> RoomToStart(const Walls& walls, const GameRules& rules, const Math::Vec3& feet) {
     const sim::BodySize& size = rules.characters.Player().bodySize;
-    const Math::Vec3 inside = InsideBounds(rules.arena, size.radius, feet);
-    if (inside.x != feet.x || inside.z != feet.z) return false;
-    if (rules.arena.floor && feet.y < *rules.arena.floor - kTouch) return false;
+    if (!sim::SpawnInBounds(rules.arena, {feet}, size.radius)) return false;
+    if ((rules.arena.floor && feet.y < *rules.arena.floor - kTouch) || !(feet.y > rules.arena.killHeight)) return false;
     return Fits(walls, feet, size.height, size.radius);
 }
 
-// Local (a game without a Match): the local user's player, once, where LocalSpawn::start asks if it has room there, else at the spawn LocalSpawn chose (a random one: single
-// player's randomness is not decision data two ends must agree on). It holds a PlayerInput the World writes itself.
+// Local (a game without a Match): the local user's player, once, where LocalSpawn::start asks if it has room there, else
+// at the spawn LocalSpawn chose (a random one: single player's randomness is not decision data two ends must agree on).
+// It holds a PlayerInput the World writes itself.
 K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalUser> user, K::Res<LocalSpawn> chosen,
                                  K::Res<GameRules> rules, K::Res<WT::Tick> tick, Walls walls, K::ResMut<LocalStart> start, K::ResMut<CarriedAtEntry> carried,
                                  PlayerSpawn spawn, ItemSpawn spawnItem,

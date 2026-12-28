@@ -121,8 +121,8 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
 // expedition plays its map, or the save does not read.
 [[nodiscard]] std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const PlayRequest& request, const std::string& savePath,
                                                     std::string& error);
-// That game's answer, in the game screen (after BuildGameEnd): written as the game starts. A map that does not load, or an
-// answer that is not written, closes the window (FrameNotes::play).
+// That game's answer, in the game screen (after BuildGameEnd): written as the game starts. What ends the game before
+// that (a map that does not load, the player's 中止) and an answer that is not written close the window.
 void BuildPlayAnswer(O::WorldSetup& setup, const PlayRequest& request);
 // What the Gateway's screens need from the Product: this player's directory (the device id), the Gateway, what a room can
 // be made with (the installed team rules and expeditions).

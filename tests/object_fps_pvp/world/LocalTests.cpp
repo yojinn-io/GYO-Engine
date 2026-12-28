@@ -69,8 +69,9 @@ TEST_CASE("world: a Local World's player begins where it is asked to when it has
     const Vec3 spawn = arena.spawns[1].position;
     Vec3 inWall{};
     // Where the player is after the first frame, the way it faces, and what the World says of it.
-    const auto began = [&](const std::optional<object_fps_pvp::sim::SpawnPoint> start) {
-        auto product = BuildLocal(1, 9, {}, ShippedContent(), start);
+    const auto began = [&](const std::optional<object_fps_pvp::sim::SpawnPoint> start,
+                           const std::shared_ptr<const PW::GameContent>& content = ShippedContent()) {
+        auto product = BuildLocal(1, 9, {}, content, start);
         K::World& world = GameWorld(*product);
         REQUIRE_FALSE(world.Resource<PW::LocalStart>()->at.has_value());
         REQUIRE(static_cast<bool>(product->RunFrame()));
@@ -98,7 +99,8 @@ TEST_CASE("world: a Local World's player begins where it is asked to when it has
     CHECK_MESSAGE((saidFlying.at && near(*saidFlying.at, inAir) && !saidFlying.moved), "[pvp-play-start] in the air is room: it falls");
 
     REQUIRE_MESSAGE(inWall.x != 0.0F, "the arena has a wall inside its bounds");
-    const Vec3 none[] = {inWall, {asked.x, *arena.floor - 0.5F, asked.z}, {-1.0F, *arena.floor, asked.z}, {asked.x, *arena.floor, arena.depth}};
+    // Outside the bounds past the wall around them, so nothing but the bounds is in the way.
+    const Vec3 none[] = {inWall, {asked.x, *arena.floor - 0.5F, asked.z}, {-3.0F, *arena.floor, asked.z}, {asked.x, *arena.floor, arena.depth + 3.0F}};
     for (const Vec3& at : none) {
         CAPTURE(at.x);
         CAPTURE(at.y);
@@ -107,6 +109,13 @@ TEST_CASE("world: a Local World's player begins where it is asked to when it has
         CHECK_MESSAGE(near(moved.feet, spawn), "[pvp-play-start-no-room] at its spawn");
         CHECK_MESSAGE((saidMoved.at && near(*saidMoved.at, spawn) && saidMoved.moved), "[pvp-play-start-no-room] and the World says it was moved");
     }
+
+    // An arena without a floor: under its kill height.
+    auto open = std::make_shared<PW::GameContent>(*ShippedContent());
+    open->arenas[0].floor.reset();
+    const Vec3 fallen{asked.x, open->arenas[0].killHeight - 1.0F, asked.z};
+    const auto [kept, saidKept] = began(object_fps_pvp::sim::SpawnPoint{fallen, 0.0F}, open);
+    CHECK_MESSAGE((near(kept.feet, spawn) && saidKept.moved), "[pvp-play-start-no-room] not under the kill height");
 
     const auto [usual, saidUsual] = began(std::nullopt);
     CHECK(near(usual.feet, spawn));

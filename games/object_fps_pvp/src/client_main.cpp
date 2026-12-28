@@ -761,12 +761,13 @@ int main(int argc, char** argv) {
                              place->directory});
         start.dataDirectory = place->directory + "/" + profile;
         if (play) {
-            const std::string own = PC::SavePath(start.dataDirectory);
-            start.dataDirectory = place->directory + "/" + std::string(PC::kToolPlayProfile);
-            if (auto placed = PC::PlaceToolSave(own, PC::SavePath(start.dataDirectory)); !placed) {
-                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + PC::SaveText(placed.error()));
+            auto made = PC::PrepareToolProfile(place->directory, profile);
+            if (!made) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--play: its save was not written: " + PC::SaveText(made.error()));
                 return 1;
             }
+            start.dataDirectory = std::move(made->directory);
+            if (!made->problem.empty()) early.push_back({GYO::Engine::Base::LogLevel::Warning, "--play: the player's save was not read, the game begins with empty hands: " + made->problem});
         }
         start.settingsPath = place->directory + "/settings.json";
         PC::LoadedSettings loaded = PC::LoadSettings(start.settingsPath);

@@ -2,12 +2,12 @@
 
 #include "client/GameOrigin.hpp"
 #include "client/ScreenBuilds.hpp"
+#include "client/SystemMounts.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "data/JsonFields.hpp"
 #include "gyo/GameConfig.hpp"
 
-#include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/window/Window.hpp"
 
@@ -34,31 +34,32 @@ std::string NotEmpty(const J::ObjectView& object, const std::string_view name) {
     return text;
 }
 
-// The game screen's: the request the game is played for, and whether it has been answered (or cannot be).
+// The game screen's: the request the game is played for, and whether it has been answered (or its answer not written).
 struct PlayAnswering final {
     static constexpr bool kInSummary = false;
     PlayRequest request;
     bool done = false;
 };
 
-K::SystemResult AnswerPlay(K::Res<ClientView> sim, K::Res<world::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<PlayAnswering> play,
+// After every System that ends the game: what the game goes to before it was answered (its map did not load, the player's
+// 中止) is not the tool's, so the window closes instead. A screen change would make the Frame World again, without the
+// window's request.
+K::SystemResult AnswerPlay(K::Res<ClientView> sim, K::Res<GameOrigin> origin, K::ResMut<PlayAnswering> play, K::ResMut<ScreenRequest> request,
                            K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequest> window) {
     if (play.Read().done) return {};
-    std::string failure;
-    if (!map->failure.empty() || !sim->mapLoad.failure.empty()) {
-        failure = "the map did not load";  // why: FrameNotes::map
-    } else if (!sim->started || !sim->start.at) {
+    if (request.Read().next) {
+        request->next.reset();
+        window->close = true;
+        if (!notes.Read().map.empty()) notes->play = "the map did not load";  // why: FrameNotes::map
         return {};
-    } else {
-        const std::string text = PlayAnswerText({origin->expedition, *sim->start.at, sim->start.moved});
-        if (auto written = WriteLocalText(play.Read().request.answer, text); !written) {
-            failure = "the answer was not written: " + Base::Describe(written.error());
-        }
     }
+    if (window.Read().close || !sim->started || !sim->start.at) return {};
     play->done = true;
-    if (failure.empty()) return {};
-    notes->play = std::move(failure);
-    window->close = true;
+    const std::string text = PlayAnswerText({origin->expedition, *sim->start.at, sim->start.moved});
+    if (auto written = WriteLocalText(play.Read().request.answer, text); !written) {
+        notes->play = "the answer was not written: " + Base::Describe(written.error());
+        window->close = true;
+    }
     return {};
 }
 
@@ -148,21 +149,26 @@ std::optional<ScreenChange> EnterPlay(const world::GameContent& game, const Play
 void BuildPlayAnswer(O::WorldSetup& setup, const PlayRequest& request) {
     K::Registrar& r = setup.Registrar();
     r.Resource<PlayAnswering>({.name = "object_fps_pvp.PlayAnswering"});
-    r.AddSystem<&AnswerPlay>(InScreenUpdate("object_fps_pvp.AnswerPlay"));
+    K::SystemOptions answer;
+    answer.name = "object_fps_pvp.AnswerPlay";
+    Mount(answer, O::DefaultSchedules::frame, O::DefaultSchedules::last);
+    r.AddSystem<&AnswerPlay>(std::move(answer));
     setup.Prepare([request](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(PlayAnswering{request});
         return {};
     });
 }
 
-Base::Result<void, SaveFailure> PlaceToolSave(const std::string& ownSave, const std::string& toolSave) {
+Base::Result<ToolProfile, SaveFailure> PrepareToolProfile(const std::string& place, const std::string_view profile) {
+    ToolProfile made{.directory = place + "/" + std::string(kToolPlayProfile)};
     PlayerSave save;
-    if (auto own = ReadSave(ownSave)) {
+    if (auto own = ReadSave(SavePath(place + "/" + std::string(profile)))) {
         save.carried = std::move(own->carried);
     } else {
-        Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the player's save was not read, the game begins with empty hands: " + SaveText(own.error()));
+        made.problem = SaveText(own.error());
     }
-    return WriteSave(toolSave, save);
+    if (auto written = WriteSave(SavePath(made.directory), save); !written) return Base::Err(std::move(written).error());
+    return made;
 }
 
 } // namespace object_fps_pvp::client

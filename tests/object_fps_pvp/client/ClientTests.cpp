@@ -16723,6 +16723,8 @@ TEST_CASE("client: play: the start screen goes straight into the game asked for,
     CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-answered] not before the game begins");
     UntilAnswered(*setup, request);
     CHECK_MESSAGE(PC::StatusOf(setup->Client()).started, "[pvp-play-answered] as the game starts");
+    const K::EntityId own = setup->Client().Resource<PC::ClientView>()->ownPlayer;
+    CHECK_MESSAGE(setup->Solo().Get<PW::PlayerBody>(own)->yaw == doctest::Approx(request.yaw), "[pvp-play-facing]");
     CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({request.map, request.at, false}), "[pvp-play-answered] " << FileText(request.answer));
     CHECK(setup->Notes().play.empty());
     // Once: a tool that took the answer away does not get another.
@@ -16734,14 +16736,33 @@ TEST_CASE("client: play: the start screen goes straight into the game asked for,
 TEST_CASE("client: play: where there is no room the game begins at a spawn, and the answer says so") {
     TempDirectory directory;
     const PC::PlayRequest request = RequestAt(directory, {-5.0F, 0.0F, -5.0F});
-    auto setup = PlaySetup(directory, request);
+    auto setup = PlaySetup(directory, request, TwoExpeditions());
     UntilAnswered(*setup, request);
     const auto& start = setup->Client().Resource<PC::ClientView>()->start;
     REQUIRE(start.at.has_value());
     CHECK_MESSAGE(std::ranges::any_of(ShippedContent()->arenas[*ShippedContent()->FindArena(request.map)].spawns,
                                       [&](const auto& spawn) { return GYO::Engine::Math::Length(spawn.position - *start.at) < 1e-3F; }),
                   "[pvp-play-moved]");
-    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({request.map, *start.at, true}), "[pvp-play-moved] " << FileText(request.answer));
+    CHECK_MESSAGE(FileText(request.answer) == PC::PlayAnswerText({"fixed", *start.at, true}), "[pvp-play-moved] the expedition, not the map: " << FileText(request.answer));
+}
+
+TEST_CASE("client: play: 中止 on the loading screen closes the window, with nothing gone wrong and no answer") {
+    TempDirectory directory;
+    std::filesystem::create_directories(directory.path);
+    const PC::PlayRequest request = RequestAt(directory, FreePlace());
+    auto setup = PlaySetup(directory, request);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::SoloGame; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        return state != nullptr && state->shown;
+    }, 400));
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "loading");
+    setup->Press(I::KeyCode::Enter);
+    UntilAnswered(*setup, request);
+    CHECK_MESSAGE(setup->Client().Resource<W::WindowRequest>()->close, "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::SoloGame, "[pvp-play-abort] not the single player's room");
+    CHECK_FALSE_MESSAGE(std::filesystem::exists(request.answer), "[pvp-play-abort]");
+    CHECK_MESSAGE(setup->Notes().play.empty(), "[pvp-play-abort] " << setup->Notes().play);
 }
 
 TEST_CASE("client: play: a game that cannot begin closes the window with why, and does not answer") {
@@ -16759,7 +16780,7 @@ TEST_CASE("client: play: a game that cannot begin closes the window with why, an
 
     auto noMap = std::make_shared<PW::GameContent>(*AllOnField());
     noMap->arenas[*noMap->FindArena("pvp_training_v1")].map = "object_fps_pvp.map.no_such_map";
-    CHECK_MESSAGE(!closed(RequestAt(directory, FreePlace()), noMap).empty(), "[pvp-play-no-map]");
+    CHECK_MESSAGE(closed(RequestAt(directory, FreePlace()), noMap).find("map did not load") != std::string::npos, "[pvp-play-no-map]");
 
     // The answer's directory is a file.
     std::ofstream(directory.path / "taken") << "x";

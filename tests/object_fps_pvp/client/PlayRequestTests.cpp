@@ -13,6 +13,7 @@
 #include "engine/json/Writer.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +22,106 @@ namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
 namespace Json = GYO::Engine::Json;
 using namespace object_fps_pvp::test;
+
+namespace {
+
+PW::ExpeditionContent Expedition(const std::string& id, const std::vector<std::size_t>& arenas) {
+    PW::ExpeditionContent expedition;
+    expedition.id = id;
+    for (const std::size_t arena : arenas) expedition.legs.push_back({arena, 0});
+    return expedition;
+}
+
+PC::PlayedLeg PlayedAt(const std::size_t expedition, const std::size_t leg) { return {expedition, leg}; }
+
+} // namespace
+
+TEST_CASE("client: play request: what is not one is refused, a member it does not know is passed over") {
+    const auto read = [](const std::string& schema, const std::string& version, const std::string& rest) {
+        std::string error;
+        return PC::ParsePlayRequest(R"({"schema": ")" + schema + R"(", "version": )" + version + ", " + rest + "}", error).has_value();
+    };
+    const std::string rest = R"("map": "a", "at": [1, 2, 3], "yaw": 0, "answer": "/b")";
+    CHECK(read("gyo.play_request", "1", rest));
+    CHECK_MESSAGE(read("gyo.play_request", "1", rest + R"(, "page": "map")"), "[pvp-play-request] a member of a newer editor is passed over");
+    CHECK_FALSE(read("gyo.play_answer", "1", rest));
+    CHECK_FALSE(read("gyo.play_request", "2", rest));
+    CHECK_FALSE(read("gyo.play_request", "1", R"("map": "", "at": [1, 2, 3], "yaw": 0, "answer": "/b")"));
+    CHECK_FALSE(read("gyo.play_request", "1", R"("map": "a", "at": [1, 2, 3], "yaw": 0, "answer": "")"));
+    std::string error;
+    CHECK_FALSE(PC::ParsePlayRequest("{", error).has_value());
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("client: play leg: the first expedition that begins with the map, else the first that has it") {
+    std::vector<object_fps_pvp::sim::ArenaContent> arenas(4);
+    arenas[0].id = "home";
+    arenas[1].id = "field";
+    arenas[2].id = "far";
+    arenas[3].id = "unused";
+    const std::vector<PW::ExpeditionContent> expeditions{Expedition("round_trip", {0, 1, 2}), Expedition("other_trip", {0, 2}),
+                                                         Expedition("field_only", {1}), Expedition("field_again", {1})};
+    CHECK(PC::LegToPlay(expeditions, arenas, "home") == PlayedAt(0, 0));
+    CHECK_MESSAGE(PC::LegToPlay(expeditions, arenas, "field") == PlayedAt(2, 0), "[pvp-play-leg] one that begins with it comes first");
+    CHECK_MESSAGE(PC::LegToPlay(expeditions, arenas, "far") == PlayedAt(0, 2), "[pvp-play-leg] else the first that has it, at its leg");
+    CHECK_FALSE(PC::LegToPlay(expeditions, arenas, "unused").has_value());
+    CHECK_FALSE(PC::LegToPlay(expeditions, arenas, "no_such_map").has_value());
+
+    // The shipped extraction map is a safehouse expedition's second leg too, which comes before its own.
+    const auto& content = *ShippedContent();
+    const auto played = PC::LegToPlay(content.expeditions, content.arenas, "kiriyu_extraction_250m");
+    REQUIRE(played.has_value());
+    CHECK(content.expeditions[played->expedition].id == "kiriyu_extraction_250m");
+    CHECK(played->leg == 0);
+}
+
+TEST_CASE("client: play save: a profile beside the player's own, with what its save carries and nothing else of it; the own save stays as it is") {
+    const SaveFolder place;
+    const std::string ownPath = PC::SavePath(place.root.string() + "/mine");
+    const auto ownBytes = [&] { return ContentFolder::ReadText(ownPath); };
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
+    save.stash = {{"nail_ammo", 0, 30}};
+    save.record = {3, 5};
+    save.entry = PC::SaveEntry{.request = 1, .match = 2, .user = 3, .where = PC::EntryAddress{"127.0.0.1:40000"}};
+    REQUIRE(PC::WriteSave(ownPath, save).has_value());
+    const std::string before = ownBytes();
+    REQUIRE_FALSE(before.empty());
+
+    const auto made = PC::PrepareToolProfile(place.root.string(), "mine");
+    REQUIRE(made.has_value());
+    CHECK(made->problem.empty());
+    const std::string toolPath = PC::SavePath(made->directory);
+    CHECK_MESSAGE(toolPath != ownPath, "[pvp-play-save] played with another save than the player's");
+    const auto placed = PC::ReadSave(toolPath);
+    REQUIRE(placed.has_value());
+    CHECK_MESSAGE(placed->carried == save.carried, "[pvp-play-save] what is carried is the own save's");
+    CHECK_MESSAGE(!placed->entry.has_value(), "[pvp-play-save] the game it may still be in is not taken along");
+    CHECK(placed->stash.empty());
+    CHECK(placed->record.games + placed->record.deaths == 0);
+    CHECK_MESSAGE(ownBytes() == before, "[pvp-play-save] the own save is not written");
+
+    // What the last such game left does not stay: no own save, and one that does not read, are empty hands.
+    PC::PlayerSave left;
+    left.carried = {{"nail_ammo", "pocket_2", 0, 1}};
+    left.record = {1, 1};
+    REQUIRE(PC::WriteSave(toolPath, left).has_value());
+    const PC::PlayerSave empty;
+    const auto none = PC::PrepareToolProfile(place.root.string(), "nobody");
+    REQUIRE(none.has_value());
+    CHECK(none->problem.empty());
+    CHECK(PC::ReadSave(toolPath).value() == empty);
+    CHECK_FALSE(std::filesystem::exists(PC::SavePath(place.root.string() + "/nobody")));
+    REQUIRE(PC::WriteSave(toolPath, left).has_value());
+    std::ofstream(ownPath, std::ios::binary) << "{ not a save";
+    const auto unread = PC::PrepareToolProfile(place.root.string(), "mine");
+    REQUIRE(unread.has_value());
+    CHECK_MESSAGE(PC::ReadSave(toolPath).value() == empty, "[pvp-play-save] a save that does not read is empty hands");
+    CHECK_MESSAGE(!unread->problem.empty(), "[pvp-play-save] and is told");
+    CHECK(ownBytes() == "{ not a save");
+}
+
+#ifdef PVP_EDITOR_CONTRACT  // the editor is in the tree
 
 namespace {
 
@@ -33,15 +134,6 @@ Json::Document Parsed(const std::string& text) {
 }
 
 std::string TextOf(const Json::ObjectView& object, const char* name) { return std::string(object.Find(name).value().AsString().value()); }
-
-PW::ExpeditionContent Expedition(const std::string& id, const std::vector<std::size_t>& arenas) {
-    PW::ExpeditionContent expedition;
-    expedition.id = id;
-    for (const std::size_t arena : arenas) expedition.legs.push_back({arena, 0});
-    return expedition;
-}
-
-PC::PlayedLeg PlayedAt(const std::size_t expedition, const std::size_t leg) { return {expedition, leg}; }
 
 } // namespace
 
@@ -69,23 +161,6 @@ TEST_CASE("client: play request: the editor's examples read, or do not, as they 
     CHECK(request->at.z == 204.0F);
     CHECK(request->yaw == 1.57F);
     CHECK(request->answer == "/work/play_answer.json");
-}
-
-TEST_CASE("client: play request: what is not one is refused, a member it does not know is passed over") {
-    const auto read = [](const std::string& schema, const std::string& version, const std::string& rest) {
-        std::string error;
-        return PC::ParsePlayRequest(R"({"schema": ")" + schema + R"(", "version": )" + version + ", " + rest + "}", error).has_value();
-    };
-    const std::string rest = R"("map": "a", "at": [1, 2, 3], "yaw": 0, "answer": "/b")";
-    CHECK(read("gyo.play_request", "1", rest));
-    CHECK_MESSAGE(read("gyo.play_request", "1", rest + R"(, "page": "map")"), "[pvp-play-request] a member of a newer editor is passed over");
-    CHECK_FALSE(read("gyo.play_answer", "1", rest));
-    CHECK_FALSE(read("gyo.play_request", "2", rest));
-    CHECK_FALSE(read("gyo.play_request", "1", R"("map": "", "at": [1, 2, 3], "yaw": 0, "answer": "/b")"));
-    CHECK_FALSE(read("gyo.play_request", "1", R"("map": "a", "at": [1, 2, 3], "yaw": 0, "answer": "")"));
-    std::string error;
-    CHECK_FALSE(PC::ParsePlayRequest("{", error).has_value());
-    CHECK_FALSE(error.empty());
 }
 
 TEST_CASE("client: play request: from its file; one that is not there says so") {
@@ -116,62 +191,4 @@ TEST_CASE("client: play answer: it is what the editor's examples are") {
     same("play_answer_moved.json", {"kiriyu_extraction_250m", {25.25F, 11.5F, 219.75F}, true});
 }
 
-TEST_CASE("client: play leg: the first expedition that begins with the map, else the first that has it") {
-    std::vector<object_fps_pvp::sim::ArenaContent> arenas(4);
-    arenas[0].id = "home";
-    arenas[1].id = "field";
-    arenas[2].id = "far";
-    arenas[3].id = "unused";
-    const std::vector<PW::ExpeditionContent> expeditions{Expedition("round_trip", {0, 1, 2}), Expedition("other_trip", {0, 2}),
-                                                         Expedition("field_only", {1}), Expedition("field_again", {1})};
-    CHECK(PC::LegToPlay(expeditions, arenas, "home") == PlayedAt(0, 0));
-    CHECK_MESSAGE(PC::LegToPlay(expeditions, arenas, "field") == PlayedAt(2, 0), "[pvp-play-leg] one that begins with it comes first");
-    CHECK_MESSAGE(PC::LegToPlay(expeditions, arenas, "far") == PlayedAt(0, 2), "[pvp-play-leg] else the first that has it, at its leg");
-    CHECK_FALSE(PC::LegToPlay(expeditions, arenas, "unused").has_value());
-    CHECK_FALSE(PC::LegToPlay(expeditions, arenas, "no_such_map").has_value());
-
-    // The shipped extraction map is a safehouse expedition's second leg too, which comes before its own.
-    const auto& content = *ShippedContent();
-    const auto played = PC::LegToPlay(content.expeditions, content.arenas, "kiriyu_extraction_250m");
-    REQUIRE(played.has_value());
-    CHECK(content.expeditions[played->expedition].id == "kiriyu_extraction_250m");
-    CHECK(played->leg == 0);
-}
-
-TEST_CASE("client: play save: what the player's own save carries, and nothing else of it; the own save stays as it is") {
-    const SaveFolder own;
-    const SaveFolder tool;
-    PC::PlayerSave save;
-    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
-    save.stash = {{"nail_ammo", 0, 30}};
-    save.record = {3, 5};
-    save.entry = PC::SaveEntry{.request = 1, .match = 2, .user = 3, .where = PC::EntryAddress{"127.0.0.1:40000"}};
-    REQUIRE(PC::WriteSave(own.Path(), save).has_value());
-    const std::string before = own.Bytes();
-    // What the last such game left.
-    PC::PlayerSave left;
-    left.carried = {{"nail_ammo", "pocket_2", 0, 1}};
-    left.record = {1, 1};
-    REQUIRE(PC::WriteSave(tool.Path(), left).has_value());
-
-    REQUIRE(PC::PlaceToolSave(own.Path(), tool.Path()).has_value());
-    const auto placed = PC::ReadSave(tool.Path());
-    REQUIRE(placed.has_value());
-    CHECK_MESSAGE(placed->carried == save.carried, "[pvp-play-save] what is carried is the own save's");
-    CHECK_MESSAGE(!placed->entry.has_value(), "[pvp-play-save] the game it may still be in is not taken along");
-    CHECK(placed->stash.empty());
-    CHECK(placed->record.games + placed->record.deaths == 0);
-    CHECK_MESSAGE(own.Bytes() == before, "[pvp-play-save] the own save is not written");
-
-    // No save, and one that does not read: empty hands, not what the last game left.
-    const SaveFolder none;
-    REQUIRE(PC::PlaceToolSave(none.Path(), tool.Path()).has_value());
-    const PC::PlayerSave empty;
-    CHECK(PC::ReadSave(tool.Path()).value() == empty);
-    CHECK_FALSE(std::filesystem::exists(none.Path()));
-    REQUIRE(PC::WriteSave(tool.Path(), left).has_value());
-    none.Put("{ not a save");
-    REQUIRE(PC::PlaceToolSave(none.Path(), tool.Path()).has_value());
-    CHECK_MESSAGE(PC::ReadSave(tool.Path()).value() == empty, "[pvp-play-save] a save that does not read is empty hands");
-    CHECK(none.Bytes() == "{ not a save");
-}
+#endif

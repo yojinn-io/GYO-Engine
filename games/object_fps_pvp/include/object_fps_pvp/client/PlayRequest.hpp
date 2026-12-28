@@ -62,9 +62,15 @@ struct PlayedLeg final {
 // The profile such a game is played with, so what is lost or found in it is never the player's own.
 inline constexpr std::string_view kToolPlayProfile = "tool_play";
 
-// Makes the save at toolSave one of what the save at ownSave carries and nothing else, whatever was there. Not the
-// whole: a multiplayer game that save may still be in would be joined again instead (EnterGame). No save, or one that
-// does not read (which is logged): empty hands. The error: toolSave was not written.
-[[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> PlaceToolSave(const std::string& ownSave, const std::string& toolSave);
+// The directory of that profile, and why the player's own save was not read (empty: it was, or there is none).
+struct ToolProfile final {
+    std::string directory;
+    std::string problem{};
+};
+
+// Makes that profile, beside the player's own (profile) in place, with a save of what the own save carries and nothing
+// else, whatever was there. Not the whole: a multiplayer game that save may still be in would be joined again instead
+// (EnterGame). No save, or one that does not read: empty hands. The error: the save was not written.
+[[nodiscard]] GYO::Engine::Base::Result<ToolProfile, SaveFailure> PrepareToolProfile(const std::string& place, std::string_view profile);
 
 } // namespace object_fps_pvp::client

@@ -131,7 +131,6 @@ target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_c
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
     world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
-    PVP_EDITOR_CONTRACT="${GYO_REPOSITORY_ROOT}/tests/editor/contract"
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
@@ -178,11 +177,18 @@ set_tests_properties(object_fps_pvp.main_connect PROPERTIES LABELS "gpu" TIMEOUT
 # An SDL assertion ends the run instead of showing SDL's dialog (SDL_ASSERT=abort; render-pipeline declaration 14.9).
 set_property(TEST object_fps_pvp.main object_fps_pvp.main_connect APPEND PROPERTY ENVIRONMENT "SDL_ASSERT=abort")
 
-# --play with a request that is not one: refused before the window opens, with 2 as the editor's contract has it
-# (tools/editor/docs/game-contract.zh-Hant.md 4).
-add_test(NAME object_fps_pvp.main_play_request_wrong COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${object_fps_pvp_main}>"
-    "-DREQUEST=${GYO_REPOSITORY_ROOT}/tests/editor/contract/play_answer.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/client/PlayRefused.cmake")
-set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
+# What the editor's contract has examples of (tools/editor/docs/game-contract.zh-Hant.md 4). Without the editor in the
+# tree the game's other tests stand (AGENTS.md 1.8). --play with a request that is not one: refused before the window
+# opens, with 2.
+set(object_fps_pvp_editor_contract "${GYO_REPOSITORY_ROOT}/tests/editor/contract")
+if(EXISTS "${object_fps_pvp_editor_contract}")
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE PVP_EDITOR_CONTRACT="${object_fps_pvp_editor_contract}")
+    add_test(NAME object_fps_pvp.main_play_request_wrong COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${object_fps_pvp_main}>"
+        "-DREQUEST=${object_fps_pvp_editor_contract}/play_answer.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/client/PlayRefused.cmake")
+    set_tests_properties(object_fps_pvp.main_play_request_wrong PROPERTIES LABELS "cpu" TIMEOUT 60)
+else()
+    message(STATUS "object_fps_pvp: no tests/editor/contract, the tests of the editor's examples are not built")
+endif()
 
 # The Match program: it reads the staged content, listens on a UDP port and
 # stops itself after 64 steps (one second). Label network: it opens a socket.
