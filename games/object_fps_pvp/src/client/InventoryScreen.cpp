@@ -562,7 +562,8 @@ double RealSeconds(const WT::RealTime& real) { return static_cast<double>(real.e
 bool SearchAnswered(const ClientControls& controls, const ClientView& view) { return controls.searchesAsked == view.searchesAnswered; }
 
 // What E was pressed at is forgotten once no page will show it: the Match took the E and does not search it, or another
-// page came first. A page that shows what was opened forgets it as it is left (LeaveOpened).
+// page came first, or the stash's page was left. The inventory page forgets it as it is left (LeaveOpened): the search may
+// go on for some frames more, and would open the page again.
 K::SystemResult ForgetOpened(K::Res<GamePageState> page, K::Res<ClientControls> controls, K::Res<ClientView> view, K::Res<ShownInventory> shown,
                              K::ResMut<Opened> opened) {
     if (opened.Read().things.empty() || page->Current() == GamePage::Inventory || page->Current() == GamePage::Stash) return {};
@@ -571,7 +572,7 @@ K::SystemResult ForgetOpened(K::Res<GamePageState> page, K::Res<ClientControls> 
     return {};
 }
 
-// GamePage.Exit.Inventory, GamePage.Exit.Stash.
+// GamePage.Exit.Inventory.
 K::SystemResult LeaveOpened(K::ResMut<Opened> opened) {
     opened->things.clear();
     return {};
@@ -1092,7 +1093,6 @@ void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const Presentati
     r.AddSystem<&ShowSavePage>(InUpdate("object_fps_pvp.ShowWornInventory", {DragInventorySystem{}, MoveInWornSystem{}}, {inventory, fromSave}));
     r.AddSystem<&EnterSavePage<true>>(entering("object_fps_pvp.EnterStash", GamePage::Stash, {}));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
-    r.AddSystem<&LeaveOpened>(OnState("object_fps_pvp.LeaveOpenedOfStash", SM::ExitScheduleName(GamePage::Stash)));
     r.AddSystem<&CloseStash>(InUpdate(std::string(CloseStashSystem::kName), {}, {stash}));
     r.AddSystem<&DragOnPage>(InUpdate(std::string(DragStashSystem::kName), {CloseStashSystem{}}, {stash}));
     r.AddSystem<&MoveInSavePage>(InUpdate(std::string(MoveInStashSystem::kName), {DragStashSystem{}}, {stash}));
