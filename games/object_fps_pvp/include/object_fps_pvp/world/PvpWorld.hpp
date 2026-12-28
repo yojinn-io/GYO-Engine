@@ -368,6 +368,8 @@ struct WorldOptions final {
     std::shared_ptr<Seats> seats{};
     // Local: the spawn index of the local player (taken modulo the arena's spawns; the product picks it at random).
     std::size_t spawn = 0;
+    // Local: where its player stands first instead, when a standing body has room there (none: at spawn).
+    std::optional<sim::SpawnPoint> start{};
     // The Match: the users the start waits for (the room's members; none: played from the first step), and how long
     // after the first player came it waits at most (0: no limit).
     std::vector<std::uint64_t> expectUsers{};
@@ -404,11 +406,20 @@ struct WorldOptions final {
 };
 
 
-// Local: where its player first stands (WorldOptions::spawn).
+// Local: where its player first stands (WorldOptions::spawn, start).
 struct LocalSpawn final {
     std::size_t index = 0;
+    std::optional<sim::SpawnPoint> start{};
 };
 void HashValue(K::Hasher&, const LocalSpawn&);
+
+// Local: where its player first stood (none: it is not there yet), and whether that is a spawn because LocalSpawn::start
+// had no room. For the program to tell; no rule reads it.
+struct LocalStart final {
+    static constexpr bool kInSummary = false;
+    std::optional<GYO::Engine::Math::Vec3> at{};
+    bool moved = false;
+};
 
 // The authority's start (StartMatch): the users it waits for, when the first player came, the deadline after that.
 struct MatchStart final {

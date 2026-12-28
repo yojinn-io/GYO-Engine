@@ -59,6 +59,13 @@ struct DataGame final {
     [[nodiscard]] std::string Text(const std::string& path) const { return ReadFile(example.root / "content" / path); }
     [[nodiscard]] bool Has(const std::string& path) const { return fs::exists(example.root / "content" / path); }
     [[nodiscard]] bool HasDraft(const std::string& path) const { return Need(Kept().Read(KeptKind::Draft, path)).has_value(); }
+    // A save with that plan; not while one goes on.
+    [[nodiscard]] bool Begin(Session& session, const PendingSave::Plan plan, const PendingSave::Ask& ask) const {
+        if (session.save->Going()) return false;
+        session.save.emplace(std::make_shared<const Project>(Need(OpenProject(Utf8(example.root)))), Kept(), plan);
+        Savable* const part = &session.documents;
+        return session.save->Begin({&part, 1}, ask, {}).has_value();
+    }
     // Every file of the content and what it says.
     [[nodiscard]] std::map<std::string, std::string> All() const {
         std::map<std::string, std::string> all;
@@ -314,7 +321,7 @@ TEST_CASE("an index that a save puts in another order is still the editor's own"
         if (!isOpen) session = project.Open();
         // Now the crate has the inn's table, which is to be read before it.
         REQUIRE(session.documents.Set(kCrate, kEntries + "[1].table", "\"inn\"").has_value());
-        REQUIRE(session.documents.Save(&PlanSave, session.ask, {}).has_value());
+        REQUIRE(project.Begin(session, &PlanSave, session.ask));
         if (!isOpen) Copied(session, "loot_tables", "crate", "barn"); // while the game is asked
         while (session.Waiting()) session.Poll({});
         REQUIRE(project.Text(kLoot).find("inn.json") < project.Text(kLoot).find("crate.json"));
@@ -379,7 +386,7 @@ TEST_CASE("a save whose drafts could not all be written is begun again") {
     REQUIRE(open.Set(kNailer, "rules.shot_damage", "20").has_value());
     const fs::path inTheWay = project.example.root / fs::path(project.Kept().PathOf(KeptKind::Draft, "weapons"));
     WriteFile(inTheWay, "a file where a folder is to be");
-    CHECK_FALSE(open.Save(&PlanSave, session.ask, {}).has_value());
+    CHECK_FALSE(project.Begin(session, &PlanSave, session.ask));
     REQUIRE(project.HasDraft(kCrate));
     // Taken back here, the draft of it is still to go.
     REQUIRE(open.Undo(kCrate));
@@ -399,16 +406,17 @@ TEST_CASE("an index that was written once of its two times is finished by the ne
     // One out and another in: first both are there, then the one goes.
     REQUIRE(session.documents.Undo(kLoot));
     Copied(session, "loot_tables", "crate", "barn");
-    REQUIRE(session.documents.Save([](const auto& game, const auto& workspace, const auto& requests, const auto& ask) {
+    REQUIRE(project.Begin(session, [](const auto& game, const auto& workspace, const auto& requests, const auto& ask) {
         SavePlan plan = PlanSave(game, workspace, requests, ask);
         const auto once = std::ranges::find(plan.writes, kLoot, &SavePlan::Write::path);
         REQUIRE(once != plan.writes.end());
         plan.writes.insert(std::next(once), SavePlan::Write{"asset_catalog.json/none", "no folder"});
         return plan;
-    }, session.ask, {}).has_value());
+    }, session.ask));
     while (session.Waiting()) session.Poll({});
     CHECK(project.Text(kLoot).find("inn.json") != std::string::npos);
     CHECK(project.Text(kLoot).find("barn.json") != std::string::npos);
+    session.save.emplace(std::make_shared<const Project>(Need(OpenProject(Utf8(project.example.root)))), project.Kept(), &PlanSave);
     CHECK(Save(session).at(kLoot).state == SaveState::Saved);
     CHECK(project.Text(kLoot).find("inn.json") == std::string::npos);
     CHECK_FALSE(project.Has(kInn));
@@ -471,7 +479,7 @@ private:
     }
     bool Begin(const PendingSave::Plan plan, const PendingSave::Ask& ask) {
         session_.saved.reset();
-        return session_.documents.Save(plan, ask, {}).has_value();
+        return project_.Begin(session_, plan, ask);
     }
     bool End() {
         while (session_.Waiting()) session_.Poll({});
