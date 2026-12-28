@@ -232,7 +232,10 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
             CAPTURE(stop);
             const Game game("all-stop-" + one.name);
             one.keep(game);
+            const std::string first = game.Text(kLoot);
             const SavePlan plan = PlanSave(game.project, game.workspace, {}, game.Ask());
+            std::string last = first;
+            for (const SavePlan::Write& write : plan.writes) last = write.path == kLoot ? *write.text : last;
             all = plan.writes.size();
             REQUIRE(all > 0);
             for (std::size_t at = 0; at < stop; ++at) {
@@ -242,9 +245,13 @@ TEST_CASE("wherever it stops the next save, with nothing open, puts the rest in,
             }
             readAlways = readAlways && game.Reads().empty();
             CHECK(game.IsRegistered());
+            const bool isBetween = game.Text(kLoot) != first && game.Text(kLoot) != last;
             const auto outcomes = game.Save();
             // An index that gets one and loses another is written twice: between the two it is no version anyone made.
-            if (one.name == "instead" && outcomes.at(kLoot).state == SaveState::ChangedOutside) continue;
+            if (isBetween) {
+                CHECK(outcomes.at(kLoot).state == SaveState::ChangedOutside);
+                continue;
+            }
             for (const auto& [path, outcome] : outcomes) {
                 CAPTURE(path);
                 CHECK(outcome.state == SaveState::Saved);
@@ -302,8 +309,12 @@ TEST_CASE("tables that change which has which are put in order, though nothing w
     const Game game("all-order");
     game.Keep(kCrate, Replaced(game.Text(kCrate), "\"table\": \"kit\"", "\"item\": \"pack\""));
     game.Keep(kKit, Replaced(game.Text(kKit), "\"item\": \"nails\", \"count\": [5, 50]", "\"table\": \"crate\""));
-    for (const auto& [path, outcome] : game.Save()) CHECK(outcome.state == SaveState::Saved);
+    const auto outcomes = game.Save();
+    for (const auto& [path, outcome] : outcomes) CHECK(outcome.state == SaveState::Saved);
     CHECK(game.Text(kLoot).find(R"(["crate.json", "kit.json"])") != std::string::npos);
+    // Whoever has it open would take the new order for a change from outside.
+    REQUIRE(outcomes.contains(kLoot));
+    CHECK(outcomes.at(kLoot).base == VersionOf(game.Text(kLoot)));
     game.example.Write(kLoot, R"({"version": 1})");
     CHECK(PlanSave(game.project, game.workspace, {{kKit, {game.Text(kKit) + " ", {}}}}, game.Ask()).files.at(kKit).state != SaveState::Saved);
 }
@@ -318,8 +329,8 @@ TEST_CASE("an index that went in part goes on from there") {
     game.Keep(kInn, Inn(R"("item": "gone")"));
     const auto outcomes = game.Save();
     CHECK(outcomes.at(kLoot).why == Phrase{"save.draft_waits", {{"file", kInn}}});
-    REQUIRE(outcomes.at(kLoot).left.has_value());
-    CHECK(outcomes.at(kLoot).left->base == VersionOf(game.Text(kLoot)));
+    CHECK(outcomes.at(kLoot).base == VersionOf(game.Text(kLoot)));
+    CHECK(Need(game.workspace.Read(KeptKind::Draft, kLoot))->base == outcomes.at(kLoot).base);
     CHECK_FALSE(game.Has(kKit));
     game.Keep(kInn, Inn(R"("item": "pack")"));
     CHECK(game.Save().at(kLoot).state == SaveState::Saved);

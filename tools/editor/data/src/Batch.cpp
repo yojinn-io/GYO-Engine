@@ -178,17 +178,15 @@ bool Batch::Moves(const std::string& path) const {
     return std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.path == path; });
 }
 
-std::optional<IndexAfter> Batch::AfterOf(const std::string& index) const {
+std::optional<std::string> Batch::AfterOf(const std::string& index) const {
     const auto edit = std::ranges::find_if(indexes_, [&](const IndexEdit& one) {
         const RecordKind* const kind = now_.Kinds().FindRecord(one.kind);
         return kind != nullptr && kind->index == index && now_.Of(one.kind) != nullptr;
     });
     if (edit == indexes_.end()) return std::nullopt;
-    const auto textOf = [&](const std::vector<Candidate>& indexes) {
-        const auto one = std::ranges::find(indexes, index, &Candidate::path);
-        return one == indexes.end() ? edit->text : one->text;
-    };
-    return IndexAfter{textOf(Indexes(HeldPaths())), textOf(Indexes({}))};
+    const std::vector<Candidate> indexes = Indexes(HeldPaths());
+    const auto one = std::ranges::find(indexes, index, &Candidate::path);
+    return one == indexes.end() ? edit->text : one->text;
 }
 
 std::vector<Candidate> Batch::Going() const {
@@ -440,7 +438,9 @@ void Batch::Settle() {
 
 bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
     std::set<Place> before;
-    for (const Problem& problem : disk.problems) before.insert({problem.path, problem.object});
+    for (const Problem& problem : disk.problems) {
+        if (problem.severity == Severity::Error) before.insert({problem.path, problem.object});
+    }
     for (const CheckAnswer::Unread& unread : disk.unread) before.insert({unread.path, unread.object});
     Reasons reasons;
     for (const Candidate& one : Going()) {
@@ -466,6 +466,7 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
     for (const CheckAnswer::Unread& unread : going.unread) {
         outside.push_back({.path = unread.path, .object = unread.object, .message = Phrase{"batch.not_reached", {{"file", unread.because}}}});
     }
+    std::erase_if(outside, [&](const Problem& one) { return reasons.contains(one.path); }); // said already
     Outside(outside, before, reasons);
     if (!Hold(std::move(reasons))) return false;
     Settle();
