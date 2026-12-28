@@ -42,6 +42,13 @@ public:
     // The step's own, also after Undo and Redo: what goes with a step is kept by it.
     [[nodiscard]] std::uint64_t StepNumber() const noexcept { return history_.Last().number; }
 
+    // Anything here that the file did not say when it was read or last saved.
+    [[nodiscard]] bool Unsaved() const { return history_.Unsaved(); }
+    // The file now has that text, as Write gave it at the step of that number.
+    void Saved(std::uint64_t step, std::string text);
+    // There is no file any more.
+    void Gone();
+
     // The file with what is here now. While that is what the file said it is the file's own text, whatever its layout.
     [[nodiscard]] std::string Write() const;
 

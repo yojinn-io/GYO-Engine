@@ -1,5 +1,6 @@
 #include "editor/data/SaveAll.hpp"
 
+#include "IndexNames.hpp"
 #include "editor/data/Batch.hpp"
 #include "editor/foundation/Files.hpp"
 #include "editor/foundation/JsonRead.hpp"
@@ -12,25 +13,15 @@
 #include <utility>
 
 namespace editor::data {
+
+using detail::NamesIn;
+
 namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 
 using Requests = std::map<std::string, SaveRequest, std::less<>>;
-
-// The files an index of the kind names, as it writes them; none when it is not one.
-std::optional<std::vector<std::string>> NamesIn(const std::string& text, const RecordKind& kind) {
-    const auto file = FileContent::Read(text, kind.index);
-    if (!file) return std::nullopt;
-    const auto listed = detail::RequireArray((*file)->Data(), kind.member, kind.index);
-    if (!listed) return std::nullopt;
-    std::vector<std::string> names;
-    for (const auto value : *listed) {
-        if (const auto name = value.AsString()) names.emplace_back(*name);
-    }
-    return names;
-}
 
 // What was done to the index of a kind; none when nothing was, or it cannot be told. Nothing, but its order may have to
 // follow, when one of its files has a request.
@@ -173,7 +164,11 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
         for (const std::string& name : edit->base) {
             const auto path = Asset::ResolveReferencePath(kind.index, name);
             if (!path || std::ranges::find(edit->mine, name) != edit->mine.end()) continue;
-            if (const auto there = version(*path); there && *there && goes.insert(*path).second) parts.push_back({*path, {}});
+            const auto there = version(*path);
+            if (!there || !*there || !goes.insert(*path).second) continue;
+            // One that was open here goes as it was then: what others wrote into it since is not thrown away.
+            const auto open = std::ranges::find(given, *path, &SaveRequest::contentPath);
+            parts.push_back({*path, {}, open != given.end() && open->document.base != *there});
         }
         indexes.push_back(std::move(*edit));
     }
@@ -212,7 +207,7 @@ SavePlan PlanSave(const std::shared_ptr<const Project>& project, const Workspace
     for (const std::string& path : goes) {
         const auto held = std::ranges::find(batch.Held(), path, &HeldPart::path);
         const bool stays = held != batch.Held().end();
-        plan.files.insert_or_assign(path, stays ? SaveOutcome{SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
+        plan.files.insert_or_assign(path, stays ? SaveOutcome{held->reason == HeldFor::ChangedOutside ? SaveState::ChangedOutside : SaveState::Draft, held->why, plan.there.at(path), {}, held->problems}
                                                 : SaveOutcome{SaveState::Saved, {"save.removed", {}}, {}});
     }
     return plan;

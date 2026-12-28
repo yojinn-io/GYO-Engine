@@ -53,13 +53,14 @@ gyo_embed_text(gyo_editor_level FILE level/words.json NAMESPACE editor::detail
     FUNCTION LevelWordsText HEADER LevelWordsText.hpp)
 
 # The game's data other than its maps: weapons, items, loot tables, merchants, by the kinds its description says.
-add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Records.cpp data/src/SaveAll.cpp)
+add_library(gyo_editor_data STATIC data/src/Batch.cpp data/src/Chances.cpp data/src/DataFile.cpp data/src/Documents.cpp
+    data/src/Operations.cpp data/src/Records.cpp data/src/SaveAll.cpp)
 target_include_directories(gyo_editor_data
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/data/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/data/src")
 # Registration in the catalogs is AssetBuilder's: it may not be in this build itself.
 add_subdirectory(../asset_builder/registration asset_builder_registration)
-target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json)
+target_link_libraries(gyo_editor_data PUBLIC gyo_editor_foundation gyo_asset_builder_registration GYO::Asset GYO::Json GYO::Shell)
 gyo_embed_text(gyo_editor_data FILE data/words.json NAMESPACE editor::detail
     FUNCTION DataWordsText HEADER DataWordsText.hpp)
 

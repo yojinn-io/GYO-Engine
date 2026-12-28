@@ -21,6 +21,8 @@ namespace editor::data {
 
 // Those of words.json here; who shows them puts them with the foundation's and the other workspaces'.
 [[nodiscard]] const Words& OwnWords();
+// With the foundation's.
+[[nodiscard]] const Words& AllWords();
 
 // The description's pattern of a file, an id or a line with a record's id in it.
 [[nodiscard]] std::string WithId(std::string pattern, std::string_view id);

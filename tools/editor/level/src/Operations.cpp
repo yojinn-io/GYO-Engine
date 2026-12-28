@@ -1,6 +1,5 @@
 #include "editor/level/Operations.hpp"
 
-#include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Settings.hpp"
 
 #include "engine/base/Error.hpp"
@@ -150,17 +149,7 @@ OperationTable MakeOperations() {
     return table;
 }
 
-void Print(std::ostream& out, const Problems& problems) {
-    for (const Problem& problem : problems) {
-        out << (problem.severity == Severity::Error ? "error" : "warning");
-        if (!problem.path.empty()) out << ' ' << problem.path;
-        if (problem.object) out << ' ' << *problem.object;
-        if (!problem.member.empty()) out << ' ' << problem.member;
-        out << ": " << problem.Message(AllWords(), Language::English);
-        if (!problem.detail.empty()) out << " (" << problem.detail << ')';
-        out << '\n';
-    }
-}
+void Print(std::ostream& out, const Problems& problems) { editor::Print(out, problems, AllWords()); }
 
 int Failed(std::ostream& err, const Error& error, const int status) {
     err << "error: " << Base::Describe(error) << '\n';
@@ -192,14 +181,6 @@ void Session::Poll(const Clock::time_point now) {
         }
         saved = std::move(outcome);
     }
-}
-
-PendingSave::Ask AskGame(std::shared_ptr<const Project> project, const Workspace& workspace) {
-    return [project = std::move(project), workspace](const std::vector<Candidate>& candidates) -> Result<CheckAnswer> {
-        const auto build = BuildToAsk(*project, workspace);
-        if (!build) return Base::Err(build.error());
-        return CheckGame(*build, project->content, candidates, workspace.WorkFolder());
-    };
 }
 
 Result<Session> OpenSession(const std::string& gameFolder, const std::string_view map, const std::string& userFolder, const PendingSave::Plan plan) {

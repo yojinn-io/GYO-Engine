@@ -87,6 +87,18 @@ Result<void> DataFile::Set(const std::span<const Change> changes) {
     return {};
 }
 
+void DataFile::Saved(const std::uint64_t step, std::string text) {
+    auto content = FileContent::Read(text, path_);
+    GYO_ASSERT(content.has_value()); // it is this one's own
+    held_ = Held{std::move(text), State{std::move(*content)}};
+    history_.MarkSaved(step);
+}
+
+void DataFile::Gone() {
+    held_.reset();
+    history_.MarkSaved(0); // no step's number
+}
+
 std::string DataFile::Write() const {
     if (held_ && history_.Current() == held_->says) return held_->text;
     std::string text;

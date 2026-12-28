@@ -50,6 +50,15 @@ const Words& OwnWords() {
     return words;
 }
 
+const Words& AllWords() {
+    static const Words words = [] {
+        auto both = Words::Foundation().With(OwnWords());
+        GYO_ASSERT(both.has_value());
+        return std::move(*both);
+    }();
+    return words;
+}
+
 std::string WithId(std::string pattern, const std::string_view id) {
     constexpr std::string_view kPlace = "{id}";
     for (std::size_t at = pattern.find(kPlace); at != std::string::npos; at = pattern.find(kPlace, at + id.size())) pattern.replace(at, kPlace.size(), id);

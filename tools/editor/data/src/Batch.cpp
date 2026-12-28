@@ -1,5 +1,7 @@
 #include "editor/data/Batch.hpp"
 
+#include "IndexNames.hpp"
+
 #include "editor/data/DataFile.hpp"
 #include "editor/foundation/JsonRead.hpp"
 
@@ -11,30 +13,20 @@
 #include <map>
 
 namespace editor::data {
+
+using detail::Has;
+using detail::ListText;
+using detail::Merged;
+
 namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 
-bool Has(const std::vector<std::string>& all, const std::string& one) { return std::ranges::find(all, one) != all.end(); }
-
 // The group or the row a member is in: "pools[0].entries[2]" of "pools[0].entries[2].rounds"; empty at the top.
 std::string Around(const std::string& member) {
     const std::size_t dot = member.rfind('.');
     return dot == std::string::npos ? std::string() : member.substr(0, dot);
-}
-
-// theirs with what mine took out of base gone and what it put in there, each after the one it follows in mine.
-template <class Goes>
-std::vector<std::string> Merged(const std::vector<std::string>& theirs, const IndexEdit& edit, const bool onlyAdds, const Goes& goes) {
-    std::vector<std::string> merged = theirs;
-    std::erase_if(merged, [&](const std::string& name) { return !onlyAdds && Has(edit.base, name) && !Has(edit.mine, name) && goes(name); });
-    auto after = merged.begin();
-    for (const std::string& name : edit.mine) {
-        if (const auto there = std::ranges::find(merged, name); there != merged.end()) after = std::next(there);
-        else if (!Has(edit.base, name) && goes(name)) after = std::next(merged.insert(after, name));
-    }
-    return merged;
 }
 
 // The names in their order, but for those that come before what they refer to. Those in a circle come last, as they were.
@@ -51,12 +43,6 @@ std::vector<std::string> ReferencedBefore(std::vector<std::string> names, const 
         names.erase(taken);
     }
     return sorted;
-}
-
-std::string ListText(const std::vector<std::string>& names) {
-    std::string text;
-    for (const std::string& name : names) text += (text.empty() ? "[" : ", ") + detail::Quoted(name);
-    return text.empty() ? "[]" : text + "]";
 }
 
 void NoteReferences(const std::vector<Field>& fields, std::set<std::string>& lists) {

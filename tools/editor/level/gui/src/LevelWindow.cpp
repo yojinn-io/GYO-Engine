@@ -67,7 +67,7 @@ Result<LevelWindow> LevelWindow::Open(std::shared_ptr<const Project> project, Wo
     if (entry == project->maps.end()) return Base::Err(Error::Make(ErrorCode::Unknown, "the game has no such map", map));
     auto shape = ReadShape(*project, *entry);
     if (!shape) return Base::Err(std::move(shape).error());
-    auto ask = level::AskGame(project, workspace);
+    auto ask = editor::AskGame(project, workspace);
     const auto player = project->player;
     auto level = Level::Open(std::move(project), std::move(workspace), map, SolidOf(*shape));
     if (!level) return Base::Err(std::move(level).error());
