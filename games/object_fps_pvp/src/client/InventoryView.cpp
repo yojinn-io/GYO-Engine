@@ -74,8 +74,8 @@ std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const pr
         if (layout.PlaceOf(slot.name) != nullptr) continue;
         if (++cells > present::PageSize(layout.pocket)) problems.push_back("does not write a place for the slot " + slot.name + " (it does not show)");
     }
+    const std::size_t shown = present::PageSize(layout.pack);
     for (const sim::ItemDefinition& item : game.items) {
-        const std::size_t shown = present::PageSize(layout.pack);
         if (item.container.size() > shown) problems.push_back("shows " + std::to_string(shown) + " of the slots of " + item.id + " in its window");
     }
     return problems;

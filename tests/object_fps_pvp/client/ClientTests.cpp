@@ -16754,7 +16754,8 @@ TEST_CASE("client: pack window: in the safehouse a double click opens it, items 
     DragFromTo(setup, RowCentre(setup, "inv_gear_cell", 0), pocket(1));
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_no_pack") == true; }, 30));
     setup.Frames(3);
-    CHECK_MESSAGE(!WindowShown(setup), "[pvp-window-closes] it does not open by itself");
+    // Its place in the list is another now: that it does not open by itself is the Match's to say (below), where an id stays.
+    CHECK_MESSAGE(!WindowShown(setup), "[pvp-window-closes] taken off");
     stage.CheckWorn("the pack worn and taken off");
 }
 
@@ -16779,7 +16780,8 @@ TEST_CASE("client: pack window: at the stash: over the stash's lower rows, which
     // Let go where the stash's row was: into the window or nowhere, never into the stash.
     DragFromTo(setup, pocket(1), under);
     setup.Frames(5);
-    CHECK_MESSAGE(stage.Save().stash.size() == 1U, "[pvp-window-covers] a cell under it");
+    CHECK_MESSAGE((stage.Save().stash.size() == 1U && PackIn(stage.Save(), "pocket_3") == std::vector<PW::CarriedItem>{{"nail_ammo", "pack_1", 0, 37}, {"nail_ammo", "pack_7", 0, 10}}),
+                  "[pvp-window-covers] a cell under it: " << WindowRows(setup) << refused());
     DragFromTo(setup, pocket(0), ElementCentre(setup, "inv_window_title"));
     setup.Frames(5);
     CHECK_MESSAGE((refused() == "枠の上で離してください" && stage.Save().stash.size() == 1U), "[pvp-window-covers] the window itself: " << refused());
@@ -16969,6 +16971,15 @@ TEST_CASE("client: pack window: one's own pack while a corpse is searched: its f
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
     OpenInventoryPage(setup);
     CHECK_MESSAGE(!WindowShown(setup), "[pvp-window-forgotten] out of reach");
+    REQUIRE(open());
+    // Worn and taken off again: the same pack in the same pocket, and no window.
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 4), RowCentre(setup, "inv_gear_cell", 0));
+    REQUIRE(FramesUntil(setup, [&] { return PW::ItemInSlot(match, own, 7) == pack && !WindowShown(setup); }, 400));
+    setup.Frames(20);
+    DragFromTo(setup, RowCentre(setup, "inv_gear_cell", 0), RowCentre(setup, "inv_pocket_cell", 4));
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").find("[所持品 5|バックパック]") != std::string::npos; }, 400));
+    setup.Frames(20);
+    CHECK_MESSAGE(!WindowShown(setup), "[pvp-window-closes] it does not open by itself");
     REQUIRE(open());
     // Dropped: gone from what is carried.
     DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 4), OffPage(setup));

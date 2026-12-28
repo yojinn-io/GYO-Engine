@@ -78,8 +78,8 @@ TEST_CASE("client: stash: an item's place after a move: where it went, with what
         }
         return GYO::Kernel::EntityId{0};
     };
-    const auto place = [&](const std::vector<std::size_t>& path) { return PC::CarriedPlaceOf(was.Tree(), at(was, path)); };
-    CHECK_MESSAGE((place({1, 0, 0}) == PC::CarriedPlace{7, 4, 2} && PC::CarriedPlaceOf(was.Tree(), PC::CarriedPlacer::kRoot).empty()), "[pvp-window-follows] the slots down to it");
+    const auto place = [&](const std::vector<std::size_t>& path) { return PC::SlotPathOf(was.Tree(), at(was, path)); };
+    CHECK_MESSAGE((place({1, 0, 0}) == PC::SlotPath{7, 4, 2} && PC::SlotPathOf(was.Tree(), PC::CarriedPlacer::kRoot).empty()), "[pvp-window-follows] the slots down to it");
     // The nails before them gone from the list: another number, the same place.
     const PC::CarriedPlacer fewer(rules, std::vector<PW::CarriedItem>{worn, before[2]});
     CHECK_MESSAGE(PC::Followed(was.Tree(), fewer.Tree(), at(was, {1, 0}), place({0}), std::nullopt) == at(fewer, {0, 0}), "[pvp-window-follows] another moved");

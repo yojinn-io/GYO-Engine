@@ -433,7 +433,7 @@ TEST_CASE("client: inventory: the shipped page: the window stands over the colum
     CHECK_MESSAGE((PC::InventoryListOf(list.binding) == PC::InventoryList::Window && list.maxItems >= present::PageSize(ShippedLayout().pack)), "[pvp-window-top]");
     // Its edge takes all the pointer finds there: nothing under it is hit.
     const Ui::UiElement& edge = part("inv_window_edge");
-    CHECK_MESSAGE((edge.pickable && edge.rect.sizeDelta.x == window.rect.sizeDelta.x && edge.rect.sizeDelta.y == window.rect.sizeDelta.y), "[pvp-window-top]");
+    CHECK_MESSAGE((edge.pickable.value_or(true) && edge.rect.sizeDelta.x == window.rect.sizeDelta.x && edge.rect.sizeDelta.y == window.rect.sizeDelta.y), "[pvp-window-top]");
     PC::InventorySnapshot inventory = SpareOpened(ShippedRules());
     for (const bool opened : {false, true}) {
         CAPTURE(opened);

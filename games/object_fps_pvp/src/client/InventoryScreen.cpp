@@ -630,7 +630,7 @@ InventorySnapshot OnPage(const ShownInventory& shown, const Opened& opened) {
 
 // A container shut in the inventory opened: its window in the place of another's (one at a time).
 void OpenWindow(K::ResMut<Opened>& opened, const InventorySnapshot& inventory, const K::EntityId id) {
-    if (inventory.window == id) return;
+    if (OpenedWindow(opened.Read(), inventory) == id) return;
     std::erase_if(opened->things, [&](const K::EntityId thing) { return FindShut(inventory, thing) != nullptr; });
     opened->things.push_back(id);
 }
@@ -920,8 +920,10 @@ std::string StashMoveText(const StashMove& moved, const StashDrop& drop, const P
 void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRules& rules, const present::UiLines& lines, ShownStash& shown,
                InventoryGesture& g, K::ResMut<Opened>& opened, WornSave& worn) {
     g.refused.clear();
-    const std::string what = drop.from.item->item + " from " + SlotText(shown.inventory, drop.from) + " to " +
-                             (drop.kind == StashDropKind::PutAway ? "the stash" : (drop.stow ? "into " : "") + SlotText(shown.inventory, drop.to));
+    // The page's slots are the window's too, which the shown list itself does not have.
+    const InventorySnapshot page = WithWindow(shown.inventory, opened.Read());
+    const std::string what = drop.from.item->item + " from " + SlotText(page, drop.from) + " to " +
+                             (drop.kind == StashDropKind::PutAway ? "the stash" : (drop.stow ? "into " : "") + SlotText(page, drop.to));
     if (origin.takesCarried) {
         g.refused = present::Say(lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
         Note(what + " refused: " + std::string(present::LineId(present::UiLine::StashCarriedStage)));
@@ -936,7 +938,7 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
     };
     // The name of a carried holder's slot.
     const auto slotOf = [&](const InventoryRow& row) -> std::string {
-        const InventorySlotSnapshot* slot = FindSlot(shown.inventory, row.holder, row.slot);
+        const InventorySlotSnapshot* slot = FindSlot(page, row.holder, row.slot);
         return slot != nullptr ? slot->name : std::string();
     };
     const std::optional<std::span<const std::size_t>> item = drop.kind == StashDropKind::TakeOut ? std::span<const std::size_t>{} : pathOf(drop.from.item->id);
@@ -956,16 +958,15 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         g.clicked.reset();
     }
     const CarriedPlacer was(rules, shown.save.carried);
-    std::optional<CarriedPlace> from;
-    std::optional<CarriedPlace> to;
+    std::optional<SlotPath> from;
+    std::optional<SlotPath> to;
     if (moved && !moved->refused) {
-        if (drop.kind != StashDropKind::TakeOut) from = CarriedPlaceOf(was.Tree(), drop.from.item->id);
+        if (drop.kind != StashDropKind::TakeOut) from = SlotPathOf(was.Tree(), drop.from.item->id);
         if (drop.kind != StashDropKind::PutAway && !drop.stow) {
-            to = CarriedPlaceOf(was.Tree(), drop.to.holder);
+            to = SlotPathOf(was.Tree(), drop.to.holder);
             to->push_back(drop.to.slot);
         }
     }
-    const K::EntityId window = OpenedWindow(opened.Read(), shown.inventory);
     if (moved) {
         WearWritten(worn, moved->save.carried);  // refused too: the save as it is now, which may have changed behind the page
         std::string said = StashMoveText(*moved, drop, rules, lines);
@@ -979,10 +980,10 @@ void MoveShown(const StashDrop& drop, const GameOrigin& origin, const PW::GameRu
         g.refused = SaveText(moved.error());
         Note(what + " refused: the save");
     }
-    if (window == 0) return;
-    const K::EntityId now = Followed(was.Tree(), CarriedPlacer(rules, shown.save.carried).Tree(), window, from, to);
-    if (now == window) return;
-    std::erase(opened->things, window);
+    if (page.window == 0) return;
+    const K::EntityId now = Followed(was.Tree(), CarriedPlacer(rules, shown.save.carried).Tree(), page.window, from, to);
+    if (now == page.window) return;
+    std::erase(opened->things, page.window);
     if (now != 0) opened->things.push_back(now);
 }
 

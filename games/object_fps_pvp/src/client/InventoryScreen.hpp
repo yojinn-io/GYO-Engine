@@ -63,8 +63,10 @@ struct ShownInventory final {
 
 // Frame World: what the player opened, in the order it did (none: the inventory page is one's own alone). E writes what it
 // was pressed at, Tab none; a double click on a container shut in it or in one's own adds that; the page left forgets all.
-// Of what kind each is says where it is: the holder searched is the page's other column, a container in a tree its window. Not what the Match has searched: that stays after all is found (for what is dragged out of
-// it), so a holder closed long ago would open again.
+// Of what kind each is says where it is: the holder searched is the page's other column, a container in a tree its
+// window. A page of the save has ids of its own (places in its list), never beside a search: a stage that wears the
+// save's items searches nothing, and each page forgets all as it is left. Not what the Match has searched: that stays
+// after all is found (for what is dragged out of it), so a holder closed long ago would open again.
 struct Opened final {
     static constexpr bool kInSummary = false;
     std::vector<GYO::Kernel::EntityId> things;
