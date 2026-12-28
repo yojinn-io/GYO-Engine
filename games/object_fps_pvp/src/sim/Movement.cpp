@@ -6,6 +6,7 @@ Movement MovementOf(const MovementAbility& ability, const MovementRules& rules) 
     return Movement{.movementSpeed = ability.movementSpeed,
                     .crouchSpeedScale = ability.crouchSpeedScale,
                     .jumpSpeed = ability.jumpSpeed,
+                    .stepHeight = ability.stepHeight,
                     .gravity = rules.gravity};
 }
 

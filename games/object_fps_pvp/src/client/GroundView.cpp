@@ -1,6 +1,7 @@
 #include "client/GroundView.hpp"
 
 #include "client/BoxModel.hpp"
+#include "client/SceneLight.hpp"
 #include "client/WorldReads.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Containers.hpp"
@@ -92,6 +93,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             const Math::Vec3 color = colorOf(item.item);
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
+            world.Insert(item.id, MaterialOf(*world.Resource<SceneLight>(), mesh));
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, ShownGroundItem{});
         }

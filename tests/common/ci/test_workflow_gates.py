@@ -829,7 +829,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # builds from the checkout's own paths, so compiler-cache hits never cross two source trees.
         self.assertTrue(commands[0].startswith("python build/ci/common/plugin_removal.py remove --repository . "
                                                "--family sdl "), commands[0])
-        configure = commands[1]
+        configure = next(line for line in commands if " cmake " in line)
         self.assertTrue(configure.startswith(DOWNLOAD_RETRY + "cmake --preset core "), configure)
         self.assertIn(" -DGYO_PLUGINS=ALL ", configure)
         self.assertTrue(commands[-2].startswith("python build/ci/common/plugin_removal.py check "
@@ -841,6 +841,23 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # behind sccache; only embedded debug information may be cached.
         self.assertIn("'-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'", configure)
         self.assertIn(" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON ", configure)
+
+    def test_a_jobs_second_build_starts_with_the_archives_of_the_first(self):
+        # A second build directory fetched every dependency again, and one 503 from the server failed the row.
+        source = 'Get-ChildItem "build/target/_build/$env:PRESET/_deps/*-tmp" -ErrorAction Ignore'
+        for name, build, chosen in (("core", "core", " | Where-Object Name -notlike 'sdl*'"), ("os_off", "os-off", "")):
+            with self.subTest(step=name):
+                lines = run_script(step_with(self.l1, f"id: {name}")).splitlines()
+                directory = f"build/target/_build/$env:PRESET-{build}"
+                copy = [lines.index(line) for line in (
+                    f'$deps = "{directory}/_deps"',
+                    "New-Item -ItemType Directory -Force $deps | Out-Null",
+                    # SDL-2: the core build's check must only ever see an SDL entry that build fetched itself.
+                    f"$archives = @({source}{chosen})",
+                    "$archives | Copy-Item -Destination $deps -Recurse")]
+                configure = next(index for index, line in enumerate(lines) if f'cmake --preset core -B "{directory}" ' in line)
+                self.assertEqual(copy, sorted(copy))
+                self.assertLess(copy[-1], configure)
 
     def test_cxx_compiles_are_not_module_scanned(self):
         # CMP0155 scanning adds GCC -fmodules-ts flags that sccache refuses to
