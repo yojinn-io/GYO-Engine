@@ -2,14 +2,19 @@
 #include "editor/foundation/Background.hpp"
 #include "editor/foundation/GameProgram.hpp"
 #include "editor/foundation/Project.hpp"
+#include "editor/foundation/Settings.hpp"
+#include "editor/foundation/Watch.hpp"
 
 #include "TestSupport.hpp"
 
 #include "engine/json/Writer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <string>
 #include <thread>
 
 using namespace editor;
@@ -155,6 +160,78 @@ TEST_CASE("the build asked is the one whose inspect is newest") {
     }
 }
 
+TEST_CASE("a build chosen by hand is asked though another is newer, and none is asked in its place") {
+    const auto root = MakeProject("project-chosen-build");
+    const auto builds = root / "build/target/_build";
+    WriteFile(root / "program", "program");
+    WriteFile(root / "chosen", "program");
+    WriteBake(builds / "newest", Utf8(root / "program"));
+    WriteBake(root / "elsewhere", Utf8(root / "chosen"));
+    WriteBake(root / "silent", "");
+    const Project project = Need(OpenProject(ProjectFolder(root)));
+    const Workspace workspace(Utf8(root / "user"), "object_fps_pvp", project.folder);
+    CHECK(Need(BuildToAsk(project, workspace)).directory == Utf8(builds / "newest"));
+    LastView view;
+    view.build = Utf8(root / "elsewhere");
+    REQUIRE(WriteLastView(workspace, view).has_value());
+    CHECK(Need(BuildToAsk(project, workspace)).directory == view.build);
+    fs::remove(root / "chosen");
+    const auto gone = BuildToAsk(project, workspace);
+    REQUIRE_FALSE(gone.has_value());
+    CHECK(gone.error().code == ErrorCode::NotBuilt);
+    CHECK_FALSE(ReadBuildToAsk(Utf8(root / "silent"), "object_fps_pvp").has_value());
+}
+
+TEST_CASE("the game's program writes its description, and nothing of it stays") {
+    const auto folder = WorkFolder("describe");
+    const std::string work = Utf8(folder / "work");
+    CHECK(DescribeGame(ProbeBuild(), work).error().code == ErrorCode::ProgramFailed);
+    WriteFile(folder / "given_description.json", "as it is\n");
+    CHECK(Need(DescribeGame(ProbeBuild(), work)) == "as it is\n");
+    CHECK(fs::is_empty(folder / "work"));
+}
+
+TEST_CASE("a watch tells once of a file that changed, came or went, and looks once a second") {
+    using std::chrono::milliseconds;
+    const auto folder = WorkFolder("watch");
+    WriteFile(folder / "a", "1");
+    WriteFile(folder / "gone", "1");
+    Watch watch({See(Utf8(folder / "a")), See(Utf8(folder / "gone")), See(Utf8(folder / "new"))});
+    Watch::Clock::time_point now{};
+    const auto looks = [&](const milliseconds later = Watch::kEvery) { return watch.Look(now += later); };
+    CHECK_FALSE(looks());
+    WriteFile(folder / "a", "22");
+    CHECK_FALSE(looks(Watch::kEvery - milliseconds(1)));
+    CHECK(looks(milliseconds(1)));
+    CHECK_FALSE(looks());
+    fs::last_write_time(folder / "a", fs::file_time_type::clock::now() - std::chrono::hours(1)); // of the same size
+    CHECK(looks());
+    WriteFile(folder / "new", "1");
+    CHECK(looks());
+    fs::remove(folder / "gone");
+    CHECK(looks());
+    CHECK_FALSE(looks());
+}
+
+TEST_CASE("what a project is read from: its description, the maps, the lists and the catalogs") {
+    const auto root = MakeProject("project-sources");
+    std::vector<SeenFile> sources;
+    REQUIRE(OpenProject(ProjectFolder(root), &sources).has_value());
+    std::vector<std::string> files;
+    for (const SeenFile& source : sources) files.push_back(source.path);
+    std::ranges::sort(files);
+    std::vector<std::string> wanted{DescriptionPath(ProjectFolder(root))};
+    for (const char* const file : {"maps/arenas.json", "maps/town.json", "maps/bare.json", "loot/loot.json", "loot/crate.json", "loot/sub/rare.json",
+                                   "merchants/merchants.json", "merchants/a.json", "content.json", "asset_catalog.json", "characters/player/character.json"}) {
+        wanted.push_back(Utf8(ContentFolder(root) / file));
+    }
+    std::ranges::sort(wanted);
+    CHECK(files == wanted);
+    // Written after it was read, and before anybody watches.
+    WriteFile(ContentFolder(root) / "loot/crate.json", R"({"id": "another"})");
+    CHECK(Watch(sources).Look({}));
+}
+
 TEST_CASE("the game is asked in the contract's words, and its answer read") {
     const auto folder = WorkFolder("check-ask");
     WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
@@ -168,10 +245,40 @@ TEST_CASE("the game is asked in the contract's words, and its answer read") {
     CHECK(answer.problems[1].Message(Words::Foundation(), Language::English) == "The game cannot read this");
     CHECK(fs::is_empty(folder / "work"));
 
-    CHECK(ReadFile(folder / "asked_about.json") == kCandidate.text);
+    REQUIRE(AskedAbout(folder).size() == 1);
+    CHECK(ReadFile(AskedAbout(folder).front()) == kCandidate.text);
 
     // The contract's example of a question, to the byte.
     CHECK(WriteCheckRequest({kContent, {{kCandidate.path, "/work/candidate.json"}}}) == ReadFile(kContract / "check_request.json"));
+}
+
+TEST_CASE("a question asked while another waits has files of its own: both are answered") {
+    const auto all = WorkFolder("check-two");
+    // Often, as what goes wrong between the two is a matter of when; until it does, as each may then wait to the end.
+    bool isAnswered = true;
+    for (int round = 0; round < 20 && isAnswered; ++round) {
+        CAPTURE(round);
+        const auto folder = all / std::to_string(round);
+        WriteFile(folder / "given_answer.json", ReadFile(kContract / "check_answer_problems.json"));
+        WriteFile(folder / "given_wait", "");
+        const auto ask = [&](const std::string& text) {
+            return std::async(std::launch::async, [&folder, text] {
+                const auto answer = CheckGame(ProbeBuild(), kContent, {kCandidate.path, text}, Utf8(folder / "work"));
+                return answer ? std::string() : GYO::Engine::Base::Describe(answer.error());
+            });
+        };
+        auto first = ask("1");
+        auto second = ask("2");
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (AskedAbout(folder).size() < 2 && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        fs::remove(folder / "given_wait");
+        const std::string wrong = first.get() + second.get();
+        CHECK(wrong == "");
+        std::string asked;
+        for (const fs::path& one : AskedAbout(folder)) asked += ReadFile(one);
+        CHECK((asked == "12" || asked == "21"));
+        isAnswered = wrong.empty() && asked.size() == 2;
+    }
 }
 
 TEST_CASE("an answer whose problem names its file wrongly is not taken for one with nothing to hold a save back") {

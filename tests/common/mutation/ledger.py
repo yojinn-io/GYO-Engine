@@ -82,6 +82,18 @@ def read_lines(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def readable_lines(path):
+    """The records of a run ledger that can be read, for what only counts or orders by them: a run that is stopped can
+    leave a line cut off, which must not stop every later one. What judges results reads read_lines, which fails."""
+    records = []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return [record for record in records if isinstance(record, dict)]
+
+
 def run_files(directory):
     """The run ledgers under `directory`, its classifications left out."""
     return sorted(p for p in Path(directory).rglob("*.jsonl") if p.name != CLASSIFICATIONS)

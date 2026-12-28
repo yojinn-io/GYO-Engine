@@ -32,13 +32,13 @@ PW::CarriedItem Carried(const std::string& item, const std::string& slot, const 
     return PW::CarriedItem{item, slot, rounds, count};
 }
 
-// A save with a record and an entry (neither is a move's to change), carrying and stashing what it is given.
+// A save with a record and an entry whose receipt is written (neither is a move's to change), carrying and stashing what it is given.
 PC::PlayerSave SaveOf(std::vector<PW::CarriedItem> carried, std::vector<PC::StashedItem> stash) {
     PC::PlayerSave save;
     save.carried = std::move(carried);
     save.stash = std::move(stash);
     save.record = {3, 2};
-    save.entry = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, false};
+    save.entry = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, true};
     return save;
 }
 
@@ -516,6 +516,33 @@ TEST_CASE("client: stash: a move is of the item the page showed: another at that
     CHECK_MESSAGE(folder.Bytes() == before, "[pvp-invui-stash-same] not written");
     const auto taken = PC::TakeOutToSave(folder.Path(), rules, 0, character, "pocket_4", "nail_ammo");
     CHECK_MESSAGE((taken.has_value() && !taken->refused), "[pvp-invui-stash-same] the item shown moves");
+}
+
+// The Match has the carried items and the save has them too (Unsettled): whatever moved here would be there twice, or gone,
+// once that game is over.
+TEST_CASE("client: stash: while the carried list is handed in without a receipt, no move is done to the save, whichever it is") {
+    const PW::GameRules rules = ShippedRules();
+    SaveFolder folder;
+    PC::PlayerSave save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 30)}, {{"nail_ammo", 0, 20}});
+    save.entry->received = false;
+    CHECK_MESSAGE(PC::Unsettled(save), "[qc-unsettled-stash]");
+    REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
+    const std::string before = folder.Bytes();
+    const std::vector<std::size_t> character;
+    const std::vector<std::size_t> first{0};
+    const auto refused = [](const auto& moved) { return moved.has_value() && moved->refused && moved->refused->code == PC::StashRefusalCode::Unsettled; };
+    CHECK_MESSAGE(refused(PC::PutAwayInSave(folder.Path(), rules, 0)), "[qc-unsettled-stash] put away");
+    CHECK_MESSAGE(refused(PC::PutAwayInSave(folder.Path(), rules, first, "nail_ammo")), "[qc-unsettled-stash] put away by place");
+    CHECK_MESSAGE(refused(PC::MoveCarriedInSave(folder.Path(), rules, first, character, "pocket_4", "nail_ammo")), "[qc-unsettled-stash] moved");
+    CHECK_MESSAGE(refused(PC::TakeOutOfSave(folder.Path(), rules, 0)), "[qc-unsettled-stash] taken out");
+    CHECK_MESSAGE(refused(PC::TakeOutToSave(folder.Path(), rules, 0, character, "pocket_4", "nail_ammo")), "[qc-unsettled-stash] taken out to a place");
+    CHECK_MESSAGE(folder.Bytes() == before, "[qc-unsettled-stash] not written");
+    // The game given up: the list is the player's again. No entry at all: it always was.
+    PC::AbandonEntry(save, save.entry->request, 0);
+    CHECK_FALSE_MESSAGE(PC::Unsettled(save), "[qc-unsettled-stash] given up");
+    REQUIRE(PC::WriteSave(folder.Path(), save).has_value());
+    const auto away = PC::PutAwayInSave(folder.Path(), rules, 0);
+    CHECK_MESSAGE((away.has_value() && !away->refused), "[qc-unsettled-stash] given up: it moves");
 }
 
 // J8: a save from when the character had four pockets and the pack six slots.

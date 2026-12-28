@@ -1,0 +1,1 @@
+{"version": 1, "id": "kit", "pools": [{"rolls": [1, 1], "entries": [{"weight": 1, "item": "nailer", "rounds": [2, 10]}]}, {"rolls": [1, 2], "entries": [{"weight": 1, "item": "nails", "count": [5, 50]}]}]}
