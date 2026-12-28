@@ -3,7 +3,6 @@
 #include "Models.hpp"
 
 #include "editor/foundation/JsonRead.hpp"
-#include "editor/foundation/gui/Fields.hpp"
 #include "editor/foundation/gui/Icons.hpp"
 #include "editor/level/Picking.hpp"
 
@@ -54,10 +53,7 @@ R::Color8 ColorOf(const Kind& kind, const Json::ObjectView& data) {
     return {part(0), part(1), part(2), 255};
 }
 
-bool Contains(const std::string& text, const std::string& part) {
-    const auto lower = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-    return !std::ranges::search(text, part, {}, lower, lower).empty() || part.empty();
-}
+Json::Value DataOf(const SceneObject& object) { return *object.Root().AsObject()->Find("data"); }
 
 } // namespace
 
@@ -97,7 +93,7 @@ void LevelWindow::Follow(std::shared_ptr<const Project> project) {
     }
     session_.level.Use(std::move(project));
     whyNoNew_.clear();
-    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists));
+    for (const Kind& kind : Document().Game().description.kinds) whyNoNew_.push_back(WhyNoNew(kind, Document().Game().lists, Document().Game().recordAt));
     checked_ = false;
     AskAgain();
 }
@@ -192,7 +188,7 @@ const Hand::Thing* LevelWindow::HeldAs(const SceneObject& shown) const {
 
 bool LevelWindow::IsFound(const Gui::Speech& speech, const SceneObject& object) const {
     return std::ranges::any_of(std::array{Language::Japanese, Language::English}, [&](const Language language) {
-        return Contains(NameOf({speech.words, language}, object), filter_);
+        return Gui::Contains(NameOf({speech.words, language}, object), filter_);
     });
 }
 
@@ -894,7 +890,7 @@ void LevelWindow::DrawList(const Gui::Speech& speech) {
     }
 }
 
-void LevelWindow::DrawProperties(const Gui::Speech& speech) {
+void LevelWindow::DrawProperties(const Gui::Speech& speech, const Gui::Referred& referred) {
     std::vector<std::shared_ptr<const SceneObject>> objects;
     for (const std::uint64_t id : chosen_) {
         if (auto object = Document().Objects().Find(id)) objects.push_back(std::move(object));
@@ -925,18 +921,17 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     }
     const Kind* kind = KindOf(*objects.front());
     if (kind == nullptr) Gui::ColoredWrapped(color::kWarning, speech("level.unknown_kind"));
-    const auto dataOf = [](const SceneObject& object) { return *object.Root().AsObject()->Find("data"); };
     // What the file has must live as long as its values are looked at.
     std::vector<std::shared_ptr<const SceneObject>> saved;
     std::vector<Gui::FieldsShown::Thing> things;
     for (const auto& object : objects) {
         saved.push_back(Document().AsSaved().Find(object->Id()));
-        things.push_back({dataOf(*object), saved.back() ? std::optional(dataOf(*saved.back())) : std::nullopt});
+        things.push_back({DataOf(*object), saved.back() ? std::optional(DataOf(*saved.back())) : std::nullopt});
     }
     static const std::vector<Field> kNoFields;
     ImGui::PushID(std::to_string(objects.front()->Id()).c_str());
     const Gui::FieldEdits edits = Gui::DrawFields(speech, {kind != nullptr ? kind->fields : kNoFields, std::move(things), own, Document().Game().lists,
-                                                           std::exchange(revealField_, {})});
+                                                           std::exchange(revealField_, {}), referred});
     ImGui::PopID();
     if (one != nullptr) {
         // Around the data; what links things is there.
@@ -950,7 +945,7 @@ void LevelWindow::DrawProperties(const Gui::Speech& speech) {
     }
     // Every thing's change is part of one step.
     if ((edits.goesOn || !edits.made.empty()) && !std::exchange(editing_, true)) session_.level.BeginDrag();
-    for (const auto& [member, values] : edits.made) {
+    for (const auto& [member, values, act] : edits.made) {
         for (std::size_t i = 0; i < objects.size(); ++i) {
             if (!values[i]) continue;
             Do(op::kSet, [&](Json::Writer& writer) {
@@ -982,8 +977,7 @@ const Problem* LevelWindow::DrawProblems(const Gui::Speech& speech) {
         const auto object = IsHere(problem) ? Document().Objects().Find(*problem.object) : nullptr;
         std::string line = object ? NameOf(speech, *object) : problem.path + (problem.object ? " " + std::to_string(*problem.object) : "");
         const Kind* kind = object ? KindOf(*object) : nullptr;
-        const Field* field = kind != nullptr ? kind->FindField(problem.member) : nullptr;
-        if (!problem.member.empty()) line += "  " + (field != nullptr ? speech(field->label) : problem.member);
+        if (!problem.member.empty()) line += "  " + (kind != nullptr ? Gui::NameOfPlace(speech, kind->fields, DataOf(*object), problem.member) : problem.member);
         line += "  " + problem.Message(speech.words, speech.language);
         ImGui::PushStyleColor(ImGuiCol_Text, Gui::ColorOf(problem.severity));
         if (ImGui::Selectable((line + "###" + std::to_string(i)).c_str())) clicked = &problem;

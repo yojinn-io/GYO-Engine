@@ -379,8 +379,11 @@ TEST_CASE("client: inventory: the window of a pack that is not worn shows its sl
     CHECK_MESSAGE((window.rows[1].holder == kSpare && window.rows[1].slot == 2U && Field(window.list.items[1], "count") == "20"), "[pvp-window-cells]");
     CHECK_MESSAGE((Number(window.list.items[7], "x") == 128.0 && Number(window.list.items[7], "y") == 128.0), "[pvp-window-cells] as the pack's");
     CHECK_MESSAGE(marked(own.Of(PC::InventoryList::Pocket), kSpare), "[pvp-window-marked]");
+    CHECK_MESSAGE(!marked(window, 52), "[pvp-window-marked] the pack alone");
     CHECK_MESSAGE(own.window == ShippedLayout().window.at, "[pvp-window-place] nothing opened");
     CHECK_MESSAGE(title() == "バックパック（所持品 3）", "[pvp-window-title] " << title());
+    const auto unplaced = PC::InventoryBindings(inventory, PC::CellsOf(inventory, lines, std::nullopt, {}), lines, 1'000'000'000ULL / 60, 0.5, 0.0);
+    CHECK_MESSAGE(!std::get<bool>(*unplaced.Find("inv_window_shown")), "[pvp-window-place] not before its place is known");
     // What the window shows is found as any slot; what a pack shut without one holds is not on the page.
     CHECK_MESSAGE((PC::FindSlotOf(inventory, 52) != nullptr && PC::FindSlot(inventory, kSpare, 2) != nullptr), "[pvp-window-cells]");
     inventory.window = 0;

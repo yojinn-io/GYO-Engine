@@ -40,7 +40,7 @@ bool NameTheSame(const Records& one, const Records& other, const RecordKind& kin
 } // namespace
 
 Documents::Documents(std::shared_ptr<const Project> project, Workspace workspace)
-    : project_(std::move(project)), workspace_(std::move(workspace)), disk_(Records::Read(project_)), all_(disk_), catalogs_(CatalogsOf(*project_)) {}
+    : project_(std::move(project)), workspace_(std::move(workspace)), disk_(Records::Read(project_)), all_(std::make_shared<const Records>(disk_)), catalogs_(CatalogsOf(*project_)) {}
 
 Documents Documents::Open(std::shared_ptr<const Project> project, Workspace workspace) {
     Documents opened(std::move(project), std::move(workspace));
@@ -60,7 +60,7 @@ void Documents::ReadDisk() {
 void Documents::Derive() {
     Records::Changes changes;
     for (const auto& [path, document] : documents_) changes.emplace(path, document.file.Now());
-    all_ = disk_.With(changes);
+    all_ = std::make_shared<const Records>(disk_.With(changes));
 }
 
 void Documents::TakeUp(SaveRequest draft) {
@@ -75,7 +75,7 @@ void Documents::TakeUp(SaveRequest draft) {
     }
     // A save that stopped on the way has written some of them.
     const bool isWritten = index != nullptr ? NameTheSame(disk_.With({{path, *content}}), disk_, *index) : *there == VersionOf(draft.document.text);
-    const bool isWanted = index != nullptr || all_.EntryAt(path) != nullptr;
+    const bool isWanted = index != nullptr || all_->EntryAt(path) != nullptr;
     if (!isWanted || (!isWritten && *there != draft.document.base)) {
         // What it was made from is not there any more: a save would refuse it for good.
         const std::string name = Workspace::OneMoreOf(path);
@@ -97,18 +97,18 @@ const RecordKind* Documents::IndexOf(const std::string_view path) const {
     return kind == project_->description.records.end() ? nullptr : &*kind;
 }
 
-bool Documents::IsTakenBack(const std::string& path) const { return IndexOf(path) == nullptr && all_.EntryAt(path) == nullptr; }
+bool Documents::IsTakenBack(const std::string& path) const { return IndexOf(path) == nullptr && all_->EntryAt(path) == nullptr; }
 
 bool Documents::IsDone(const std::string& path, const Document& document) const {
-    if (const RecordKind* const index = IndexOf(path)) return NameTheSame(all_, disk_, *index);
+    if (const RecordKind* const index = IndexOf(path)) return NameTheSame(*all_, disk_, *index);
     // One that is taken back goes with what its index says.
     return IsTakenBack(path) || (disk_.EntryAt(path) != nullptr && VersionOf(document.file.Write()) == document.base);
 }
 
 Problems Documents::Check() const {
-    Problems problems = all_.Wrong();
+    Problems problems = all_->Wrong();
     if (!catalogs_) return problems;
-    for (Problem& problem : Unregistered(all_, *catalogs_)) {
+    for (Problem& problem : Unregistered(*all_, *catalogs_)) {
         // The save registers what is new.
         if (disk_.EntryAt(problem.path) != nullptr) problems.push_back(std::move(problem));
     }
@@ -118,8 +118,8 @@ Problems Documents::Check() const {
 Result<Entry> Documents::Find(const std::string_view kind, const std::string_view record) const {
     const RecordKind* const known = project_->description.FindRecord(kind);
     if (known == nullptr) return Base::Err(UnknownOne("the game has no such kind of data", std::string(kind)));
-    const Entry* entry = known->id.empty() ? nullptr : all_.Find(kind, record, false);
-    if (entry == nullptr) entry = all_.Find(kind, record, true);
+    const Entry* entry = known->id.empty() ? nullptr : all_->Find(kind, record, false);
+    if (entry == nullptr) entry = all_->Find(kind, record, true);
     if (entry == nullptr) return Base::Err(UnknownOne("there is no such record", std::string(record)));
     if (!entry->content) return Base::Err(Error::Make(ErrorCode::ReadFailed, "the record cannot be read", entry->path));
     return *entry;
@@ -136,7 +136,7 @@ Result<Documents::Document*> Documents::OpenOne(const std::string& path) {
     auto file = DataFile::Read(std::move(*text), path);
     if (!file) return Base::Err(std::move(file).error());
     // A place in it is one in what is shown.
-    const Entry* const shown = all_.EntryAt(path);
+    const Entry* const shown = all_->EntryAt(path);
     if (shown != nullptr && (!shown->content || shown->content->Text() != file->Now()->Text())) {
         return Base::Err(Error::Make(ErrorCode::ChangedOutside, "it changed outside the editor: open the game again", path));
     }
@@ -151,7 +151,7 @@ Result<void> Documents::List::CanShare(const std::optional<std::size_t> row, con
 }
 
 Result<Documents::List> Documents::ListAt(const std::string& path, const std::string_view place) const {
-    const Entry* const entry = all_.EntryAt(path);
+    const Entry* const entry = all_->EntryAt(path);
     const Field* const field = entry != nullptr && entry->content ? FindField(entry->kind->fields, entry->content->Root(), place) : nullptr;
     if (field == nullptr || field->type != FieldType::List) return Base::Err(UnknownOne("the record has no such list", path + " " + std::string(place)));
     List list{std::string(place), field};
@@ -203,7 +203,7 @@ Result<void> Documents::Commit(const std::string& path, std::vector<Change> chan
 }
 
 Result<void> Documents::Set(const std::string& path, const std::string_view member, const std::string_view value) {
-    const Entry* const entry = all_.EntryAt(path);
+    const Entry* const entry = all_->EntryAt(path);
     if (entry == nullptr || !entry->content) return Base::Err(UnknownOne("there is no such record", path));
     const Field* const field = FindField(entry->kind->fields, entry->content->Root(), member);
     if (field == nullptr) return Base::Err(UnknownOne("the record has no such field", std::string(member)));
@@ -225,7 +225,7 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
         if (auto can = list->CanShare(); !can) return Base::Err(std::move(can).error());
     }
     if (list->size == 0 && chance && *chance != 1.0) return Base::Err(Cannot("the first of a list has all of the chance", std::string(place)));
-    if (!value) value = StartValue(of, all_.Lists(), all_.At());
+    if (!value) value = StartValue(of, all_->Lists(), all_->At());
     if (!value) return Base::Err(Cannot("a new one needs a value that is not in the description", std::string(place)));
     const auto given = Json::Parse(*value);
     if (!given) return Base::Err(detail::Invalid("not a JSON value", Base::CauseDetail(given.error(), place)));
@@ -246,17 +246,14 @@ Result<std::string> Documents::AddRow(const std::string& path, const std::string
     return row;
 }
 
-Result<void> Documents::RemoveRow(const std::string& path, const std::string_view row, const std::optional<std::size_t> payer) {
+Result<void> Documents::RemoveRow(const std::string& path, const std::string_view row) {
     const auto found = RowAt(path, row);
     if (!found) return Base::Err(found.error());
     const auto& [list, at] = *found;
-    if (payer) {
-        if (auto can = list.CanShare(at, payer); !can) return can;
-    }
     const Change taken{std::string(row), std::nullopt};
     // One that is wrong can go as well; the others stay as they are then.
     if (!list.CanShare() || list.size == 1) return Commit(path, {taken});
-    return Commit(path, {taken}, list, Without(list.chances, at, payer));
+    return Commit(path, {taken}, list, Without(list.chances, at));
 }
 
 Result<void> Documents::SetChance(const std::string& path, const std::string_view row, const double chance, const std::optional<std::size_t> payer) {
@@ -283,10 +280,10 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     if (kind.newFile.empty()) return Base::Err(Cannot("the game takes no new ones of this kind", kind.name));
     const auto idField = std::ranges::find(kind.fields, kind.id, &Field::name);
     const auto given = Json::Parse(detail::Quoted(id));
-    if (!given || !CheckValue(*idField, given->Root(), all_.Lists()).empty()) return Base::Err(Cannot("not an id: a to z, 0 to 9 and _", std::string(id)));
+    if (!given || !CheckValue(*idField, given->Root(), all_->Lists()).empty()) return Base::Err(Cannot("not an id: a to z, 0 to 9 and _", std::string(id)));
     std::string path = WithId(kind.newFile, id);
     const auto there = VersionOfFile(project_->PathOf(path));
-    if (all_.Find(kind.name, id, false) != nullptr || !there || *there) return Base::Err(Cannot("there is one with that id, or its file", path));
+    if (all_->Find(kind.name, id, false) != nullptr || !there || *there) return Base::Err(Cannot("there is one with that id, or its file", path));
 
     // The lines it says are its own too, where their ids were made from its own.
     std::vector<Change> changes{{kind.id, detail::Quoted(id)}};
@@ -302,13 +299,32 @@ Result<std::string> Documents::Copy(const Entry& from, const std::string_view id
     if (!index) return Base::Err(index.error());
     // One with a name that is none, or is there twice, would lose it in a save.
     const auto rows = detail::RequireArray((*index)->file.Now()->Data(), kind.member, kind.index);
-    const auto* const entries = all_.Of(kind.name);
+    const auto* const entries = all_->Of(kind.name);
     if (!rows || entries == nullptr || rows->Size() != entries->size()) return Base::Err(detail::Invalid("the index is not right: put it right first", kind.index));
     if (auto done = (*index)->file.Set({detail::JoinPlace(kind.member, rows->Size()), detail::Quoted(NameIn(kind.index, path))}); !done) return Base::Err(std::move(done).error());
     // As it begins, with no step back to what it was copied from.
     documents_.insert_or_assign(path, Document{DataFile::New(made.Now(), path), {}});
     Derive();
     return path;
+}
+
+Result<void> Documents::BeginDrag(const std::string& path) {
+    GYO_ASSERT(!IsDragged());
+    const auto document = OpenOne(path);
+    if (!document) return Base::Err(document.error());
+    (*document)->file.BeginDrag();
+    dragged_ = path;
+    return {};
+}
+
+void Documents::EndDrag() {
+    if (IsDragged()) documents_.at(std::exchange(dragged_, {})).file.EndDrag();
+}
+
+void Documents::CancelDrag() {
+    if (!IsDragged()) return;
+    documents_.at(std::exchange(dragged_, {})).file.CancelDrag();
+    Derive();
 }
 
 bool Documents::CanUndo(const std::string& path) const {
@@ -338,7 +354,7 @@ bool Documents::Redo(const std::string& path) {
 std::vector<std::string> Documents::Unkept() const {
     std::vector<std::string> paths;
     for (const auto& [path, document] : documents_) {
-        const bool isKept = document.kept ? *document.kept == document.file.StepNumber() : IsDone(path, document);
+        const bool isKept = document.kept ? document.file.IsAt(*document.kept) : IsDone(path, document);
         if (!isKept && !IsTakenBack(path)) paths.push_back(path);
     }
     return paths;
@@ -361,6 +377,7 @@ std::vector<Candidate> Documents::Changed() const {
 }
 
 Result<std::vector<SaveRequest>> Documents::BeginSave() {
+    GYO_ASSERT(!IsDragged()); // what is written would be of no step
     std::vector<SaveRequest> requests;
     for (auto& [path, document] : documents_) {
         if (!IsDone(path, document)) {

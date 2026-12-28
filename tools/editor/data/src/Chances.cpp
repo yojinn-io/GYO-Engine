@@ -122,10 +122,9 @@ ChancesResult WithChanceFrom(const Chances& chances, const std::size_t index, co
     });
 }
 
-Chances Without(const Chances& chances, const std::size_t index, const std::optional<std::size_t> payer) {
-    GYO_ASSERT(index < chances.weights.size() && (!payer || (*payer < chances.weights.size() && *payer != index)));
+Chances Without(const Chances& chances, const std::size_t index) {
+    GYO_ASSERT(index < chances.weights.size());
     Chances left = chances;
-    if (payer) left.weights[*payer] += left.weights[index];
     left.weights.erase(left.weights.begin() + static_cast<std::ptrdiff_t>(index));
     const std::uint64_t common = Common(left.weights, left.scale);
     Divide(left.weights, common);
