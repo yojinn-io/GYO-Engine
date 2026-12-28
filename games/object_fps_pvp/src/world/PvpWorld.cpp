@@ -897,32 +897,30 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<CharacterKindId>
     return {};
 }
 
-// A living body a player (re)appears away from: another player's or a monster's.
-struct LivingBody final {
-    Math::Vec3 feet{};
-    P::Capsule shape;
-};
-LivingBody LivingPlayer(const GameRules& rules, const PlayerBody& body) { return {body.feet, BodyCapsule(rules.characters.Player().bodySize, body)}; }
 using MonstersAbout = K::Query<K::Read<MonsterBody>, K::Read<MonsterHealth>, K::Read<CharacterKindId>>;
-void AddLivingMonsters(const GameRules& rules, MonstersAbout& monsters, std::vector<LivingBody>& living) {
+// The living bodies a player (re)appears away from: every monster's, and every player's but its own (except; 0: every one).
+template <class Players>
+std::vector<sim::UprightBody> LivingBodies(const GameRules& rules, MonstersAbout& monsters, Players& players, const K::EntityId except = 0) {
+    std::vector<sim::UprightBody> living;
     monsters.ForEach([&](K::EntityId, const MonsterBody& body, const MonsterHealth& health, const CharacterKindId& kind) {
-        PlayerBody standing;
-        standing.feet = body.feet;
-        if (health.Alive()) living.push_back({body.feet, BodyCapsule(KindOf(rules, kind).bodySize, standing)});
+        if (health.Alive()) living.push_back(UprightOf(KindOf(rules, kind), body));
     });
+    for (const K::EntityId id : players.Entities()) {
+        if (id == except || players.template Get<PlayerCombat>(id)->life != sim::LifeState::Alive) continue;
+        living.push_back(UprightOf(rules.characters.Player(), *players.template Get<PlayerBody>(id)));
+    }
+    return living;
 }
 
 // Whether a standing body fits at a spawn: free of the walls and of every living body.
 Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRules& rules, const sim::SpawnPoint& spawn,
-                                                const std::vector<LivingBody>& living) {
+                                                const std::vector<sim::UprightBody>& living) {
     const sim::BodySize& size = rules.characters.Player().bodySize;
     auto fits = Fits(walls, spawn.position, {size.height, size.radius});
     if (!fits || !*fits) return fits;
-    PlayerBody standing;
-    standing.feet = spawn.position;
-    const P::Capsule mine = BodyCapsule(size, standing);
-    for (const LivingBody& other : living) {
-        auto contact = P::FindContact(P::Shape{mine}, P::Pose{}, P::Shape{other.shape}, P::Pose{}, 0.0F);
+    const P::Capsule mine = BodyCapsule(sim::UprightBody{spawn.position, sim::BodyHeight(size, false), size.radius});
+    for (const sim::UprightBody& other : living) {
+        auto contact = P::FindContact(P::Shape{mine}, P::Pose{}, P::Shape{BodyCapsule(other)}, P::Pose{}, 0.0F);
         if (!contact) return Base::Err(std::move(contact).error());
         if (contact->has_value()) return false;
     }
@@ -931,9 +929,9 @@ Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRu
 
 // The spawn a player (re)appears at, or nullopt when none is free (tried again on a later step).
 Base::Result<std::optional<std::size_t>, P::Physics3dError> PickSpawn(const Walls& walls, const GameRules& rules,
-                                                                       const std::vector<LivingBody>& living) {
+                                                                       const std::vector<sim::UprightBody>& living) {
     std::vector<Math::Vec3> enemies;
-    for (const LivingBody& body : living) enemies.push_back(body.feet);
+    for (const sim::UprightBody& body : living) enemies.push_back(body.feet);
     std::optional<P::Physics3dError> failure;
     const auto chosen = sim::ChooseSpawn(rules.arena.spawns, enemies, [&](const sim::SpawnPoint& spawn) {
         if (failure) return false;
@@ -977,14 +975,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
     for (const K::EntityId id : players.Entities()) {
         const PlayerCombat& combat = *players.Get<PlayerCombat>(id);
         if (combat.life != sim::LifeState::Dead || now < combat.respawnTick) continue;
-        std::vector<LivingBody> living;
-        AddLivingMonsters(*rules, monsters, living);
-        for (const K::EntityId other : players.Entities()) {
-            if (other != id && players.Get<PlayerCombat>(other)->life == sim::LifeState::Alive) {
-                living.push_back(LivingPlayer(*rules, *players.Get<PlayerBody>(other)));
-            }
-        }
-        auto spawn = PickSpawn(walls, *rules, living);
+        auto spawn = PickSpawn(walls, *rules, LivingBodies(*rules, monsters, players, id));
         if (!spawn) return PhysicsFailed(spawn.error());
         if (!*spawn) continue;
         const std::uint32_t lives = combat.lives + 1;
@@ -1325,7 +1316,7 @@ K::SystemResult TakeWornLists(K::MessageReader<N::FromPeer<WearCarried>> lists, 
 // System, controlled by peer.
 template <class Commands>
 Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, const std::uint64_t user, const std::optional<CarriedPlan>& plan,
-                                                      std::vector<LivingBody>& living, Walls& walls, const GameRules& rules,
+                                                      std::vector<sim::UprightBody>& living, Walls& walls, const GameRules& rules,
                                                       const std::uint64_t tick, PlayerSpawn& spawn, ItemSpawn& spawnItem, Commands& controls) {
     auto chosen = PickSpawn(walls, rules, living);
     if (!chosen) return Base::Err(std::move(PhysicsFailed(chosen.error())).error());
@@ -1338,7 +1329,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     InsertPartHealth(rules, *id, PlayerKind(rules), controls);
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
-    living.push_back(LivingPlayer(rules, body));
+    living.push_back(UprightOf(rules.characters.Player(), body));
     return *id;
 }
 
@@ -1389,11 +1380,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
     }
-    std::vector<LivingBody> living;
-    AddLivingMonsters(*rules, monsters, living);
-    players.ForEach([&](K::EntityId, const Owner&, const PlayerBody& body, const PlayerCombat& combat) {
-        if (combat.life == sim::LifeState::Alive) living.push_back(LivingPlayer(*rules, body));
-    });
+    std::vector<sim::UprightBody> living = LivingBodies(*rules, monsters, players);
     for (const N::PeerConnected* joined : connected.Read()) {
         // A connection that ended since it came (read late, after the World generated): nothing to seat.
         if (peers.Get<N::Peer>(joined->peer) == nullptr) continue;
@@ -1475,11 +1462,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
                              K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<N::PeerControls>> controls) {
     if (seated.Read().waiting.empty()) return {};
     SeatedPlayers& state = seated.Get();
-    std::vector<LivingBody> living;
-    AddLivingMonsters(*rules, monsters, living);
-    players.ForEach([&](K::EntityId, const Owner&, const PlayerBody& body, const PlayerCombat& combat) {
-        if (combat.life == sim::LifeState::Alive) living.push_back(LivingPlayer(*rules, body));
-    });
+    std::vector<sim::UprightBody> living = LivingBodies(*rules, monsters, players);
     const std::uint64_t limit = sim::TicksFor(state.handInTimeoutSeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
     // The users seated in this frame (their players are not in the Query yet).
     std::set<std::uint64_t> seatedNow;

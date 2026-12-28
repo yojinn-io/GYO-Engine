@@ -6,6 +6,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/GroundDirection.hpp"
 #include "object_fps_pvp/world/MonsterMind.hpp"
 #include "object_fps_pvp/world/Monsters.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
@@ -163,7 +164,7 @@ struct MindMatch : MonsterMatch {
         return deeds;
     }
 };
-inline float OverGround(const Math::Vec3& a, const Math::Vec3& b) { return std::hypot(a.x - b.x, a.z - b.z); }
+using object_fps_pvp::sim::OverGround;
 // A place so far from the monsters' home, at an angle from +Z.
 inline Math::Vec3 Around(const float metres, const float degrees) {
     return kHome + Math::Vec3{metres * std::sin(degrees * kDegree), 0.0F, metres * std::cos(degrees * kDegree)};

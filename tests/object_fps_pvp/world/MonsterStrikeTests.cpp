@@ -114,7 +114,7 @@ struct StrikeMatch : MindMatch {
         return 0;
     }
     // The player stands before it until it begins, and in the middle of its windup is where it says; what the blow takes.
-    std::uint32_t Struck(const Math::Vec3& then, const Math::Vec3& first = Before(0.4F)) {
+    std::uint32_t LostTo(const Math::Vec3& then, const Math::Vec3& first = Before(0.4F)) {
         Put(shooter, first);
         const std::uint64_t since = Begins();
         REQUIRE(since != 0U);
@@ -126,7 +126,7 @@ struct StrikeMatch : MindMatch {
 };
 std::uint32_t Struck(const Math::Vec3& then, std::vector<Math::Aabb> boxes = {}, const Math::Vec3& first = Before(0.4F)) {
     StrikeMatch match(With("post"), std::move(boxes));
-    return match.Struck(then, first);
+    return match.LostTo(then, first);
 }
 } // namespace
 
@@ -156,9 +156,18 @@ TEST_CASE("world: strikes: who steps back or aside in the windup is not struck; 
 
 TEST_CASE("world: strikes: a wall between takes the blow; one on a block higher than the monster is over it") {
     // Low enough to see over, not to strike through: its eyes at 1.1 m, the player's at 1.6, the middle of the player at 0.9.
-    const std::vector<Math::Aabb> low{{{3.0F, 0.0F, 4.65F}, {7.0F, 1.2F, 4.8F}}};
-    CHECK_MESSAGE(Struck(Before(0.6F), low, Before(0.6F)) == 0U, "[ms-wall]");
-    CHECK_MESSAGE(Struck(Before(0.6F), {}, Before(0.6F)) == kDamage, "[ms-wall] without it");
+    // It covers what is straight before the monster, not one who stands aside.
+    const std::vector<Math::Aabb> low{{{3.0F, 0.0F, 4.65F}, {5.2F, 1.2F, 4.8F}}};
+    const Math::Vec3 aside = Before(0.6F, 28.0F);
+    CHECK_MESSAGE(Struck(Before(0.6F), low, aside) == 0U, "[ms-wall]");
+    CHECK_MESSAGE(Struck(aside, low, aside) == kDamage, "[ms-wall] past its end");
+    CHECK_MESSAGE(Struck(Before(0.6F), {}, aside) == kDamage, "[ms-wall] without it");
+    {
+        StrikeMatch match(With("post"), low);
+        match.Put(match.shooter, Before(0.6F));
+        CHECK_MESSAGE(match.Begins(3.0) == 0U, "[ms-wall-ready] nor does it begin at one it sees and would not strike");
+        CHECK_MESSAGE(match.Mind(match.monster).seesTarget, "[ms-wall-ready]");
+    }
     // On the edge of a block two metres high, within its reach and before it.
     const std::vector<Math::Aabb> block{{{5.05F, 0.0F, 4.9F}, {7.0F, 2.0F, 7.0F}}};
     const Math::Vec3 beside{4.6F, 0.0F, 5.15F}, over{5.3F, 2.0F, 5.2F};
@@ -237,6 +246,53 @@ TEST_CASE("world: strikes: it does not begin again before its cooldown is over, 
     CHECK_MESSAGE(!(match.Stood(match.monster) == begun), "[ms-rooted] then it goes on");
 }
 
+TEST_CASE("world: strikes: over its attack and in its cooldown, the stalker turns to whom it could strike") {
+    StrikeMatch match(With("stalker"));
+    match.Put(match.shooter, Before(0.4F));
+    const std::uint64_t since = match.Begins();
+    REQUIRE(since != 0U);
+    match.RunTo(since + Ticks(kWindup) + Ticks(kRecovery));
+    // Within its reach and its arc: but for the cooldown it would strike, and stand as it is.
+    const float before = match.Stood(match.monster).yaw;
+    match.Put(match.shooter, Before(0.4F, 22.0F));
+    match.Run(static_cast<int>(Ticks(0.3)));
+    REQUIRE(TickOf(match.World()) < since + Ticks(kCooldown));
+    CHECK_MESSAGE(match.Doing(match.monster) == "face", "[ms-cooldown-told]");
+    CHECK_MESSAGE(std::abs(match.Stood(match.monster).yaw - before) > 15.0F * kDegree, "[ms-cooldown-told] " << match.Stood(match.monster).yaw / kDegree);
+}
+
+TEST_CASE("world: strikes: where an attack is at a tick, and of one its kind has not") {
+    const auto& kinds = Strikers().characters.kinds;
+    const auto slammer = std::find_if(kinds.begin(), kinds.end(), [](const auto& one) { return one.name == "slammer"; });
+    REQUIRE(slammer != kinds.end());
+    const std::uint64_t strike = Ticks(kWindup), over = strike + Ticks(kRecovery);
+    const auto phase = [&](const std::uint8_t attack, const std::uint64_t since, const std::uint64_t tick) {
+        return PW::PhaseOf(*slammer, {attack, since}, tick, static_cast<std::uint64_t>(kStep));
+    };
+    using enum PW::AttackPhase;
+    CHECK_MESSAGE(phase(0, 0, 0) == None, "[ms-phase] none begun");
+    CHECK_MESSAGE(phase(0, 0, strike) == None, "[ms-phase] none begun");
+    CHECK_MESSAGE(phase(0, 100, 99) == None, "[ms-phase] shown before it began");
+    CHECK_MESSAGE(phase(0, 100, 100) == Windup, "[ms-phase]");
+    CHECK_MESSAGE(phase(0, 100, 100 + strike - 1) == Windup, "[ms-phase]");
+    CHECK_MESSAGE(phase(0, 100, 100 + strike) == Strike, "[ms-phase]");
+    CHECK_MESSAGE(phase(0, 100, 100 + strike + 1) == Recovery, "[ms-phase]");
+    CHECK_MESSAGE(phase(0, 100, 100 + over - 1) == Recovery, "[ms-phase]");
+    CHECK_MESSAGE(phase(0, 100, 100 + over) == None, "[ms-phase]");
+    CHECK_MESSAGE(phase(1, 100, 101) == None, "[ms-phase] a number its kind has not");
+}
+
+TEST_CASE("world: strikes: one who joins appears away from a living monster") {
+    // Alone, it would be seated at the first spawn, where the monster stands.
+    auto content = With("post");
+    content->arenas.front().spawns = {{kHome, 0.0F}, {{17.0F, 0.0F, 16.0F}, 0.0F}};
+    Session session(1, 2, 0, content, {}, 60, std::nullopt, content, Survival());
+    session.Frames(60);
+    const K::EntityId player = PlayerOf(session.Match(), 1);
+    REQUIRE(player != 0U);
+    CHECK_MESSAGE(OverGround(session.Match().Get<PW::PlayerBody>(player)->feet, {17.0F, 0.0F, 16.0F}) < 0.01F, "[ms-seat-away]");
+}
+
 TEST_CASE("world: strikes: what it hears in an attack it is told of once that is over") {
     StrikeMatch match(With("stalker"));
     const K::EntityId prey = match.shooter;
@@ -268,10 +324,10 @@ TEST_CASE("world: strikes: the stalker comes to one who stands and strikes until
 TEST_CASE("world: strikes: where the stage hurts no player it takes nothing; whether players may hurt one another does not matter") {
     auto content = With("post");
     for (auto& stage : content->rules.stages) stage.layer.tables.harm.playersTakeDamage = false;
-    CHECK_MESSAGE(StrikeMatch(content).Struck(Before(0.4F)) == 0U, "[ms-harm]");
+    CHECK_MESSAGE(StrikeMatch(content).LostTo(Before(0.4F)) == 0U, "[ms-harm]");
     for (auto& stage : content->rules.stages) stage.layer.tables.harm.playersTakeDamage = true;
     content->rules.teamRules[Survival()].layer.tables.teammates.friendlyFire = false;
-    CHECK_MESSAGE(StrikeMatch(content).Struck(Before(0.4F)) == kDamage, "[ms-friendly-fire]");
+    CHECK_MESSAGE(StrikeMatch(content).LostTo(Before(0.4F)) == kDamage, "[ms-friendly-fire]");
 }
 
 TEST_CASE("world: strikes: one it kills leaves a corpse with its items in that step, and comes back away from it") {
@@ -308,7 +364,7 @@ TEST_CASE("world: strikes: one it kills leaves a corpse with its items in that s
 
 TEST_CASE("world: strikes: another way to fight is data alone: a quick jab before it, a wide sweep round it") {
     StrikeMatch match(With("twofold"));
-    const auto name = [&] { return PW::KindOf(*match.World().Resource<PW::GameRules>(), PW::CharacterKindId{2}).attacks.at(match.Act().attack).name; };
+    const auto name = [&] { return PW::KindOf(*match.World().Resource<PW::GameRules>(), *match.World().Get<PW::CharacterKindId>(match.monster)).attacks.at(match.Act().attack).name; };
     match.Put(match.shooter, Before(0.4F));
     const std::uint64_t jab = match.Begins();
     REQUIRE(jab != 0U);
@@ -355,7 +411,7 @@ TEST_CASE("world: strikes: struck after the shots, before all that goes by who d
 
 TEST_CASE("world: strikes: two Clients, and a third that comes in the middle, see where it is and what it does as the Match has it") {
     // The players sit at the arena's own spawns: it hunts them there.
-    const auto content = Furnished(Strikers(), Point(701, "stalker", {9.0F, 0.0F, 8.5F}, -kHalfTurn / 2.0F));
+    const auto content = Furnished(Strikers(), Point(701, "stalker", {8.0F, 0.0F, 8.5F}, -kHalfTurn / 2.0F));
     Session session(3, 4, 0, content, {}, 60, std::nullopt, content, Survival());
     auto late = std::move(session.clients[2]);
     session.Frames(90);

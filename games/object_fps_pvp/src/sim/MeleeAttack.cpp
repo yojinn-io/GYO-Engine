@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace object_fps_pvp::sim {
 
@@ -86,7 +89,7 @@ bool Reaches(const MeleeAttack& attack, const UprightBody& striker, const float 
 }
 
 std::uint32_t AttackDamage(const MeleeAttack& attack, const BodyPart& part) noexcept {
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{attack.damage} * part.permille / 1000, std::numeric_limits<std::uint32_t>::max()));
+    return ScaledDamage(attack.damage, part, std::numeric_limits<std::uint32_t>::max());
 }
 
 } // namespace object_fps_pvp::sim

@@ -230,27 +230,6 @@ MonsterIntent IntentOf(const sim::BrainDecision& decision, const MonsterBrain& m
                       decision.action);
 }
 
-// The attacks that may begin now and go where a body is, by name.
-std::vector<std::string_view> ReadyAttacks(const character::CharacterDefinition& kind, const MonsterBrain& mind, const MonsterBody& body,
-                                           const sim::UprightBody& target, const std::uint64_t now) {
-    std::vector<std::string_view> ready;
-    for (std::size_t i = 0; i < kind.attacks.size(); ++i) {
-        if (now >= mind.attackReady[i] && sim::Aimed(kind.attacks[i], UprightOf(kind, body), body.yaw, target)) ready.push_back(kind.attacks[i].name);
-    }
-    return ready;
-}
-
-// Begins the attack decided, unless it may not begin again yet: then it stands and waits.
-void BeginAttack(const character::CharacterDefinition& kind, const std::string& name, const std::uint64_t now, const std::uint64_t nanos,
-                 MonsterBrain& mind, K::Mut<MonsterAct>& act) {
-    const auto found = std::find_if(kind.attacks.begin(), kind.attacks.end(), [&](const sim::MeleeAttack& one) { return one.name == name; });
-    GYO_ASSERT(found != kind.attacks.end() && "a spawn's character has every attack its brain names (ParseMonsterSpawn)");
-    const auto index = static_cast<std::size_t>(found - kind.attacks.begin());
-    if (now < mind.attackReady[index]) return;
-    *act = MonsterAct{static_cast<std::uint8_t>(index), now};
-    mind.attackReady[index] = now + sim::StepsOf(*found, nanos).ready;
-}
-
 using Thinkers = K::Query<K::Write<MonsterBrain>, K::Write<MonsterIntent>, K::Write<MonsterAct>, K::Read<MonsterFooting>, K::Read<MonsterBody>, K::Read<MonsterHealth>,
                           K::Read<CharacterKindId>>;
 
@@ -281,7 +260,14 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
             // (Seen, that is where it is.)
             target.feet = *mind.lastKnown;
             facts.targetDistance = sim::GapBetween(UprightOf(kind, body), target);
-            if (facts.seesTarget) facts.readyAttacks = ReadyAttacks(kind, mind, body, target, now);
+            if (facts.seesTarget) {
+                auto ready = ReadyAttacks(walls, kind, mind.attackReady, body, target, now);
+                if (!ready) {
+                    failure = std::move(ready).error();
+                    return;
+                }
+                facts.readyAttacks = std::move(*ready);
+            }
         }
         facts.healthShare = static_cast<float>(health.hp) / static_cast<float>(kind.stats.maximumHp);
         facts.heard = std::exchange(mind.heard, false);
@@ -292,7 +278,7 @@ K::SystemResult ThinkMonsters(Thinkers thinkers, Seen players, Walls walls, K::R
         const sim::BrainDecision decision = sim::Decide(brain, mind.standing, facts);
         mind.standing = decision.standing;
         *intent = IntentOf(decision, mind, intent.Read());
-        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) BeginAttack(kind, attack->name, now, nanos, mind, act);
+        if (const auto* attack = std::get_if<sim::Attack>(&decision.action)) BeginAttack(kind, attack->name, now, nanos, mind.attackReady, act);
     });
     if (failure) return PhysicsFailed(*failure);
     return {};

@@ -114,7 +114,13 @@ TEST_CASE("world: a Local World's monster hunts its player and strikes it") {
     content->scenes[0] = std::move(*scene);
     auto product = BuildLocal(0, 9, {}, content);
     K::World& world = GameWorld(*product);
-    for (int step = 0; step < 64 * 5; ++step) REQUIRE(static_cast<bool>(product->RunFrame()));
+    // It stands and does nothing but be ready.
+    PW::PlayerInput ready{.present = 1};
+    ready.Hold(PW::kHoldReady, true);
+    for (int step = 0; step < 64 * 5; ++step) {
+        if (const K::EntityId player = PlayerOf(world, 9)) world.Insert(player, ready);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
     const K::EntityId player = PlayerOf(world, 9);
     REQUIRE(player != 0);
     CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp < 100'000U, "[ms-local]");
