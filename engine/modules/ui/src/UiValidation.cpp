@@ -20,6 +20,7 @@
 
 #include "engine/ui/UiDocumentCodec.hpp"
 #include "engine/ui/UiLayout.hpp"
+#include "UiDetail.hpp"
 
 namespace GYO::Engine::Ui {
 namespace {
@@ -121,8 +122,8 @@ struct ValidationContext final {
     return {};
 }
 
-// A value source standing alone (visible, a position's axis): a binding of one of bindingTypes, or a list item field
-// of one of fieldTypes inside a fixed_step_list template.
+// A value source standing alone (visible, an anchor's or a position's axis): a binding of one of bindingTypes, or a list
+// item field of one of fieldTypes inside a fixed_step_list template.
 [[nodiscard]] UiResult<void> ValidateTypedReference(
     const UiValueReference& reference,
     const ValidationContext& context,
@@ -190,6 +191,44 @@ struct ValidationContext final {
     return {};
 }
 
+// An axis of a rect read from a value source, written at path.
+[[nodiscard]] UiResult<void> ValidateAxisSource(const UiValueReference& reference, const ValidationContext& context,
+                                                const UiBindingDeclaration* listBinding, const std::string& path) {
+    return ValidateTypedReference(reference, context, listBinding, path, {UiBindingType::Number, UiBindingType::Integer},
+                                  {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
+}
+
+// A rect's anchors: numbers in [0, 1] in order, or (version 10) value sources, whose values the layout holds to the
+// same. The number under a source is not used, so any finite one may stay there: an editor may leave it.
+[[nodiscard]] UiResult<void> ValidateAnchors(
+    const UiRectTransform& rect,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    const auto unordered = [&path] { return Invalid("anchor_min/anchor_max must be ordered values in [0,1]", path); };
+    const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
+    const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        for (const auto& [source, number, name] :
+             {std::tuple{&rect.anchorMinSources[axis], anchorMin[axis], "anchor_min/"},
+              std::tuple{&rect.anchorMaxSources[axis], anchorMax[axis], "anchor_max/"}}) {
+            if (!*source) {
+                if (!IsUnit(number)) return unordered();
+                continue;
+            }
+            const std::string member = name + std::to_string(axis);
+            if (context.document.version < 10) {
+                return Invalid(member + " read from a value source needs gyo.ui version 10", path + "/" + member,
+                               UiFailureCode::UnsupportedVersion);
+            }
+            auto validation = ValidateAxisSource(**source, context, listBinding, path + "/" + member);
+            if (!validation) return validation;
+        }
+        if (!Detail::IsAnchorRead(rect, axis) && anchorMin[axis] > anchorMax[axis]) return unordered();
+    }
+    return {};
+}
+
 // A rect's version 4 members: the position's value sources, fit_content and the size limits.
 [[nodiscard]] UiResult<void> ValidateRectVersion4(
     const UiRectTransform& rect,
@@ -206,9 +245,7 @@ struct ValidationContext final {
         const std::string axisPath = "position/" + std::to_string(axis);
         if (!rect.positionSources[axis]) continue;
         if (context.document.version < 4) return versionError(axisPath);
-        auto validation = ValidateTypedReference(*rect.positionSources[axis], context, listBinding, path + "/" + axisPath,
-                                                 {UiBindingType::Number, UiBindingType::Integer},
-                                                 {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
+        auto validation = ValidateAxisSource(*rect.positionSources[axis], context, listBinding, path + "/" + axisPath);
         if (!validation) return validation;
     }
     if (rect.fitContent) {
@@ -216,7 +253,8 @@ struct ValidationContext final {
         const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
         const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
         for (std::size_t axis = 0; axis < 2; ++axis) {
-            if ((*rect.fitContent)[axis] && anchorMin[axis] != anchorMax[axis]) {
+            // Anchors that are read may come apart in any frame.
+            if ((*rect.fitContent)[axis] && (Detail::IsAnchorRead(rect, axis) || anchorMin[axis] != anchorMax[axis])) {
                 return Invalid("an axis sized by its content needs its anchors at one point", path + "/fit_content");
             }
         }
@@ -468,11 +506,8 @@ struct CanvasElementState final {
             !Math::IsFinite(rect.sizeDelta)) {
             return Invalid("rect transform values must be finite", elementPath + "/rect");
         }
-        if (!IsUnit(rect.anchorMin.x) || !IsUnit(rect.anchorMin.y) ||
-            !IsUnit(rect.anchorMax.x) || !IsUnit(rect.anchorMax.y) ||
-            rect.anchorMin.x > rect.anchorMax.x ||
-            rect.anchorMin.y > rect.anchorMax.y) {
-            return Invalid("anchor_min/anchor_max must be ordered values in [0,1]", elementPath + "/rect");
+        if (auto validation = ValidateAnchors(rect, context, listBinding, elementPath + "/rect"); !validation) {
+            return validation;
         }
         if (!IsUnit(rect.pivot.x) || !IsUnit(rect.pivot.y)) {
             return Invalid("pivot must be in [0,1]", elementPath + "/rect/pivot");
