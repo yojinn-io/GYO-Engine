@@ -287,6 +287,30 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
 }
 
+// What only the shipped data keeps: the readers take a file that breaks it. No backpack in a backpack is the user's decision
+// (v8-product-pvp-no-nested-packs), made by the kinds of slot its file names.
+TEST_CASE("world: the shipped content: a backpack goes into no container, and every magazine has an item of its rounds") {
+    const PW::GameContent& content = *ContentAsShipped();
+    std::size_t packs = 0;
+    for (const sim::ItemDefinition& pack : content.items) {
+        if (std::find(pack.slots.begin(), pack.slots.end(), "backpack") == pack.slots.end()) continue;
+        ++packs;
+        CAPTURE(pack.id);
+        for (const sim::ItemDefinition& holder : content.items) {
+            CAPTURE(holder.id);
+            CHECK_MESSAGE(std::none_of(holder.container.begin(), holder.container.end(), [&](const sim::EquipmentSlot& slot) { return sim::GoesIn(pack, slot); }),
+                          "[pvp-shipped-pack-not-nested]");
+        }
+    }
+    CHECK_MESSAGE(packs > 0U, "[pvp-shipped-pack-not-nested] a backpack is worn in the slot of the kind 'backpack'");
+    for (const sim::WeaponDefinition& weapon : content.weapons) {
+        if (!weapon.rules.magazine) continue;
+        CAPTURE(weapon.path);
+        CHECK_MESSAGE(std::any_of(content.items.begin(), content.items.end(), [&](const sim::ItemDefinition& item) { return item.ammoCaliber == weapon.rules.magazine->caliber; }),
+                      "[pvp-shipped-caliber] no item is rounds of the caliber '" << weapon.rules.magazine->caliber << "': it is never reloaded");
+    }
+}
+
 TEST_CASE("world: a character's default weapon is read from its file: missing, not in the table or with a magazine does not load") {
     ContentFolder folder;
     std::string error;

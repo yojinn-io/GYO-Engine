@@ -22,6 +22,9 @@ TEST_CASE("world: content: each weapon, item and loot table of the tests' own is
     const PW::GameContent& content = *ShippedContent();
     std::string error;
     std::size_t weapons = 0, items = 0, tables = 0;
+    const auto itemFiles = sim::ParseItemList(ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "items" / "items.json"), error);
+    REQUIRE_MESSAGE(itemFiles.has_value(), error);
+    const std::string lootList = ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "loot" / "loot.json");
     for (const auto& file : std::filesystem::recursive_directory_iterator(own)) {
         if (!file.is_regular_file() || file.path().extension() != ".json") continue;
         const std::string path = file.path().lexically_relative(own).generic_string();
@@ -38,15 +41,17 @@ TEST_CASE("world: content: each weapon, item and loot table of the tests' own is
         } else if (path.starts_with("items/")) {
             auto item = sim::ParseItem(text, error);
             REQUIRE_MESSAGE(item.has_value(), "[pvp-own-content-read] " << error);
-            const auto played = std::find_if(content.items.begin(), content.items.end(), [&](const auto& other) { return other.id == item->id; });
-            REQUIRE_MESSAGE(played != content.items.end(), "[pvp-own-content-played] items.json does not list it");
+            const auto listed = std::find(itemFiles->begin(), itemFiles->end(), path.substr(std::string("items/").size()));
+            REQUIRE_MESSAGE(listed != itemFiles->end(), "[pvp-own-content-played] items.json does not list it");
+            const auto played = content.items.begin() + (listed - itemFiles->begin());
             item->weapon = played->weapon;  // the table's index, which the file does not say
             CHECK_MESSAGE(*played == *item, "[pvp-own-content-played]");
             ++items;
         } else {
             REQUIRE_MESSAGE(path.starts_with("loot/"), "[pvp-own-content-played] a file of no kind the tests have");
+            REQUIRE_MESSAGE(lootList.find('"' + path.substr(std::string("loot/").size()) + '"') != std::string::npos, "[pvp-own-content-played] loot.json does not list it");
             const auto played = std::find_if(content.loot.begin(), content.loot.end(), [&](const auto& other) { return path == "loot/" + other.id + ".json"; });
-            REQUIRE_MESSAGE(played != content.loot.end(), "[pvp-own-content-played] loot.json does not list it");
+            REQUIRE_MESSAGE(played != content.loot.end(), "[pvp-own-content-played] no table has its file's name");
             // A table names the ones listed before it.
             const auto table = PW::ParseLootTable(text, {content.weapons, content.items}, {content.loot.begin(), played}, error);
             REQUIRE_MESSAGE(table.has_value(), "[pvp-own-content-read] " << error);

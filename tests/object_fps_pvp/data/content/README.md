@@ -8,3 +8,5 @@ The lists (`weapons.json`, `items.json`, `loot.json`) and the scenes stay the sh
 more rounds in a gun, or more in a stack, than the weapon or the item here takes does not read in the tests, though it does
 in the game: raise `capacity` (`weapons/*/weapon.json`) or `stack` (`items/*/item.json`) here, and the numbers of the tests
 that count on it.
+
+A change to the shipped files or to these is laid out by a build: build before running the tests.

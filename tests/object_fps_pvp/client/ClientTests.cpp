@@ -355,13 +355,6 @@ PW::ClientConfig ShippedClientConfig() {
     return *config;
 }
 
-// The slots of the shipped backpack, and how many of them its page shows (a page of the shipped layout has 18 cells).
-std::size_t PackSlots() {
-    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0);
-    return rules.items[*PW::FindItem(rules, "pack_basic")].container.size();
-}
-std::size_t PackCells() { return std::min<std::size_t>(PackSlots(), 18); }
-
 // The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
 class LosingLink final : public N::Link {
 public:
@@ -6577,16 +6570,15 @@ TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field
     const std::uint32_t rounds = solo.Get<PW::Magazine>(gun)->rounds;
     REQUIRE(rounds > 0U);
     OpenInventoryPage(setup);
-    const std::size_t shown = PackCells();
-    CHECK_MESSAGE(ListBinding(setup, "inv_pack")->items.size() == shown, "[pvp-invui-through] the pack's slots");
+    CHECK_MESSAGE(ListBinding(setup, "inv_pack")->items.size() == 18U, "[pvp-invui-through] the pack's 18");
     const auto in = [&](const K::EntityId item) { return *solo.Get<PW::ItemIn>(item); };
     DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_pack_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{pack, 1}; }), "[pvp-invui-through] the gun in the pack: " << RowsOf(setup, "inv_pack"));
-    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", shown - 1));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{pack, static_cast<std::uint32_t>(shown)}; }), "[pvp-invui-through] the box in the last slot shown");
-    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[shown - 1], "item") == "釘 ×60"; }));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", 17));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{pack, 18}; }), "[pvp-invui-through] the box in its last slot");
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[17], "item") == "釘 ×60"; }));
     setup.Frames(3);
-    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", shown - 1), RowCentre(setup, "inv_pocket_cell", 5));
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 17), RowCentre(setup, "inv_pocket_cell", 5));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{own, 9}; }), "[pvp-invui-through] and back");
     DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), RowCentre(setup, "inv_weapon_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{own, 1}; }), "[pvp-invui-through] and back");
@@ -12327,10 +12319,10 @@ PC::PlayerSave PackedStart() {
     return save;
 }
 
-// What the worn pack's slots shown read when the first three hold these.
+// What the worn pack's 18 slots read when the first three hold these.
 std::string PackRows(const std::string& first, const std::string& second, const std::string& third = {}) {
     std::string rows = "[バッグ 1|" + first + "][バッグ 2|" + second + "][バッグ 3|" + third + "]";
-    for (std::size_t slot = 4; slot <= PackCells(); ++slot) rows += "[バッグ " + std::to_string(slot) + "|]";
+    for (int slot = 4; slot <= 18; ++slot) rows += "[バッグ " + std::to_string(slot) + "|]";
     return rows;
 }
 
@@ -14838,7 +14830,7 @@ TEST_CASE("client: rooms: the page says what there is to do on the map, and what
     REQUIRE_MESSAGE(setup.Binding("map") == "セーフハウス", "[pvp-solo-arrows] " << setup.Binding("map"));
     CHECK_MESSAGE(setup.Binding("aim") == "物資を集めて、15 分以内に撤離する", "[pvp-room-aim] " << setup.Binding("aim"));
     CHECK_MESSAGE(setup.Binding("weapon") == NameOfItem("nailer_v2"), "[pvp-room-gear] " << setup.Binding("weapon"));
-    CHECK_MESSAGE(setup.Binding("pack") == "1 / " + std::to_string(PackSlots()), "[pvp-room-gear] " << setup.Binding("pack"));
+    CHECK_MESSAGE(setup.Binding("pack") == "1 / 18", "[pvp-room-gear] " << setup.Binding("pack"));
     // A map whose game takes nothing the player carries.
     const std::string here = setup.Binding("map");
     const auto& maps = ShippedContent()->expeditions;

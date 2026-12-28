@@ -394,9 +394,7 @@ TEST_CASE("client: merchants: the pockets and the weapon slots full, an offer go
     CHECK_MESSAGE(given.carried == expected, "[i4m-merchant-pack] the Nailer and the two boxes into the pack's free slots, in order");
     // The backpack full too: nothing is given.
     PW::CarriedItem brim = pack;
-    const PW::GameRules rules = ShippedRules();
-    const std::size_t slots = rules.items[*PW::FindItem(rules, "pack_basic")].container.size();
-    for (std::size_t n = 2; n <= slots; ++n) brim.contents.push_back(Carried("rifle_ammo", "pack_" + std::to_string(n), 0, 60));
+    for (int n = 2; n <= 18; ++n) brim.contents.push_back(Carried("rifle_ammo", "pack_" + std::to_string(n), 0, 60));
     std::vector<PW::CarriedItem> full = carried;
     full.back() = brim;
     const PC::GiveResult none = PC::GiveOffer(ShippedRules(), full, NailerKit(merchants));
