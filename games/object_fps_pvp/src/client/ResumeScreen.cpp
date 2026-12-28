@@ -256,14 +256,14 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
             flow.carried = change.entry.value_or(EntryCarried{});
         } else if (const auto save = ReadSave(flow.savePath); !save) {
             flow.over = "対戦に戻れません: " + SaveText(save.error());
-        } else if (!save->entry || (change.entry && change.entry->request != save->entry->request)) {
+        } else if (!save->body.match || (change.entry && change.entry->request != save->body.match->request)) {
             flow.over = "対戦は終わっています";
         } else {
-            flow.state.entry = *save->entry;
+            flow.state.entry = *save->body.match;
             // At the start the list is the save's: still the carried list before the receipt was written, in the Match
             // after.
             flow.carried = change.entry.value_or(
-                EntryCarried{save->entry->request, save->entry->received ? std::vector<world::CarriedItem>{} : save->carried, save->entry->received, true});
+                EntryCarried{save->body.match->request, save->body.match->received ? std::vector<world::CarriedItem>{} : save->body.items, save->body.match->received, true});
         }
         if (!flow.over) {
             if (const auto* room = std::get_if<EntryRoom>(&flow.state.entry.where)) {
