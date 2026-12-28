@@ -9566,7 +9566,9 @@ TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little be
         body->yaw += 0.02F;
     };
     setup.Frames(64);
-    int moved = 0, turned = 0, behind = 0;
+    const std::vector<K::EntityId> boxes = BoxesOf(setup.Client(), setup.Client().Get<PW::MonsterBody>(monster)->feet);
+    REQUIRE(boxes.size() == 2U);
+    int moved = 0, turned = 0, behind = 0, drawn = 0;
     const int frames = 4 * 20;
     PW::MonsterBody last = *setup.Client().Get<PW::MonsterBody>(monster);
     for (int i = 0; i < frames; ++i) {
@@ -9575,11 +9577,17 @@ TEST_CASE("client: monsters: a monster that moves is shown smoothly, a little be
         if (shown.feet.x > last.feet.x + 1e-4F) ++moved;
         if (shown.yaw != last.yaw) ++turned;
         if (setup.Sim().Get<PW::MonsterBody>(monster)->feet.x > shown.feet.x + 0.01F) ++behind;
+        // Its body stands on its feet; its core, 0.5 m before its middle, turns with it.
+        const GYO::Engine::Math::Vec3 body = setup.Client().Get<T::Transform>(boxes[0])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 core = setup.Client().Get<T::Transform>(boxes[1])->translation - shown.feet;
+        const GYO::Engine::Math::Vec3 before = GYO::Engine::Math::Vec3{std::sin(shown.yaw), 0.0F, std::cos(shown.yaw)} * 0.5F;
+        if (std::hypot(body.x, body.z) < 0.001F && std::hypot(core.x - before.x, core.z - before.z) < 0.001F) ++drawn;
         last = shown;
     }
     CHECK_MESSAGE(moved >= frames * 3 / 4, "[mb-client-smooth] moved in " << moved << " of " << frames << " frames");
     CHECK_MESSAGE(turned >= frames * 3 / 4, "[mb-client-turn] turned in " << turned << " of " << frames << " frames");
     CHECK_MESSAGE(behind >= frames * 3 / 4, "[mb-client-behind] behind in " << behind << " of " << frames << " frames");
+    CHECK_MESSAGE(drawn == frames, "[mb-client-boxes-follow] drawn where it stands in " << drawn << " of " << frames << " frames");
 }
 
 TEST_CASE("client: monsters: an own shot at a monster's weak part shows the head colour, at its body the plain one, and its kill the kill's") {
