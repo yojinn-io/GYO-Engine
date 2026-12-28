@@ -20,7 +20,6 @@
 //                                           cutscene, DeployCutscene; the Match waits for the Client, never for the
 //                                           cutscene: EndLeg).
 
-#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -30,7 +29,6 @@
 
 #include <cstdint>
 #include <set>
-#include <span>
 #include <string>
 
 namespace object_fps_pvp::world {
@@ -76,20 +74,15 @@ struct ExtractPoint final {
 };
 void HashValue(K::Hasher&, const ExtractPoint&);
 
-// A loot chest: its box, how many slots it has (from the first of ChestSlots) and the table that fills it (an index into
-// GameRules::loot, one that never gives more items than the slots). It stands where it is and is searched there, as a
-// corpse is (world/ItemTree.hpp StandingSlots).
+// A loot chest: its box and the table that fills it (an index into GameRules::loot, one that never gives more items than
+// the slots). Its slots and its name are its entity's Container and DisplayName (world/Containers.hpp).
 struct LootChest final {
     FixtureShape shape;
-    std::uint32_t slots = 0;
     std::uint32_t table = 0;
 };
 void HashValue(K::Hasher&, const LootChest&);
-
-// The most slots a scene may give a chest (the page shows any number, turning pages: client/InventoryView.hpp).
-inline constexpr std::uint32_t kMaxChestSlots = 24;
-// A chest's slot list: any item goes in each. The lists of all chests are the first slots of one that is never gone.
-[[nodiscard]] std::span<const sim::EquipmentSlot> ChestSlots(const LootChest& chest);
+// What a chest whose data names nothing is called.
+inline constexpr const char* kChestNameId = "chest";
 
 // The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
 // 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
