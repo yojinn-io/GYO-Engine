@@ -58,7 +58,7 @@ K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<
                                   commands) {
     const auto wanted = static_cast<R::Msaa::Samples>(settings->antiAliasing);
     const auto exposure = static_cast<float>(std::log2(settings->brightness));
-    const bool changed = exposure != 0.0F;
+    const bool adjusted = exposure != 0.0F;
     cameras.ForEach([&](const K::EntityId camera, const C::Camera3d&) {
         const bool doorway = doorways.Contains(camera);
         if (!doorway) {
@@ -72,19 +72,20 @@ K::SystemResult FollowPicture(K::Res<ClientSettings> settings, K::Query<K::Read<
         const BrightnessBy by = lit.Contains(camera) ? BrightnessBy::ItsShaders : doorway ? BrightnessBy::ItsViewer : BrightnessBy::OwnPass;
         // Each component looked at by itself: a camera may be lit only after the brightness reached it.
         const R::ColorGrading* grading = graded.Get<R::ColorGrading>(camera);
-        if (!changed || by == BrightnessBy::ItsViewer) {
+        if (!adjusted || by == BrightnessBy::ItsViewer) {
             if (grading != nullptr) commands.Remove<R::ColorGrading>(camera);
         } else if (grading == nullptr || grading->global.exposure != exposure) {
             R::ColorGrading bright;
             bright.global.exposure = exposure;
             commands.Insert(camera, bright);
         }
-        const bool pass = changed && by == BrightnessBy::OwnPass;
+        const bool pass = adjusted && by == BrightnessBy::OwnPass;
         if (pass && !hdr.Contains(camera)) commands.Insert(camera, R::Hdr{});
         if (!pass && hdr.Contains(camera)) commands.Remove<R::Hdr>(camera);
         // Linear is no curve, so that at a gain of 1 the picture would be the plain camera's. A doorway's camera has none
         // where its viewer has none: the sky seen in the doorway would go through a curve that the one around it does not.
-        const bool linear = changed && by != BrightnessBy::ItsShaders;
+        // (What is brighter than white there is cut before the viewer darkens it: a doorway's picture has 8 bits a channel.)
+        const bool linear = adjusted && by != BrightnessBy::ItsShaders;
         if (linear && !curves.Contains(camera)) commands.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});
         if (!linear && curves.Contains(camera)) commands.Remove<R::Tonemapping>(camera);
     });

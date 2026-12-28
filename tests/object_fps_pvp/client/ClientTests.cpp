@@ -17840,6 +17840,9 @@ TEST_CASE("client: portal rooms: the brightness is applied once to what is seen 
             const K::EntityId eye = WorldCamera(world);
             // Without a light the world camera's tonemapping pass grades the whole picture, what it shows in a doorway too.
             CHECK_MESSAGE((world.Get<R::Hdr>(eye) != nullptr) == (changed && !lit), "[portal-camera-brightness]");
+            const auto* own = world.Get<R::ColorGrading>(eye);
+            REQUIRE_MESSAGE((own != nullptr) == changed, "[portal-camera-brightness]");
+            if (own != nullptr) CHECK_MESSAGE(own->global.exposure == doctest::Approx(std::log2(brightness)), "[portal-camera-brightness]");
             REQUIRE(world.Keys<PV::PortalCamera>().size() == 2);
             for (const K::EntityId camera : world.Keys<PV::PortalCamera>()) {
                 CAPTURE(camera);

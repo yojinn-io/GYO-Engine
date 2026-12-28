@@ -277,7 +277,7 @@ TEST_CASE("world: extraction: of the shipped fields only the extraction map's ha
         const bool has = std::any_of(objects.begin(), objects.end(), [](const PW::SceneObject& object) { return object.kind == PW::kExtractsKind; });
         CHECK_MESSAGE(has == (expedition.id == "kiriyu_extraction_250m"), "[pvp-extract-fields-same]");
     }
-    CHECK_MESSAGE(fields == 5, "[pvp-extract-fields-same] the fields looked at: " << fields);
+    CHECK_MESSAGE(fields == 6, "[pvp-extract-fields-same] the fields looked at: " << fields);
 }
 
 TEST_CASE("world: extraction: the time limit rules read strictly; unsaid, a leg has none; the value is in the rules digest") {

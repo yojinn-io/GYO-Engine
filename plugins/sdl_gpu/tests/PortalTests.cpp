@@ -2,7 +2,7 @@
 // gpu, ctest sdl_gpu.portal): a whole Product, the source World with portal_view and the render World, its frames drawn
 // on a 32 by 32 picture and read back. The case's colours: red the other side, blue what is around the opening, green the
 // plain board behind the surface, magenta what stands between the portal's camera and the opening it looks out of, yellow
-// the ground, which goes on under the surface. And under a sky's light (portal-declaration section 6.3 (d)).
+// the ground, which goes on under the surface. And how bright, lit by a sky and not lit (portal-declaration section 6.3).
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -317,7 +317,12 @@ int Apart(const CapturedImage& a, const CapturedImage& b, const std::uint32_t x,
 
 // The two openings lead to each other without a turn, the same grey wall and ground on both sides, so what is seen through
 // the opening is what is seen standing on the other side, and its wall goes on beside the opening.
-TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright through the opening as from within it, and as this side's same wall") {
+TEST_CASE("sdl_gpu portal: the other side is as bright through the opening as from within it, and as this side's same wall") {
+    // Under a sky's light the exposure is each camera's own; without one the viewer's tonemapping pass applies it, once, to
+    // what it shows in the opening too.
+    bool sky = true;
+    SUBCASE("lit by a sky") {}
+    SUBCASE("not lit") { sky = false; }
     auto made = GPUDevice::Create(nullptr, true);  // SDL's validation on
     REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(ToString(made.error().code)) + ": " + made.error().message));
     device = std::move(*made);
@@ -329,27 +334,36 @@ TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright throu
         world.Insert(id, T::GlobalTransform{T::ToMatrix(at)});
     };
     const auto board = Board();
-    const auto lit = [&](const Kernel::EntityId id, const R::Color8 colour, T::Transform at, const float width, const float height) {
+    const auto put = [&](const Kernel::EntityId id, const R::Color8 colour, T::Transform at, const float width, const float height) {
         at.scale = {width, height, 1.0F};
         R::Mesh3d mesh;
         mesh.model = board;
         mesh.color = colour;
-        R::StandardMaterial material;
-        material.cull = R::CullMode::None;
-        material.perceptualRoughness = 0.9F;
-        world.Insert(id, R::MeshMaterial3d{.material = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material))});
+        if (sky) {
+            R::StandardMaterial material;
+            material.cull = R::CullMode::None;
+            material.perceptualRoughness = 0.9F;
+            world.Insert(id, R::MeshMaterial3d{.material = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material))});
+        }
         world.Insert(id, mesh);
         place(id, at);
     };
     const auto light = SkyLight();
-    // What a camera of a lit World has.
-    const auto dress = [&](const Kernel::EntityId camera, const float exposure) {
-        world.Insert(camera, R::EnvironmentMapLight{.diffuseMap = light, .specularMap = light});
-        world.Insert(camera, R::AmbientLight{.brightness = 0.0F});
-        world.Insert(camera, R::DepthPrepass{});
+    // What the author gives a camera: its viewer's own, and an opening's.
+    const auto dress = [&](const Kernel::EntityId camera, const float exposure, const bool viewer) {
         R::ColorGrading grading;
         grading.global.exposure = exposure;
-        world.Insert(camera, grading);
+        if (sky) {
+            world.Insert(camera, R::EnvironmentMapLight{.diffuseMap = light, .specularMap = light});
+            world.Insert(camera, R::AmbientLight{.brightness = 0.0F});
+            world.Insert(camera, R::DepthPrepass{});
+            world.Insert(camera, grading);
+        } else if (exposure != 0.0F) {
+            world.Insert(camera, R::Tonemapping{R::Tonemapping::Method::Linear});
+            if (!viewer) return;
+            world.Insert(camera, R::Hdr{});
+            world.Insert(camera, grading);
+        }
     };
     const auto look = [&](const M::Vec3 position) {
         place(1, At(position, M::Pi));
@@ -372,7 +386,7 @@ TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright throu
     world.Insert(1, C::CameraView{});
     world.Insert(1, R::RenderLayers{1U | kSurfaceLayer});
     world.Insert(1, PV::PortalViewer{1U, kSurfaceLayer, 0.2F});
-    dress(1, 0.0F);
+    dress(1, 0.0F, true);
     constexpr M::Vec3 kEye{0.0F, 1.6F, 3.0F};
     constexpr float kFar = 200.0F;
     world.Insert(2, P::Portal{3, 0.9F, 2.1F});
@@ -383,17 +397,17 @@ TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright throu
     constexpr R::Color8 kWall{170, 170, 165, 255}, kGround{110, 100, 90, 255};
     Kernel::EntityId next = 10;
     for (const float x : {0.0F, kFar}) {
-        lit(next++, kWall, At({x, 1.6F, -5.0F}), 30.0F, 12.0F);
+        put(next++, kWall, At({x, 1.6F, -5.0F}), 30.0F, 12.0F);
         T::Transform ground = At({x, 0.0F, 0.0F});
         ground.rotation = M::MakeQuaternionFromAxisAngle({1.0F, 0.0F, 0.0F}, -M::Pi / 2.0F);
-        lit(next++, kGround, ground, 30.0F, 10.0F);
+        put(next++, kGround, ground, 30.0F, 10.0F);
     }
     // Only here: the frame around the opening and the board behind it. Only there: a red board.
-    lit(next++, kBlue, At({-0.625F, 1.35F, 0.0F}), 0.35F, 2.7F);
-    lit(next++, kBlue, At({0.625F, 1.35F, 0.0F}), 0.35F, 2.7F);
-    lit(next++, kBlue, At({0.0F, 2.4F, 0.0F}), 0.9F, 0.6F);
-    lit(next++, kGreen, At({0.0F, 1.05F, -0.25F}), 0.9F, 2.1F);
-    lit(next++, kRed, At({kFar + 0.4F, 0.4F, -3.0F}), 0.8F, 0.8F);
+    put(next++, kBlue, At({-0.625F, 1.35F, 0.0F}), 0.35F, 2.7F);
+    put(next++, kBlue, At({0.625F, 1.35F, 0.0F}), 0.35F, 2.7F);
+    put(next++, kBlue, At({0.0F, 2.4F, 0.0F}), 0.9F, 0.6F);
+    put(next++, kGreen, At({0.0F, 1.05F, -0.25F}), 0.9F, 2.1F);
+    put(next++, kRed, At({kFar + 0.4F, 0.4F, -3.0F}), 0.8F, 0.8F);
 
     // The opening's rectangle on the screen, two pixels in from its edges.
     static_cast<void>(look(kEye));
@@ -413,13 +427,13 @@ TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright throu
 
     // Without the light on the portal's camera the two are not alike: what the cases below would see.
     const CapturedImage undressed = look(kEye);
-    CHECK_MESSAGE(Apart(undressed, undressed, in, row, beside) > 40, "[gv-lit-premise] a camera without the light: " << Apart(undressed, undressed, in, row, beside));
+    if (sky) CHECK_MESSAGE(Apart(undressed, undressed, in, row, beside) > 40, "[gv-lit-premise] a camera without the light: " << Apart(undressed, undressed, in, row, beside));
 
     std::vector<CapturedImage> pictures;
-    for (const float exposure : {0.0F, 0.585F}) {
+    for (const float exposure : {0.0F, 0.585F, -1.0F}) {
         CAPTURE(exposure);
-        dress(1, exposure);
-        for (const Kernel::EntityId camera : world.Keys<PV::PortalCamera>()) dress(camera, exposure);
+        dress(1, exposure, true);
+        for (const Kernel::EntityId camera : world.Keys<PV::PortalCamera>()) dress(camera, exposure, false);
         const CapturedImage through = look(kEye);
         CHECK_MESSAGE(Apart(through, through, in, row, beside) <= 3, "[gv-lit-beside] the wall in the opening and beside it: " << Apart(through, through, in, row, beside));
         const CapturedImage within = look({kFar + kEye.x, kEye.y, kEye.z});
@@ -431,7 +445,7 @@ TEST_CASE("sdl_gpu portal: under a sky's light the other side is as bright throu
         CHECK_MESSAGE(most <= 2, "[gv-lit-same] through the opening and from within, the most a pixel differs: " << most);
         pictures.push_back(through);
     }
-    CHECK_MESSAGE(Apart(pictures[0], pictures[1], in, row, in) > 10, "[gv-lit-exposure] the premise: the exposure changes the picture");
+    for (const std::size_t other : {1U, 2U}) CHECK_MESSAGE(Apart(pictures[0], pictures[other], in, row, in) > 10, "[gv-lit-exposure] the premise: the exposure changes the picture");
     product.reset();
     device.reset();
     frameSize = {kPixels, kPixels};
