@@ -4,14 +4,17 @@
 #include "editor/foundation/JsonRead.hpp"
 
 #include "engine/asset/ContentPath.hpp"
+#include "engine/base/Assert.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <map>
 
 namespace editor::data {
 namespace {
 
 namespace Asset = GYO::Engine::Asset;
+namespace Base = GYO::Engine::Base;
 
 bool Has(const std::vector<std::string>& all, const std::string& one) { return std::ranges::find(all, one) != all.end(); }
 
@@ -32,6 +35,22 @@ std::vector<std::string> Merged(const std::vector<std::string>& theirs, const In
         else if (!Has(edit.base, name) && goes(name)) after = std::next(merged.insert(after, name));
     }
     return merged;
+}
+
+// The names in their order, but for those that come before what they refer to; one in a circle stays where it is.
+std::vector<std::string> ReferencedBefore(std::vector<std::string> names, const std::map<std::string, std::set<std::string>>& refers) {
+    std::vector<std::string> sorted;
+    while (!names.empty()) {
+        const auto waits = [&](const std::string& name) {
+            const auto& others = refers.at(name);
+            return std::ranges::any_of(names, [&](const std::string& other) { return other != name && others.contains(other); });
+        };
+        const auto next = std::ranges::find_if_not(names, waits);
+        const auto taken = next == names.end() ? names.begin() : next;
+        sorted.push_back(std::move(*taken));
+        names.erase(taken);
+    }
+    return sorted;
 }
 
 std::string ListText(const std::vector<std::string>& names) {
@@ -85,7 +104,7 @@ Problems Unregistered(const Records& all, const Asset::Content& catalogs) {
     return problems;
 }
 
-Batch::Batch(Records now, Asset::Content catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes)
+Batch::Batch(Records now, std::optional<Asset::Content> catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes)
     : now_(std::move(now)), with_(now_), whole_(now_), catalogs_(std::move(catalogs)), indexes_(std::move(indexes)) {
     Reasons reasons;
     for (Part& part : parts) {
@@ -95,9 +114,9 @@ Batch::Batch(Records now, Asset::Content catalogs, std::vector<Part> parts, std:
             if (read) content = std::move(*read);
             else reasons[part.path] = {part.path, {"save.draft_errors", {}},
                                        {{.path = part.path, .message = Phrase{"records.unread", {{"file", part.path}}},
-                                         .detail = GYO::Engine::Base::Describe(read.error())}}};
+                                         .detail = Base::Describe(read.error())}}};
         }
-        if (!part.held.word.empty()) reasons[part.path] = {part.path, part.held, {}};
+        if (part.changedOutside) reasons[part.path] = {part.path, {"save.changed_outside", {}}, {}, HeldFor::ChangedOutside};
         moving_.push_back({std::move(part), std::move(content)});
     }
     whole_ = now_.With(ChangesOf(Indexes({})));
@@ -125,18 +144,47 @@ std::vector<Candidate> Batch::Indexes(const std::set<std::string>& without, cons
     for (const IndexEdit& edit : indexes_) {
         const RecordKind* const kind = now_.Kinds().FindRecord(edit.kind);
         const std::vector<Entry>* const entries = now_.Of(edit.kind);
-        auto file = DataFile::Read(edit.text, kind == nullptr ? edit.kind : kind->index);
-        if (kind == nullptr || entries == nullptr || !file) continue; // what needs it is found wrong without it
+        if (kind == nullptr || entries == nullptr || without.contains(kind->index)) continue;
+        auto file = DataFile::Read(edit.text, kind->index);
+        if (!file) continue;
         std::vector<std::string> theirs;
         for (const Entry& entry : *entries) theirs.push_back(entry.name);
-        const auto merged = Merged(theirs, edit, onlyAdds, [&](const std::string& name) {
-            const auto path = Asset::ResolveReferencePath(kind->index, name);
-            return path && !without.contains(*path);
-        });
+        const auto pathOf = [&](const std::string& name) { return Asset::ResolveReferencePath(kind->index, name).value_or(std::string()); };
+        auto merged = Merged(theirs, edit, onlyAdds, [&](const std::string& name) { return !without.contains(pathOf(name)); });
+        if (kind->referencedFirst) {
+            std::map<std::string, std::set<std::string>> refers;
+            for (const std::string& name : merged) {
+                const std::string path = pathOf(name);
+                const bool moves = !without.contains(path) && Moves(path);
+                // While the first round goes on what is there may be either.
+                std::vector<std::string> named = moves ? whole_.NamedIn(path, {}, "") : std::vector<std::string>();
+                if (!moves || onlyAdds) std::ranges::copy(now_.NamedIn(path, {}, ""), std::back_inserter(named));
+                std::set<std::string>& others = refers[name];
+                std::ranges::copy_if(merged, std::inserter(others, others.end()), [&](const std::string& other) { return Has(named, pathOf(other)); });
+            }
+            merged = ReferencedBefore(std::move(merged), refers);
+        }
         if (merged == theirs || !file->Set({kind->member, ListText(merged)})) continue;
         changed.push_back({kind->index, file->Write()});
     }
     return changed;
+}
+
+bool Batch::Moves(const std::string& path) const {
+    return std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.path == path; });
+}
+
+std::optional<IndexAfter> Batch::AfterOf(const std::string& index) const {
+    const auto edit = std::ranges::find_if(indexes_, [&](const IndexEdit& one) {
+        const RecordKind* const kind = now_.Kinds().FindRecord(one.kind);
+        return kind != nullptr && kind->index == index && now_.Of(one.kind) != nullptr;
+    });
+    if (edit == indexes_.end()) return std::nullopt;
+    const auto textOf = [&](const std::vector<Candidate>& indexes) {
+        const auto one = std::ranges::find(indexes, index, &Candidate::path);
+        return one == indexes.end() ? edit->text : one->text;
+    };
+    return IndexAfter{textOf(Indexes(HeldPaths())), textOf(Indexes({}))};
 }
 
 std::vector<Candidate> Batch::Going() const {
@@ -159,15 +207,22 @@ const Entry* Batch::ListedIn(const Records& all, const std::string& path) const 
 std::vector<asset_builder::RegistrationRequest> Batch::Requests() const {
     std::vector<asset_builder::RegistrationRequest> requests;
     for (const Moving& one : moving_) {
-        const Entry* const entry = one.part.text ? ListedIn(with_, one.part.path) : nullptr;
-        if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(catalogs_, entry->path)) continue;
+        const Entry* const entry = catalogs_ && one.part.text ? ListedIn(with_, one.part.path) : nullptr;
+        if (entry == nullptr || entry->kind->registerId.empty() || IsRegistered(*catalogs_, entry->path)) continue;
         requests.push_back({.id = WithId(entry->kind->registerId, entry->id), .type = entry->kind->registerType, .path = entry->path});
     }
     return requests;
 }
 
 void Batch::CheckRegistrations(Reasons& reasons) const {
-    Asset::Content planned = catalogs_;
+    if (!catalogs_) {
+        for (const Moving& one : moving_) {
+            if (one.part.text && (ListedIn(now_, one.part.path) != nullptr || with_.IsScene(one.part.path))) continue;
+            reasons.try_emplace(one.part.path, HeldPart{one.part.path, {"save.draft_not_registered", {}}, {{.path = one.part.path, .message = Phrase{"batch.no_catalog", {}}}}});
+        }
+        return;
+    }
+    Asset::Content planned = *catalogs_;
     for (const asset_builder::RegistrationRequest& request : Requests()) {
         auto plan = asset_builder::PlanCatalogEdits(planned, std::span(&request, 1));
         // An id that is there already is another file's.
@@ -176,8 +231,8 @@ void Batch::CheckRegistrations(Reasons& reasons) const {
             continue;
         }
         Problem problem{.path = request.path, .message = Phrase{"batch.cannot_register", {{"id", request.id}}}};
-        if (!plan) problem.detail = GYO::Engine::Base::Describe(plan.error());
-        reasons.try_emplace(request.path, HeldPart{request.path, {"save.draft_errors", {}}, {std::move(problem)}});
+        if (!plan) problem.detail = Base::Describe(plan.error());
+        reasons.try_emplace(request.path, HeldPart{request.path, {"save.draft_not_registered", {}}, {std::move(problem)}});
     }
 }
 
@@ -187,7 +242,7 @@ std::vector<Part> Batch::Writes() const {
     const auto catalogs = [&](const Asset::Content& from, const std::vector<asset_builder::RegistrationRequest>& requests,
                               const std::vector<std::string>& removals) {
         auto plan = asset_builder::PlanCatalogEdits(from, requests, removals);
-        if (!plan) return from; // each was planned before it was let through
+        GYO_ASSERT(plan.has_value()); // each was planned before it was let through
         for (const asset_builder::CatalogEdit& edit : plan->edits) write(edit.contentPath, edit.text);
         return std::move(plan->planned);
     };
@@ -205,14 +260,15 @@ std::vector<Part> Batch::Writes() const {
         write(one.part.path, *one.part.text);
         written.insert(one.part.path);
     }
-    const Asset::Content registered = catalogs(catalogs_, Requests(), {});
+    const Asset::Content registered = catalogs(catalogs_.value_or(Asset::Content{}), Requests(), {});
     for (const RecordKind* const kind : kinds) {
         if (const Candidate* const index = indexOf(grown, *kind)) write(index->path, index->text);
-        for (const Moving& one : moving_) {
-            const Entry* const entry = one.part.text && !written.contains(one.part.path) ? ListedIn(now_, one.part.path) : nullptr;
-            if (entry == nullptr || entry->kind->name != kind->name) continue;
-            write(one.part.path, *one.part.text);
-            written.insert(one.part.path);
+        const std::vector<Entry>* const entries = with_.Of(kind->name);
+        if (entries == nullptr) continue;
+        for (const Entry& entry : *entries) {
+            const auto one = std::ranges::find_if(moving_, [&](const Moving& moving) { return moving.part.path == entry.path; });
+            if (one == moving_.end() || !one->part.text || !written.insert(entry.path).second) continue;
+            write(entry.path, *one->part.text);
         }
     }
     for (const Moving& one : moving_) { // the scenes
@@ -225,15 +281,10 @@ std::vector<Part> Batch::Writes() const {
         if (index != nullptr && (before == nullptr || before->text != index->text)) write(index->path, index->text);
     }
     std::vector<std::string> removals;
-    for (const Moving& one : moving_) {
-        const Entry* const entry = one.part.text ? nullptr : ListedIn(now_, one.part.path);
-        if (entry == nullptr || entry->kind->registerId.empty()) continue;
-        const std::string id = WithId(entry->kind->registerId, entry->id);
-        // Only what a new one would have been given: another id is somebody's own.
-        for (const Asset::Catalog& catalog : registered.catalogs) {
-            for (const Asset::CatalogEntry& asset : catalog.assets) {
-                if (asset.id.Text() == id && asset.path == entry->path && asset.type == entry->kind->registerType) removals.push_back(id);
-            }
+    // Whatever its id: an entry of a file that is not there keeps the game from being put together.
+    for (const Asset::Catalog& catalog : registered.catalogs) {
+        for (const Asset::CatalogEntry& asset : catalog.assets) {
+            if (std::ranges::any_of(moving_, [&](const Moving& one) { return !one.part.text && one.part.path == asset.path; })) removals.push_back(asset.id.Text());
         }
     }
     static_cast<void>(catalogs(registered, {}, removals));
@@ -264,16 +315,13 @@ std::optional<std::string> Batch::WaitsFor(const Problems& errors) const {
 }
 
 std::set<std::string> Batch::Blamed(const Problem& problem) const {
-    const auto moves = [&](const std::string& path) {
-        return std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.path == path; });
-    };
     const auto goes = [&](const std::string& path) {
         return std::ranges::any_of(moving_, [&](const Moving& one) { return !one.part.text && one.part.path == path; });
     };
     // Two files that do not go together say which the other is.
     if (const auto* phrase = std::get_if<Phrase>(&problem.message)) {
         for (const auto& [name, value] : phrase->values) {
-            if (name == "file" && moves(value)) return {value};
+            if (name == "file" && Moves(value)) return {value};
         }
     }
     // By the disk's files as well: what is to go is referred to only there.
@@ -286,7 +334,7 @@ std::set<std::string> Batch::Blamed(const Problem& problem) const {
             const std::string path = std::move(open.back());
             open.pop_back();
             if (!seen.insert(path).second) continue;
-            if (moves(path)) blamed.insert(path);
+            if (Moves(path)) blamed.insert(path);
             if (goes(path)) continue; // that it is not there is what is wrong, not what it had in it
             for (const Records* const all : {&now_, &with_}) std::ranges::copy(all->NamedIn(path, {}, ""), std::back_inserter(open));
         }
@@ -301,21 +349,60 @@ std::set<std::string> Batch::Blamed(const Problem& problem) const {
 }
 
 void Batch::Outside(const Problems& problems, const std::set<Place>& before, Reasons& reasons) const {
+    const std::vector<Candidate> indexes = Indexes(HeldPaths());
     for (const Problem& problem : problems) {
         const bool isPart = std::ranges::any_of(moving_, [&](const Moving& one) { return one.part.text && one.part.path == problem.path; });
         if (problem.severity != Severity::Error || problem.path.empty() || isPart || before.contains({problem.path, problem.object})) continue;
+        if (std::ranges::find(indexes, problem.path, &Candidate::path) != indexes.end()) {
+            reasons.try_emplace(problem.path, HeldPart{problem.path, {"save.draft_errors", {}}, {}}).first->second.problems.push_back(problem);
+            continue;
+        }
         for (const std::string& path : Blamed(problem)) {
-            HeldPart& held = reasons.try_emplace(path, HeldPart{path, {"save.draft_breaks", {{"path", problem.path}}}, {}}).first->second;
-            if (held.why.word == "save.draft_breaks") held.problems.push_back(problem);
+            HeldPart& held = reasons.try_emplace(path, HeldPart{path, {"save.draft_breaks", {{"path", problem.path}}}, {}, HeldFor::Others}).first->second;
+            if (held.reason == HeldFor::Others) held.problems.push_back(problem);
         }
     }
 }
 
 bool Batch::Hold(Reasons reasons) {
+    const std::set<std::string> already = HeldPaths();
+    std::erase_if(reasons, [&](const auto& one) { return already.contains(one.first); });
     std::erase_if(moving_, [&](const Moving& one) { return reasons.contains(one.part.path); });
     const bool any = !reasons.empty();
     for (auto& [path, held] : reasons) held_.push_back(std::move(held));
     return any;
+}
+
+void Batch::CheckIndexes(Reasons& reasons) const {
+    for (const IndexEdit& edit : indexes_) {
+        const RecordKind* const kind = now_.Kinds().FindRecord(edit.kind);
+        if (kind == nullptr) continue;
+        const std::vector<Entry>* const entries = with_.Of(edit.kind);
+        if (entries == nullptr) {
+            reasons.try_emplace(kind->index, HeldPart{kind->index, {"save.draft_not_reached", {{"path", kind->index}}}, {}});
+            continue;
+        }
+        // What was put in without its file, as when the draft of that one is gone.
+        for (const Entry& entry : *entries) {
+            if (entry.content || Has(edit.base, entry.name) || !Has(edit.mine, entry.name)) continue;
+            reasons.try_emplace(entry.path, HeldPart{entry.path, {"save.draft_errors", {}},
+                                                     {{.path = entry.path, .message = Phrase{"records.not_there", {{"file", entry.path}}}}}});
+        }
+    }
+    for (const Moving& one : moving_) {
+        const auto edit = std::ranges::find_if(indexes_, [&](const IndexEdit& index) {
+            const RecordKind* const kind = now_.Kinds().FindRecord(index.kind);
+            const auto isIt = [&](const std::string& name) { return Asset::ResolveReferencePath(kind->index, name) == one.part.path; };
+            return kind != nullptr && (std::ranges::any_of(index.mine, isIt) || std::ranges::any_of(index.base, isIt));
+        });
+        const bool isListed = ListedIn(with_, one.part.path) != nullptr;
+        const bool isRead = edit == indexes_.end() || with_.Of(edit->kind) != nullptr;
+        if (one.part.text ? isListed || with_.IsScene(one.part.path) : !isListed && isRead) continue;
+        // Its index stays as it is, or does not say what this one is.
+        Phrase why = edit == indexes_.end() ? Phrase{"save.draft_unlisted", {}}
+                                            : Phrase{"save.draft_waits", {{"file", now_.Kinds().FindRecord(edit->kind)->index}}};
+        reasons.try_emplace(one.part.path, HeldPart{one.part.path, std::move(why), {}});
+    }
 }
 
 void Batch::Settle() {
@@ -329,17 +416,15 @@ void Batch::Settle() {
         with_ = now_.With(ChangesOf(Indexes(HeldPaths())));
         for (const Moving& one : moving_) {
             Problems errors = ErrorsIn(with_, one);
-            if (errors.empty() && one.part.text && ListedIn(with_, one.part.path) == nullptr && !with_.IsScene(one.part.path)) {
-                // Its index cannot be read, or has not got it any more.
-                reasons.emplace(one.part.path, HeldPart{one.part.path, {"save.draft_not_reached_unknown", {}}, {}});
-            }
             if (errors.empty()) continue;
             const auto waited = WaitsFor(errors);
             Phrase why = waited ? Phrase{"save.draft_waits", {{"file", *waited}}} : Phrase{"save.draft_errors", {}};
             reasons.emplace(one.part.path, HeldPart{one.part.path, std::move(why), std::move(errors)});
         }
+        CheckIndexes(reasons);
         CheckRegistrations(reasons);
-        Outside(with_.Wrong(), before, reasons);
+        // What an index says of a file that stays by now is nobody else's.
+        if (reasons.empty()) Outside(with_.Wrong(), before, reasons);
     } while (Hold(std::move(reasons)));
 }
 
@@ -348,21 +433,30 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
     for (const Problem& problem : disk.problems) before.insert({problem.path, problem.object});
     for (const CheckAnswer::Unread& unread : disk.unread) before.insert({unread.path, unread.object});
     Reasons reasons;
-    for (const Moving& one : moving_) {
-        const std::string& path = one.part.path;
-        if (!one.part.text) continue;
+    for (const Candidate& one : Going()) {
+        const std::string& path = one.path;
         Problems errors = going.problems;
         std::erase_if(errors, [&](const Problem& problem) { return problem.path != path; });
-        const auto unread = std::ranges::find(going.unread, path, &CheckAnswer::Unread::path);
         if (HasErrorIn(errors, path)) {
             reasons.emplace(path, HeldPart{path, {"save.draft_errors", {}}, std::move(errors)});
-        } else if (unread != going.unread.end()) {
-            reasons.emplace(path, HeldPart{path, {"save.draft_not_reached", {{"path", unread->because}}}, {}});
-        } else if (!going.Checked(path)) {
-            reasons.emplace(path, HeldPart{path, {"save.draft_not_reached_unknown", {}}, {}});
+            continue;
         }
+        const auto unread = std::ranges::find(going.unread, path, &CheckAnswer::Unread::path);
+        if (unread == going.unread.end() && going.Checked(path)) continue;
+        // A game that does not say because of which file: the first with something wrong.
+        const auto other = std::ranges::find_if(going.problems, [](const Problem& problem) { return !problem.path.empty(); });
+        Phrase why{"save.draft_not_reached_unknown", {}};
+        if (unread != going.unread.end()) why = {"save.draft_not_reached", {{"path", unread->because}}};
+        else if (Has(going.unlisted, path)) why = {"save.draft_unlisted", {}};
+        else if (other != going.problems.end()) why = {"save.draft_not_reached", {{"path", other->path}}};
+        reasons.emplace(path, HeldPart{path, std::move(why), {}});
     }
-    Outside(going.problems, before, reasons);
+    // A file the game could read to its end before and cannot now is as one with something wrong.
+    Problems outside = going.problems;
+    for (const CheckAnswer::Unread& unread : going.unread) {
+        outside.push_back({.path = unread.path, .object = unread.object, .message = Phrase{"batch.not_reached", {{"file", unread.because}}}});
+    }
+    Outside(outside, before, reasons);
     if (!Hold(std::move(reasons))) return false;
     Settle();
     return true;
@@ -371,7 +465,9 @@ bool Batch::Judge(const CheckAnswer& disk, const CheckAnswer& going) {
 void Batch::HoldAll(const Phrase& why) {
     Reasons reasons;
     for (const Moving& one : moving_) reasons.emplace(one.part.path, HeldPart{one.part.path, why, {}});
+    for (const Candidate& index : Indexes(HeldPaths())) reasons.emplace(index.path, HeldPart{index.path, why, {}});
     static_cast<void>(Hold(std::move(reasons)));
+    Settle();
 }
 
 } // namespace editor::data

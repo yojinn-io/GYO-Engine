@@ -23,7 +23,7 @@ namespace editor::data {
 struct Part final {
     std::string path;
     std::optional<std::string> text;
-    Phrase held{}; // it stays a draft for this, whatever the game would say; empty: it may go
+    bool changedOutside = false; // others' version is there: it stays a draft, whatever the game would say
 };
 
 // What became of an index since base, which is what it was when its changing began. What others have put in it or taken
@@ -35,11 +35,24 @@ struct IndexEdit final {
     std::vector<std::string> mine;
 };
 
+// An index once the batch is written, and as it would be with all that was to be done to it: the same when nothing stays.
+struct IndexAfter final {
+    std::string text;
+    std::string wanted;
+};
+
+enum class HeldFor : std::uint8_t {
+    Itself = 1, // also what it waits for
+    Others,     // what it would make wrong in files that are not in the batch
+    ChangedOutside,
+};
+
 // A part that stays a draft, and why.
 struct HeldPart final {
     std::string path;
     Phrase why;
-    Problems problems; // its own, or those it would make in files that are not in the batch
+    Problems problems; // its own or the others', as reason says
+    HeldFor reason = HeldFor::Itself;
 };
 
 // Every file the records are made of that no catalog has: the game's build would leave it out.
@@ -50,8 +63,9 @@ struct HeldPart final {
 // What was wrong before holds nothing back. It reads and writes no file and asks no game: whoever has it does.
 class Batch final {
 public:
-    // now, catalogs: as the disk has them.
-    Batch(Records now, GYO::Engine::Asset::Content catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes);
+    // now, catalogs: as the disk has them; none: they cannot be read, and nothing new can go.
+    // indexes: also one nothing was put in or taken out of, when its order may have to follow what the parts refer to.
+    Batch(Records now, std::optional<GYO::Engine::Asset::Content> catalogs, std::vector<Part> parts, std::vector<IndexEdit> indexes);
 
     // The files as they are to be, the indexes with them; those to go are not here. Empty: nothing is left to write.
     [[nodiscard]] std::vector<Candidate> Going() const;
@@ -59,7 +73,10 @@ public:
     // data, but for one case: two files it already reads, changed so that neither reads with what the other was. First
     // everything is added, what is referred to before what refers to it; then what goes is taken out.
     [[nodiscard]] std::vector<Part> Writes() const;
+    // Also an index that stays as it is, and what an index was to have without there being a file.
     [[nodiscard]] const std::vector<HeldPart>& Held() const noexcept { return held_; }
+    // By its content path; none for one that is not among the indexes, or cannot be read.
+    [[nodiscard]] std::optional<IndexAfter> AfterOf(const std::string& index) const;
 
     // What the game said of the disk's files, and of Going. False when it held none back: Going may be written. Ask it
     // again otherwise, about fewer.
@@ -82,9 +99,12 @@ private:
     [[nodiscard]] Records::Changes ChangesOf(const std::vector<Candidate>& indexes) const;
     // Those that change, with what this batch adds, and takes out unless it is only to add, but for the files of without.
     [[nodiscard]] std::vector<Candidate> Indexes(const std::set<std::string>& without, bool onlyAdds = false) const;
+    [[nodiscard]] bool Moves(const std::string& path) const;
     [[nodiscard]] const Entry* ListedIn(const Records& all, const std::string& path) const;
     // How the going ones that no catalog has are to be in one.
     [[nodiscard]] std::vector<asset_builder::RegistrationRequest> Requests() const;
+    // Holds what the indexes do not go with: one that cannot be read, a name without a file, a part that is not in one.
+    void CheckIndexes(Reasons& reasons) const;
     // Holds those a catalog cannot take.
     void CheckRegistrations(Reasons& reasons) const;
     // The held one that has what every one of the errors misses; none when there is another error.
@@ -99,7 +119,7 @@ private:
     Records now_;
     Records with_;  // with what still goes
     Records whole_; // with everything that was given
-    GYO::Engine::Asset::Content catalogs_;
+    std::optional<GYO::Engine::Asset::Content> catalogs_;
     std::vector<Moving> moving_; // what still goes
     std::vector<IndexEdit> indexes_;
     std::vector<HeldPart> held_;

@@ -190,7 +190,7 @@ TEST_CASE("one the game says something of, or did not read, stays") {
     answer.unread = {{kKit, {}, kNailer}};
     answer.unlisted = {kSmith};
     CHECK(batch.Judge({}, answer));
-    CHECK(Held(batch) == Said{kKit + " save.draft_not_reached " + kNailer, kSmith + " save.draft_not_reached_unknown", kNailer + " save.draft_errors"});
+    CHECK(Held(batch) == Said{kKit + " save.draft_not_reached " + kNailer, kSmith + " save.draft_unlisted", kNailer + " save.draft_errors"});
     Batch unasked = given.Of(parts);
     unasked.HoldAll({"save.draft_not_built", {}});
     CHECK(unasked.Held().size() == 3);
@@ -280,7 +280,7 @@ TEST_CASE("wherever the writing stops, everything reads, and all of the new ones
     CHECK(catalog.find("example.item.tape") != std::string::npos);
 }
 
-TEST_CASE("one a catalog cannot take stays with what needs it, and an entry of somebody's own is left") {
+TEST_CASE("one a catalog cannot take stays with what needs it; every entry of a file that goes is taken out") {
     const Given given("batch-registered");
     given.Register("example.loot.inn", "text", "loot/other.json");
     given.Register("example.loot.old", "text", "loot/elsewhere.json");
@@ -292,10 +292,18 @@ TEST_CASE("one a catalog cannot take stays with what needs it, and an entry of s
                                   {"loot/bar.json", Table("bar", R"("table": "inn")")},
                                   {"loot/old.json", {}}},
                                  {tables});
-    CHECK(Held(batch) == Said{"loot/inn.json save.draft_errors", "loot/bar.json save.draft_waits loot/inn.json"});
+    CHECK(Held(batch) == Said{"loot/inn.json save.draft_not_registered", "loot/bar.json save.draft_waits loot/inn.json"});
     CHECK(batch.Held().front().problems.front().message == std::variant<Phrase, LocalText>(Phrase{"batch.cannot_register", {{"id", "example.loot.inn"}}}));
     CHECK(Away(batch) == Said{"loot/old.json"});
-    CHECK(batch.Writes().size() == 2); // the index and the file: no catalog
+    const std::vector<Part> writes = batch.Writes();
+    REQUIRE(writes.size() == 3); // the index, the catalog and the file
+    CHECK(writes[1].text->find("own.old") == std::string::npos);
+    CHECK(writes[1].text->find("example.loot.old") != std::string::npos); // of another file
+
+    // Without a catalog only what is there already goes.
+    const Batch none(given.example.Read(), {}, {{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kNailer, "16.125", "20"), {"loot/old.json", {}}}, {tables});
+    CHECK(Going(none) == Said{kNailer});
+    CHECK(Away(none).empty());
 }
 
 TEST_CASE("the files no catalog has are told") {
@@ -307,4 +315,62 @@ TEST_CASE("the files no catalog has are told") {
     CHECK(std::ranges::find(paths, kKit) == paths.end());
     CHECK(std::ranges::find(paths, kCrate) != paths.end());
     CHECK(paths.size() == 7);
+}
+
+TEST_CASE("an index stays when nothing can go into it: it cannot be read, a file is missing, the game does not take it") {
+    const Given given("batch-index-stays");
+    const Part inn{"loot/inn.json", Table("inn", R"("item": "pack")")};
+    // The draft of the bar is gone. The other new one does not wait for it.
+    const Batch missing = given.Of({inn, given.But(kNailer, "16.125", "20")}, {given.Tables({"kit.json", "crate.json", "bar.json", "inn.json"})});
+    CHECK(Held(missing) == Said{"loot/bar.json save.draft_errors"});
+    CHECK(Going(missing) == Said{kLoot, "loot/inn.json", kNailer});
+    CHECK(missing.AfterOf(kLoot)->text.find("bar.json") == std::string::npos);
+    CHECK(missing.AfterOf(kLoot)->wanted.find(R"("crate.json", "bar.json", "inn.json")") != std::string::npos);
+    // The game says something of the index alone, does not get to it, or does not answer.
+    const auto index = [&] { return given.Of({}, {given.Tables({"kit.json"})}); };
+    given.example.Change(kTown, "\"crate\"", "\"kit\"");
+    for (const auto& answer : {CheckAnswer{{kLoot}, {ErrorIn(kLoot, "tables")}}, CheckAnswer{}}) {
+        Batch batch = index();
+        REQUIRE(Going(batch) == Said{kLoot});
+        CHECK(batch.Judge({}, answer));
+        CHECK(batch.Held().front().path == kLoot);
+        CHECK(batch.Writes().empty());
+    }
+    Batch unasked = index();
+    unasked.HoldAll({"save.draft_not_built", {}});
+    CHECK(unasked.Writes().empty());
+    // One that cannot be read: neither the new file nor the one to go.
+    given.example.Write(kLoot, "<<<<<<<");
+    const Batch unread = given.Of({inn, {kKit, {}}, given.But(kNailer, "16.125", "20")}, {given.Tables({"crate.json", "inn.json"})});
+    CHECK(Held(unread) == Said{"loot/inn.json save.draft_waits " + kLoot, kKit + " save.draft_waits " + kLoot, kLoot + " save.draft_not_reached " + kLoot});
+    CHECK(unread.Writes().size() == 1);
+    CHECK_FALSE(unread.AfterOf(kLoot).has_value());
+}
+
+TEST_CASE("a kind with an order has what is referred to first, in the index and in the writing") {
+    const Given given("batch-order");
+    // The crate has the kit; from now on the kit has the crate, and nothing was done to the index itself.
+    const std::vector<Part> parts{given.But(kCrate, "\"table\": \"kit\"", "\"item\": \"pack\""), given.But(kKit, "\"item\": \"nails\", \"count\": [5, 50]", "\"table\": \"crate\"")};
+    const Batch batch = given.Of(parts, {given.Tables({"kit.json", "crate.json"})});
+    CHECK(batch.AfterOf(kLoot)->text.find(R"(["crate.json", "kit.json"])") != std::string::npos);
+    const std::vector<Part> writes = batch.Writes();
+    REQUIRE(writes.size() == 4); // the index as it can be with either, then as it is to be
+    CHECK(writes[1].path == kCrate);
+    // A new one that is put behind what refers to it, and two that have each other.
+    const Batch before = given.Of({{"loot/inn.json", Table("inn", R"("item": "pack")")}, given.But(kCrate, "\"table\": \"kit\"", "\"table\": \"inn\"")},
+                                  {given.Tables({"kit.json", "crate.json", "inn.json"})});
+    CHECK(before.AfterOf(kLoot)->text.find(R"(["kit.json", "inn.json", "crate.json"])") != std::string::npos);
+    const Batch circle = given.Of({parts[1]}, {given.Tables({"kit.json", "crate.json"})});
+    CHECK(Going(circle) == Said{kKit});
+}
+
+TEST_CASE("a file that cannot be read to its end any more is as one with something wrong") {
+    const Given given("batch-unread");
+    Batch batch = given.Of({given.But("items/nails/item.json", "\"stack\": 50", "\"stack\": 60"), given.But(kSmith, "鍛冶屋", "鍛冶")});
+    CheckAnswer answer = Answer(batch);
+    answer.unread = {{kCrate, {}, "weapons/hands/weapon.json"}, {kKit, {}, "weapons/hands/weapon.json"}};
+    CheckAnswer disk;
+    disk.unread = {answer.unread.back()};
+    CHECK(batch.Judge(disk, answer));
+    CHECK(Held(batch) == Said{"items/nails/item.json save.draft_breaks " + kCrate});
 }
