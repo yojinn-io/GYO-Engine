@@ -30,6 +30,9 @@
       秘密の漏れ：token などが log に出る。
       token の長さや版だけの違い、探し方の規則、console の権利、過負荷への備えは当たらない。
 
+害があるかどうかは、「Program が作者のデータに何を保証しているか」で決める。いま出荷している内容がそこに届くかどうかでは決めない（四つとも同じ）。
+保存データ、Network protocol、安全では、製品のどの Program からも呼ばれていない関数の誤りは、いまは害に数えない。初めて呼ぶ PR が、その関数について上の二つを判断し直す（Kernel の保証には当てない）。
+
 壊れるのが次だけなら、四つのどれにも当たらない：エラーの文、診断、trace、統計、一覧、起動時の検査の報告、余分な変更の印、必要のない所で失敗する Assert、調整値、見た目。守衛の Script が見落とすだけのものも当たらない。
 消えた報告ではなく、そのあと実際に壊れるもので決める。例：前後の宣言の誤りが報告されず、その宣言が黙って無視されるなら「順序と実行」に当たる。
 
@@ -48,7 +51,7 @@
 | Message と Event | 読んでいない Message が失われる、届くべき Observer に Event が届かない、同じものが二度届く、違う相手に届く | DI-KS 10 |
 | Extract | `RunExtract` に渡した元の World ではないもの（別の Registry の World を含む）を黙って読む、頼んだ型とは別の Component や Resource の値を読む（有無の答えだけの誤りは当たらない） | DI-KS 35、36 |
 
-決める人、総数の上限、この規則が覆わないものは `card-flow.zh-Hant.md` 第 4.3 節にある。
+決める人、総数の上限、この規則が覆わないもの、清単から取り除いたミュータントの探し方は `card-flow.zh-Hant.md` 第 4.3 節にある。
 
 下の「加える基準」は、清単に加えるものにだけ当てる。守衛の Script（基準 4）も、まず上の二つを満たすものだけを残す。
 
@@ -113,7 +116,7 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。この機械で CMake の configure ができないときは、`plan --in-container` が push 済みの head を主機の容器で configure し、そこで選ぶ。
 既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は、release を出すときにだけ走らせる（`card-flow.zh-Hant.md` 第 9 節）。
-自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
+自前の runner を持つ清単（`target` も `command` もない。いまはない）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
 段への割り当ては、件数ではなく予想の秒数をそろえる（`plan` が `plan.json` の `seconds` に書く）。秒数は、Linux の台帳の最新の結果、なければ証拠の場所の各 `summary.json` の中央値。自動のミュータントも同じ台帳から引く。測ったことのないミュータントは、同じ種類（自動のものと清単のもの）の、同じファイルの平均とする（いまの清単にないものと、ほかの変更の自動のものも数える）。ファイルになければ、いちばん近い上のフォルダの平均、その種類がどこにもなければ全体の平均。段階に分けて調べる runner（`stage`）より前の台帳は、自動のものが実行ファイル全体を走った秒数なので、新しい台帳がたまるまでは長めに出る（`v8-arch-gyo2-mutation-estimate`）。平均の一段より長いファイルだけは、30 分以上のまとまりに分けて複数の段に配る（`v8-arch-gyo2-mutation-speed`）。
 `container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
 
@@ -132,7 +135,7 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
     - 名指しするディレクトリの下の fixture。fixture に数えないのは、文書（`document_directories`、`document_extensions`）、清単（`*mutations.json`）、コマンドを読んだ言語のコード（どれを読み込むかはその言語が答える）。CMake のファイルは fixture に数える（テストが repo の CMake ファイルを読むことがある）。清単のエントリの変更は entry が拾う。
   - auto：変更した C/C++ と Python の行に自動で作るミュータント（一行一つ、10.3 の五類）。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。
     言語ごとに違う六つの点は、`selection.py` の言語オブジェクト（`Cxx`、`Python`）が答え、拡張子で選ぶ。六つの点は、ファイルを読めるか（`reads`）、演算子の表、コードの行、テストのファイルかどうか、走らせ方（`target_of`）、コマンドが読み込むテストファイル（`tests_run_by`）。
-    - C/C++ の走らせ方：同じファイルの清単が最も多く名指しする `target`（`command` と `expect_build_failure` のエントリは、build するだけなので見ない）。なければ、直接にも間接にもそのファイルに依存するテスト実行ファイルから選ぶ。候補は、doctest の case を持つものと、CTest が引数なしで走らせるもの（引数が要る program は、runner が引数を付けないので候補にしない）。選ぶ順は、ファイルと共通のディレクトリの多いもの、include でファイルに届くもの、probe（ソースが一つだけで case のないもの）でないもの、include の段数の少ないもの、case の多いもの。候補がなければ「どのテストも走らせない」に出す。
+    - C/C++ の走らせ方：`select.json` の `file_targets` がそのファイルに書いた `target`（`platforms` があれば、その Platform だけ）。なければ、同じファイルの清単が最も多く名指しする `target`（`command` と `expect_build_failure` のエントリは、build するだけなので見ない）。それもなければ、直接にも間接にもそのファイルに依存するテスト実行ファイルから選ぶ。候補は、doctest の case を持つものと、CTest が引数なしで走らせるもの（引数が要る program は、runner が引数を付けないので候補にしない）。選ぶ順は、ファイルと共通のディレクトリの多いもの、include でファイルに届くもの、probe（ソースが一つだけで case のないもの）でないもの、include の段数の少ないもの、case の多いもの。候補がなければ「どのテストも走らせない」に出す。
     - C/C++ のテストのファイル：doctest の case を持つか、テストディレクトリの下にあるもの。どの target が build するかでは決めない（製品の main は、CTest が走らせる製品だけが build する）。
     - Python：演算子は構文木（`ast`）と token から取る。文字列、コメント、`for x in`、文字列や tuple の連結の `+`、assert、import、decorator、`if __name__ == "__main__":` には作らない。初期値を設定するだけの 0、1、True、False（単純な代入、引数の既定値）は、その行にほかに何もないときだけ使う。呼び出しのキーワード引数（`check=True` など）は動作の切り替えなので、ふつうに扱う。
     - Python の走らせ方：build の `unittest discover` の CTest テストのうち、そのモジュールが import でファイルに届くもの。選ぶ順は、そのファイルを直接 import する `test_<名前>.py` を持つもの、import の段数の少ないもの、読み込むモジュールの少ないもの。ほかのテストも、テストのファイルだけを通ってそのファイルに届くなら、同じ順で `then` に並べる。CTest のコマンドを、インタプリタを `{python}` に、checkout の下のパスを repo からの相対に替え、`-B` がなければ足して使う。
