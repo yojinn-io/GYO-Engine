@@ -203,6 +203,66 @@ TEST_CASE("world: walk: on the way up a step the body stands, however slowly it 
     CHECK_MESSAGE(match.Body(slow).feet.y == doctest::Approx(0.5F + kRest).epsilon(0.002), "[mm-step-slow] " << match.Body(slow).feet.y);
 }
 
+TEST_CASE("world: walk: a body in the air stands on no steep edge and no wall's side, and steps up from the ground only") {
+    // Each falls beside a box: past the edge of a high one with its round foot's side (which faces up by a third), down a
+    // wall it is pushed against, and against a step it could walk up.
+    struct Falling {
+        std::string what;
+        PW::CharacterKindId kind;
+        float top, from, gap, forward;
+    };
+    for (const Falling& falling : {Falling{"[mm-fall-edge]", kFlat, 1.0F, 0.75F, 0.47F, 0.0F}, Falling{"[mm-fall-wall]", kThin, 5.0F, 1.0F, 0.26F, 1.0F},
+                                   Falling{"[mm-fall-step]", kThin, 0.5F, 0.24F, 0.26F, 1.0F}}) {
+        WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, falling.top, 20.0F}}});
+        const K::EntityId id = match.Add(falling.kind, {5.0F, falling.from, kEdge - falling.gap});
+        PW::PlayerInput input{.present = 1};
+        input.forward = falling.forward;
+        match.Steer(id, input);
+        int steps = 0;
+        // Off an edge it slides slowly: its fall begins again at every step the edge holds it up.
+        while (match.Body(id).feet.y > 0.0F && steps < 64 * 4) {
+            const float before = match.Body(id).feet.y;
+            match.Run(1);
+            ++steps;
+            const PW::PlayerBody& body = match.Body(id);
+            REQUIRE_MESSAGE(body.feet.y < before, falling.what << " it falls on: " << before << " to " << body.feet.y);
+            CHECK_MESSAGE((body.grounded == 0 || body.feet.y < 0.05F), falling.what << " it stands at " << body.feet.y);
+        }
+        CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, falling.what << " " << match.Body(id).feet.y);
+    }
+}
+
+TEST_CASE("world: walk: a wall beside a slow body does not quicken it, on the flat or over an edge") {
+    // Askew along a wall it is held back a little at every step, as it is by a riser; here is no step to walk up.
+    constexpr float kTop = 1.5F;
+    constexpr float kSlow = 0.1F;
+    for (const bool ledge : {false, true}) {
+        CAPTURE(ledge);
+        std::vector<Math::Aabb> boxes{{{10.0F, -1.0F, 0.0F}, {11.0F, 5.0F, 20.0F}}};
+        if (ledge) boxes.push_back({{0.0F, -1.0F, 0.0F}, {10.0F, kTop, kEdge}});
+        WalkMatch match(boxes);
+        // Over the edge it goes on from the ledge to the floor plane.
+        const K::EntityId id = match.Add(kWide, {9.4F, ledge ? kTop + kRest : 0.0F, kEdge - 0.3F});
+        PW::PlayerInput input{.yaw = 0.5F, .present = 1};
+        input.forward = kSlow;
+        match.Steer(id, input);
+        float farthest = 0.0F;
+        float deepest = 0.0F;
+        for (int step = 0; step < 64 * 5; ++step) {
+            const Math::Vec3 before = match.Body(id).feet;
+            match.Run(1);
+            const Math::Vec3 after = match.Body(id).feet;
+            // On the ledge's edge the round foot slides off faster than it walks.
+            if (!ledge) farthest = std::max(farthest, after.z - before.z);
+            deepest = std::max(deepest, before.y - after.y);
+        }
+        CHECK_MESSAGE(farthest <= kSlow * 2.5F / 64.0F + 0.0005F, "[mm-walk-pace] in a step: " << farthest);
+        // What a fall of 1.5 m is at its end, in a step.
+        CHECK_MESSAGE(deepest < 0.13F, "[mm-walk-no-drop] in a step: " << deepest);
+        if (ledge) CHECK_MESSAGE(match.Body(id).feet.y == 0.0F, "[mm-walk-no-drop] it went over: " << match.Body(id).feet.y);
+    }
+}
+
 TEST_CASE("world: walk: a body whose step ends just at an edge does not hop on it") {
     WalkMatch match({{{0.0F, -1.0F, kEdge}, {20.0F, 0.25F, 20.0F}}});
     std::vector<K::EntityId> bodies;

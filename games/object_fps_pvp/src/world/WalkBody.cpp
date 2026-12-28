@@ -34,7 +34,7 @@ constexpr Math::Vec3 kDown{0.0F, -1.0F, 0.0F};
 // How wide the middle of a body is (a radius) that says which floor it is over: wider than the skin it is held off a
 // riser by, narrower than any tread.
 constexpr float kMiddle = 0.03F;
-// What a step of exactly the step height may be off by.
+// What a step of exactly the step height, or of none, may be off by.
 constexpr float kStepSlack = 0.001F;
 // A try that gets no farther than the slide did by this is not taken.
 constexpr float kLeastGain = 0.0001F;
@@ -106,7 +106,7 @@ Queried<bool> Stands(const Walls& walls, const sim::ArenaContent& arena, const M
 }
 
 // Up, forward and down from start, where the body stands: where it comes down, or nothing when it does not get farther
-// than slid along its way or what it comes down on is no step for it.
+// than slid along its way or what it comes down on is no step up for it.
 Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaContent& arena, const WalkShape& shape, const Math::Vec3& start,
                                           const Walk& walk, const Math::Vec3& slid, const float seconds) {
     const std::optional<Math::Vec3> held;
@@ -139,18 +139,14 @@ Queried<std::optional<Math::Vec3>> StepUp(const Walls& walls, const sim::ArenaCo
     Math::Vec3 end = InsideBounds(arena, shape.radius, moved->position - Math::Vec3{0.0F, 0.5F * shape.height, 0.0F});
     if (gained(end) <= gained(slid) + kLeastGain) return held;
 
-    const float fall = lift + kGroundProbe;
-    auto landing = P::CastMove(walls, body, PoseAt(end, shape), Math::Vec3{0.0F, -fall, 0.0F}, SkinWidth());
+    auto landing = P::CastMove(walls, body, PoseAt(end, shape), Math::Vec3{0.0F, -lift, 0.0F}, SkinWidth());
     if (!landing) return Base::Err(std::move(landing).error());
-    if (!*landing) {
-        if (!arena.floor || end.y - fall > *arena.floor) return held;
-        end.y = *arena.floor;
-        return std::optional<Math::Vec3>(end);
-    }
+    if (!*landing) return held;
     const P::MoveHit& step = **landing;
     if (!(step.normal.y > kLeanNormalY) || step.point.y > highest) return held;
     end.y -= step.distance;
-    if (arena.floor) end.y = std::max(end.y, *arena.floor);
+    // What is no higher is no step: a body held back by a wall beside it would else take the longer first try as its pace.
+    if (!(end.y > start.y + kStepSlack)) return held;
     return std::optional<Math::Vec3>(end);
 }
 
